@@ -1229,7 +1229,8 @@ impl InitData<'_> {
         let win = self.window.as_mut().expect("failed window creation");
 
         // making the window transparent
-        if self.attributes.transparent && !self.attributes.platform_specific.no_redirection_bitmap {
+        // Seraphim: never for a transparent window, which has no redirection bitmap (above).
+        if false && self.attributes.transparent && !self.attributes.platform_specific.no_redirection_bitmap {
             // Empty region for the blur effect, so the window is fully transparent
             let region = unsafe { CreateRectRgn(0, 0, -1, -1) };
 
@@ -1319,8 +1320,13 @@ unsafe fn init(
         .set(WindowFlags::ALWAYS_ON_TOP, attributes.window_level == WindowLevel::AlwaysOnTop);
     window_flags
         .set(WindowFlags::ALWAYS_ON_BOTTOM, attributes.window_level == WindowLevel::AlwaysOnBottom);
-    window_flags
-        .set(WindowFlags::NO_BACK_BUFFER, attributes.platform_specific.no_redirection_bitmap);
+    // Seraphim: a transparent window gets no redirection bitmap either. It presents through
+    // a DirectComposition visual (wgpu's DxgiFromVisual), and the GDI surface Windows keeps
+    // under it otherwise shows white where the visual is clear (see SERAPHIM.md).
+    window_flags.set(
+        WindowFlags::NO_BACK_BUFFER,
+        attributes.platform_specific.no_redirection_bitmap || attributes.transparent,
+    );
     window_flags.set(WindowFlags::MARKER_ACTIVATE, attributes.active);
     window_flags.set(WindowFlags::TRANSPARENT, attributes.transparent);
     // WindowFlags::VISIBLE and MAXIMIZED are set down below after the window has been configured.

@@ -313,7 +313,7 @@ impl Canvas {
                 height: side,
                 maintain_aspect_ratio: true,
             },
-            &resvg::usvg::Options::default(),
+            &crate::media::svg_options(),
         ) else {
             return;
         };

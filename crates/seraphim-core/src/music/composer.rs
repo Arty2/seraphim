@@ -168,11 +168,10 @@ static NOIR: Spec = Spec {
 
 // ── Form ────────────────────────────────────────────────────────────────────────────
 
-/// The tempos a piece can have, BPM: the common ones a band counts off, not any number.
-/// Each style picks among those inside its range.
-pub const COMMON_BPM: [f64; 13] = [
-    84.0, 88.0, 90.0, 92.0, 96.0, 100.0, 108.0, 110.0, 112.0, 116.0, 120.0, 124.0, 126.0,
-];
+/// The tempos a piece can have, BPM: a few classic ones a band counts off, well apart,
+/// not any number. Each style picks among those inside its range: pop and swing 120 or
+/// 124, lounge 110, noir 90.
+pub const COMMON_BPM: [f64; 5] = [90.0, 100.0, 110.0, 120.0, 124.0];
 
 /// One of [`COMMON_BPM`] inside `range` (its middle, rounded, if none is).
 fn pick_tempo(rng: &mut Rng, range: &RangeInclusive<f64>) -> f64 {

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
-use seraphim_core::patterns::{Pattern, find_mouse_ring, sync};
+use seraphim_core::patterns::{ARROW_PAD, Pattern, find_mouse_arrow, sync};
 use seraphim_core::show::Fill;
 
 use crate::video::{Tick, Video, VideoError, VideoSpec};
@@ -1884,8 +1884,8 @@ extern "system" fn ring_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Find My Mouse on the real screen: a ring around the pointer that follows it, on its own
-/// thread.
+/// Find My Mouse on the real screen: a big inverted arrow over the pointer that follows
+/// it, on its own thread.
 ///
 /// It ends after [`dismiss`](Self::dismiss) or when it fades (the pointer moved, then
 /// stopped), like the ring on the previews. Dropping it dismisses it without waiting.
@@ -1896,16 +1896,16 @@ pub struct ScreenRing {
 }
 
 impl ScreenRing {
-    /// Shows the ring around the pointer now, `size` logical pixels across (scaled for
+    /// Shows the arrow over the pointer now, `height` logical pixels tall (scaled for
     /// the pointer's monitor).
-    pub fn show(size: u32, rgb: [u8; 3]) -> Option<Self> {
+    pub fn show(height: u32) -> Option<Self> {
         let dismissed = Arc::new(AtomicBool::new(false));
         let finished = Arc::new(AtomicBool::new(false));
         let (d, f) = (Arc::clone(&dismissed), Arc::clone(&finished));
         let thread = std::thread::Builder::new()
             .name("find-mouse-ring".into())
             .spawn(move || {
-                run_screen_ring(size, rgb, &d);
+                run_screen_ring(height, &d);
                 f.store(true, Ordering::Relaxed);
             })
             .inspect_err(|e| tracing::error!("find my mouse ring thread: {e}"))
@@ -1948,7 +1948,79 @@ fn scale_at(p: POINT) -> f32 {
     x as f32 / 96.0
 }
 
-fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
+/// Hides the real pointer (every system cursor shape blank) while the big arrow is up,
+/// so the arrow shows on top of where it is. [`show_real_cursor`] puts the user's own
+/// cursors back; a marker file left behind (Seraphim stopped while it was hidden) makes
+/// [`restore_cursor_if_left_hidden`] do that at the next start.
+fn hide_real_cursor() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateCursor, OCR_APPSTARTING, OCR_CROSS, OCR_HAND, OCR_HELP, OCR_IBEAM, OCR_NO,
+        OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENS, OCR_SIZENWSE, OCR_SIZEWE, OCR_UP,
+        OCR_WAIT, SetSystemCursor,
+    };
+    let _ = std::fs::write(cursor_marker(), b"");
+    // 32 × 32, 1 bit a pixel: AND all set, XOR clear, which leaves the screen as it is.
+    let and = [0xffu8; 128];
+    let xor = [0u8; 128];
+    for id in [
+        OCR_NORMAL,
+        OCR_IBEAM,
+        OCR_WAIT,
+        OCR_CROSS,
+        OCR_UP,
+        OCR_SIZENWSE,
+        OCR_SIZENESW,
+        OCR_SIZEWE,
+        OCR_SIZENS,
+        OCR_SIZEALL,
+        OCR_NO,
+        OCR_HAND,
+        OCR_APPSTARTING,
+        OCR_HELP,
+    ] {
+        // SAFETY: both planes are 32 × 32 bits and outlive the call; SetSystemCursor
+        // takes the new cursor over (it destroys it), so it's made again for each shape.
+        unsafe {
+            if let Ok(blank) =
+                CreateCursor(None, 0, 0, 32, 32, and.as_ptr().cast(), xor.as_ptr().cast())
+            {
+                let _ = SetSystemCursor(blank, id);
+            }
+        }
+    }
+}
+
+/// Puts the user's own cursors back (from their settings), after [`hide_real_cursor`].
+fn show_real_cursor() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_SETCURSORS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    // SAFETY: SPI_SETCURSORS takes no parameters; it reloads the cursors set for the user.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_SETCURSORS,
+            0,
+            None,
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    let _ = std::fs::remove_file(cursor_marker());
+}
+
+/// The real pointer was hidden for Find My Mouse when Seraphim last stopped (it was
+/// closed or crashed then): shows it again.
+pub fn restore_cursor_if_left_hidden() {
+    if cursor_marker().exists() {
+        tracing::warn!("the pointer was left hidden by Find My Mouse; showing it again");
+        show_real_cursor();
+    }
+}
+
+fn cursor_marker() -> std::path::PathBuf {
+    std::env::temp_dir().join("seraphim-find-mouse-cursor-hidden")
+}
+
+fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     const TICK: Duration = Duration::from_millis(16);
     let mut p = POINT::default();
@@ -1956,8 +2028,10 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
     if unsafe { GetCursorPos(&mut p) }.is_err() {
         return;
     }
-    let size = ((size as f32 * scale_at(p)).round() as u32).max(24);
-    let half = (size / 2) as i32;
+    let height = ((height as f32 * scale_at(p)).round() as u32).max(24);
+    let (w, h, pixels) = find_mouse_arrow(height);
+    // The arrow's tip sits on the pointer's spot.
+    let pad = ARROW_PAD as i32;
     let mut ring = Ring::new((p.x, p.y), Instant::now());
     // SAFETY: window, DCs and the DIB section are created, used and destroyed on this
     // thread; the DIB's pixels are written once while the section is alive.
@@ -1978,10 +2052,10 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
             w!("SeraphimFindMouse"),
             w!("Seraphim find my mouse"),
             WS_POPUP,
-            p.x - half,
-            p.y - half,
-            size as i32,
-            size as i32,
+            p.x - pad,
+            p.y - pad,
+            w as i32,
+            h as i32,
             None,
             None,
             Some(instance.into()),
@@ -1989,11 +2063,11 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
         ) else {
             return;
         };
-        // Not in Seraphim's own previews (they get their own ring).
+        // Not in Seraphim's own previews (they draw their own).
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
-        let info = bitmap_info(size, size);
+        let info = bitmap_info(w, h);
         let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
         let Ok(dib) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
             let _ = DeleteDC(mem);
@@ -2002,13 +2076,14 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
             return;
         };
         let old = SelectObject(mem, dib.into());
-        let pixels = find_mouse_ring(size, rgb);
         std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        // The arrow stands in for the pointer: the real one would show on top of it.
+        hide_real_cursor();
 
         let extent = SIZE {
-            cx: size as i32,
-            cy: size as i32,
+            cx: w as i32,
+            cy: h as i32,
         };
         let src = POINT { x: 0, y: 0 };
         let mut shown: Option<((i32, i32), u8)> = None;
@@ -2028,8 +2103,8 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
             if shown != Some((ring.pos, alpha)) {
                 shown = Some((ring.pos, alpha));
                 let pos = POINT {
-                    x: ring.pos.0 - half,
-                    y: ring.pos.1 - half,
+                    x: ring.pos.0 - pad,
+                    y: ring.pos.1 - pad,
                 };
                 let blend = BLENDFUNCTION {
                     BlendOp: AC_SRC_OVER as u8,
@@ -2056,6 +2131,7 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
             std::thread::sleep(TICK);
         }
 
+        show_real_cursor();
         SelectObject(mem, old);
         let _ = DeleteObject(dib.into());
         let _ = DeleteDC(mem);

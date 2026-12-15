@@ -21,6 +21,17 @@ impl SeraphimApp {
             .store(true, std::sync::atomic::Ordering::Relaxed);
         let requests: Vec<ControlRequest> = rx.try_iter().collect();
         for (request, reply_to) in requests {
+            // An update check answers once GitHub has (`update_checked`).
+            if let seraphim_core::control::Request::UpdateCheck { install } = request {
+                tracing::info!(install, "seraphim-cli request: update");
+                match self.control_update(ctx, install) {
+                    Ok(()) => self.update_waiters.push(UpdateWaiter { install, reply_to }),
+                    Err(reply) => {
+                        let _ = reply_to.send(reply);
+                    }
+                }
+                continue;
+            }
             // A screenshot is drawn here and saved on a worker, which answers.
             if let seraphim_core::control::Request::Screenshot {
                 target,
@@ -62,6 +73,41 @@ impl SeraphimApp {
             let reply = self.control(ctx, request);
             let _ = reply_to.send(reply);
         }
+    }
+
+    /// Starts the update check for seraphim-cli's `update check` or `update`, or why it
+    /// can't be: the demo, a development build, update checks off, an update under way.
+    fn control_update(
+        &mut self,
+        ctx: &Context,
+        install: bool,
+    ) -> Result<(), seraphim_core::control::Reply> {
+        use seraphim_core::control::Reply;
+        if self.is_demo() {
+            return Err(Reply::failed("the demo doesn't check for updates"));
+        }
+        let build = seraphim_core::update::BuildKind::current();
+        if self.settings.window.channel_for(build).is_none() {
+            return Err(Reply::failed(
+                "this build is not a release: it never checks for updates",
+            ));
+        }
+        if !self.settings.window.check_updates {
+            return Err(Reply::failed(
+                "update checks are off (Settings > About > Check for Updates Automatically)",
+            ));
+        }
+        if install && !self.can_self_update() {
+            return Err(Reply::failed("this copy can't update itself"));
+        }
+        if self.updater.busy() {
+            return Err(Reply::failed("an update is under way"));
+        }
+        // One check answers every request waiting; a new one only when none runs.
+        if self.update_status != "checking" {
+            self.dispatch(ctx, Command::CheckUpdates);
+        }
+        Ok(())
     }
 
     /// The screens Black Out All Other Screens acts on for screen `keep` (a display name):
@@ -264,7 +310,8 @@ impl SeraphimApp {
                     Timer::Reset => vec![ScreenEdit::Reset],
                     Timer::Lap => vec![ScreenEdit::Lap],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
-                    Timer::Off => vec![ScreenEdit::Clock(None)],
+                    // Off the screen too, even while the timer waits in Next.
+                    Timer::Off => vec![ScreenEdit::SwitchOff(seraphim_core::show::Section::Timer)],
                 };
                 // A script acts on the screen: the timer goes Live, after the change (so a
                 // timer held on Stage never shows on the way).
@@ -398,12 +445,14 @@ impl SeraphimApp {
                         self.dispatch(ctx, Command::UseRecentImage(name));
                     }
                 }
-                // Live, as Alt+1 … Alt+4 do; off takes it off the screen.
+                // Live, as Alt+1 … Alt+4 do; off takes it off the screen (what waits in
+                // Next too).
                 for g in gdis {
-                    self.dispatch(
-                        ctx,
-                        Command::Screen(g.clone(), ScreenEdit::Media(recent.is_some())),
-                    );
+                    let edit = match recent {
+                        Some(_) => ScreenEdit::Media(true),
+                        None => ScreenEdit::SwitchOff(seraphim_core::show::Section::Media),
+                    };
+                    self.dispatch(ctx, Command::Screen(g.clone(), edit));
                     if recent.is_some() {
                         self.dispatch(
                             ctx,
@@ -494,6 +543,124 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::State => Reply::with(self.control_state()),
+            Request::Restart => {
+                if self.updater.busy() {
+                    return Reply::failed("an update is under way");
+                }
+                self.restart_asked = true;
+                ctx.request_repaint();
+                Reply::ok()
+            }
+            Request::UpdateCheck { .. } => Reply::failed("update check taken elsewhere"),
+            Request::Quit => {
+                self.quit_asked = true;
+                ctx.request_repaint();
+                Reply::ok()
+            }
+            Request::Identify { state } => {
+                let on = self.identifying();
+                let want = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !on,
+                };
+                if want != on {
+                    self.dispatch(ctx, Command::Identify);
+                }
+                Reply::ok()
+            }
+            Request::Window { action } => {
+                use seraphim_core::control::WindowAction;
+                match action {
+                    WindowAction::Show => self.dispatch(ctx, Command::ShowWindow),
+                    WindowAction::Widget => {
+                        if self.hidden {
+                            self.dispatch(ctx, Command::ShowWindow);
+                        }
+                        if self.widget.is_none() {
+                            self.dispatch(ctx, Command::WidgetMode);
+                        }
+                    }
+                    // With no tray icon (the demo) nothing would bring it back.
+                    WindowAction::Hide if self.tray.is_none() => {
+                        return Reply::failed("no tray icon to bring Seraphim back from");
+                    }
+                    WindowAction::Hide => {
+                        if self.widget.is_some() {
+                            self.dispatch(ctx, Command::WidgetMode);
+                        }
+                        self.hidden = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                    }
+                }
+                Reply::ok()
+            }
+            Request::Setting { name, value } => {
+                use seraphim_core::control::{SETTINGS, setting_get, setting_set};
+                match (name, value) {
+                    (None, _) => Reply::with(serde_json::Value::Object(
+                        SETTINGS
+                            .iter()
+                            .filter_map(|n| {
+                                Some(((*n).to_owned(), setting_get(&self.settings, n)?))
+                            })
+                            .collect(),
+                    )),
+                    (Some(n), None) => match setting_get(&self.settings, &n) {
+                        Some(v) => Reply::with(serde_json::json!({ n: v })),
+                        None => Reply::not_found(format!("no setting {n}")),
+                    },
+                    (Some(n), Some(v)) => {
+                        let mut new = self.settings.clone();
+                        match setting_set(&mut new, &n, &v) {
+                            Ok(()) => {
+                                let now = setting_get(&new, &n);
+                                // As Settings does: saved, and what it changes applied.
+                                self.dispatch(ctx, Command::UpdateSettings(Box::new(new)));
+                                Reply::with(serde_json::json!({ n: now }))
+                            }
+                            Err(e) => Reply::failed(e),
+                        }
+                    }
+                }
+            }
+            // A build without Apply never changes the monitors.
+            #[cfg(not(feature = "apply"))]
+            Request::Ddc { .. } => Reply::failed("this build never changes the monitors"),
+            #[cfg(feature = "apply")]
+            Request::Ddc {
+                target,
+                control,
+                percent,
+            } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let keys: Vec<_> = self
+                    .monitors()
+                    .iter()
+                    .filter(|m| gdis.contains(&m.gdi_name))
+                    .filter(|m| {
+                        self.ddc_of(m).is_some_and(|d| match control {
+                            seraphim_core::control::DdcControl::Brightness => {
+                                d.brightness.is_some()
+                            }
+                            seraphim_core::control::DdcControl::Contrast => d.contrast.is_some(),
+                        })
+                    })
+                    .map(|m| m.key.clone())
+                    .collect();
+                if keys.is_empty() {
+                    return Reply::failed(
+                        "no DDC/CI answer from that monitor (or it has no such control)",
+                    );
+                }
+                for k in keys {
+                    self.dispatch(ctx, Command::SetDdc(k, control.vcp(), percent));
+                }
+                Reply::ok()
+            }
             // Answered in `control_requests` (saved on a worker).
             Request::Screenshot { .. } => Reply::failed("screenshot taken elsewhere"),
         }
@@ -564,8 +731,26 @@ impl SeraphimApp {
         } else {
             "none"
         };
+        use super::updater::Updater;
+        let step = match &self.updater {
+            Updater::Idle if self.update_status == "checking" => "checking",
+            Updater::Idle => "idle",
+            Updater::Downloading { .. } => "downloading",
+            Updater::Ready(_) => "ready",
+            Updater::Failed(_) => "failed",
+            Updater::HandingOver { .. } => "installing",
+        };
         json!({
             "demo": self.is_demo(),
+            // The running app's version (seraphim-cli's own: `seraphim-cli version`).
+            "version": seraphim_core::update::BUILT_FOR_TAG
+                .map_or_else(|| format!("v{}", seraphim_core::VERSION), str::to_owned),
+            // The newest release the last check found when it's newer, and where the
+            // updater is: idle, checking, downloading, ready, installing or failed.
+            "update": {
+                "latest": self.update.as_ref().map(|u| u.tag.clone()),
+                "step": step,
+            },
             "screens": screens,
             "sounds": {
                 "playing": self.sound_playing().map(|i| i + 1),
@@ -686,6 +871,15 @@ pub(super) const STARTUP_REPLY_WAIT: std::time::Duration = std::time::Duration::
 
 /// For a screenshot: an 8K screen's PNG takes a few seconds to encode and write.
 pub(super) const SCREENSHOT_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// For an update check: GitHub answers in a second or two; this covers a slow network.
+pub(super) const UPDATE_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// seraphim-cli's `update check` (or `update`: `install`), waiting for the check's answer.
+pub(super) struct UpdateWaiter {
+    pub install: bool,
+    pub reply_to: std::sync::mpsc::Sender<seraphim_core::control::Reply>,
+}
 
 /// A clock message in `state` is cut to this many characters, so the reply always fits
 /// the control pipe's message, however many screens have long messages.

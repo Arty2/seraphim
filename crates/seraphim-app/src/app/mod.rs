@@ -56,7 +56,10 @@ pub mod updater;
 mod windows;
 
 use audio::NowPlaying;
-use control::{CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT, STARTUP_REPLY_WAIT};
+use control::{
+    CONTROL_REPLY_WAIT, ControlRequest, SCREENSHOT_REPLY_WAIT, STARTUP_REPLY_WAIT,
+    UPDATE_REPLY_WAIT,
+};
 use downloads::Downloaded;
 use keys::DIGIT_KEYS;
 pub(crate) use keys::typing_id;
@@ -101,6 +104,11 @@ pub enum Command {
     InstallUpdate,
     /// Settings → About's Go Back: the version the last update replaced.
     RollbackUpdate,
+    /// The action search's (and seraphim-cli's) Update and Restart: check, download,
+    /// check that and install it, restarting into it; nothing more when none is newer.
+    UpdateAndRestart,
+    /// Saves, starts a new copy of Seraphim and quits.
+    Restart,
     StartWindowDrag,
     BeginResize(egui::ResizeDirection),
     Minimize,
@@ -221,6 +229,9 @@ pub enum Command {
     /// Sets a monitor's brightness (VCP 0x10) or contrast (0x12), percent, over DDC/CI.
     #[cfg(feature = "apply")]
     SetDdc(MonitorKey, u8, u8),
+    /// Switches a monitor's input (VCP 0x60) or power mode (0xD6) to a value, over
+    /// DDC/CI; asked first when Settings → Safety says so. Only in builds with Apply.
+    SetDdcChoice(MonitorKey, u8, u16),
     /// The answer to the audience confirmation (go ahead, or not).
     Confirmed(bool),
     /// The panic button: black out the audience screens (or all), or bring them back.
@@ -342,6 +353,9 @@ pub enum Command {
     DiscardStaged,
     /// Stages taking a monitor that isn't connected out of the current profile.
     ForgetDisplay(MonitorKey),
+    /// Disconnected monitors of the current profile moved on the canvas, by so much
+    /// each (one Undo step): moved in the profile on Apply.
+    RelocateDisconnected(Vec<(MonitorKey, i32, i32)>),
     OpenStaged(bool),
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,
@@ -422,6 +436,8 @@ pub struct SeraphimApp {
     pub widget: Option<WidgetRestore>,
     /// The widget's last size (points), for next time in this session.
     widget_size: egui::Vec2,
+    /// Whether the widget's border and shadow are shown now (`None`: not set yet).
+    widget_framed: Option<bool>,
     pub profiles: Vec<Profile>,
     profile_store: ProfileStore,
     /// When `seraphim.conf.toml` was last written.
@@ -440,6 +456,9 @@ pub struct SeraphimApp {
     control_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The media's picture, decoded.
     pub pattern_image: Option<PatternImage>,
+    /// By screen id: the media a screen shows while its Media waits in Next
+    /// ([`Self::keep_on_air_media`]).
+    pub on_air_media: std::collections::HashMap<String, media::OnAirMedia>,
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
@@ -528,6 +547,9 @@ pub struct SeraphimApp {
         seraphim_win::overlap::OverlapDesktop,
     )>,
     pub staged_open: bool,
+    /// Blackouts fading on or off by GDI name: when the fade started, how long it takes,
+    /// and whether it's to black. FTB shows it running.
+    black_fades: std::collections::HashMap<String, (std::time::Instant, u32, bool)>,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
     /// Blackouts and mask bars fading out (with their monitor's GDI name and the layer
@@ -562,6 +584,14 @@ pub struct SeraphimApp {
     pub updater: updater::Updater,
     /// This copy handed over to an update (or a rollback): quitting writes nothing more.
     handed_over: bool,
+    /// Update and Restart asked: carried on from the check to the download and install.
+    update_then_restart: bool,
+    /// seraphim-cli's `update check` and `update`, answered when the check is.
+    update_waiters: Vec<control::UpdateWaiter>,
+    /// seraphim-cli's `restart`: done on the next frame, once its answer has gone.
+    restart_asked: bool,
+    /// seraphim-cli's `quit`: done on the next frame, once its answer has gone.
+    quit_asked: bool,
     /// The first frame confirmed a swap that started this copy, if one was waiting.
     update_confirmed: bool,
     /// The version this copy was just updated to (it confirmed the swap).
@@ -883,11 +913,17 @@ impl SeraphimApp {
                     Ok(e) if e.version == seraphim_core::control::VERSION => {
                         // A screenshot is drawn and saved before its answer: more time.
                         // Before the first reading of the monitors, requests wait for it.
+                        // An update check asks GitHub before its answer.
                         let wait = if matches!(
                             e.request,
                             seraphim_core::control::Request::Screenshot { .. }
                         ) {
                             SCREENSHOT_REPLY_WAIT
+                        } else if matches!(
+                            e.request,
+                            seraphim_core::control::Request::UpdateCheck { .. }
+                        ) {
+                            UPDATE_REPLY_WAIT
                         } else if !ready.load(std::sync::atomic::Ordering::Relaxed) {
                             STARTUP_REPLY_WAIT
                         } else {
@@ -981,6 +1017,7 @@ impl SeraphimApp {
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
+            widget_framed: None,
             // The demo fills this in right after.
             displays: if demo || watcher.is_some() {
                 Displays::Reading
@@ -1059,6 +1096,7 @@ impl SeraphimApp {
             control_rx,
             control_ready,
             pattern_image: None,
+            on_air_media: std::collections::HashMap::new(),
             pattern_image_tried: false,
             pattern_video: None,
             live_video: None,
@@ -1115,6 +1153,10 @@ impl SeraphimApp {
             update_status: "not checked".to_owned(),
             updater: updater::Updater::default(),
             handed_over: false,
+            update_then_restart: false,
+            update_waiters: Vec::new(),
+            restart_asked: false,
+            quit_asked: false,
             update_confirmed: false,
             updated_to: None,
             previous_version: None,
@@ -1123,6 +1165,7 @@ impl SeraphimApp {
             demo_redraw: false,
             blackouts: std::collections::HashMap::new(),
             fading_out: Vec::new(),
+            black_fades: std::collections::HashMap::new(),
             last_foreground: None,
             last_restack: None,
             keep_behind: None,
@@ -1290,10 +1333,13 @@ impl SeraphimApp {
         .ok();
     }
 
-    /// Takes the update check's answers.
-    fn poll_update(&mut self) {
+    /// Takes the update check's answers; answers seraphim-cli's waiting `update` requests
+    /// and carries Update and Restart on.
+    fn poll_update(&mut self, ctx: &Context) {
         let Some(rx) = &self.update_rx else { return };
-        for answer in rx.try_iter().collect::<Vec<_>>() {
+        let answers: Vec<_> = rx.try_iter().collect();
+        let answered = !answers.is_empty();
+        for answer in answers {
             use seraphim_win::update::Checked;
             match answer {
                 Checked::Latest(r) => {
@@ -1324,6 +1370,9 @@ impl SeraphimApp {
                     self.update_status = format!("failed: {e}");
                 }
             }
+        }
+        if answered {
+            self.update_checked(ctx);
         }
     }
 
@@ -1403,10 +1452,37 @@ impl SeraphimApp {
                         .collect::<Vec<_>>()
                         .join(", ")
                 );
-                let still_there = self
-                    .selected
+                // The Inspector and the Show panel stay on the same monitors, whatever
+                // numbers Windows gives them now (or the port an identical monitor
+                // arriving adds to their keys).
+                let follow = |k: &MonitorKey| {
+                    let Displays::Ready(prev) = &self.displays else {
+                        return None;
+                    };
+                    let was = prev.iter().find(|m| &m.key == k)?;
+                    seraphim_core::model::follow(was, &monitors).map(|m| m.key.clone())
+                };
+                if let Some(k) = self.selected.as_ref().and_then(follow) {
+                    self.selected = Some(k);
+                }
+                if let Some(k) = self
+                    .pattern_window
                     .as_ref()
-                    .is_some_and(|k| monitors.iter().any(|m| &m.key == k));
+                    .and_then(|w| w.last.as_ref())
+                    .and_then(follow)
+                    && let Some(w) = &mut self.pattern_window
+                {
+                    w.last = Some(k);
+                }
+                // A profile's monitor that went away stays selected: the Inspector shows
+                // what's known of it until it's back.
+                let still_there = self.selected.as_ref().is_some_and(|k| {
+                    monitors.iter().any(|m| &m.key == k)
+                        || (!self.staging.is_forgotten(k)
+                            && self
+                                .active_profile()
+                                .is_some_and(|p| p.displays.iter().any(|d| &d.key == k)))
+                });
                 if !still_there {
                     self.selected = monitors
                         .iter()
@@ -1838,6 +1914,13 @@ impl eframe::App for SeraphimApp {
         self.profiles_imported();
         self.downloaded(ctx);
         self.turned_image(ctx);
+        // seraphim-cli's restart, a frame after its answer went.
+        if std::mem::take(&mut self.restart_asked) {
+            self.dispatch(ctx, Command::Restart);
+        }
+        if std::mem::take(&mut self.quit_asked) {
+            self.quit_now(ctx);
+        }
         self.control_requests(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
@@ -1854,7 +1937,7 @@ impl eframe::App for SeraphimApp {
         self.sync_live_video(ctx);
         self.save_show(Some(ctx));
         self.sync_update_check(ctx);
-        self.poll_update();
+        self.poll_update(ctx);
         self.sync_video_player(ctx);
         self.confirm_update();
         self.poll_updater(ctx);
@@ -1930,8 +2013,9 @@ impl eframe::App for SeraphimApp {
                             .pattern_target()
                             .or_else(|| {
                                 let k = self.selected.as_ref()?;
-                                self.monitors().iter().find(|m| &m.key == k)
+                                self.monitors().iter().find(|m| &m.key == k).cloned()
                             })
+                            .or_else(|| self.selected_stand_in())
                             .map(|m| m.gdi_name.clone());
                         if let Some(g) = target {
                             self.dispatch(ctx, Command::Screen(g, edit));
@@ -2102,8 +2186,27 @@ impl eframe::App for SeraphimApp {
 
         if self.widget.is_some() {
             self.widget_hovered = ctx.input(|i| i.pointer.hover_pos().is_some());
+            // Its border and shadow only while hovered (or held, as when resizing).
+            let framed = self.widget_hovered || ctx.input(|i| i.pointer.any_down());
+            if let Some(h) = self.hwnd
+                && self.widget_framed != Some(framed)
+            {
+                seraphim_win::shell::set_frame_shown(h, framed);
+                self.widget_framed = Some(framed);
+            }
             // No Maximize button in the widget: Windows' hit test is its own again.
             seraphim_win::snap::set_maximize_rect(None);
+            // Tight round the monitors: resizing keeps their shape, and a size from
+            // before (or a display change) is put right once the mouse is up.
+            seraphim_win::snap::set_aspect(views::widget::aspect(self, ctx.pixels_per_point()));
+            if !ctx.input(|i| i.pointer.any_down())
+                && let Some(inner) = ctx.input(|i| i.viewport().inner_rect)
+                && let Some(want) =
+                    views::widget::tight(self, inner.width()).map(|w| w.max(keys::WIDGET_MIN))
+                && (want - inner.size()).length() > 1.0
+            {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(want));
+            }
             views::widget::show(ui, self, &mut cmds);
             // The Show panel floats beside the widget.
             views::pattern_window::floating(ui, self, &mut cmds);
@@ -2248,13 +2351,21 @@ pub struct WidgetRestore {
 }
 
 /// What's waiting for a second confirmation because an audience screen would see it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirm {
     /// A window dropped on an audience screen's preview.
     Send { hwnd: isize, rect: IRect },
     /// Apply, with a staged change that would flash or move an audience screen.
     #[cfg(feature = "apply")]
     Apply,
+    /// A monitor turned off (or to standby), or switched to another input, over DDC/CI:
+    /// it may not come back by itself.
+    #[cfg(feature = "apply")]
+    DdcChoice {
+        key: MonitorKey,
+        code: u8,
+        value: u16,
+    },
 }
 
 /// The movable pattern window (Clock / Timer, Media, Masks, Patterns).
@@ -2396,6 +2507,9 @@ pub enum ScreenEdit {
     Clear(seraphim_core::show::Section),
     /// Everything waiting in Preview gone; the Live sections stay.
     ClearPreview,
+    /// A section off the screen and Live, what waits in Next too (a script's `off`, No
+    /// Pattern): [`seraphim_core::show::Screen::switch_off`].
+    SwitchOff(seraphim_core::show::Section),
     /// Clear All: every section emptied and in Preview, what waits in Preview too, the
     /// whites back to black; Black stays.
     ClearAll,
@@ -2448,6 +2562,7 @@ impl ScreenEdit {
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::ClearPreview => s.clear_preview(),
+            ScreenEdit::SwitchOff(section) => s.switch_off(*section),
             ScreenEdit::ClearAll => {
                 // Every section empty and in Preview, as a new screen with Preview on
                 // has it; with Preview off, the caller puts them back Live.

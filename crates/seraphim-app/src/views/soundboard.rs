@@ -1,4 +1,6 @@
-//! The soundboard: a narrow bar down the window's right side, above the bottom bar.
+//! The soundboard: a narrow bar down the window's left side, above the bottom bar, with
+//! the Show panel docked beside it: the show's things on the left, the Inspector's on
+//! the right.
 //!
 //! First button 0, the waiting music (made as it plays, endless: a click or Ctrl+0 on
 //! and off). Then one round button per sound (the ding, the bells, the announcement,
@@ -9,8 +11,9 @@
 //! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. Hovering the music or one of your own sounds, or
 //! right-clicking it, opens its popup ([`super::sound_popup`]): its tracks, transport,
-//! Loop and Replace; the others show a tip. The Show panel's toggle sits at the top, with
-//! an em dash under it; the volume menu at the bottom, level with the canvas's audio
+//! Loop and Replace; the others show a tip. The panic button sits at the top (the Tabular
+//! view, which has no canvas corner for it, adds the Show panel's toggle under it), with
+//! an em dash under them; the volume menu at the bottom, level with the canvas's audio
 //! row; the buttons scroll between them when the window is short.
 
 use egui::{Align2, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -40,7 +43,7 @@ const OUTLINE_ROOM: f32 = 3.0;
 const MENU_W: f32 = 64.0;
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    Panel::right("soundboard")
+    Panel::left("soundboard")
         .exact_size(WIDTH)
         .resizable(false)
         .frame(
@@ -54,7 +57,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             // The volume keeps the bottom; the buttons scroll above it when the window is
             // too short for all of them.
             let full = ui.max_rect();
-            let top = show_toggle(ui, app, full, out);
+            let top = top_buttons(ui, app, full, out);
             // Level with the canvas's audio row: centred as its buttons are, up from the
             // bottom both share.
             let bottom = full.bottom() + f32::from(MARGIN_Y);
@@ -85,30 +88,23 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     super::sound_popup::show(ui.ctx(), app, out);
 }
 
-/// Show, centred at the top of the bar, and an em dash under it: opens the Show panel
-/// for the selected monitor (or the primary when none is selected); lit while the panel
-/// is open. Where the buttons below may start.
-fn show_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
-    let open = app.pattern_window.is_some();
-    let at = Rect::from_center_size(
+/// The panic button, centred at the top of the bar (in the Tabular view the Show panel's
+/// toggle under it), and an em dash under them. Where the buttons below may start.
+fn top_buttons(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
+    let mut at = Rect::from_center_size(
         pos2(full.center().x, full.top() + theme::BUTTON_H / 2.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
-    let r = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            crate::widgets::Btn::icon(Icon::FitToScreen)
-                .kind(if open {
-                    crate::widgets::Kind::Normal
-                } else {
-                    crate::widgets::Kind::Quiet
-                })
-                .on(open)
-                .tip(&app.i18n.t("show-button-tip"))
-                .show(ui)
-        })
-        .inner;
-    if r.clicked() {
-        out.push(Command::OpenPatternWindow(super::canvas::show_toggle(app)));
+    if !app.monitors().is_empty() {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            super::canvas::panic_button(ui, app, out);
+        });
+    }
+    if app.settings.ui.view == seraphim_core::settings::View::Tabular {
+        at = at.translate(vec2(0.0, theme::BUTTON_H + 6.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+            super::canvas::show_button(ui, app, out);
+        });
     }
     // An em dash, semibold in the line's colour: a short mark, a little heavier than
     // a hairline.
@@ -125,7 +121,7 @@ fn show_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command
     y + TOGGLE_DASH_GAP
 }
 
-/// The em dash under the Show toggle: its size, points (an em dash is about as
+/// The em dash under the top buttons: its size, points (an em dash is about as
 /// wide as its size: the short rule's length), and the space above and below its middle.
 const TOGGLE_DASH_SIZE: f32 = 18.0;
 const TOGGLE_DASH_GAP: f32 = 6.0;

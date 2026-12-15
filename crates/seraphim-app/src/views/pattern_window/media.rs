@@ -842,7 +842,18 @@ fn slot_tiles(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
             // Picked first (and used, when it's filled): a place whose file is gone
             // can still be picked, for Choose… to replace it.
             match crate::widgets::single_or_double(ui, &resp) {
-                Some(crate::widgets::Clicks::Single) => out.push(Command::SelectMediaSlot(k)),
+                Some(crate::widgets::Clicks::Single) => {
+                    out.push(Command::SelectMediaSlot(k));
+                    // Picked while Media is in Next: it waits there at once (as a camera
+                    // does), so Next shows it; the screen keeps what it shows.
+                    if name.is_some()
+                        && app.settings.ui.show_preview
+                        && s.staged.media
+                        && s.media.is_none()
+                    {
+                        edit(out, m, ScreenEdit::Media(true));
+                    }
+                }
                 Some(crate::widgets::Clicks::Double) => {
                     out.push(Command::SelectMediaSlot(k));
                     if name.is_some() {

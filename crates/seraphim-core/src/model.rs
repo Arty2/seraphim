@@ -102,6 +102,26 @@ impl MonitorKey {
     }
 }
 
+/// The monitor in `now` that `was` is, after a display change, whatever its number.
+///
+/// The same key; else, its key having gained or lost its port (an identical monitor
+/// arrived or left), the one of the same make, model and serial, the one on the same
+/// output or at the same place first. `None` when it's gone.
+pub fn follow<'a>(was: &Monitor, now: &'a [Monitor]) -> Option<&'a Monitor> {
+    if let Some(m) = now.iter().find(|m| m.key == was.key) {
+        return Some(m);
+    }
+    let same: Vec<&Monitor> = now.iter().filter(|m| m.key.same_serial(&was.key)).collect();
+    same.iter()
+        .find(|m| m.gdi_name == was.gdi_name)
+        .or_else(|| {
+            same.iter()
+                .find(|m| (m.rect.x, m.rect.y) == (was.rect.x, was.rect.y))
+        })
+        .or(same.first())
+        .copied()
+}
+
 /// FNV-1a, 32-bit: a short, stable hash for ids (not for security).
 fn fnv1a(s: &str) -> u32 {
     s.bytes().fold(0x811C_9DC5, |h, b| {
@@ -887,6 +907,34 @@ fn gcd(a: u32, b: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_monitor_is_followed_by_identity_not_number() {
+        let demo = crate::demo::monitors();
+        let mut a = demo[0].clone();
+        a.key = MonitorKey::new("DEL", 0xA1D2, None, Some("7F2K3J3".into()), "port-a");
+        a.gdi_name = "DISPLAY1".into();
+        a.number = 1;
+        let mut other = demo[1].clone();
+        other.number = 2;
+        // Renumbered: the same key, another number.
+        let mut a2 = a.clone();
+        a2.number = 2;
+        other.number = 1;
+        let both = [other.clone(), a2];
+        assert_eq!(follow(&a, &both).map(|m| m.number), Some(2));
+        // An identical monitor arrived: both keys gained their port.
+        let mut twin = a.clone();
+        twin.key.device_path = Some("port-b".into());
+        twin.gdi_name = "DISPLAY2".into();
+        twin.rect.x += 5000;
+        let mut a3 = a.clone();
+        a3.key.device_path = Some("port-a".into());
+        a3.number = 3;
+        let twins = [twin, a3];
+        assert_eq!(follow(&a, &twins).map(|m| m.number), Some(3));
+        assert!(follow(&a, &[other]).is_none(), "gone");
+    }
 
     #[test]
     fn intersections_are_the_shared_area() {

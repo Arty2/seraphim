@@ -59,16 +59,49 @@ fn generate_icons(assets: &Path) {
         })
         .collect();
     files.sort();
+    let read = |path: &Path| {
+        fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let mut files: Vec<(String, String)> = files
+        .into_iter()
+        .map(|(name, path)| (name, read(&path)))
+        .collect();
+    // The ꙮ glyph, and its parts for the logo that paints its eyes one by one: each gap
+    // between three rings, and each eye (the centre's, moved to where each other one is).
     let glyph = assets.join("icon/seraphim.svg");
+    let eye = assets.join("icon/seraphim-eye.svg");
     println!("cargo:rerun-if-changed={}", glyph.display());
+    println!("cargo:rerun-if-changed={}", eye.display());
+    let glyph = read(&glyph);
+    let eye = read(&eye);
+    let open = &eye[..eye.find('>').expect("an <svg> tag") + 1];
+    let gaps = glyph
+        .split_once("<!-- gaps")
+        .and_then(|(_, rest)| rest.split_once("<!-- /gaps -->"))
+        .map(|(gaps, _)| &gaps[gaps.find("-->").expect("the gaps comment ends") + 3..])
+        .expect("seraphim.svg marks its gaps");
+    // One icon per gap: each turns red with the three eyes round it.
+    for (i, gap) in gaps
+        .split_inclusive("/>")
+        .filter(|g| g.contains('<'))
+        .enumerate()
+    {
+        files.push((format!("seraphim-gap-{i}"), format!("{open}{gap}</svg>")));
+    }
+    let inner = &eye[open.len()..eye.rfind("</svg>").expect("</svg>")];
+    for (i, (dx, dy)) in EYES.iter().enumerate() {
+        files.push((
+            format!("seraphim-eye-{i}"),
+            format!("{open}<g transform=\"translate({dx} {dy})\">{inner}</g></svg>"),
+        ));
+    }
     files.push(("seraphim".into(), glyph));
 
     let mut variants = String::new();
     let mut names = String::new();
     let mut svgs = String::new();
-    for (name, path) in &files {
+    for (name, svg) in &files {
         let ident = to_ident(name);
-        let svg = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         // Paint everything white; the app tints it. Carbon SVGs have no fill (black by
         // default); the glyph uses currentColor.
         let svg = if svg.contains("fill=\"currentColor\"") {
@@ -99,6 +132,18 @@ fn generate_icons(assets: &Path) {
     )
     .unwrap();
 }
+
+/// Where each of the ꙮ's eyes is from the centre one, in its 32-unit box: the centre,
+/// then round from the top left, clockwise (`seraphim.svg`).
+const EYES: [(f32, f32); 7] = [
+    (0.0, 0.0),
+    (-4.7, -8.14),
+    (4.7, -8.14),
+    (9.4, 0.0),
+    (4.7, 8.14),
+    (-4.7, 8.14),
+    (-9.4, 0.0),
+];
 
 /// `chevron--down` → `ChevronDown`, `cursor--1` → `Cursor1`.
 fn to_ident(name: &str) -> String {

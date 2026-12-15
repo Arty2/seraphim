@@ -25,7 +25,11 @@ impl SeraphimApp {
             return;
         };
         let before = self.show.live(&id);
-        self.show.update(&id, |s| s.pattern = pattern);
+        // No pattern: off the screen, even while the section waits in Next.
+        self.show.update(&id, |s| match pattern {
+            Some(_) => s.pattern = pattern,
+            None => s.switch_off(seraphim_core::show::Section::Pattern),
+        });
         self.refresh_output(ctx, &gdi_name);
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, &gdi_name);
@@ -47,25 +51,22 @@ impl SeraphimApp {
                     .then(|| (s.seam(), s.axis == seraphim_core::join::Axis::Across)),
             })
         });
-        // Turned as asked (made once, in `turn_pattern_image`).
-        let image = self.pattern_image.as_ref().map(|i| match &i.turned {
+        // Turned as asked (made once, in `turn_pattern_image`); a screen whose Media waits
+        // in Next keeps the picture it shows, laid as it was.
+        let (picture, _, look) = self.media_shown(&key.id(), screen, true);
+        let image = picture.map(|i| match &i.turned {
             Some((_, rgba, w, h)) => (std::sync::Arc::clone(rgba), *w, *h),
             None => (std::sync::Arc::clone(&i.rgba), i.width, i.height),
         });
-        let animation = self
-            .pattern_image
-            .as_ref()
-            .and_then(|i| Some((std::sync::Arc::clone(i.animation.as_ref()?), i.loaded_at)));
+        let animation =
+            picture.and_then(|i| Some((std::sync::Arc::clone(i.animation.as_ref()?), i.loaded_at)));
         OutputState {
             screen: screen.clone(),
             image,
             animation,
-            fit: self.settings.test_pattern.fit,
-            scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
-            offset: (
-                self.settings.test_pattern.offset_x,
-                self.settings.test_pattern.offset_y,
-            ),
+            fit: look.fit,
+            scale: f64::from(look.scale_pct) / 100.0,
+            offset: look.offset,
             span,
             svgs: std::sync::Arc::clone(&self.folders.svgs),
             cues: Cues {
@@ -149,7 +150,7 @@ impl SeraphimApp {
             return;
         };
         let state = self.output_state(&screen, &key);
-        let video = self.video_spec().map(|mut v| {
+        let video = self.video_spec(&id, &screen).map(|mut v| {
             // Media White shows round a video as round a picture.
             v.white = state.screen.media_white;
             v
@@ -522,6 +523,14 @@ impl SeraphimApp {
         self.masks.retain(|g, _| here.contains(g));
         self.outputs.retain(|g, _| here.contains(g));
         for g in here {
+            // A screen that's back, black when it left or set to be while away.
+            if !self.blackouts.contains_key(&g)
+                && self
+                    .screen_id(&g)
+                    .is_some_and(|id| self.show.screen(&id).blackout)
+            {
+                self.toggle_blackout(ctx, g.clone());
+            }
             // A window over the old area is closed (quietly) and opened again.
             self.outputs.remove(&g);
             self.refresh_output(ctx, &g);

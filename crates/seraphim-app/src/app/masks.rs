@@ -94,6 +94,11 @@ impl SeraphimApp {
 
     /// Blackout on or off for one monitor (mirrors share their source's screen).
     pub(super) fn toggle_blackout(&mut self, ctx: &Context, gdi: String) {
+        if self.flip_disconnected_blackout(&gdi) {
+            return;
+        }
+        // At once: no fade for FTB to show.
+        self.black_fades.remove(&gdi);
         if self.blackouts.remove(&gdi).is_some() {
             tracing::info!("blackout off: {gdi}");
         } else if self.task_manager {
@@ -133,6 +138,9 @@ impl SeraphimApp {
 
     /// Fades a monitor to black, or back (a long press on its eye).
     pub(super) fn fade_blackout(&mut self, ctx: &Context, gdi: String) {
+        if self.flip_disconnected_blackout(&gdi) {
+            return;
+        }
         let ms = self.settings.test_pattern.fade_ms;
         let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
         if let Some(b) = self.blackouts.remove(&gdi) {
@@ -170,12 +178,28 @@ impl SeraphimApp {
                 }
             }
         }
+        let on = self.blackouts.contains_key(&gdi);
+        self.black_fades
+            .insert(gdi.clone(), (std::time::Instant::now(), ms, on));
         if let Some(id) = self.screen_id(&gdi) {
-            let on = self.blackouts.contains_key(&gdi);
             self.show.update(&id, |s| s.blackout = on);
         }
         self.restack(ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(ms) + 50));
+    }
+
+    /// How black the screen is, 0 to 1: part way while a fade runs, else 0 or 1. A switch
+    /// at once (a double-click) since the fade started ends it.
+    pub fn blackout_level(&self, gdi: &str) -> f32 {
+        let on = self.is_blacked_out(gdi);
+        let to = |on: bool| if on { 1.0 } else { 0.0 };
+        match self.black_fades.get(gdi) {
+            Some(&(start, ms, to_black)) if to_black == on && ms > 0 => {
+                let t = (start.elapsed().as_secs_f32() * 1000.0 / ms as f32).min(1.0);
+                if on { t } else { 1.0 - t }
+            }
+            _ => to(on),
+        }
     }
 
     /// Blacks out the audience screens, or every screen when none is marked, and mutes the
@@ -257,7 +281,21 @@ impl SeraphimApp {
         !targets.is_empty() && targets.iter().all(|g| self.blackouts.contains_key(*g))
     }
 
+    /// A screen that isn't connected (a stand-in's display name): its blackout is only
+    /// kept, for when it's back. Returns whether `gdi` was one.
+    fn flip_disconnected_blackout(&mut self, gdi: &str) -> bool {
+        let Some(id) = seraphim_core::profiles::stand_in_id(gdi) else {
+            return false;
+        };
+        self.show.update(id, |s| s.blackout = !s.blackout);
+        true
+    }
+
     pub fn is_blacked_out(&self, gdi: &str) -> bool {
+        // A screen that isn't connected: black when it comes back.
+        if let Some(id) = seraphim_core::profiles::stand_in_id(gdi) {
+            return self.show.screen(id).blackout;
+        }
         self.blackouts.contains_key(gdi)
     }
 }

@@ -102,8 +102,13 @@ impl SeraphimApp {
                 Some(Ok(tag)) => {
                     tracing::info!(tag, "update: checked and staged");
                     self.updater = Updater::Ready(tag);
+                    // Update and Restart: on to the install.
+                    if self.update_then_restart {
+                        self.install_update(ctx);
+                    }
                 }
                 Some(Err(r)) => {
+                    self.update_then_restart = false;
                     self.updater = Updater::failed(crate::messages::update_refusal(&r), &r);
                 }
                 None => {}
@@ -112,8 +117,112 @@ impl SeraphimApp {
         self.watch_handover(ctx);
     }
 
+    /// Update and Restart: installs what's staged, downloads the newer release the check
+    /// found, or checks first; each step carries on to the next (`update_checked`,
+    /// `poll_updater`) and ends in the restart, or where it fails or nothing is newer.
+    pub(super) fn update_and_restart(&mut self, ctx: &Context) {
+        if !self.can_self_update() || self.updater.busy() {
+            return;
+        }
+        self.update_then_restart = true;
+        if matches!(self.updater, Updater::Ready(_)) {
+            self.install_update(ctx);
+        } else if self.update.is_some() {
+            self.download_update(ctx);
+        } else {
+            self.dispatch(ctx, super::Command::CheckUpdates);
+            // The check didn't start (turned off): nothing to carry on.
+            if self.update_status != "checking" {
+                self.update_then_restart = false;
+            }
+        }
+    }
+
+    /// The update check answered: seraphim-cli's waiting `update` requests get their
+    /// answer, and Update and Restart goes on to the download (or ends: nothing newer).
+    pub(super) fn update_checked(&mut self, ctx: &Context) {
+        use seraphim_core::control::Reply;
+        let failed = self
+            .update_status
+            .strip_prefix("failed: ")
+            .map(str::to_owned);
+        let latest = self.update.as_ref().map(|u| u.tag.clone()).or_else(|| {
+            // "latest v0.4.14 (up to date)"
+            self.update_status
+                .strip_prefix("latest ")
+                .and_then(|s| s.split(' ').next())
+                .map(str::to_owned)
+        });
+        let newer = self.update.is_some();
+        for waiter in std::mem::take(&mut self.update_waiters) {
+            let reply = match &failed {
+                Some(e) => Reply::failed(format!("update check failed: {e}")),
+                None => Reply::with(serde_json::json!({
+                    "current": format!("v{}", seraphim_core::VERSION),
+                    "latest": latest,
+                    "newer": newer,
+                    "installing": waiter.install && newer,
+                })),
+            };
+            if waiter.install && newer {
+                self.update_then_restart = true;
+            }
+            let _ = waiter.reply_to.send(reply);
+        }
+        if !self.update_then_restart {
+            return;
+        }
+        if !newer {
+            self.update_then_restart = false;
+        } else if matches!(self.updater, Updater::Ready(_)) {
+            self.install_update(ctx);
+        } else if !self.updater.busy() {
+            self.download_update(ctx);
+            if !self.updater.busy() {
+                self.update_then_restart = false;
+            }
+        }
+    }
+
+    /// Restart: saves what quitting saves, starts a new copy (with the same arguments,
+    /// but shown even if this one started in the tray) and quits once it's started.
+    pub(super) fn restart(&mut self, ctx: &Context) {
+        if self.updater.busy() {
+            return;
+        }
+        let exe = match std::env::current_exe() {
+            Ok(exe) => exe,
+            Err(e) => {
+                tracing::warn!(error = %e, "restart: where am I?");
+                return;
+            }
+        };
+        let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--tray").collect();
+        self.save_for_handover();
+        // The new copy takes the lock; this one gives it up first.
+        self.startup.instance = None;
+        self.running_marker(false);
+        match std::process::Command::new(exe).args(args).spawn() {
+            Ok(_) => {
+                tracing::info!("restart: started a new copy; quitting");
+                self.handed_over = true;
+                self.quit_now(ctx);
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "restart: the new copy didn't start");
+                // The demo holds no lock.
+                if self.is_demo() {
+                    self.running_marker(true);
+                } else {
+                    self.relock(ctx);
+                }
+            }
+        }
+    }
+
     /// Install and Restart: saves, swaps the staged release in and starts it.
     pub(super) fn install_update(&mut self, ctx: &Context) {
+        self.update_then_restart = false;
         if !matches!(self.updater, Updater::Ready(_)) || !self.can_self_update() {
             return;
         }

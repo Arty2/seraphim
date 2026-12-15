@@ -25,14 +25,31 @@ pub fn render(command: &Command, v: &Value) -> String {
             request: seraphim_core::control::Request::Cameras,
             ..
         } => cameras(v),
+        Command::Control {
+            request: seraphim_core::control::Request::Setting { value: None, .. },
+            ..
+        } => settings(v),
         Command::Control { .. } => "Done.\n".to_owned(),
         Command::Projector(_) => projector(v),
+        // A script, printed as it is (its own text, with its lines).
+        Command::Completions => v["script"].as_str().unwrap_or_default().to_owned(),
         Command::Help | Command::Version => format!(
             "seraphim-cli for Seraphim {} (JSON contract version {})\n",
             text(&v["seraphim"]),
             text(&v["version"])
         ),
     }
+}
+
+/// `setting`: one `name  value` a line.
+fn settings(v: &Value) -> String {
+    let Some(map) = v["data"].as_object() else {
+        return "Done.\n".to_owned();
+    };
+    let wide = map.keys().map(String::len).max().unwrap_or(0);
+    map.iter()
+        .map(|(k, v)| format!("{k:wide$}  {}\n", text(v)))
+        .collect()
 }
 
 /// `cameras`: one name a line, the one in use marked.
@@ -147,11 +164,16 @@ fn flat(v: &Value) -> String {
     }
 }
 
-/// A JSON value as plain text: strings without quotes, null as "—".
+/// A JSON value as plain text: strings without quotes, null as "—". Control characters
+/// (escape sequences among them) show as "�": a name comes from a monitor's EDID or an
+/// imported profile, and must not steer the terminal.
 fn text(v: &Value) -> String {
     match v {
         Value::Null => "—".to_owned(),
-        Value::String(s) => s.clone(),
+        Value::String(s) => s
+            .chars()
+            .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+            .collect(),
         Value::Bool(true) => "yes".to_owned(),
         Value::Bool(false) => "no".to_owned(),
         other => other.to_string(),

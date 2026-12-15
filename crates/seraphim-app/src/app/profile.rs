@@ -131,22 +131,41 @@ impl SeraphimApp {
         })
     }
 
-    /// Takes the monitors staged to be forgotten out of the current profile and saves it
-    /// (Apply). Left staged if it can't be saved.
+    /// Takes the monitors staged to be forgotten out of the current profile, moves those
+    /// staged to move in it, and saves it (Apply). Left staged if it can't be saved.
     pub(super) fn forget_staged(&mut self) {
         let monitors = self.monitors().to_vec();
         let keys = self.staging.take_forgotten(&monitors);
-        if keys.is_empty() {
+        let moves = self.staging.take_relocated(&monitors);
+        if keys.is_empty() && moves.is_empty() {
             return;
         }
         let Some(mut p) = self.active_profile().cloned() else {
             return;
         };
         p.displays.retain(|d| !keys.contains(&d.key));
-        tracing::info!(count = keys.len(), "forgotten from the profile");
+        for (key, (dx, dy)) in &moves {
+            // Its mirrors sit where it does.
+            for d in p
+                .displays
+                .iter_mut()
+                .filter(|d| &d.key == key || d.mirror_of.as_ref() == Some(key))
+            {
+                d.x += dx;
+                d.y += dy;
+            }
+        }
+        tracing::info!(
+            forgotten = keys.len(),
+            moved = moves.len(),
+            "disconnected monitors changed in the profile"
+        );
         if !self.store_profile(p) {
             for k in &keys {
                 self.staging.forget(k);
+            }
+            for (k, (dx, dy)) in &moves {
+                self.staging.relocate(k, *dx, *dy);
             }
         }
     }
@@ -265,6 +284,30 @@ impl SeraphimApp {
             if let Some(d) = &self.ddc {
                 d.set(&id, code, v.current);
             }
+        }
+    }
+
+    /// Sets a monitor's input (VCP 0x60) or power mode (0xD6) over DDC/CI, shown at once
+    /// (the next reading confirms it).
+    #[cfg(feature = "apply")]
+    pub(super) fn set_ddc_choice(
+        &mut self,
+        key: &seraphim_core::model::MonitorKey,
+        code: u8,
+        value: u16,
+    ) {
+        let id = key.id();
+        let Some(state) = self.ddc_state.get_mut(&id) else {
+            return;
+        };
+        if code == seraphim_core::ddc::INPUT_VCP {
+            state.input = Some(value);
+        } else {
+            state.power = Some(value);
+        }
+        tracing::info!(code, value, "DDC/CI: switching a monitor's input or power");
+        if let Some(d) = &self.ddc {
+            d.set(&id, code, u32::from(value));
         }
     }
 

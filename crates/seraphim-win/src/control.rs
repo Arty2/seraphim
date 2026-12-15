@@ -3,21 +3,30 @@
 //!
 //! Local only: remote clients are refused (`PIPE_REJECT_REMOTE_CLIENTS`), and the pipe's
 //! default security lets only this user (and administrators) write to it. No network.
+//! The app takes the name only as its first instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`), so
+//! it never shares it with a pipe someone else made first; and the CLI talks only to a
+//! pipe served by a process of its own user, so another user's process holding the name
+//! never gets its requests nor answers for Seraphim.
 
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
     GENERIC_WRITE, GetLastError, HANDLE,
 };
+use windows::Win32::Security::{EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, FlushFileBuffers, OPEN_EXISTING,
-    PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE,
+    FlushFileBuffers, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
 };
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, PeekNamedPipe, WaitNamedPipeW,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
+    PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, PeekNamedPipe,
+    WaitNamedPipeW,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken,
+    PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::core::HSTRING;
 
 /// The largest request or reply, bytes: far more than any command needs.
@@ -93,7 +102,7 @@ fn create(name: &HSTRING) -> Option<HANDLE> {
     let pipe = unsafe {
         CreateNamedPipeW(
             name,
-            PIPE_ACCESS_DUPLEX,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             MAX_MESSAGE,
@@ -154,6 +163,64 @@ pub fn serving(demo: bool) -> bool {
     unsafe { WaitNamedPipeW(&name, 1).as_bool() || GetLastError() != ERROR_FILE_NOT_FOUND }
 }
 
+/// Whether the pipe `file` is open on is served by a process of this user.
+pub(crate) fn pipe_served_by_this_user(file: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle as _;
+    served_by_this_user(HANDLE(file.as_raw_handle()))
+}
+
+/// Whether the process serving `pipe` runs as this process's user (another user may
+/// have made a pipe of the same name first).
+fn served_by_this_user(pipe: HANDLE) -> bool {
+    let mut pid = 0u32;
+    // SAFETY: plain query on a handle we hold; the out-pointer is valid for the call.
+    if unsafe { GetNamedPipeServerProcessId(pipe, &mut pid) }.is_err() {
+        return false;
+    }
+    // SAFETY: the handle is closed before returning.
+    let Ok(server) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
+        // Another user's process can't be opened by this one.
+        return false;
+    };
+    let theirs = process_user(server);
+    // SAFETY: our handle.
+    let _ = unsafe { CloseHandle(server) };
+    // SAFETY: the current process's pseudo handle needs no closing.
+    let ours = process_user(unsafe { GetCurrentProcess() });
+    match (theirs, ours) {
+        // SAFETY: both point into buffers alive here, each holding a TOKEN_USER.
+        (Some(a), Some(b)) => unsafe {
+            let a = &*a.as_ptr().cast::<TOKEN_USER>();
+            let b = &*b.as_ptr().cast::<TOKEN_USER>();
+            EqualSid(a.User.Sid, b.User.Sid).is_ok()
+        },
+        _ => false,
+    }
+}
+
+/// A process's token user (a `TOKEN_USER` and the SID it points into), in a buffer
+/// aligned for it.
+fn process_user(process: HANDLE) -> Option<Vec<u64>> {
+    // SAFETY: the token is closed before returning; the buffer outlives the calls.
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
+        let mut len = 0u32;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut len);
+        let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
+        let ok = GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            len,
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(token);
+        ok.then_some(buf)
+    }
+}
+
 /// Sends one request line to the running app and returns its reply line; `None` when
 /// Seraphim isn't running (or doesn't answer). `demo`: the one started with `--demo`.
 pub fn send(demo: bool, line: &str) -> Option<String> {
@@ -185,6 +252,11 @@ pub fn send(demo: bool, line: &str) -> Option<String> {
                 Err(_) => return None,
             }
         };
+        // Held by a process of another user: not Seraphim's to talk to.
+        if !served_by_this_user(pipe) {
+            let _ = CloseHandle(pipe);
+            return None;
+        }
         let ok = WriteFile(pipe, Some(line.as_bytes()), None, None).is_ok();
         // The reply may come in more than one read (a long `state`): read until the app
         // lets the pipe go after writing it.

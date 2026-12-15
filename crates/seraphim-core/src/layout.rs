@@ -183,6 +183,33 @@ pub fn fit(world: &[RectF], area: RectF, bands: Bands) -> Fitted {
     Fitted { rects, scale }
 }
 
+/// The size of an area that [`fit`] fills tightly with `world`.
+///
+/// `top` points more go above it (a band kept for buttons). As wide as `width` with the
+/// height that follows, or (with `width` `None`) as tall as `height` with the width that
+/// follows. Past `max_scale` the size stops growing. `None` for an empty world.
+pub fn tight_size(
+    world: &[RectF],
+    bands: Bands,
+    top: f64,
+    width: Option<f64>,
+    height: f64,
+) -> Option<(f64, f64)> {
+    let min_x = world.iter().map(|r| r.x).reduce(f64::min)?;
+    let min_y = world.iter().map(|r| r.y).reduce(f64::min)?;
+    let max_x = world.iter().map(RectF::right).reduce(f64::max)?;
+    let max_y = world.iter().map(RectF::bottom).reduce(f64::max)?;
+    let (w, h) = ((max_x - min_x).max(1e-6), (max_y - min_y).max(1e-6));
+    let around_w = 2.0 * bands.margin;
+    let around_h = top + 2.0 * bands.margin + bands.header + bands.footer;
+    let scale = match width {
+        Some(width) => (width - around_w) / w,
+        None => (height - around_h) / h,
+    }
+    .clamp(1e-6, bands.max_scale);
+    Some((around_w + w * scale, around_h + h * scale))
+}
+
 /// Where a tile's header or spec lines go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
@@ -954,5 +981,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn tight_size_keeps_the_layouts_shape() {
+        let world = [
+            RectF::new(0.0, 0.0, 1920.0, 1080.0),
+            RectF::new(1920.0, 0.0, 1920.0, 1080.0),
+        ];
+        let bands = Bands {
+            header: 24.0,
+            footer: 0.0,
+            margin: 12.0,
+            max_scale: 0.3,
+        };
+        let (w, h) = tight_size(&world, bands, 44.0, Some(408.0), 0.0).unwrap();
+        assert!((w - 408.0).abs() < 1e-9);
+        // 384 points across for 3840 pixels: a tenth, so 108 tall, plus the bands.
+        assert!((h - (44.0 + 24.0 + 24.0 + 108.0)).abs() < 1e-9);
+        let (w2, h2) = tight_size(&world, bands, 44.0, None, h).unwrap();
+        assert!((w2 - w).abs() < 1e-9 && (h2 - h).abs() < 1e-9);
+        // The fitted tiles then fill it edge to edge (margins aside).
+        let fitted = fit(&world, RectF::new(0.0, 44.0, w, h - 44.0), bands);
+        assert!((fitted.rects[0].x - 12.0).abs() < 1e-9);
+        assert!((fitted.rects[1].right() - (w - 12.0)).abs() < 1e-9);
+        assert!(tight_size(&[], bands, 0.0, Some(10.0), 0.0).is_none());
     }
 }

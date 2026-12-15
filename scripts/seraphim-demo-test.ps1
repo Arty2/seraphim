@@ -124,6 +124,9 @@ function Invoke-Cli {
     $psi.Arguments = ($all | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    # seraphim-cli writes UTF-8; read as the console's code page, … and non-ASCII names break.
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi)
@@ -134,7 +137,7 @@ function Invoke-Cli {
     if ($stdout.Trim()) {
         try { $json = $stdout | ConvertFrom-Json } catch { $json = $null }
     }
-    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  exit {1}`n  {2}{3}" -f $psi.Arguments, $p.ExitCode, $stdout.Trim(), $stderr.Trim())
+    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  exit {1}`n  {2}{3}" -f $psi.Arguments, $p.ExitCode, $stdout.Trim(), $stderr.Trim()) -Encoding UTF8
     return [pscustomobject]@{ Code = $p.ExitCode; Json = $json; Error = $stderr.Trim(); Out = $stdout }
 }
 
@@ -150,6 +153,7 @@ function Invoke-CliFirstLine {
     $psi.FileName = $Cli
     $psi.Arguments = $all -join ' '
     $psi.RedirectStandardOutput = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi)
@@ -159,7 +163,7 @@ function Invoke-CliFirstLine {
     } finally {
         if (-not $p.HasExited) { $p.Kill() }
     }
-    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  first line: {1}" -f $psi.Arguments, $line)
+    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  first line: {1}" -f $psi.Arguments, $line) -Encoding UTF8
     return $line
 }
 
@@ -464,7 +468,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'monitors as a table: a line per monitor' {
@@ -505,7 +509,7 @@ try {
             if ($r.Code -in 0, 5) { $true } else { "exit $($r.Code): $($r.Error)" }
         }
     } else {
-        Skip 'queue and validate a profile' 'no profiles saved; save one in Manage Profiles to run them'
+        Skip 'queue and validate a profile' 'no groups saved; save one in Manage Groups to run them'
     }
     Check 'queue of an unknown profile is not found (exit 3)' {
         $r = Invoke-Cli @('queue', 'no such profile here')
@@ -741,6 +745,11 @@ try {
         Check "media $A off is accepted" {
             $r = Invoke-Cli @('media', "$A", 'off')
             if ($r.Code -eq 0) { $true } else { "exit $($r.Code)" }
+        }
+        Check 'update check and update are refused in the demo (exit 4)' {
+            $check = (Invoke-Cli @('update', 'check')).Code
+            $update = (Invoke-Cli @('update')).Code
+            if ($check -eq 4 -and $update -eq 4) { $true } else { "exit $check, $update" }
         }
         Check 'media 9 is refused (exit 2)' {
             $r = Invoke-Cli @('media', "$A", '9')
@@ -1211,7 +1220,7 @@ foreach ($item in @(
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
     'Find My Mouse, the volume keys, and global shortcuts while another app is in front. The defaults: Ctrl+Shift+Alt+W widget, Ctrl+Shift+Alt+I identify, Ctrl+Shift+Alt+B panic, Ctrl+Shift+Alt+K blackout here; Find My Mouse is Ctrl twice.',
-    'Settings: the sections read About, Application, Appearance, Previews, Canvas, Interactive, Show, Safety, Profiles, Shortcuts, Mouse, Debug. Each heading''s Reset resets only what''s under it.',
+    'Settings: the sections read About, Application, Appearance, Previews, Canvas, Interactive, Show, Safety, Groups, Shortcuts, Mouse, Debug. Each heading''s Reset resets only what''s under it.',
     'Settings > Shortcuts: + adds a second and a third key to an action; click a key and press new ones to change it; x (on hover) removes one; the reset arrow puts the defaults back. The keys are in seraphim.keys.toml beside seraphim.conf.toml.',
     'Settings > Shortcuts: give an action keys another action has (say Ctrl+Shift+Alt+I). The reason shows in yellow under the action''s name, and the key box stays open with a yellow border; another key or Esc ends it. Switching section also ends it.',
     'Settings > Shortcuts: a global key another app holds has a yellow border and a warning sign, and the reason in yellow under the action''s name (no tooltip).',
@@ -1220,12 +1229,12 @@ foreach ($item in @(
     'Snap Layouts: rest the pointer on Seraphim''s Maximize button. The layouts flyout opens, the button looks hovered, and a click still maximizes and restores. Try at 100 %, 150 % and 200 % scaling.',
     'Ctrl+K: the action search opens with the cursor in it; typing narrows the list, up and down pick, Enter runs the action, Esc closes. Try "bo 2", "grid" and a profile''s name.',
     'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',
-    'Profiles (real mode): save a profile, change a monitor''s brightness in the Inspector, then load the profile. The brightness and contrast go back to what was saved.',
+    'Groups (real mode): save a group, change a monitor''s brightness in the Inspector, then load the group. The brightness and contrast go back to what was saved.',
     'Tab moves through the controls in a sensible order with an accent ring round the focused one; Space and Enter press it. Write down the order if it jumps around.',
     'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.',
     'Floating Show panel (Pin it off the Inspector): no Windows title bar; drag it by its header (not by the screen menu or the buttons); its top and bottom edges resize it; x closes it; the taskbar shows its title. Docked, it has no Pin button.',
     'The Show panel looks centred: the same space left and right of its contents, the scrollbar included.',
-    'The main window and the floating Show panel each have a resize grip (six dots) at the bottom right that resizes them.',
+    'The main window, the floating Show panel and the widget show no resize grip, but each still resizes from its edges and bottom-right corner.',
     'Settings > Debug: right-click the text for Copy and Select All; Copy with some text selected copies that, otherwise all of it. Copy in the Inspector copies too (paste it in Notepad).',
     'A video in a media place: its preview is sharp and not stretched (try a 16:9 and a 4:3 or portrait video).',
     'The checkerboard pattern starts with a light square at the top-left corner, and every square shows its name (A1, B1 ...).',
@@ -1236,22 +1245,48 @@ foreach ($item in @(
     'The walk-in music button has no circle around it.',
     'Playing sounds show levels: six thin bars, centred, a wave passing across them.',
     'The timer on a screen, its tile and the Show panel pictures: no red tint at the digits'' edges, and Next looks like Live.',
-    'Find My Mouse (Ctrl twice, or a shake) shows its ring while Seraphim itself is in front too.',
-    'The logo at the top-left turns red while something is Live on a screen.',
+    'Find My Mouse (Ctrl twice, or a shake) shows a big black arrow, edged in white, while Seraphim itself is in front too; with Seraphim minimized, the arrow sits over the real pointer, its tip on the pointer''s spot. Shake Distance defaults to 2400 px and goes no lower than 1200.',
+    'The logo at the top-left is as big as on the tile previews, with no gaps round its eyes; only its centre eye (and ring) turns red while something is Live on a screen.',
     'Show panel: with the mouse over a section, Ctrl+Enter puts it Live and Ctrl+Shift+Enter in Next; only that section''s Next | Live switch is outlined, the others colour only the label. Live has the dot-in-circle, Next no icon.',
     'Show panel: the lines between sections run from edge to edge, as the line under the header.',
     'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
     'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
     'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',
-    'Patterns: Checkerboard, Grid, Color Bars, Sync, White, Black, Gray, Noise, in that order, and no None tile.',
+    'Patterns: Grid, Checkerboard, Color Bars, Sync, Black, White, Gray, Noise, in that order, and no None tile.',
     'Noise on a screen moves like a television''s static and hisses quietly; a blackout over it (or the panic button) silences it, and it hisses again when lifted.',
     'Patterns: Sync and Noise have a small speaker before their names; the Noise tile moves, its dots as fine as the screen''s.',
     'Timer with nothing set: Start runs a 15-minute countdown at once (its tip says so); Page Up does the same.',
     'Show panel: each section''s Next half holds its label inside its border, a line divides it from Live, and the titles fit before Clear. The Live button under the pictures has a grey border, only its label red when Live.',
     'Identify on a primary audience monitor: the star sits inside the red ring, as above its tile on the canvas.',
     'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
-    'With Settings > Hide from Screen Captures on, the floating Show panel is left out of the Next pictures and its place is shown on Live.',
-    'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.'
+    'Hide from Screen Captures is on in a fresh install. Show panel pictures: Next outlines Seraphim''s window (with its logo) and the floating panel, as the canvas does; Live fills their places and outlines them in white.',
+    'A disconnected monitor of the profile: its nickname and model above its outline (no number); drag it in Pixels and it snaps beside the others; the Queue lists it as moved, and after Apply it is there when plugged back in. With one monitor left, dragging that one moves the disconnected ones. A monitor staged to move leaves a sparsely dotted outline reading MOVED (DISCONNECTED''s is dashed).',
+    'Show panel with Next on, a screen showing a picture: put its Media in Next, click another of the four places: the screen keeps its picture, Next shows the new one; Live puts it on.',
+    'Double-click seraphim-cli.exe in Explorer: the help shows and the window waits for Enter. From PowerShell, seraphim-cli alone prints the help and returns at once.',
+    'seraphim-cli completions powershell | Out-String | Invoke-Expression, then seraphim-cli <Tab>: the commands; seraphim-cli blackout <Tab>: monitor numbers; seraphim-cli moniters: did you mean monitors?',
+    'Show panel: click FTB and its fill turns to the Live colour over the Fade Time as the screen goes black, and back as it comes back; a double-click switches at once.',
+    'A disconnected monitor has a dashed square where its number would be. Plug in or unplug a monitor: the Inspector and the Show panel stay on the monitor they showed, even if its number changes.',
+    'The FPS button reads 05 FPS, not 5 FPS, and keeps its width as the measured rate changes; the widget''s too.',
+    'Settings > About: Application Folder ("Where this instance is.") and Configuration Folder ("Settings and groups.") sit above Update Channel; the changelog, unfolded, is about three times as tall as before.',
+    'Ctrl+K: Restart Seraphim saves and comes back (the show as it was); Check for Updates and Update and Restart are there in a release with update checks on. seraphim-cli restart does the same; seraphim-cli update check answers with current, latest and newer.',
+    'Widget Transparent Until Hovered sits under Settings > Application, its tip "Requires a restart."; on (then restart): the widget shows the desktop through it, and the log has no "Transparent window was requested" warning.',
+    'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.',
+    'Media popups: the header row is the same height for a cue, a playlist and the waiting music (switch between buttons with the popup open).',
+    'Settings tips are short, one line in most rows.',
+    'Inspector: the nickname pencil and the search icon after the model sit level with the middle of their text.',
+    'Manage Groups, a group with many monitors in a narrow window: the horizontal scroll bar sits under the last monitor row, not over it.',
+    'Every text says group, never profile: the bottom bar''s menu (Manage Groups...), Save''s and +''s tips, Settings > Groups, the Ctrl+K actions (Load Group: ...).',
+    'Layout: the soundboard is on the left with the panic button at its top; the Show panel opens docked beside it; its toggle is the canvas''s top-left corner; Identify (icon only) sits under the soundboard; History is left of Undo; the logo is centred over the soundboard.',
+    'Disconnected monitors: a click on the outline selects it (accent outline) and the Inspector shows its saved details, nickname editable, with the take-out button where the number goes; the table lists it after the others, dimmed.',
+    'DDC/CI (real mode, a monitor that answers): Inspector > Monitor hardware has Input and Power dropdowns; Off or another input asks first; On wakes it from Standby.',
+    'A disconnected monitor''s dashed number square is empty; the status bar reads the missing monitor in yellow with a warning sign.',
+    'Waiting music: pieces are at 90, 110, 120 or 124 BPM (the popup''s four words end with it).',
+    'Settings > Shortcuts: each key cap is as tall as the + button, its keys and × (on hover) in its middle; the label, + and caps are level in their rows.',
+    'A beta build''s fresh install shows the CPU and memory lines in the toolbar.',
+    'Find My Mouse with Seraphim minimized: the big arrow covers the real pointer (no small arrow shows inside it); when it fades the pointer is back as it was, your own cursor scheme included.',
+    'Widget: CPU and memory sit right after the frame-rate button; the take-out-of-profile button over a disconnected monitor has no background, hovered or not.',
+    'A disconnected monitor: its eye and Show square sit at the right of its header, as a tile''s. Set a picture or blackout there, plug the monitor in: the screen shows it. Unplug a monitor showing something and plug it back: it shows it again. Under the outline only its resolution; the take-out-of-profile button sits in its dashed number square. Double-click the outline: the square and outline turn red (audience), dashed still.',
+    'Widget: no border or shadow until the pointer is over it. Drag any edge or corner: it keeps the monitors'' shape, tight round them; after a monitor is plugged in or out it fits again once the mouse is up.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')

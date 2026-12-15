@@ -3,7 +3,9 @@
 
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
+    DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -34,6 +36,31 @@ pub fn round_corners(h: Hwnd) {
     };
     if let Err(e) = r {
         tracing::warn!("DwmSetWindowAttribute(corner preference) failed: {e}");
+    }
+}
+
+/// Shows or hides the border and shadow Windows draws round the window (the widget's,
+/// only while it's hovered).
+pub fn set_frame_shown(h: Hwnd, shown: bool) {
+    let (border, policy) = if shown {
+        (DWMWA_COLOR_DEFAULT, DWMNCRP_USEWINDOWSTYLE)
+    } else {
+        (DWMWA_COLOR_NONE, DWMNCRP_DISABLED)
+    };
+    // SAFETY: each attribute pointer and size describe a value that outlives the call.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd(h),
+            DWMWA_BORDER_COLOR,
+            (&raw const border).cast(),
+            size_of_val(&border) as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd(h),
+            DWMWA_NCRENDERING_POLICY,
+            (&raw const policy).cast(),
+            size_of_val(&policy) as u32,
+        );
     }
 }
 

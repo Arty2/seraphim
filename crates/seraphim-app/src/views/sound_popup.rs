@@ -44,6 +44,9 @@ const SMALL: f32 = 28.0;
 const SMALL_ICON: f32 = 16.0;
 /// The transport's buttons, and their icons.
 const TRANSPORT: egui::Vec2 = egui::Vec2::new(36.0, 32.0);
+/// Every popup's header row is this tall (a cue's, a playlist's, the music's), so the
+/// popups line up when one replaces another.
+const HEADER_H: f32 = TRANSPORT.y;
 const TRANSPORT_ICON: f32 = 18.0;
 /// The progress bar under the track playing: its height, points.
 const PROGRESS_H: f32 = 2.0;
@@ -164,8 +167,8 @@ pub fn show(ctx: &Context, app: &SeraphimApp, out: &mut Vec<Command>) {
     };
     let area = Area::new(key().with("area"))
         .order(Order::Foreground)
-        .pivot(Align2::RIGHT_TOP)
-        .fixed_pos(pos2(o.anchor.left() - GAP, o.anchor.top()))
+        .pivot(Align2::LEFT_TOP)
+        .fixed_pos(pos2(o.anchor.right() + GAP, o.anchor.top()))
         .constrain(true)
         .show(ctx, |ui| {
             popup_frame().show(ui, |ui| {
@@ -187,8 +190,8 @@ pub fn show(ctx: &Context, app: &SeraphimApp, out: &mut Vec<Command>) {
     });
     // The button, the popup and the gap between them: crossed on the way in.
     let bridge = Rect::from_min_max(
-        pos2(popup.right(), o.anchor.top().max(popup.top())),
-        pos2(o.anchor.left(), o.anchor.bottom().min(popup.bottom())),
+        pos2(o.anchor.right(), o.anchor.top().max(popup.top())),
+        pos2(popup.left(), o.anchor.bottom().min(popup.bottom())),
     );
     let over = pointer.is_some_and(|p| {
         popup.contains(p) || o.anchor.contains(p) || (bridge.is_positive() && bridge.contains(p))
@@ -211,10 +214,13 @@ pub fn show(ctx: &Context, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// The waiting music's popup: its pieces, four words each; Back, Play/Pause, Stop,
 /// Next; Loop always on its one piece.
 fn music(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let row = title_row(ui, &app.i18n.t("music-name"), SMALL, SEED_W + 4.0);
+    let row = title_row(ui, &app.i18n.t("music-name"), HEADER_H, SEED_W + 4.0);
     seed_field(
         ui,
-        Rect::from_min_size(pos2(row.right() - SEED_W, row.top()), vec2(SEED_W, SMALL)),
+        Rect::from_center_size(
+            pos2(row.right() - SEED_W / 2.0, row.center().y),
+            vec2(SEED_W, SMALL),
+        ),
         app,
         out,
     );
@@ -368,7 +374,7 @@ fn cue(
 ) {
     let gap = 4.0;
     let right = 2.0 * TRANSPORT.x + gap + if own { SMALL + gap } else { 0.0 };
-    let r = title_row(ui, name, TRANSPORT.y, right);
+    let r = title_row(ui, name, HEADER_H, right);
     let stop = Rect::from_min_size(pos2(r.right() - TRANSPORT.x, r.top()), TRANSPORT);
     let play = stop.translate(vec2(-(TRANSPORT.x + gap), 0.0));
     let t = |k: &str| app.i18n.t(k);
@@ -401,12 +407,15 @@ fn seed_field(ui: &mut Ui, at: Rect, app: &SeraphimApp, out: &mut Vec<Command>) 
         now
     };
     let digits = seraphim_core::settings::MUSIC_SEED_MAX.to_string().len();
+    // The header row's height (a field keeps a button's, which put it below the
+    // title's line), its middle on the title's; the digits in its middle.
     ui.put(
-        at.shrink2(vec2(0.0, 2.0)),
+        at,
         crate::widgets::field(&mut text)
             .id(id)
+            .min_size(vec2(0.0, at.height()))
             .char_limit(digits)
-            .align(egui::Align2::RIGHT_CENTER)
+            .align(egui::Align2::CENTER_CENTER)
             .desired_width(at.width()),
     )
     .on_hover_text(app.i18n.t("music-seed-field-tip"));
@@ -487,9 +496,12 @@ fn piece_words(app: &SeraphimApp, seed: u64) -> String {
 
 /// The header: the name, cut in the middle so its end shows; Replace (your own sounds).
 fn header(ui: &mut Ui, name: &str, replace: bool, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let row = title_row(ui, name, SMALL, if replace { SMALL * 2.0 } else { 0.0 });
+    let row = title_row(ui, name, HEADER_H, if replace { SMALL * 2.0 } else { 0.0 });
     if replace {
-        let at = Rect::from_min_size(pos2(row.right() - SMALL, row.top()), vec2(SMALL, SMALL));
+        let at = Rect::from_center_size(
+            pos2(row.right() - SMALL / 2.0, row.center().y),
+            vec2(SMALL, SMALL),
+        );
         replace_button(ui, at, app, out);
     }
 }

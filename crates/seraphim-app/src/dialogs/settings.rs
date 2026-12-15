@@ -408,6 +408,12 @@ fn page(
                 } else {
                     CloseButton::Quit
                 };
+                toggle_row(
+                    ui,
+                    &t("set-widget-transparent"),
+                    Some(&t("set-widget-transparent-sub")),
+                    &mut s.window.widget_transparent,
+                );
                 heading(ui, Section::Appearance, "nav-appearance");
                 row(ui, &t("set-accent"), Some(&t("set-accent-sub")), |ui| {
                     let opts = [
@@ -563,12 +569,6 @@ fn page(
                     &mut s.window_actions.run_on_send,
                 );
                 window_apps(ui, app, &mut s.window_actions);
-                toggle_row(
-                    ui,
-                    &t("set-widget-transparent"),
-                    Some(&t("set-widget-transparent-sub")),
-                    &mut s.window.widget_transparent,
-                );
                 heading(ui, Section::Show, "nav-show");
                 row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
                     let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
@@ -1582,7 +1582,11 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -
         .painter()
         .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(12.0), color);
     let extra = if removable { X_W } else { 0.0 };
-    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(16.0 + extra, 6.0), Sense::click());
+    // As tall as the + button beside it; the keys and × in its middle.
+    let (r, resp) = ui.allocate_exact_size(
+        vec2(g.size().x + 16.0 + extra, theme::BUTTON_H),
+        Sense::click(),
+    );
     let fill = if resp.hovered() {
         Color32::from_rgb(0x38, 0x38, 0x38)
     } else {
@@ -1595,16 +1599,19 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -
         Stroke::new(1.0, edge),
         egui::StrokeKind::Inside,
     );
-    ui.painter().galley(r.min + vec2(8.0, 3.0), g, color);
+    ui.painter().galley(
+        pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0),
+        g,
+        color,
+    );
     let mut remove = false;
     if removable && resp.hovered() {
         let x = Rect::from_min_max(pos2(r.right() - X_W - 4.0, r.top()), r.right_bottom());
         let over = resp.hover_pos().is_some_and(|p| x.contains(p));
-        ui.painter().text(
-            x.center(),
-            Align2::CENTER_CENTER,
-            "×",
-            egui::FontId::proportional(14.0),
+        // Carbon's ×, not the font's (which sits low): square in the cap's middle.
+        Icon::Close.paint(
+            ui,
+            Rect::from_center_size(pos2(x.center().x, r.center().y), vec2(12.0, 12.0)),
             if over { theme::TEXT } else { theme::TEXT3 },
         );
         remove = over && resp.clicked();
@@ -1623,7 +1630,9 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
             egui::FontId::monospace(12.0),
             theme::TEXT,
         );
-        let (r, _) = ui.allocate_exact_size(g.size() + vec2(16.0, 6.0), Sense::hover());
+        // As tall as the editable keys' caps, the keys in its middle.
+        let (r, _) =
+            ui.allocate_exact_size(vec2(g.size().x + 16.0, theme::BUTTON_H), Sense::hover());
         ui.painter()
             .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x2e, 0x2e, 0x2e));
         ui.painter().rect_stroke(
@@ -1632,7 +1641,11 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
             Stroke::new(1.0, theme::LINE),
             egui::StrokeKind::Inside,
         );
-        ui.painter().galley(r.min + vec2(8.0, 3.0), g, theme::TEXT);
+        ui.painter().galley(
+            pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0),
+            g,
+            theme::TEXT,
+        );
     });
 }
 
@@ -1752,8 +1765,9 @@ fn video_player_rows(
     }
 }
 
-/// About's update settings: the automatic check, which releases count, the folder
-/// Seraphim runs from (where an update goes) and the one its settings are kept in.
+/// About's folders and update settings: the folder this copy runs from (where an
+/// update goes) and the one its settings are kept in, then the automatic check and which
+/// releases count.
 fn update_rows(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -1762,31 +1776,7 @@ fn update_rows(
 ) {
     use seraphim_core::settings::UpdateChannel;
     let t = |id: &str| app.i18n.t(id);
-    toggle_row(
-        ui,
-        &t("set-check-updates"),
-        Some(&t("set-check-updates-sub")),
-        &mut w.check_updates,
-    );
-    row(ui, &t("set-update-channel"), None, |ui| {
-        // A development build has no channel: it never checks, and can't be set to.
-        let Some(now) = w.channel_for(seraphim_core::update::BuildKind::current()) else {
-            ui.add_enabled_ui(false, |ui| {
-                let opts = [((), t("update-channel-development"))];
-                let _ = dropdown(ui, (), &opts, CONTROL_W);
-            });
-            return;
-        };
-        let opts = [
-            (UpdateChannel::Stable, t("update-channel-stable")),
-            (UpdateChannel::PreRelease, t("update-channel-prerelease")),
-        ];
-        if let Some(v) = dropdown(ui, now, &opts, CONTROL_W) {
-            w.update_channel = v;
-            w.update_channel_picked = true;
-        }
-    });
-    // Where Seraphim runs from: the folder an update replaces.
+    // Where this copy runs from: the folder an update replaces.
     if let Some(folder) = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|d| d.display().to_string()))
@@ -1816,6 +1806,30 @@ fn update_rows(
             folder_box(ui, &config);
         },
     );
+    toggle_row(
+        ui,
+        &t("set-check-updates"),
+        Some(&t("set-check-updates-sub")),
+        &mut w.check_updates,
+    );
+    row(ui, &t("set-update-channel"), None, |ui| {
+        // A development build has no channel: it never checks, and can't be set to.
+        let Some(now) = w.channel_for(seraphim_core::update::BuildKind::current()) else {
+            ui.add_enabled_ui(false, |ui| {
+                let opts = [((), t("update-channel-development"))];
+                let _ = dropdown(ui, (), &opts, CONTROL_W);
+            });
+            return;
+        };
+        let opts = [
+            (UpdateChannel::Stable, t("update-channel-stable")),
+            (UpdateChannel::PreRelease, t("update-channel-prerelease")),
+        ];
+        if let Some(v) = dropdown(ui, now, &opts, CONTROL_W) {
+            w.update_channel = v;
+            w.update_channel_picked = true;
+        }
+    });
     // The version the last update replaced, kept to go back to.
     if let Some(previous) = app
         .previous_version
@@ -2009,6 +2023,9 @@ fn about(
                 egui::ScrollArea::vertical()
                     .id_salt("about_changelog")
                     .max_height(CHANGELOG_H)
+                    // Low on the scrolling page, egui would shrink it to what's left of
+                    // the page's view (down to 64 px): it keeps its height, the page scrolls.
+                    .min_scrolled_height(CHANGELOG_H)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         // The update's notes first, its version and day in the accent.

@@ -1,13 +1,12 @@
-//! Find My Mouse: the ring on a monitor's preview where the pointer is. Drawn by the
+//! Find My Mouse: the big arrow on a monitor's preview where the pointer is. Drawn by the
 //! canvas tiles, the widget and the Tabular thumbnails.
 
 use egui::{Rect, Stroke, Ui, pos2};
 use seraphim_core::model::Monitor;
 
 use crate::app::SeraphimApp;
-use crate::theme;
 
-/// Draws the ring if the pointer is on `m` (the monitor as it is now; `r` is its preview).
+/// Draws the big arrow if the pointer is on `m` (the monitor as it is now; `r` is its preview).
 pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     let Some(ring) = &app.mouse_ring else {
         return;
@@ -25,16 +24,37 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         r.left() + (px - m.rect.x) as f32 / m.rect.w.max(1) as f32 * r.width(),
         r.top() + (py - m.rect.y) as f32 / m.rect.h.max(1) as f32 * r.height(),
     );
-    let base = (r.width().min(r.height()) * 0.12).clamp(7.0, 22.0);
-    let radius = base * ring.scale(now);
+    // A big inverted arrow (black, edged in white), its tip on the pointer's spot.
+    let height = (r.height() * 0.3).clamp(16.0, 56.0) * ring.scale(now);
     let p = ui.painter().with_clip_rect(r);
-    // Just the locating circle, and a crosshair on the pointer's spot.
-    let stroke = Stroke::new(2.5, theme::accent().gamma_multiply(alpha));
-    p.circle_stroke(c, radius, stroke);
-    let arm = (radius * 0.45).max(4.0);
-    let thin = Stroke::new(1.5, theme::accent().gamma_multiply(alpha));
-    p.line_segment([pos2(c.x - arm, c.y), pos2(c.x + arm, c.y)], thin);
-    p.line_segment([pos2(c.x, c.y - arm), pos2(c.x, c.y + arm)], thin);
+    arrow(
+        &p,
+        c,
+        height,
+        egui::Color32::BLACK.gamma_multiply(alpha),
+        Stroke::new(
+            (height / 19.0 * 1.1).max(1.5),
+            egui::Color32::WHITE.gamma_multiply(alpha),
+        ),
+    );
+}
+
+/// Windows' arrow, `height` points tall with its tip at `tip`: filled, then outlined.
+fn arrow(p: &egui::Painter, tip: egui::Pos2, height: f32, fill: egui::Color32, edge: Stroke) {
+    let unit = height / 19.0;
+    let pts: Vec<egui::Pos2> = seraphim_core::patterns::ARROW
+        .iter()
+        .map(|&(x, y)| pos2(tip.x + x * unit, tip.y + y * unit))
+        .collect();
+    // Filled in convex pieces (the arrow has a notch): two triangles and the tail.
+    for piece in [[0, 1, 2].as_slice(), &[0, 2, 6], &[2, 3, 4, 5]] {
+        p.add(egui::Shape::convex_polygon(
+            piece.iter().map(|&i| pts[i]).collect(),
+            fill,
+            Stroke::NONE,
+        ));
+    }
+    p.add(egui::Shape::closed_line(pts, edge));
 }
 
 /// The pointer over `m`'s preview `r` (the monitor as it is now), when Settings → Previews
@@ -57,33 +77,14 @@ pub fn pointer(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         r.left() + (px - m.rect.x) as f32 / m.rect.w.max(1) as f32 * r.width(),
         r.top() + (py - m.rect.y) as f32 / m.rect.h.max(1) as f32 * r.height(),
     );
-    // Windows' arrow, in its own 12 × 19 grid, its tip at the pointer's spot.
-    let unit = POINTER_H / 19.0;
-    let arrow: Vec<egui::Pos2> = [
-        (0.0, 0.0),
-        (0.0, 16.0),
-        (4.0, 12.5),
-        (7.0, 19.0),
-        (9.5, 18.0),
-        (6.5, 11.5),
-        (11.5, 11.5),
-    ]
-    .iter()
-    .map(|&(x, y)| pos2(tip.x + x * unit, tip.y + y * unit))
-    .collect();
     let p = ui.painter().with_clip_rect(r);
-    // Filled in convex pieces (the arrow has a notch): two triangles and the tail.
-    for piece in [[0, 1, 2].as_slice(), &[0, 2, 6], &[2, 3, 4, 5]] {
-        p.add(egui::Shape::convex_polygon(
-            piece.iter().map(|&i| arrow[i]).collect(),
-            egui::Color32::WHITE,
-            Stroke::NONE,
-        ));
-    }
-    p.add(egui::Shape::closed_line(
-        arrow,
+    arrow(
+        &p,
+        tip,
+        POINTER_H,
+        egui::Color32::WHITE,
         Stroke::new(1.0, egui::Color32::BLACK),
-    ));
+    );
     // While it moves, drawn again soon to follow it; still, the previews' own frames
     // are enough to see it start moving.
     let id = egui::Id::unique("drawn pointer");

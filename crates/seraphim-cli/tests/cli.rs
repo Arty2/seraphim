@@ -672,3 +672,118 @@ fn reset_for_a_known_start() {
     let e = run(&args(&["reset"]).unwrap().command, &Demo, None).unwrap_err();
     assert_eq!(e.exit_code(), 3);
 }
+
+/// Answers `update` with installing, then `state` with the old version until the
+/// `answers`th ask, the new one after; never waits.
+struct Updating {
+    asked: std::cell::Cell<u32>,
+    answers: u32,
+}
+
+impl Source for Updating {
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        Ok(seraphim_core::demo::monitors())
+    }
+
+    fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+        Ok(())
+    }
+
+    fn control(&self, line: &str) -> Option<String> {
+        if line.contains("update_check") {
+            return Some(
+                r#"{"version":1,"ok":true,"data":{"current":"v1.0.0","latest":"v1.1.0-beta","newer":true,"installing":true}}"#
+                    .into(),
+            );
+        }
+        let n = self.asked.get() + 1;
+        self.asked.set(n);
+        match n {
+            // The old one quitting, the new one not up yet: nothing answers.
+            2 => None,
+            // A test release: the tag has a suffix the version it reports doesn't.
+            n if n >= self.answers => {
+                Some(r#"{"version":1,"ok":true,"data":{"version":"v1.1.0"}}"#.into())
+            }
+            _ => Some(r#"{"version":1,"ok":true,"data":{"version":"v1.0.0"}}"#.into()),
+        }
+    }
+
+    fn pause(&self, _: std::time::Duration) {}
+}
+
+/// `update --wait` returns once the new version answers, or fails when it never does;
+/// `--wait` goes with `update` only.
+#[test]
+fn update_waits_for_the_new_version() {
+    let wait = args(&["update", "--wait"]).unwrap().command;
+    let app = Updating {
+        asked: std::cell::Cell::new(0),
+        answers: 4,
+    };
+    let v = run(&wait, &app, None).unwrap();
+    assert_eq!(v["data"]["installed"], true);
+    assert_eq!(app.asked.get(), 4);
+
+    let never = Updating {
+        asked: std::cell::Cell::new(0),
+        answers: u32::MAX,
+    };
+    assert_eq!(run(&wait, &never, None).unwrap_err().exit_code(), 4);
+
+    // Without --wait: the reply as it came.
+    let v = run(&args(&["update"]).unwrap().command, &app, None).unwrap();
+    assert_eq!(v["data"].get("installed"), None);
+    for bad in [&["update", "check", "--wait"][..], &["state", "--wait"]] {
+        assert_eq!(args(bad).unwrap_err().exit_code(), 2, "{bad:?}");
+    }
+}
+
+/// The new control commands parse here; a near miss says what was meant.
+#[test]
+fn new_commands_and_near_misses() {
+    for ok in [
+        &["quit"][..],
+        &["identify", "toggle"],
+        &["window", "widget"],
+        &["setting"],
+        &["setting", "fade_ms", "500"],
+        &["brightness", "2", "40"],
+        &["contrast", "all", "70%"],
+        &["completions", "powershell"],
+    ] {
+        args(ok).unwrap_or_else(|e| panic!("{ok:?}: {e:?}"));
+    }
+    let near = |w: &str| match args(&[w]).unwrap_err() {
+        CliError::Usage(m) => m,
+        other => panic!("{other:?}"),
+    };
+    assert!(near("moniters").contains("did you mean monitors?"));
+    assert!(near("screensh").contains("did you mean screenshot?"));
+    assert!(near("brightnes").contains("did you mean brightness?"));
+    assert_eq!(near("fly"), "unknown command fly");
+    assert_eq!(args(&["completions", "bash"]).unwrap_err().exit_code(), 2);
+    // Every command the help lists is one did-you-mean knows.
+    for c in seraphim_cli::COMMANDS {
+        assert!(
+            seraphim_cli::USAGE.contains(&format!("\n  {c}")),
+            "{c} in the help"
+        );
+    }
+    // The script completes every command.
+    for c in seraphim_cli::COMMANDS {
+        assert!(
+            seraphim_cli::COMPLETIONS.contains(&format!("'{c}'")),
+            "{c} completes"
+        );
+    }
+}
+
+/// A name with an escape sequence (from an EDID or an imported profile) never reaches
+/// the terminal as one in a table.
+#[test]
+fn tables_never_print_control_characters() {
+    let v = serde_json::json!({ "version": 1, "error": { "code": "x", "message": "bad\u{1b}]0;owned\u{7}name" } });
+    let t = seraphim_cli::table::error(&v);
+    assert!(!t.chars().any(|c| c.is_control() && c != '\n'), "{t:?}");
+}

@@ -180,9 +180,9 @@ Seraphim writes, implementation notes, and where to start for common changes.
 | SDR brightness | Read with `GET_SDR_WHITE_LEVEL`. Writing has no documented API (see risks): ship it read-only unless the undocumented setter passes the test matrix. |
 | Layout, primary, mode, orientation | Build a target config from the current paths. Check it with `SetDisplayConfig(…, SDC_VALIDATE)`, then apply with `SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES`. Add `SDC_SAVE_TO_DATABASE` only after the user presses **Keep**. Primary = the source at (0,0), so normalise all positions. |
 | Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
-| Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
+| Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input), `0xD6` (power mode: on, standby, suspend, off; asked first while Settings → Safety says so, never the power button's off). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
 | Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8 for every screen; Windows converts HDR, and preview colour accuracy isn't a goal). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. `DirtyRegionMode = ReportOnly` (24H2) for each frame's changed rectangles. GPU downscale to tile size, then copy only the changed rectangles to a staging texture and upload just those to egui (whole frames when Windows doesn't report regions, and every 2 s) (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
-| Seraphim in its own previews and in screenshots | Overlays (blackout, masks, patterns, clock, Identify, Find My Mouse's ring) are always `WDA_EXCLUDEFROMCAPTURE`. The main window and widget are capturable by default, so screenshots and recordings include them; Settings → Window & Tray → Hide from Screen Captures sets `WDA_EXCLUDEFROMCAPTURE` on them (v0.2.0). The tile covers the window's rect (`DWMWA_EXTENDED_FRAME_BOUNDS`) with a solid marker + ꙮ when it's capturable, or outlines it when it isn't. |
+| Seraphim in its own previews and in screenshots | Overlays (blackout, masks, patterns, clock, Identify, Find My Mouse's ring) are always `WDA_EXCLUDEFROMCAPTURE`. The main window, widget and Show panel are hidden from capture by default (`WDA_EXCLUDEFROMCAPTURE`; capturable by default from v0.2.0 until v0.4.14); Settings → Window & Tray → Hide from Screen Captures off lets screenshots and recordings include them. The tile covers the window's rect (`DWMWA_EXTENDED_FRAME_BOUNDS`) with a solid marker + ꙮ when it's capturable, or outlines it when it isn't. |
 | Identify | One temporary topmost, click-through, no-activate window per monitor, drawn with a large number for ~2 s |
 | Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, not topmost, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Overlays are placed directly below Seraphim (`SetWindowPos(overlay, seraphim)`) when they open and whenever Seraphim is brought forward, so Seraphim is always above them but they never sit above other apps on their own (v0.2.0). Blackouts, patterns, clocks and masks are saved in `show.json` and restored at start; they're not in profiles. |
 | Interactive: hit-test | Preview point → desktop point using the monitor rect. `EnumWindows` in z-order. Skip invisible, cloaked (`DWMWA_CLOAKED`) and tool windows, Seraphim and the overlays. Window bounds come from `DWMWA_EXTENDED_FRAME_BOUNDS`. Tooltip = window title only. |
@@ -221,6 +221,10 @@ Seraphim writes, implementation notes, and where to start for common changes.
   approximately to scale vertically.
 
 ### Profiles
+
+The user sees them as **groups** (Manage Groups, Load Group, Save Group As), so they
+aren't taken for Windows' color or monitor profiles; the code, the files (`profiles\`),
+the settings keys and `seraphim-cli`'s words keep `profile`.
 - JSON in `%APPDATA%\Seraphim\profiles\*.json`, with `schema_version`.
 - **Matching:** monitors are matched by `MonitorKey`, with the setting "Model + serial"
   (default) or "Model only". "Model + serial" goes by the serial first, on any port: the
@@ -295,7 +299,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | M1 | **Read-only inspector** | Monitors enumerated (CCD + EDID + DXGI). Graphical canvas (pixels and physical), Tabular view, specs, Specs tab, Identify. Hot-plug refresh. |
 | M2 | **Live previews** | WGC per monitor, frame-rate control, background slowdown, exclusion from own capture, Preview toggle |
 | M3 | **Editing** | Staging, drag/snap/guides/nudge, mode/orientation/primary/HDR, validate → apply → countdown → keep/revert, before → after preview, history and undo, table cell editing |
-| M4 | **Hardware controls** | DDC/CI brightness, contrast and input (live). SDR brightness (read, write if feasible). Scale behind confirmation. |
+| M4 | **Hardware controls** | DDC/CI brightness, contrast, input and power mode (live). SDR brightness (read, write if feasible). Scale behind confirmation. |
 | M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-monitor handling |
 | M5b | **Extras** | Supported-mode filtering, mirror/duplicate, test patterns, move-windows-on-apply, Find My Mouse, copy specs, link details, nicknames |
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |

@@ -201,3 +201,13 @@ pub fn light_taskbar() -> bool {
     };
     r.is_ok() && value != 0
 }
+
+/// Whether this process has its console to itself: started by a double-click (Explorer
+/// made a console for it, which closes when it ends), not from a terminal, whose shell
+/// shares the console.
+pub fn console_of_its_own() -> bool {
+    let mut list = [0u32; 2];
+    // SAFETY: the buffer outlives the call; it writes at most its length.
+    let n = unsafe { windows::Win32::System::Console::GetConsoleProcessList(&mut list) };
+    n == 1
+}
