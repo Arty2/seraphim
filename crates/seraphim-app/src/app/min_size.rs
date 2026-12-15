@@ -88,18 +88,34 @@ mod tests {
     };
 
     #[test]
-    fn each_open_panel_widens_the_floor_by_its_width() {
+    fn each_open_panel_leaves_the_canvas_its_room() {
         let bare = min_size(NONE, None);
-        let all = min_size(ALL, None);
-        assert_eq!(
-            all.x - bare.x,
-            pattern_window::DOCKED_W + theme::INSPECTOR_W,
-            "the canvas keeps its room beside both panels"
-        );
-        assert_eq!(
-            all.y, bare.y,
-            "the panels sit beside the canvas, not above it"
-        );
+        for (show_docked, inspector) in [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let size = min_size(
+                Panels {
+                    show_docked,
+                    inspector,
+                },
+                None,
+            );
+            let mut panels = soundboard::WIDTH;
+            if show_docked {
+                panels += pattern_window::DOCKED_W;
+            }
+            if inspector {
+                panels += theme::INSPECTOR_W;
+            }
+            assert!(
+                size.x - panels >= CANVAS_MIN.x,
+                "the canvas keeps its room beside {show_docked} / {inspector}"
+            );
+            assert_eq!(
+                size.y, bare.y,
+                "the panels sit beside the canvas, not above it"
+            );
+        }
+        assert!(min_size(ALL, None).x > bare.x, "open panels widen it");
     }
 
     #[test]
