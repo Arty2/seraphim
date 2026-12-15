@@ -392,7 +392,7 @@ pub(super) fn media_section(
         }
         // Black round the picture (the default) or white, as the mask's bars.
         let white = s.media_white;
-        if Btn::icon(Icon::Contrast)
+        if Btn::icon(Icon::ColorSwitch)
             .mirrored(white)
             .tip(&t(if white {
                 "pw-media-white-tip"

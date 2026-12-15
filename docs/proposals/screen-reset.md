@@ -2,10 +2,10 @@
 
 | Status | Designed |
 |---|---|
-| Size | Small: a row of three buttons in the Show panel and a shortcut; core already has the reset |
+| Size | Small: a row of three buttons in the Show panel, the switch row rearranged, and a shortcut; core already has the reset |
 | Depends on | nothing |
 | Related | the per-section Reset (`header::section_head`), the tile's Show square long-press (`ScreenEdit::ClearPreview`), the panic eye |
-| Mockups | [`design/mockups/screen-reset.html`](../../design/mockups/screen-reset.html) (sketches A–D) |
+| Mockups | [`design/mockups/screen-reset.html`](../../design/mockups/screen-reset.html) (sketches A–D, revised: Blackout · Clear All · FTB) |
 | Breaks a rule | none |
 
 ## Why
@@ -50,12 +50,12 @@ desktop on a screen someone blacked out on purpose; Black has its own button bes
 | Mistaken for | Close | Black (beside it): Black can be undone, a reset can't | Nothing near it |
 | Cost | No height | No height | One row (`theme::BUTTON_H` and spacing) |
 
-**The row.** Decided with the owner: the row also takes the screen's other "take it off"
-buttons, so they sit together and the header row keeps only Preview and Live. In order:
-Reset Screen, Fade to Black (this screen's Black, moved down from the header row), and a
-copy of the panic eye (the audience's screens, or every screen when none is the
-audience's). Each says what it does in a label or tip, and Reset is first, away from the
-panic eye at the far end.
+**The row (revised).** The first design put a row of Reset Screen, Fade to Black and a
+panic eye under the switches. The owner replaced it: a row of three equal, labelled
+buttons above the pictures, **Blackout** (the panic eye: its icon and the label), **Clear
+All** (`reset--alt`) and **FTB** (Fade to Black, this screen's Black moved from the
+switch row). Under the pictures, the Preview toggle (now `split-screen`, not a checkbox)
+moves to the left of Preview, and Live fills its column.
 
 **Against a slip**
 
@@ -66,27 +66,33 @@ panic eye at the far end.
 | Seen elsewhere in the app | Section Reset | Nowhere yet | The tile's Show square, the panic eye's fade, soundboard buttons |
 
 Decided with the owner: a plain click, as the section Resets. Reset is a working tool
-between acts, used often, and its row puts it first, away from the panic eye.
+between acts, used often; labelled, and between Blackout and FTB rather than beside a window button.
 
 ## Decided
 
-1. Reset Screen clears this screen only: `Screen::keep_only_blackout`, so every section
-   empty and in Preview, the whites back to black, Black kept as it is.
-2. Under the header row, a row of three, in order: **Reset Screen** (labelled), **Fade to
-   Black** (this screen's Black, moved from the header row, its right-click menu with it)
-   and **the panic eye** (a copy of the canvas's: a click fades, a double-click switches
-   at once, Shift for the screens only). The same in both modes (Preview on or off). The
-   header row keeps Preview, the Preview checkbox and Live.
-3. A plain click resets, as the section Resets do.
-4. It's dimmed when the screen is clear (`Screen::is_clear`, Black aside): nothing to
-   reset.
-5. The same in the Show panel docked and floating; not on the tile.
-6. Who sees the screen (the audience) is setup, not show: a reset leaves it.
-7. A global shortcut, "Reset the Screen", in Settings → Shortcuts under Global, for the
-   Show Panel, with no keys at first: it resets the screen the Show panel shows, as the
-   countdown's shortcuts act on it.
-8. Later, maybe: "Reset Every Screen" in Fade to Black's right-click menu, beside "Black Out All
-   Other Screens" (sketch D). Not in the first version.
+1. **Clear All** clears this screen only: `Screen::keep_only_blackout`, so every section
+   empty and in Preview, whatever waits in Preview gone too, the whites back to black,
+   Black kept as it is. A plain click, as the section buttons. Dimmed when the screen is
+   clear (`Screen::is_clear`, Black aside).
+2. A row of three equal buttons between the title bar and the pictures, each with an icon
+   and a label, the same in both modes:
+   - **Blackout** at the left: a copy of the canvas's panic eye (`view--off--filled`, a
+     click fades, a double-click switches at once, Shift for the screens only), its tips.
+   - **Clear All** in the middle: `reset--alt`.
+   - **FTB** at the right: this screen's Black (`view--off`), moved from the switch row
+     with its double-click and right-click menu; its tip says "Fade to Black".
+   Blackout and FTB are solid red while on.
+3. Under the pictures: the Preview toggle (`split-screen`, accent while on) at the left of
+   Preview; Live fills the right column.
+4. Each section's button uses `reset--alt`: an icon while Preview is on, labelled
+   **Clear** while Preview is off (it was "Reset").
+5. The Show panel's black/white toggles use Carbon's `color-switch` (built).
+6. The same in the Show panel docked and floating; not on the tile.
+7. Who sees the screen (the audience) is setup, not show: a clear leaves it.
+8. A global shortcut, "Clear the Screen", in Settings → Shortcuts under Global, for the
+   Show Panel, with no keys at first: it clears the screen the Show panel shows.
+9. Later, maybe: "Clear Every Screen" in FTB's right-click menu, beside "Black Out All
+   Other Screens". Not in the first version.
 
 ## How it fits the code
 
@@ -94,12 +100,15 @@ between acts, used often, and its row puts it first, away from the panic eye.
   section set, some Live and some in Preview, Black on, resets to clear with Black on.
 - **core:** `keymap::Action::ResetScreen`, in the Show panel's global group, no keys by
   default; the keys file's writer, reader and round-trip test with it.
-- **app:** `ScreenEdit::Reset` in `app/mod.rs`, applied as `ClearPreview` is; the row in
-  `views/pattern_window/header.rs` after `top_row`, Black moved into it from `top_row`
-  (with `widgets::blackout_others_menu`), and the panic eye shared with
-  `views/canvas.rs::panic_eye` rather than copied (one function drawing it in a rect).
-  The hotkey in `hotkeys.rs`, as the countdown's. Strings: `show-reset-screen`,
-  `show-reset-screen-tip`, `sc-reset-screen`.
+- **app:** `ScreenEdit::Reset` in `app/mod.rs`, applied as `ClearPreview` is. In
+  `views/pattern_window/header.rs`, a new `action_row` before `composite`: Blackout (the
+  panic eye, shared with `views/canvas.rs::panic_eye` rather than copied), Clear All, and
+  FTB moved from `top_row` (with `widgets::blackout_others_menu`). `top_row` puts the
+  Preview toggle (`Icon::SplitScreen`) first and Live in a full column. `section_head`
+  uses `Icon::ResetAlt` and the label `show-clear-section` with Preview off. Icons to add:
+  `reset--alt.svg`, `split-screen.svg`. The hotkey in `hotkeys.rs`, as the countdown's.
+  Strings: `show-blackout`, `show-clear-all`, `show-clear-all-tip`, `show-ftb`,
+  `show-clear-section`, `sc-clear-screen`.
 - **win:** nothing.
 - Media stops as it does when its section is reset; the soundboard isn't the screen's and
   stays.
@@ -108,12 +117,10 @@ between acts, used often, and its row puts it first, away from the panic eye.
 
 | | What | Checked by |
 |---|---|---|
-| 1 | The row: Reset Screen, Fade to Black, the panic eye; the header row without Black | A core test; `--demo` screenshots of the panel with Preview on and off |
+| 1 | The row: Blackout, Clear All, FTB; the switch row rearranged; the sections' Clear | A core test; `--demo` screenshots of the panel with Preview on and off |
 | 2 | The global shortcut | The keys file's round-trip test; pressed on a real PC |
-| 3 | (maybe) Reset Every Screen in Fade to Black's menu | The owner, after using the row |
+| 3 | (maybe) Clear Every Screen in FTB's menu | The owner, after using the row |
 
 ## Still open
 
-- With Black gone from the header row, does Live widen to fill its column, or keep its
-  width with the space at the end?
-- Reset Every Screen (phase 3): wanted at all, and guarded how?
+- Clear Every Screen (phase 3): wanted at all, and guarded how?

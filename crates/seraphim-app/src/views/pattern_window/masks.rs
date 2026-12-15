@@ -102,7 +102,7 @@ pub(super) fn mask_section(
         // Mute.
         let white = s.mask_white;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if Btn::icon(Icon::Contrast)
+            if Btn::icon(Icon::ColorSwitch)
                 .mirrored(white)
                 .tip(&t(if white {
                     "pw-mask-white-tip"

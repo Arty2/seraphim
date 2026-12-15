@@ -1,109 +1,86 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Sketch: screen reset in the Show panel</title>
+<html lang="en"><head><meta charset="utf-8"><title>Sketch: the Show panel's header, with Blackout, Clear All and FTB</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#7a7a7a;--acc:#4589ff;--pv:#2ecc71;--live:#ff4d4f}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#7a7a7a;--acc:#4589ff;--pv:#2ecc71;--live:#ff4d4f;--danger:#da1e28}
 body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:linear-gradient(135deg,#3b4a5c,#6b5a7a 60%,#2d3b4a);padding:28px;display:flex;flex-direction:column;gap:34px;width:1500px}
 .cap{color:#fff;font-weight:600;font-size:15px;margin-bottom:10px}.cap small{font-weight:400;color:#d8d8e8}
 .row{display:flex;gap:28px;align-items:flex-start}
-.note{color:#e8e8f0;font-size:12px;line-height:1.5;max-width:330px;background:rgba(0,0,0,.25);border-radius:8px;padding:10px 12px}
-.note b{color:#fff}
-/* the panel */
+.note{color:#e8e8f0;font-size:12px;line-height:1.5;max-width:360px;background:rgba(0,0,0,.25);border-radius:8px;padding:10px 12px}
+.note b{color:#fff} code{font-size:11px}
+.ic{fill:currentColor;flex:none}
 .panel{width:356px;background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:12px 14px 14px}
 .tb{display:flex;align-items:center;gap:8px;height:32px;margin-bottom:10px}
 .badge{width:30px;height:30px;border-radius:5px;background:#3a3a3a;border:1px solid #4a4a4a;display:flex;align-items:center;justify-content:center;font-weight:600}
 .name{flex:1;line-height:1.15}.name b{font-weight:600}.name small{display:block;color:var(--tx3);font-size:11px}
-.ib{width:32px;height:32px;border-radius:5px;display:flex;align-items:center;justify-content:center;color:var(--tx2);font-size:15px;position:relative}
+.ib{width:32px;height:32px;border-radius:5px;display:flex;align-items:center;justify-content:center;color:var(--tx2);flex:none}
 .ib.box{border:1px solid var(--ln2);background:var(--bg2)}
+.ib.on{color:var(--acc);border-color:var(--acc)}
+.ib.dimi{color:#555}
+.acts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px}
+.btn{height:32px;border:1px solid var(--ln2);background:var(--bg2);border-radius:5px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--tx);font-size:12.5px}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.dim{color:#555}
+.btn.hl{background:#2f2f2f;border-color:#5a5a5a}
 .pics{display:flex;gap:8px;margin-bottom:8px}
-.pic{flex:1;height:92px;background:#0b0b0b;border:1px solid var(--pv);position:relative;overflow:hidden}
-.pic.l{border-color:var(--live)}
+.pic{flex:1;height:92px;background:#0b0b0b;border:1px solid var(--acc);position:relative;overflow:hidden}
+.pic.l{border-color:var(--live)} .pic.blk{background:#000}
 .pic .clk{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 24px "Segoe UI";color:#fff}
 .pic .bar{position:absolute;left:0;right:0;bottom:0;height:14px;background:#000;border-top:1px solid #333}
-.pic.x{background:linear-gradient(to top right,transparent 49.5%,var(--pv) 50%,transparent 50.5%),linear-gradient(to top left,transparent 49.5%,var(--pv) 50%,transparent 50.5%),#0b0b0b}
-.hr{display:flex;gap:8px;align-items:center}
+.pic.x{border-color:var(--ln2);background:linear-gradient(to top right,transparent 49.6%,var(--ln2) 50%,transparent 50.4%),linear-gradient(to top left,transparent 49.6%,var(--ln2) 50%,transparent 50.4%),#0b0b0b}
+.hr{display:flex;gap:8px} .col{flex:1;display:flex;gap:8px}
 .sw{flex:1;height:32px;border:1px solid var(--ln2);border-radius:5px;display:flex;align-items:center;justify-content:center;gap:6px;font:600 11px "Segoe UI";letter-spacing:.6px;color:var(--tx3)}
-.sw.pv{border-color:var(--pv);color:var(--pv)}.sw.lv{border-color:var(--live);color:var(--live)}
-.ring{width:11px;height:11px;border-radius:50%;border:1.5px solid currentColor}
-.ring.f{background:radial-gradient(currentColor 35%,transparent 40%)}
-.chk{color:var(--acc);border-color:var(--acc)}
+.sw.lv{border-color:var(--live);color:var(--live)}
 .sec{display:flex;align-items:center;height:32px;margin-top:12px;gap:8px}
 .sec .t{flex:1;font:600 11px "Segoe UI";letter-spacing:.8px;color:var(--tx3)}
 .half{display:flex;width:122px;height:32px;border:1px solid var(--ln2);border-radius:5px;overflow:hidden}
 .half span{flex:1;display:flex;align-items:center;justify-content:center;font:600 10.5px "Segoe UI";letter-spacing:.5px;color:var(--tx3)}
-.half span.on{color:var(--pv);outline:1px solid var(--pv);outline-offset:-1px;border-radius:5px 0 0 5px}
+.half span.on{color:var(--acc);outline:1px solid var(--acc);outline-offset:-1px;border-radius:5px 0 0 5px}
 .half span.onl{color:var(--live);outline:1px solid var(--live);outline-offset:-1px;border-radius:0 5px 5px 0}
-.q{height:32px;padding:0 10px;border-radius:5px;display:flex;align-items:center;gap:7px;color:var(--tx2);font-size:12.5px;position:relative}
+.q{height:32px;padding:0 10px;border-radius:5px;display:flex;align-items:center;gap:7px;color:var(--tx2);font-size:12.5px}
 .q.dim{color:#555}
-.field{height:32px;border:1px solid var(--ln2);border-radius:5px;background:var(--bg2);display:flex;align-items:center;padding:0 10px;color:var(--tx2);margin-top:4px;font-size:12px}
-/* the new row */
-.rr{display:flex;justify-content:flex-end;margin-top:8px;padding-top:8px;border-top:1px solid var(--ln)}
-.rr .q{border:1px solid transparent}
-.rr{justify-content:flex-start;gap:8px}.rr .sp{flex:1}.q.b{border:1px solid var(--ln2)!important;background:var(--bg2)}
-.eye{font-size:13px;filter:grayscale(1) brightness(1.6)}
-.sw.wide{flex:2.05}
-.rr .q.hl{border-color:#5a5a5a;background:#2a2a2a;color:var(--tx)}
-.tip{position:absolute;right:0;top:38px;width:270px;line-height:1.4;background:#2f2f2f;border:1px solid var(--ln2);border-radius:5px;padding:5px 9px;font-size:11.5px;color:var(--tx);box-shadow:0 6px 18px rgba(0,0,0,.4);z-index:2}
+.frow{display:flex;gap:8px;margin-top:4px}
+.field{flex:1;height:32px;border:1px solid var(--ln2);border-radius:5px;background:var(--bg2);display:flex;align-items:center;padding:0 10px;color:var(--tx3);font-size:12px}
+.set{height:32px;padding:0 14px;border:1px solid var(--ln2);border-radius:5px;background:var(--bg3);display:flex;align-items:center;font-size:12.5px}
 .mark{outline:2px dashed #f1c40f;outline-offset:3px;border-radius:6px}
-/* menu */
-.menu{position:absolute;right:-6px;top:38px;width:250px;background:var(--bg2);border:1px solid var(--ln2);border-radius:7px;padding:4px;box-shadow:0 14px 40px rgba(0,0,0,.5);z-index:3}
-.menu div{padding:7px 10px;border-radius:4px;color:var(--tx);font-size:12.5px;display:flex;gap:8px;align-items:center}
-.menu div.h{background:#2f3a4d}
-.menu hr{border:0;border-top:1px solid var(--ln);margin:4px 0}
-.menu small{color:var(--tx3);font-size:11px;padding:2px 10px 6px;display:block}
+.mark2{outline:2px dashed #f1c40f;outline-offset:1px}
+.tip{position:absolute;top:40px;width:250px;line-height:1.4;background:#2f2f2f;border:1px solid var(--ln2);border-radius:5px;padding:5px 9px;font-size:11.5px;color:var(--tx);box-shadow:0 6px 18px rgba(0,0,0,.4);z-index:2}
 </style></head><body>
+<svg width="0" height="0" style="position:absolute"><symbol id="i-eyeoff" viewBox="0 0 32 32"><path d="M30.94,15.66a16.4,16.4,0,0,0-5.73-7.45L30,3.41,28.59,2,2,28.59,3.41,30l5.1-5.09A15.38,15.38,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM16,22.5a6.46,6.46,0,0,1-3.83-1.26L14,19.43A4,4,0,0,0,19.43,14l1.81-1.81A6.49,6.49,0,0,1,16,22.5Z"/><path d="M4.53,21.81l5-5A6.84,6.84,0,0,1,9.5,16,6.51,6.51,0,0,1,16,9.5a6.84,6.84,0,0,1,.79.05l3.78-3.77A14.39,14.39,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A15.86,15.86,0,0,0,4.53,21.81Z"/></symbol><symbol id="i-ftb" viewBox="0 0 32 32"><path d="M5.24,22.51l1.43-1.42A14.06,14.06,0,0,1,3.07,16C5.1,10.93,10.7,7,16,7a12.38,12.38,0,0,1,4,.72l1.55-1.56A14.72,14.72,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A16,16,0,0,0,5.24,22.51Z"/><path d="M12,15.73a4,4,0,0,1,3.7-3.7l1.81-1.82a6,6,0,0,0-7.33,7.33Z"/><path d="M30.94,15.66A16.4,16.4,0,0,0,25.2,8.22L30,3.41,28.59,2,2,28.59,3.41,30l5.1-5.1A15.29,15.29,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM20,16a4,4,0,0,1-6,3.44L19.44,14A4,4,0,0,1,20,16Zm-4,9a13.05,13.05,0,0,1-6-1.58l2.54-2.54a6,6,0,0,0,8.35-8.35l2.87-2.87A14.54,14.54,0,0,1,28.93,16C26.9,21.07,21.3,25,16,25Z"/></symbol><symbol id="i-reset" viewBox="0 0 32 32"><path d="M27,8H6.83l3.58-3.59L9,3,3,9l6,6,1.41-1.41L6.83,10H27V26H7V19H5v7a2,2,0,0,0,2,2H27a2,2,0,0,0,2-2V10A2,2,0,0,0,27,8Z"/></symbol><symbol id="i-split" viewBox="0 0 32 32"><path d="M15 4H17V28H15z"/><path d="M10,7V25H4V7h6m0-2H4A2,2,0,0,0,2,7V25a2,2,0,0,0,2,2h6a2,2,0,0,0,2-2V7a2,2,0,0,0-2-2Z"/><path d="M28,7V25H22V7h6m0-2H22a2,2,0,0,0-2,2V25a2,2,0,0,0,2,2h6a2,2,0,0,0,2-2V7a2,2,0,0,0-2-2Z"/></symbol><symbol id="i-color" viewBox="0 0 32 32"><path d="M26,4H6A2.0025,2.0025,0,0,0,4,6V26a2.0025,2.0025,0,0,0,2,2H26a2.0025,2.0025,0,0,0,2-2V6A2.0025,2.0025,0,0,0,26,4ZM6,26,26,6V26Z"/></symbol><symbol id="i-radio" viewBox="0 0 32 32"><path d="M16,2A14,14,0,1,0,30,16,14,14,0,0,0,16,2Zm0,26A12,12,0,1,1,28,16,12,12,0,0,1,16,28Z"/></symbol><symbol id="i-radioc" viewBox="0 0 32 32"><path d="M16,2A14,14,0,1,0,30,16,14,14,0,0,0,16,2Zm0,26A12,12,0,1,1,28,16,12,12,0,0,1,16,28Z"/><path d="M16,10a6,6,0,1,0,6,6A6,6,0,0,0,16,10Z"/></symbol><symbol id="i-chev" viewBox="0 0 32 32"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></symbol><symbol id="i-pin" viewBox="0 0 32 32"><path d="M28.59,13.31,30,11.9,20,2,18.69,3.42,19.87,4.6,8.38,14.32,6.66,12.61,5.25,14l5.66,5.68L2,28.58,3.41,30l8.91-8.91L18,26.75l1.39-1.42-1.71-1.71L27.4,12.13ZM16.26,22.2,9.8,15.74,21.29,6,26,10.71Z"/></symbol><symbol id="i-popup" viewBox="0 0 32 32"><path d="M28,4H10A2.0059,2.0059,0,0,0,8,6V20a2.0059,2.0059,0,0,0,2,2H28a2.0059,2.0059,0,0,0,2-2V6A2.0059,2.0059,0,0,0,28,4Zm0,16H10V6H28Z"/><path d="M18,26H4V16H6V14H4a2.0059,2.0059,0,0,0-2,2V26a2.0059,2.0059,0,0,0,2,2H18a2.0059,2.0059,0,0,0,2-2V24H18Z"/></symbol></svg>
 
 <div>
-<p class="cap">A · Preview on: a row of its own, Reset Screen · Fade to Black · the panic eye <small>— under Preview and Live, which keep the header row. Dashed yellow: what's new. The section Resets stay icons, as built.</small></p>
+<p class="cap">A · Preview on <small>— dashed yellow: what changes. Blackout, Clear All and FTB on a row of their own above the pictures; the Preview toggle (split screen) left of Preview; Live fills its column.</small></p>
 <div class="row">
-<div class="panel">
- <div class="tb"><span class="badge">1</span><div class="name"><b>★ U27 4K</b><small>Dell · 27"</small></div><span class="ib">⌄</span><span class="ib">⚲</span><span class="ib">⧉</span></div>
- <div class="pics"><div class="pic"><span class="clk">15:00</span></div><div class="pic l"><span class="clk">12:40</span><span class="bar"></span></div></div>
- <div class="hr"><div class="sw"><span class="ring"></span>PREVIEW</div><span class="ib box chk">☑</span><div class="sw lv wide"><span class="ring f"></span>LIVE</div></div>
- <div class="rr mark"><span class="q b">↺&nbsp; Reset Screen</span><span class="sp"></span><span class="ib box" title="Fade to Black"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="#c8c8c8" stroke-width="2"><path d="M3 16s5-8 13-8 13 8 13 8-5 8-13 8S3 16 3 16z"/><circle cx="16" cy="16" r="4"/><path d="M5 27L27 5"/></svg></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z" fill="#e4e4e4"/><circle cx="16" cy="16" r="4.5" fill="#1c1c1c"/></svg></span></div>
- <div class="sec"><span class="t">TIMER</span><div class="half"><span class="on">PREVIEW</span><span>LIVE</span></div><span class="ib">↺</span></div>
- <div class="field">15, 7m30 or 18:30</div>
- <div class="sec"><span class="t">MEDIA</span><div class="half"><span>PREVIEW</span><span class="onl">LIVE</span></div><span class="ib">↺</span></div>
- <div class="sec"><span class="t">MASK</span><div class="half"><span class="on">PREVIEW</span><span>LIVE</span></div><span class="ib">↺</span></div>
-</div>
-<div class="note"><b>One screen.</b> Every section emptied and put in Preview, the whites back to black: <code>Screen::keep_only_blackout</code>, already in core. <b>Black stays as it is</b>: a reset never shows the desktop on a screen someone blacked out.<br><br><b>The row:</b> what takes things off this screen, together. Reset first, labelled; then Fade to Black, this screen's Black moved down from the header (its right-click menu with it); last, a copy of the canvas's panic eye, for the audience's screens.<br><br><b>A plain click</b> resets, as the section Resets do. Dimmed when the screen is already clear.<br><br>A global shortcut, set in Settings → Shortcuts, resets the screen the panel shows.</div>
+<div class="panel"><div class="tb"><span class="badge">1</span><div class="name"><b>★ U27 4K</b><small>Dell · 27"</small></div><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-chev"/></svg></span><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-pin"/></svg></span><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-popup"/></svg></span></div><div class="acts mark"><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-eyeoff"/></svg>Blackout</span><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg>Clear All</span><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-ftb"/></svg>FTB</span></div><div class="pics"><div class="pic"><span class="clk">15:00</span></div><div class="pic l"><span class="clk">12:40</span><span class="bar"></span></div></div><div class="hr"><div class="col"><span class="ib box on mark"><svg class="ic" width="16" height="16"><use href="#i-split"/></svg></span><div class="sw"><svg class="ic" width="14" height="14"><use href="#i-radio"/></svg>PREVIEW</div></div><div class="col"><div class="sw lv"><svg class="ic" width="14" height="14"><use href="#i-radioc"/></svg>LIVE</div></div></div><div class="sec"><span class="t">TIMER</span><div class="half"><span class="on">PREVIEW</span><span class="">LIVE</span></div><span class="ib mark2"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg></span></div><div class="frow"><div class="field">15, 7m30 or 18:30</div><span class="ib box mark2"><svg class="ic" width="16" height="16"><use href="#i-color"/></svg></span><span class="set">Set</span></div><div class="sec"><span class="t">MEDIA</span><div class="half"><span class="">PREVIEW</span><span class="onl">LIVE</span></div><span class="ib mark2"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg></span></div><div class="sec"><span class="t">MASK</span><div class="half"><span class="on">PREVIEW</span><span class="">LIVE</span></div><span class="ib mark2 dimi"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg></span></div></div>
+<div class="note"><b>Top row, three equal buttons, each labelled:</b><br>
+<b>Blackout</b> — a copy of the canvas's panic eye (its icon, <code>view--off--filled</code>): the audience's screens to black and the sound muted; double-click at once, Shift for the screens only. Solid red while on.<br>
+<b>Clear All</b> — <code>reset--alt</code>: every section of this screen emptied and back in Preview, everything waiting in Preview gone too (<code>Screen::keep_only_blackout</code>). Black stays. Dimmed when there's nothing to clear.<br>
+<b>FTB</b> — Fade to Black, this screen's Black moved up from the switch row, its icon (<code>view--off</code>) and right-click menu with it. Solid red while black.<br><br>
+<b>Under the pictures:</b> the Preview toggle (<code>split-screen</code>, accent when on) at the left of Preview; Live takes the whole right column, now that Black has moved.<br><br>
+<b>Sections:</b> Reset becomes <code>reset--alt</code>, icon only while Preview is on. The B/W toggles use <code>color-switch</code> (built).</div>
 </div></div>
 
 <div>
-<p class="cap">B · Preview off: the same row, the same place <small>— with the section Resets labelled, it reads as their sum.</small></p>
+<p class="cap">B · Preview off (direct Live) <small>— the section buttons read “Clear”; the Preview picture crossed out and Preview dimmed, as today.</small></p>
 <div class="row">
-<div class="panel">
- <div class="tb"><span class="badge">1</span><div class="name"><b>★ U27 4K</b><small>Dell · 27"</small></div><span class="ib">⌄</span><span class="ib">⚲</span><span class="ib">⧉</span></div>
- <div class="pics"><div class="pic x"></div><div class="pic l"><span class="clk">12:40</span><span class="bar"></span></div></div>
- <div class="hr"><div class="sw" style="opacity:.45"><span class="ring"></span>PREVIEW</div><span class="ib box">☐</span><div class="sw lv wide"><span class="ring f"></span>LIVE</div></div>
- <div class="rr mark"><span class="q b">↺&nbsp; Reset Screen</span><span class="sp"></span><span class="ib box" title="Fade to Black"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="#c8c8c8" stroke-width="2"><path d="M3 16s5-8 13-8 13 8 13 8-5 8-13 8S3 16 3 16z"/><circle cx="16" cy="16" r="4"/><path d="M5 27L27 5"/></svg></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z" fill="#e4e4e4"/><circle cx="16" cy="16" r="4.5" fill="#1c1c1c"/></svg></span></div>
- <div class="sec"><span class="t">TIMER</span><span class="q">↺&nbsp; Reset</span></div>
- <div class="field">15, 7m30 or 18:30</div>
- <div class="sec"><span class="t">MEDIA</span><span class="q">↺&nbsp; Reset</span></div>
- <div class="sec"><span class="t">MASK</span><span class="q dim">↺&nbsp; Reset</span></div>
-</div>
-<div class="note"><b>Same label, same place</b> whether Preview is on or off, so it isn't one more control that changes with the checkbox.<br><br>"Reset Screen" against the sections' "Reset": the word says how much.</div>
+<div class="panel"><div class="tb"><span class="badge">1</span><div class="name"><b>★ U27 4K</b><small>Dell · 27"</small></div><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-chev"/></svg></span><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-pin"/></svg></span><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-popup"/></svg></span></div><div class="acts mark"><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-eyeoff"/></svg>Blackout</span><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg>Clear All</span><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-ftb"/></svg>FTB</span></div><div class="pics"><div class="pic x"></div><div class="pic l"><span class="clk">12:40</span><span class="bar"></span></div></div><div class="hr"><div class="col"><span class="ib box mark"><svg class="ic" width="16" height="16"><use href="#i-split"/></svg></span><div class="sw" style=opacity:.45><svg class="ic" width="14" height="14"><use href="#i-radio"/></svg>PREVIEW</div></div><div class="col"><div class="sw lv"><svg class="ic" width="14" height="14"><use href="#i-radioc"/></svg>LIVE</div></div></div><div class="sec"><span class="t">TIMER</span><span class="q mark2"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg>Clear</span></div><div class="frow"><div class="field">15, 7m30 or 18:30</div><span class="ib box mark2"><svg class="ic" width="16" height="16"><use href="#i-color"/></svg></span><span class="set">Set</span></div><div class="sec"><span class="t">MEDIA</span><span class="q mark2"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg>Clear</span></div><div class="sec"><span class="t">MASK</span><span class="q mark2 dim"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg>Clear</span></div></div>
+<div class="note"><b>Same top row in both modes</b>, so the panel's top never moves when Preview is toggled.<br><br>
+<b>“Clear” beside each section, “Clear All” at the top:</b> one word, and the top one says how much. With Preview off a section's Clear takes it off the screen at once.</div>
 </div></div>
 
 <div>
-<p class="cap">C · The row up close, and what each says <small>— Reset Screen's tip; Fade to Black and the panic eye keep the tips they have today.</small></p>
+<p class="cap">C · Blacked out <small>— FTB on for this screen; Blackout on for the audience's. Each solid red, as the canvas's eye and today's Black.</small></p>
 <div class="row">
-<div class="panel" style="height:150px">
- <div class="rr" style="border-top:0;margin-top:0;padding-top:0;position:relative"><span class="q b hl">↺&nbsp; Reset Screen</span><span class="sp"></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="#c8c8c8" stroke-width="2"><path d="M3 16s5-8 13-8 13 8 13 8-5 8-13 8S3 16 3 16z"/><circle cx="16" cy="16" r="4"/><path d="M5 27L27 5"/></svg></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z" fill="#e4e4e4"/><circle cx="16" cy="16" r="4.5" fill="#1c1c1c"/></svg></span><span class="tip" style="left:0;right:auto">Reset this screen: everything on it and waiting in Preview goes, and every section is back in Preview. Black stays.</span></div>
-</div>
-<div class="note"><b>Order:</b> the one that can't be undone at the near end, the emergency one at the far end, so a hurried click on the eye never lands on Reset.<br><br><b>Two eyes?</b> The canvas keeps its panic eye; this is a copy, so the panel has it when docked or floating over another app.</div>
+<div class="panel"><div class="tb"><span class="badge">1</span><div class="name"><b>★ U27 4K</b><small>Dell · 27"</small></div><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-chev"/></svg></span><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-pin"/></svg></span><span class="ib"><svg class="ic" width="16" height="16"><use href="#i-popup"/></svg></span></div><div class="acts mark"><span class="btn danger"><svg class="ic" width="16" height="16"><use href="#i-eyeoff"/></svg>Blackout</span><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg>Clear All</span><span class="btn danger"><svg class="ic" width="16" height="16"><use href="#i-ftb"/></svg>FTB</span></div><div class="pics"><div class="pic"><span class="clk">15:00</span></div><div class="pic l blk"></div></div><div class="hr"><div class="col"><span class="ib box on mark"><svg class="ic" width="16" height="16"><use href="#i-split"/></svg></span><div class="sw"><svg class="ic" width="14" height="14"><use href="#i-radio"/></svg>PREVIEW</div></div><div class="col"><div class="sw lv"><svg class="ic" width="14" height="14"><use href="#i-radioc"/></svg>LIVE</div></div></div><div class="sec"><span class="t">TIMER</span><div class="half"><span class="on">PREVIEW</span><span class="">LIVE</span></div><span class="ib mark2"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg></span></div><div class="frow"><div class="field">15, 7m30 or 18:30</div><span class="ib box mark2"><svg class="ic" width="16" height="16"><use href="#i-color"/></svg></span><span class="set">Set</span></div><div class="sec"><span class="t">MEDIA</span><div class="half"><span class="">PREVIEW</span><span class="onl">LIVE</span></div><span class="ib mark2"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg></span></div><div class="sec"><span class="t">MASK</span><div class="half"><span class="on">PREVIEW</span><span class="">LIVE</span></div><span class="ib mark2 dimi"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg></span></div></div>
+<div class="note"><b>Order, left to right:</b> the emergency one (every audience screen) at the near edge, where the canvas's eye is in reach; then the one that can't be undone, in the middle; then this screen's own fade.<br><br>
+<b>FTB</b> as a label is short enough for three equal buttons at the panel's width; its tip spells it out (“Fade this screen to black…”).</div>
 </div></div>
 
 <div>
-<p class="cap">D · Later, maybe: every screen <small>— in Fade to Black's right-click menu, beside what it already offers. Not in the first version.</small></p>
+<p class="cap">D · The top row up close, with Clear All's tip</p>
 <div class="row">
-<div class="panel" style="height:220px">
- <div class="hr" style="position:relative"><div class="sw"><span class="ring"></span>PREVIEW</div><span class="ib box chk">☑</span><div class="sw lv wide"><span class="ring f"></span>LIVE</div></div>
- <div class="rr" style="position:relative"><span class="q b">↺&nbsp; Reset Screen</span><span class="sp"></span><span class="ib box" style="border-color:#777"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="#c8c8c8" stroke-width="2"><path d="M3 16s5-8 13-8 13 8 13 8-5 8-13 8S3 16 3 16z"/><circle cx="16" cy="16" r="4"/><path d="M5 27L27 5"/></svg></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z" fill="#e4e4e4"/><circle cx="16" cy="16" r="4.5" fill="#1c1c1c"/></svg></span>
-  <div class="menu"><div>Black Out All Other Screens</div><hr><div class="h mark">↺&nbsp; Reset Every Screen…</div><small>Black stays on each.</small></div>
- </div>
-</div>
-<div class="note"><b>Open:</b> every screen is the audience's too, so this one may want a guard (a hold, or Confirm) that Reset Screen does without. Left until the row has been used.</div>
+<div class="panel" style="height:140px"><div class="acts" style="position:relative"><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-eyeoff"/></svg>Blackout</span><span class="btn hl"><svg class="ic" width="16" height="16"><use href="#i-reset"/></svg>Clear All</span><span class="btn"><svg class="ic" width="16" height="16"><use href="#i-ftb"/></svg>FTB</span><span class="tip" style="left:60px">Clear this screen: every section emptied and back in Preview, whatever waits in Preview too. Black stays.</span></div></div>
+<div class="note"><b>Tips:</b> Blackout keeps the panic eye's (<code>panic-audience-tip</code> / <code>panic-all-tip</code> / <code>panic-off-tip</code>); FTB keeps Black's (<code>show-black-tip</code>, <code>show-black-on-tip</code>).</div>
 </div></div>
 
 </body></html>

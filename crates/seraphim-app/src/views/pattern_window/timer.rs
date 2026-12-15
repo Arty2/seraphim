@@ -55,7 +55,7 @@ pub(super) fn clock_section(
     // The timer's ground beside Set: black (the default) or white, its ink then black.
     let ground = |ui: &mut Ui, out: &mut Vec<Command>| {
         let white = s.timer_white;
-        if Btn::icon(Icon::Contrast)
+        if Btn::icon(Icon::ColorSwitch)
             .mirrored(white)
             .tip(&t(if white {
                 "pw-timer-white-tip"
