@@ -241,9 +241,14 @@ pub(super) fn action_row(
     ui.horizontal(|ui| {
         crate::views::canvas::panic_button(ui, app, out);
         let w = beside_button(ui);
-        // On: solid red, as the audio row's Mute when muted.
+        // Its fill turns to the Live colour as the screen fades to black (and back as
+        // it fades in), in the fade's time; at once after a double-click.
+        let level = app.blackout_level(&m.gdi_name);
+        if level > 0.0 && level < 1.0 {
+            ui.ctx().request_repaint();
+        }
         let resp = Btn::new(Icon::ViewOff, &t("show-ftb"))
-            .kind(if black { Kind::Danger } else { Kind::Normal })
+            .blend(theme::live(), level)
             .min_width(w)
             .max_width(w)
             .tip(&t(if black {

@@ -2028,7 +2028,9 @@ fn disconnected_outline(
 }
 
 /// The header over a disconnected monitor's outline, from its left edge to `right`: as a
-/// tile's, in the muted colour, with no number.
+/// tile's, in the muted colour, with a dashed square where the number goes and no
+/// number. (That square is where a device Seraphim can switch on, a projector, gets
+/// its power button: docs/proposals/device-control.md.)
 fn disconnected_header(
     ui: &Ui,
     app: &SeraphimApp,
@@ -2051,10 +2053,17 @@ fn disconnected_header(
         None => (d.name.clone(), None),
     };
     let under: Vec<String> = model.into_iter().chain([brand]).collect();
-    let band = Rect::from_min_max(
+    let header = Rect::from_min_max(
         pos2(r.left(), r.top() - HEADER_GAP - HEADER_H),
         pos2(right - 6.0, r.top() - HEADER_GAP),
     );
+    // As a tile's number badge.
+    let badge = Rect::from_min_size(
+        pos2(header.left(), header.center().y - 15.0),
+        vec2(30.0, 30.0),
+    );
+    dashed_rect(ui, badge.shrink(0.75), theme::TEXT3);
+    let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
     if w < 30.0 {
         return;

@@ -539,6 +539,9 @@ pub struct SeraphimApp {
         seraphim_win::overlap::OverlapDesktop,
     )>,
     pub staged_open: bool,
+    /// Blackouts fading on or off by GDI name: when the fade started, how long it takes,
+    /// and whether it's to black. FTB shows it running.
+    black_fades: std::collections::HashMap<String, (std::time::Instant, u32, bool)>,
     /// Blacked-out monitors by GDI name; `None` in demo mode (no real overlay).
     pub blackouts: std::collections::HashMap<String, Option<seraphim_win::overlay::Blackout>>,
     /// Blackouts and mask bars fading out (with their monitor's GDI name and the layer
@@ -1149,6 +1152,7 @@ impl SeraphimApp {
             demo_redraw: false,
             blackouts: std::collections::HashMap::new(),
             fading_out: Vec::new(),
+            black_fades: std::collections::HashMap::new(),
             last_foreground: None,
             last_restack: None,
             keep_behind: None,
@@ -1435,6 +1439,28 @@ impl SeraphimApp {
                         .collect::<Vec<_>>()
                         .join(", ")
                 );
+                // The Inspector and the Show panel stay on the same monitors, whatever
+                // numbers Windows gives them now (or the port an identical monitor
+                // arriving adds to their keys).
+                let follow = |k: &MonitorKey| {
+                    let Displays::Ready(prev) = &self.displays else {
+                        return None;
+                    };
+                    let was = prev.iter().find(|m| &m.key == k)?;
+                    seraphim_core::model::follow(was, &monitors).map(|m| m.key.clone())
+                };
+                if let Some(k) = self.selected.as_ref().and_then(follow) {
+                    self.selected = Some(k);
+                }
+                if let Some(k) = self
+                    .pattern_window
+                    .as_ref()
+                    .and_then(|w| w.last.as_ref())
+                    .and_then(follow)
+                    && let Some(w) = &mut self.pattern_window
+                {
+                    w.last = Some(k);
+                }
                 let still_there = self
                     .selected
                     .as_ref()

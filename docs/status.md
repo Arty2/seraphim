@@ -140,6 +140,13 @@ a screenshot never replaces a file):
   number: nickname (from Settings) or the profile's name, then model and brand. The
   outline where a moved monitor is now reads MOVED, drawn as DISCONNECTED
   (`dashed_outline_word`). Not tried on Windows.
+- A disconnected monitor's header has a dashed square where the number goes, no number:
+  the place for a device's power button (docs/proposals/device-control.md).
+- The Inspector and the Show panel follow their monitor through a display change, not
+  its number (`model::follow`: the same key, else the same make, model and serial when
+  an identical monitor's arrival added the port to its key).
+- FTB fades to the Live colour in the fade's time while the screen fades to black, and
+  back as it fades in (`blackout_level`, `Btn::blend`); a double-click switches at once.
 - FPS labels have two digits at least ("05 FPS"); the toolbar's button is as wide as a
   three-digit one, the widget's as a two-digit one, so the measured rate never moves them.
 - About: Application Folder and Configuration Folder above the update rows; the
