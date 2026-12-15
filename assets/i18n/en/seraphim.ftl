@@ -591,6 +591,7 @@ show-clear-section-tip = Clear this section and put it back in Preview. With not
 show-clear-all = Clear All
 show-clear-all-tip = Clear this screen: every section emptied and back in Preview, whatever waits in Preview too. Black stays.
 show-clear-all-none-tip = Nothing to clear on this screen.
+show-clear-all-direct-tip = Clear this screen: every section emptied, the whites back to black. Black stays.
 show-ftb = FTB
 show-preview-on-tip = Turn Preview on: set things up out of sight, then put them Live. Off, every change shows at once.
 show-preview-off-tip = Turn Preview off: every change then shows at once.

@@ -227,10 +227,10 @@ pub(super) fn action_row(
         crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, held_open, out);
         let tip = crate::dialogs::settings::tip_with_keys(
             app,
-            &t(if clear {
-                "show-clear-all-none-tip"
-            } else {
-                "show-clear-all-tip"
+            &t(match (clear, app.settings.ui.show_preview) {
+                (true, _) => "show-clear-all-none-tip",
+                (false, true) => "show-clear-all-tip",
+                (false, false) => "show-clear-all-direct-tip",
             }),
             seraphim_core::keymap::Action::ClearScreen,
         );
@@ -253,8 +253,8 @@ pub(super) fn action_row(
 ///
 /// Preview puts every section in Preview; Live puts them all Live, and clicked again puts
 /// them all back in Preview. With Preview off, Preview is dimmed and does nothing, Live
-/// is lit and does nothing: everything is Live. The toggle can't turn Preview off while
-/// something set waits in Preview (anywhere).
+/// is lit and does nothing: everything is Live. The toggle turning Preview off throws
+/// away whatever waits in Preview (anywhere); its tip says so then.
 pub(super) fn top_row(
     ui: &mut Ui,
     app: &SeraphimApp,

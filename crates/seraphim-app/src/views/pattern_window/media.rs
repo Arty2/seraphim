@@ -329,7 +329,9 @@ pub(super) fn media_section(
         // Play's label is wide, so it keeps a gap from Loop.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             mute_button(ui, app, is_video, playing, out);
-            let w = (2.0 * cell - theme::BUTTON_H).min(ui.available_width() - gap);
+            let w = (2.0 * cell - theme::BUTTON_H)
+                .min(ui.available_width() - gap)
+                .max(0.0);
             let tip = t("pw-video-volume-tip");
             let picked = ui
                 .add_enabled_ui(is_video, |ui| {

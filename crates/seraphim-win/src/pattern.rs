@@ -138,8 +138,9 @@ pub enum PatternEvent {
     /// A window of its own opened above an output window (the clock over a video): what
     /// covers the screen goes back above it.
     Restack,
-    /// A timer key pressed while this window, showing the timer, has the keyboard: the
-    /// app does what the key does over the screen's tile.
+    /// A timer key pressed in this window while it shows the timer.
+    ///
+    /// The app does what the key does over the screen's tile.
     TimerKey(String, TimerKey),
 }
 
@@ -1446,8 +1447,14 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             });
             // SAFETY: plain Win32 call.
             let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
-            let timer_key = timer.then(|| timer_key(key, ctrl)).flatten();
-            if let Some(k) = timer_key {
+            let pressed = timer.then(|| timer_key(key, ctrl)).flatten();
+            // A key held down repeats: only the arrows go on adding time; a toggle (Start,
+            // Black, the bells, the mode) switches once per press.
+            let repeat = lparam.0 & (1 << 30) != 0;
+            if let Some(k) = pressed {
+                if repeat && !matches!(k, TimerKey::Adjust(_)) {
+                    return LRESULT(0);
+                }
                 STATE.with(|s| {
                     if let Some(st) = s.borrow().as_ref() {
                         let _ = st
@@ -1456,6 +1463,9 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                         (st.wake)();
                     }
                 });
+            } else if timer && timer_key(key, false).is_some() {
+                // A timer key with Ctrl (but Ctrl+Enter): nothing, rather than the
+                // video's or the patterns' use of the key over the timer.
             } else if key == VK_ESCAPE.0 {
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };

@@ -79,8 +79,9 @@ impl Pieces {
         true
     }
 
-    /// Keeps at most `n` pieces (between [`KEPT_LEAST`] and [`KEPT`]), the oldest
-    /// played going first.
+    /// Keeps at most `n` pieces, between [`KEPT_LEAST`] and [`KEPT`].
+    ///
+    /// The oldest played go first.
     pub fn set_limit(&mut self, n: usize) {
         self.limit = n.clamp(KEPT_LEAST, KEPT);
         let over = self.list.len().saturating_sub(self.limit).min(self.at);
@@ -88,8 +89,10 @@ impl Pieces {
         self.at -= over;
     }
 
-    /// Plays piece `seed` next: put in after the one playing and gone on to, the ones
-    /// ready after it kept (one already in the list is gone to where it is).
+    /// Plays piece `seed` next, the ones ready after it kept.
+    ///
+    /// A new seed goes in after the one playing; one already in the list is gone to
+    /// where it is.
     pub fn play_seed(&mut self, seed: u64, mut fresh: impl FnMut(u64) -> u64) {
         if let Some(k) = self.list.iter().position(|s| *s == seed) {
             self.at = k;

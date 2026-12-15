@@ -557,8 +557,9 @@ impl Blackout {
         };
     }
 
-    /// Paints it white or black where it is: no new window, so nothing is restacked
-    /// (a mask's bars changing color).
+    /// Paints it white or black where it is, as a mask's bars change color.
+    ///
+    /// No new window opens, so nothing needs restacking.
     pub fn set_white(&self, white: bool) {
         use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
         // SAFETY: posting to our own window; harmless if it has gone.
