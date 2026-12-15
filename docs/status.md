@@ -23,6 +23,9 @@ a screenshot never replaces a file):
 - Bottom bar: over the Inspector, Discard keeps its label when Queue and Apply still fit
   their halves beside it (`over_inspector`); otherwise an icon, as before.
 - Inspector: the Native Mode row's label starts with `edit::NATIVE_MARK`.
+- Window resizing (`chrome::resize_edges`): edges registered first, the corners
+  (`RESIZE_CORNER`) over them, the bottom-right grip (the only one drawn) last; the
+  edges used to take each corner's outer 5 points.
 - Action search: each row's icon (`palette::icon_of`, from the command it runs) in a
   column of `ICON_COL`, left empty for rows without one.
 - Disconnected monitors: `Profile::disconnected` lists the active profile's displays

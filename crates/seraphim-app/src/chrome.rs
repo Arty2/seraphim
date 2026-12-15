@@ -472,7 +472,8 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
-/// The bottom-right grip: drawn above everything, it takes a drag before what's under it.
+/// The bottom-right grip: drawn above everything, and registered after the edges, so it
+/// takes a drag before what's under it.
 fn resize_grip(ui: &mut Ui, r: Rect, out: &mut Vec<Command>) {
     let zone = Rect::from_min_max(r.right_bottom() - Vec2::splat(GRIP), r.right_bottom());
     let resp = ui.interact(zone, Id::unique("resize-grip"), Sense::drag());
@@ -507,6 +508,10 @@ fn resize_grip(ui: &mut Ui, r: Rect, out: &mut Vec<Command>) {
 
 /// How far in from the window's edges it can be resized from.
 const RESIZE_EDGE: f32 = 5.0;
+/// The top-left, top-right and bottom-left corners' resize zones, square: about the
+/// grip's size. The window buttons sit 8 points in, so the top-right zone reaches only
+/// Close's rounded-off corner, outside the button as drawn.
+const RESIZE_CORNER: f32 = 10.0;
 
 /// The resize grip's side, bottom right: three rows of dots, as Windows' own size grip.
 const GRIP: f32 = 14.0;
@@ -518,31 +523,12 @@ const GRIP_STEP: f32 = 4.0;
 /// drawn in its bottom-right corner (dots in a triangle) that resizes both ways.
 pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
     const EDGE: f32 = RESIZE_EDGE;
-    const CORNER: f32 = 12.0;
     let r = ui.ctx().content_rect();
-    resize_grip(ui, r, out);
     use ResizeDirection as D;
-    let zones = [
-        (
-            D::NorthWest,
-            Rect::from_min_size(r.left_top(), Vec2::splat(CORNER)),
-            CursorIcon::ResizeNorthWest,
-        ),
-        (
-            D::NorthEast,
-            Rect::from_min_size(pos2(r.right() - CORNER, r.top()), Vec2::splat(CORNER)),
-            CursorIcon::ResizeNorthEast,
-        ),
-        (
-            D::SouthWest,
-            Rect::from_min_size(pos2(r.left(), r.bottom() - CORNER), Vec2::splat(CORNER)),
-            CursorIcon::ResizeSouthWest,
-        ),
-        (
-            D::SouthEast,
-            Rect::from_min_size(r.right_bottom() - Vec2::splat(CORNER), Vec2::splat(CORNER)),
-            CursorIcon::ResizeSouthEast,
-        ),
+    // Where zones overlap the one registered last takes the pointer: the edges first, the
+    // four corners over their ends (each a diagonal resize, all the way into the corner),
+    // and the bottom-right grip, the only one drawn, last.
+    let edges = [
         (
             D::North,
             Rect::from_min_max(r.left_top(), pos2(r.right(), r.top() + EDGE)),
@@ -564,7 +550,30 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
             CursorIcon::ResizeEast,
         ),
     ];
-    for (dir, zone, cursor) in zones {
+    let corners = [
+        (
+            D::NorthWest,
+            Rect::from_min_size(r.left_top(), Vec2::splat(RESIZE_CORNER)),
+            CursorIcon::ResizeNorthWest,
+        ),
+        (
+            D::NorthEast,
+            Rect::from_min_size(
+                pos2(r.right() - RESIZE_CORNER, r.top()),
+                Vec2::splat(RESIZE_CORNER),
+            ),
+            CursorIcon::ResizeNorthEast,
+        ),
+        (
+            D::SouthWest,
+            Rect::from_min_size(
+                pos2(r.left(), r.bottom() - RESIZE_CORNER),
+                Vec2::splat(RESIZE_CORNER),
+            ),
+            CursorIcon::ResizeSouthWest,
+        ),
+    ];
+    for (dir, zone, cursor) in edges.into_iter().chain(corners) {
         let resp = ui.interact(zone, Id::unique(("resize", dir as u8)), Sense::drag());
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(cursor);
@@ -573,6 +582,7 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
             out.push(Command::BeginResize(dir));
         }
     }
+    resize_grip(ui, r, out);
 }
 
 /// A newer release's button, in Check for Updates' place: Update (download and check

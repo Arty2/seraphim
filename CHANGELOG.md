@@ -16,6 +16,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### Fixed
 - Tabular view: the sideways scroll bar no longer grows as the mouse moves
+- The window resizes from all four corners (the edges took over most of each corner)
 - The main window can no longer be shrunk (or squeezed by Windows, as when undocking a laptop) past the room the canvas needs beside the open panels
 
 ## v0.4.11 · 2026-12-15
