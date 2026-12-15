@@ -91,11 +91,16 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
     );
     let clicked = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            Btn::icon(Icon::RightPanelOpen)
-                .on(on)
-                .tip(&tip)
-                .show(ui)
-                .clicked()
+            // Open: the icon that closes it.
+            Btn::icon(if on {
+                Icon::RightPanelClose
+            } else {
+                Icon::RightPanelOpen
+            })
+            .on(on)
+            .tip(&tip)
+            .show(ui)
+            .clicked()
         })
         .inner;
     if clicked {
@@ -244,6 +249,20 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 }
             })
     };
+    // The current profile's monitors that aren't connected, where it has them beside the
+    // connected ones, in the staged setup's coordinates as the BEFORE outlines. In
+    // Physical units they're placed by that order, at the size their pixels would be at
+    // the others' density (a profile keeps no physical size). Those staged to leave it
+    // are gone already.
+    let gone: Vec<(&seraphim_core::profiles::ProfileDisplay, IRect)> = match app.active_profile() {
+        Some(p) => p
+            .disconnected(current, app.settings.profiles.match_by)
+            .into_iter()
+            .filter(|(d, _)| !app.staging.is_forgotten(&d.key))
+            .map(|(d, r)| (d, IRect::new(r.x + shift.0, r.y + shift.1, r.w, r.h)))
+            .collect(),
+        _ => Vec::new(),
+    };
     let (world, max_scale) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (
             monitors
@@ -254,11 +273,17 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                     RectF::new(r.x + dx, r.y + dy, r.w, r.h)
                 })
                 .chain(before.iter().map(|r| RectF::from(*r)))
+                .chain(gone.iter().map(|(_, r)| RectF::from(*r)))
                 .collect::<Vec<_>>(),
             0.3,
         ),
         CanvasUnits::Physical => {
-            let input: Vec<_> = monitors.iter().map(|m| (m.rect, m.size_mm())).collect();
+            // The placeholders after the monitors, as `rects` is split below.
+            let input: Vec<_> = monitors
+                .iter()
+                .map(|m| (m.rect, m.size_mm()))
+                .chain(gone.iter().map(|(_, r)| (*r, None)))
+                .collect();
             let mut world = layout::physical(&input);
             // Duplicates at their own physical size, from their source's top-left corner.
             for d in &duplicates {
@@ -300,8 +325,12 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .round_to_pixels(ppp)
         })
         .collect();
-    let duplicate_rects = rects.split_off(monitors.len() + before.len());
+    let duplicate_rects = rects.split_off(monitors.len() + before.len() + gone.len());
+    let gone_rects = rects.split_off(monitors.len() + before.len());
     let before_rects = rects.split_off(monitors.len());
+    for (r, (d, _)) in gone_rects.iter().zip(&gone) {
+        disconnected_outline(ui, app, *r, d, out);
+    }
     for (r, m) in before_rects.iter().zip(&before_of) {
         before_outline(ui, *r, &app.i18n.t("before"), m);
     }
@@ -1199,11 +1228,8 @@ fn header(
     };
     let tip = format!(
         "{tip}\n{}",
-        app.i18n.t(if audience {
-            "audience-hold-off-tip"
-        } else {
-            "audience-hold-tip"
-        })
+        app.i18n
+            .t(crate::widgets::audience_hold_tip(m.primary, audience))
     );
     // The mark: a click does nothing; double-clicked, it marks the screen as one the
     // audience sees, or not; held, it stages this monitor as the primary (mirrors can't
@@ -1227,6 +1253,9 @@ fn header(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if held && can_stage {
         out.push(Command::StagePrimary(m.key.clone()));
+    } else if held && m.primary {
+        // Already the primary (always so with one monitor): holding marks it instead.
+        out.push(Command::ToggleAudience(m.key.clone()));
     }
     if resp.double_clicked() {
         out.push(Command::ToggleAudience(m.key.clone()));
@@ -1895,6 +1924,97 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
     }
 }
 
+/// A monitor of the current profile that isn't connected, where the profile has it: a
+/// dashed outline with its name in the corner and "DISCONNECTED" in its middle, under
+/// the tiles. It can't be selected; above its right corner, where a tile has its Show
+/// square, a button stages taking it out of the profile (not while the Queue is hidden,
+/// with the Inspector closed).
+fn disconnected_outline(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    r: Rect,
+    d: &seraphim_core::profiles::ProfileDisplay,
+    out: &mut Vec<Command>,
+) {
+    if !app.read_only() {
+        forget_button(ui, app, r, &d.key, out);
+    }
+    disconnected_marks(ui, app, r, &d.name);
+}
+
+/// The screen-off button over a disconnected monitor's outline, where a tile has its
+/// Show square: stages taking it out of the current profile.
+fn forget_button(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    r: Rect,
+    key: &MonitorKey,
+    out: &mut Vec<Command>,
+) {
+    let square = Rect::from_center_size(
+        pos2(
+            r.right() - EYE_MARGIN - BADGE / 2.0,
+            r.top() - HEADER_GAP - HEADER_H / 2.0,
+        ),
+        vec2(BADGE, BADGE),
+    );
+    let resp = ui
+        .interact(square, Id::unique(("forget display", key)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(app.i18n.t("canvas-forget-tip"));
+    if resp.hovered() {
+        ui.painter().rect_filled(
+            square,
+            CornerRadius::same(theme::BUTTON_RADIUS),
+            theme::HOVER,
+        );
+    }
+    let color = if resp.hovered() {
+        theme::TEXT
+    } else {
+        theme::TEXT2
+    };
+    Icon::ScreenOff.paint(ui, square.shrink((BADGE - theme::ICON) / 2.0), color);
+    if resp.clicked() {
+        out.push(Command::ForgetDisplay(key.clone()));
+    }
+}
+
+/// The dashed outline and its words, for [`disconnected_outline`].
+fn disconnected_marks(ui: &Ui, app: &SeraphimApp, r: Rect, name: &str) {
+    let p = ui.painter();
+    let c = [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+        r.left_top(),
+    ];
+    p.extend(egui::Shape::dashed_line(
+        &c,
+        Stroke::new(1.5, theme::TEXT3),
+        6.0,
+        4.0,
+    ));
+    let font = egui::FontId::new(10.5, theme::semibold());
+    if r.width() < 70.0 || r.height() < 24.0 {
+        return;
+    }
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        app.i18n.t("canvas-disconnected"),
+        font,
+        theme::TEXT3,
+    );
+    // Its name, when there's room above the word.
+    let text_w = r.width() - 16.0;
+    if r.height() >= 70.0 && text_w > 30.0 {
+        let g = truncated(ui, name, theme::body(), theme::TEXT3, text_w);
+        p.galley(r.min + vec2(8.0, 6.0), g, theme::TEXT3);
+    }
+}
+
 /// An alignment guide while dragging: a dashed accent line across the aligned edges.
 fn draw_guide(ui: &Ui, frame: Rect, g: &layout::Guide) {
     let map = |x: i32, y: i32| {
@@ -1949,6 +2069,7 @@ pub(crate) fn turned_image(
     center: egui::Pos2,
     size: Vec2,
     deg: u32,
+    flip: seraphim_core::settings::MediaFlip,
 ) {
     let a = (deg % 360) as f32 * std::f32::consts::PI / 180.0;
     let rot = egui::emath::Rot2::from_angle(a);
@@ -1959,12 +2080,16 @@ pub(crate) fn turned_image(
         vec2(half.x, half.y),
         vec2(-half.x, half.y),
     ];
-    let uv = [
-        pos2(0.0, 0.0),
-        pos2(1.0, 0.0),
-        pos2(1.0, 1.0),
-        pos2(0.0, 1.0),
-    ];
+    // Mirrored by reading the picture from its other side.
+    let (left, right) = match flip {
+        seraphim_core::settings::MediaFlip::Horizontal => (1.0, 0.0),
+        _ => (0.0, 1.0),
+    };
+    let (t, b) = match flip {
+        seraphim_core::settings::MediaFlip::Vertical => (1.0, 0.0),
+        _ => (0.0, 1.0),
+    };
+    let uv = [pos2(left, t), pos2(right, t), pos2(right, b), pos2(left, b)];
     let mut mesh = egui::Mesh::with_texture(tex);
     for (c, uv) in corners.iter().zip(uv) {
         mesh.vertices.push(egui::epaint::Vertex {

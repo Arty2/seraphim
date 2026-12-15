@@ -23,24 +23,32 @@ pub enum Pattern {
     /// how far the sound lags the picture, and the measured refresh rate and missed
     /// frames ([`sync`]).
     Sync,
+    /// Black and white pixels at random ([`noise`]): still, drawn once for the screen.
+    Noise,
     /// One of your own: an SVG numbered 07 to 99 in the patterns folder
-    /// ([`crate::pattern_files`]), after the Checkerboard in ← → order.
+    /// ([`crate::pattern_files`]), after the built-in ones in ← → order.
     Extra(u8),
 }
 
 /// The numbers your own patterns can have: after the Checkerboard (06), up to 99.
 pub const EXTRA_NUMBERS: std::ops::RangeInclusive<u8> = 7..=99;
 
+/// Noise's [`Pattern::number`]: past your own (they keep 07 to 99), as it came later
+/// than the others' fixed numbers.
+const NOISE_NUMBER: u8 = 100;
+
 impl Pattern {
-    /// Every pattern, in the order ← → cycles through them.
-    pub const ALL: [Pattern; 7] = [
-        Pattern::Sync,
+    /// Every built-in pattern, in the order the picker shows them and ← → cycles through
+    /// them.
+    pub const ALL: [Pattern; 8] = [
+        Pattern::Checkerboard,
         Pattern::Grid,
         Pattern::ColorBars,
+        Pattern::Sync,
         Pattern::White,
         Pattern::Black,
         Pattern::Gray50,
-        Pattern::Checkerboard,
+        Pattern::Noise,
     ];
 
     /// UI text id of the name (your own patterns are named by their files instead).
@@ -53,6 +61,7 @@ impl Pattern {
             Pattern::Grid => "pattern-grid",
             Pattern::Checkerboard => "pattern-checkerboard",
             Pattern::Sync => "pattern-sync",
+            Pattern::Noise => "pattern-noise",
             Pattern::Extra(_) => "pattern-extra",
         }
     }
@@ -68,6 +77,7 @@ impl Pattern {
             Pattern::Grid => "grid",
             Pattern::Checkerboard => "checkerboard",
             Pattern::Sync => "sync",
+            Pattern::Noise => "noise",
             Pattern::Extra(n) => return std::borrow::Cow::Owned(format!("{n:02}")),
         })
     }
@@ -84,19 +94,28 @@ impl Pattern {
         EXTRA_NUMBERS.contains(&n).then_some(Pattern::Extra(n))
     }
 
-    /// Its number: its place in ← → order, from 00 (Sync); your own, theirs.
+    /// Its number, which never changes (the shipped files are named by it, `01_grid.svg`):
+    /// Sync 00 to the Checkerboard 06, Noise [`NOISE_NUMBER`]; your own, theirs. Not the
+    /// order they're shown in ([`Pattern::ALL`]).
     pub fn number(self) -> u8 {
         match self {
+            Pattern::Sync => 0,
+            Pattern::Grid => 1,
+            Pattern::ColorBars => 2,
+            Pattern::White => 3,
+            Pattern::Black => 4,
+            Pattern::Gray50 => 5,
+            Pattern::Checkerboard => 6,
+            Pattern::Noise => NOISE_NUMBER,
             Pattern::Extra(n) => n,
-            p => Self::ALL.iter().position(|q| *q == p).unwrap_or(0) as u8,
         }
     }
 
     /// The pattern numbered `n` ([`Pattern::number`]), if there can be one.
     pub fn from_number(n: u8) -> Option<Pattern> {
         Self::ALL
-            .get(usize::from(n))
-            .copied()
+            .into_iter()
+            .find(|p| p.number() == n)
             .or_else(|| EXTRA_NUMBERS.contains(&n).then_some(Pattern::Extra(n)))
     }
 
@@ -369,6 +388,9 @@ pub fn seven_segment_text(text: &str, cx: i32, cy: i32, h: i32) -> Vec<crate::mo
 pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let mut buf = vec![0u8; w * h * 4];
+    if p == Pattern::Noise {
+        noise(&mut buf, NOISE_SEED);
+    }
     let mut put = |x: usize, y: usize, [r, g, b]: [u8; 3]| {
         let i = (y * w + x) * 4;
         buf[i..i + 4].copy_from_slice(&[b, g, r, 255]);
@@ -422,6 +444,8 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
             }
             Box::new(move |x, y| px[(y as u32 * wu + x as u32) as usize])
         }
+        // Filled whole above: no work per pixel through a closure.
+        Pattern::Noise => return buf,
     };
     for y in 0..h {
         for x in 0..w {
@@ -429,6 +453,33 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
         }
     }
     buf
+}
+
+/// Noise's seed: the same screen gets the same noise each time it's drawn, so switching
+/// back to it doesn't flicker into another pattern of dots.
+const NOISE_SEED: u64 = 0x5EED_5E4A_F1A0_0001;
+
+/// Fills BGRA pixels with black and white at random, half of each, opaque. One 64-bit
+/// draw of xorshift64* decides 64 pixels, and each pixel is one 32-bit write: about a
+/// millisecond for a 4K screen.
+pub fn noise(bgra: &mut [u8], seed: u64) {
+    const BLACK: u32 = u32::from_le_bytes([0, 0, 0, 255]);
+    const WHITE: u32 = u32::from_le_bytes([255, 255, 255, 255]);
+    // xorshift64* never leaves 0: start anywhere else.
+    let mut state = seed | 1;
+    let mut next = || {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        state.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    };
+    for chunk in bgra.chunks_mut(64 * 4) {
+        let bits = next();
+        for (i, px) in chunk.chunks_exact_mut(4).enumerate() {
+            let c = if bits >> i & 1 == 1 { WHITE } else { BLACK };
+            px.copy_from_slice(&c.to_le_bytes());
+        }
+    }
 }
 
 /// Places an RGBA picture (`sw`×`sh`) on a black BGRA canvas of `w`×`h`:
@@ -476,6 +527,47 @@ pub fn rotate_pixels(src: &[u8], w: u32, h: u32, turns: u32) -> (Vec<u8>, u32, u
         }
     }
     (out, nw as u32, nh as u32)
+}
+
+/// A `w`×`h` picture (4 bytes a pixel) mirrored as `flip` says.
+pub fn flip_pixels(src: &[u8], w: u32, h: u32, flip: crate::settings::MediaFlip) -> Vec<u8> {
+    use crate::settings::MediaFlip;
+    let (w, h) = (w as usize, h as usize);
+    if src.len() < w * h * 4 || flip == MediaFlip::None {
+        return src.to_vec();
+    }
+    let row = w * 4;
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        let from_y = if flip == MediaFlip::Vertical {
+            h - 1 - y
+        } else {
+            y
+        };
+        let line = &src[from_y * row..(from_y + 1) * row];
+        if flip == MediaFlip::Horizontal {
+            for px in line.chunks_exact(4).rev() {
+                out.extend_from_slice(px);
+            }
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    out
+}
+
+/// A picture mirrored as `flip` says, then turned `deg` clockwise ([`rotate_any`]).
+pub fn orient(
+    src: &[u8],
+    w: u32,
+    h: u32,
+    deg: u32,
+    flip: crate::settings::MediaFlip,
+) -> (Vec<u8>, u32, u32) {
+    if flip == crate::settings::MediaFlip::None {
+        return rotate_any(src, w, h, deg);
+    }
+    rotate_any(&flip_pixels(src, w, h, flip), w, h, deg)
 }
 
 /// The size of the box a `w`×`h` picture fills once turned `deg` clockwise.
@@ -1483,30 +1575,70 @@ mod tests {
 
     #[test]
     fn stepping_wraps() {
+        let first = Pattern::ALL[0];
         let last = Pattern::ALL[Pattern::ALL.len() - 1];
-        assert_eq!(last, Pattern::Checkerboard);
-        assert_eq!(Pattern::Sync.step(false, &[]), last);
-        assert_eq!(last.step(true, &[]), Pattern::Sync);
-        // Sync, Grid, Color Bars, White, Black, Gray 50 %, Outline.
-        assert_eq!(Pattern::Sync.step(true, &[]), Pattern::Grid);
-        assert_eq!(Pattern::ColorBars.step(true, &[]), Pattern::White);
-        assert_eq!(Pattern::Black.step(true, &[]), Pattern::Gray50);
-        // Your own come after Outline, in their order, then back to Sync.
+        assert_eq!(first.step(false, &[]), last);
+        assert_eq!(last.step(true, &[]), first);
+        // Each one leads to the next in the picker's order.
+        for pair in Pattern::ALL.windows(2) {
+            assert_eq!(pair[0].step(true, &[]), pair[1]);
+            assert_eq!(pair[1].step(false, &[]), pair[0]);
+        }
+        // Your own come after the built-in ones, in their order, then back to the first.
         assert_eq!(last.step(true, &[7, 12]), Pattern::Extra(7));
         assert_eq!(Pattern::Extra(7).step(true, &[7, 12]), Pattern::Extra(12));
-        assert_eq!(Pattern::Extra(12).step(true, &[7, 12]), Pattern::Sync);
-        assert_eq!(Pattern::Sync.step(false, &[7, 12]), Pattern::Extra(12));
+        assert_eq!(Pattern::Extra(12).step(true, &[7, 12]), first);
+        assert_eq!(first.step(false, &[7, 12]), Pattern::Extra(12));
         // Names and numbers.
         assert_eq!(Pattern::Extra(7).name(), "07");
         assert_eq!(Pattern::from_name("07"), Some(Pattern::Extra(7)));
-        assert_eq!(Pattern::from_name("06"), None, "Outline isn't by number");
+        assert_eq!(
+            Pattern::from_name("06"),
+            None,
+            "built-in ones aren't by number"
+        );
         assert_eq!(Pattern::from_name("7"), None);
         assert_eq!(Pattern::from_name("+7"), None);
-        assert_eq!(Pattern::Sync.number(), 0);
-        assert_eq!(Pattern::Checkerboard.number(), 6);
-        assert_eq!(Pattern::from_number(6), Some(Pattern::Checkerboard));
         assert_eq!(Pattern::from_number(42), Some(Pattern::Extra(42)));
-        assert_eq!(Pattern::from_number(100), None);
+        assert_eq!(Pattern::from_number(101), None);
+    }
+
+    #[test]
+    fn numbers_are_unique_and_round_trip_whatever_the_order() {
+        for p in Pattern::ALL {
+            assert_eq!(Pattern::from_number(p.number()), Some(p), "{p:?}");
+            assert_eq!(Pattern::from_name(&p.name()), Some(p), "{p:?}");
+            assert!(
+                !EXTRA_NUMBERS.contains(&p.number()),
+                "{p:?} would take one of your own patterns' numbers"
+            );
+        }
+        // The shipped files are named by these.
+        assert_eq!(Pattern::Sync.number(), 0);
+        assert_eq!(Pattern::Grid.number(), 1);
+        assert_eq!(Pattern::Gray50.number(), 5);
+        assert_eq!(Pattern::Checkerboard.number(), 6);
+    }
+
+    #[test]
+    fn noise_is_black_and_white_about_half_each_and_opaque() {
+        let (w, h) = (97, 53);
+        let n = render(Pattern::Noise, w, h);
+        assert_eq!(n.len(), (w * h * 4) as usize);
+        let mut white = 0;
+        for p in n.chunks_exact(4) {
+            assert_eq!(p[3], 255, "opaque");
+            assert!(p[..3] == [0, 0, 0] || p[..3] == [255, 255, 255], "{p:?}");
+            if p[0] == 255 {
+                white += 1;
+            }
+        }
+        let share = f64::from(white) / f64::from(w * h);
+        assert!((0.45..0.55).contains(&share), "{share:.3} white");
+        assert_eq!(n, render(Pattern::Noise, w, h), "the same each time");
+        // Not a repeating stripe: rows differ.
+        let row = (w * 4) as usize;
+        assert_ne!(n[..row], n[row..2 * row]);
     }
 
     #[test]
@@ -1658,6 +1790,31 @@ mod tests {
         // Quarter turns are exact.
         let src = [1u8, 1, 1, 1, 2, 2, 2, 2];
         assert_eq!(rotate_any(&src, 2, 1, 90), rotate_pixels(&src, 2, 1, 1));
+        // Mirrored, then turned.
+        use crate::settings::MediaFlip;
+        let (a, b) = ([1, 1, 1, 1], [2, 2, 2, 2]);
+        let two_by_one = [a, b].concat();
+        assert_eq!(
+            flip_pixels(&two_by_one, 2, 1, MediaFlip::Horizontal),
+            [b, a].concat()
+        );
+        assert_eq!(
+            flip_pixels(&two_by_one, 1, 2, MediaFlip::Vertical),
+            [b, a].concat()
+        );
+        assert_eq!(
+            flip_pixels(&two_by_one, 2, 1, MediaFlip::Vertical),
+            two_by_one
+        );
+        assert_eq!(flip_pixels(&two_by_one, 2, 1, MediaFlip::None), two_by_one);
+        assert_eq!(
+            orient(&two_by_one, 2, 1, 0, MediaFlip::Horizontal),
+            ([b, a].concat(), 2, 1)
+        );
+        assert_eq!(
+            orient(&src, 2, 1, 90, MediaFlip::None),
+            rotate_any(&src, 2, 1, 90)
+        );
         assert_eq!(rotate_any(&src, 2, 1, 450), rotate_pixels(&src, 2, 1, 1));
         // 45°: a 10×10 white square fills a box √2 wider, black in its corners and
         // white in the middle.

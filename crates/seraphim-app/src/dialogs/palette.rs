@@ -11,6 +11,7 @@ use seraphim_core::patterns::Pattern;
 
 use crate::app::{Command, SeraphimApp};
 use crate::dialogs::settings::SECTIONS;
+use crate::icons::Icon;
 use crate::theme;
 use seraphim_core::keymap::Action;
 
@@ -25,6 +26,8 @@ struct Entry {
 const ROWS: usize = 10;
 const WIDTH: f32 = 520.0;
 const ROW_H: f32 = 30.0;
+/// The icons' column before the names, kept for rows without one so the names line up.
+const ICON_COL: f32 = theme::ICON + 10.0;
 
 /// What's typed and which row is picked, kept in egui memory while it's open.
 #[derive(Clone, Default)]
@@ -130,6 +133,15 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 let mut forgot = false;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let (col, _) =
+                            ui.allocate_exact_size(vec2(ICON_COL, ROW_H), Sense::hover());
+                        if let Some(icon) = icon_of(app, &e.cmd) {
+                            let at = egui::Rect::from_min_size(
+                                egui::pos2(col.left(), col.center().y - theme::ICON / 2.0),
+                                egui::Vec2::splat(theme::ICON),
+                            );
+                            icon.paint(ui, at, theme::TEXT2);
+                        }
                         ui.label(egui::RichText::new(&e.label).font(theme::body()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             // A recent one: × at the end forgets it (and doesn't run it).
@@ -196,6 +208,41 @@ fn forget_button(ui: &mut Ui, app: &SeraphimApp) -> bool {
     resp.on_hover_text(app.i18n.t("palette-forget-tip"))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
+}
+
+/// The icon an action's button has elsewhere in the app, if it has one.
+fn icon_of(app: &SeraphimApp, cmd: &Command) -> Option<Icon> {
+    Some(match cmd {
+        Command::Identify => Icon::DataReference,
+        Command::Apply => Icon::Checkmark,
+        Command::DiscardStaged => Icon::RowDelete,
+        Command::Undo => Icon::Undo,
+        Command::Redo => Icon::Redo,
+        // The view it switches to.
+        Command::ToggleView => match app.settings.ui.view {
+            seraphim_core::settings::View::Graphical => Icon::TableSplit,
+            seraphim_core::settings::View::Tabular => Icon::ContainerSoftware,
+        },
+        Command::TogglePreview => Icon::Image,
+        Command::ToggleInteractive => Icon::Cursor1,
+        // As its button: open, the icon that closes it.
+        Command::ToggleInspector if app.settings.ui.inspector => Icon::RightPanelClose,
+        Command::ToggleInspector => Icon::RightPanelOpen,
+        Command::OpenPatternWindow(_) => Icon::FitToScreen,
+        Command::Panic => Icon::WarningHexFilled,
+        Command::OpenProfiles(_) | Command::SelectProfile(_) => Icon::Template,
+        Command::OpenSaveAs(_) => Icon::Save,
+        Command::OpenSettings(_) => Icon::Settings,
+        Command::OpenSettingsAt(section) => SECTIONS
+            .iter()
+            .find(|(s, _, _)| s == section)
+            .map_or(Icon::Settings, |&(_, icon, _)| icon),
+        Command::WidgetMode => Icon::ShrinkScreen,
+        Command::Quit => Icon::Close,
+        Command::ToggleBlackout(g) if app.is_blacked_out(g) => Icon::View,
+        Command::ToggleBlackout(_) => Icon::ViewOff,
+        _ => return None,
+    })
 }
 
 /// Every action the search offers, in the order an empty search lists them.

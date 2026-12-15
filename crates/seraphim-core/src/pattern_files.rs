@@ -19,7 +19,7 @@ pub const FILE_PATTERNS: [Pattern; 5] = [
     Pattern::Gray50,
 ];
 
-/// The pattern's number: its place in ← → order, from 0 (Sync, which has no file).
+/// The pattern's number, which its file is named by (Sync's 0 and Noise's have no file).
 pub fn number(p: Pattern) -> usize {
     usize::from(p.number())
 }

@@ -48,6 +48,8 @@ pub struct Btn<'a> {
     looks: (bool, bool),
     /// The icon turned left for right.
     mirrored: bool,
+    /// The icon's and label's colour while enabled, in place of the kind's.
+    tint: Option<Color32>,
 }
 
 impl<'a> Btn<'a> {
@@ -81,7 +83,15 @@ impl<'a> Btn<'a> {
             unavailable: false,
             looks: (false, false),
             mirrored: false,
+            tint: None,
         }
+    }
+
+    /// Colours the icon and label `tint` while it's enabled (a Show section's Clear in
+    /// the Preview colour while there's something to clear).
+    pub fn tint(mut self, tint: Option<Color32>) -> Self {
+        self.tint = tint;
+        self
     }
 
     /// The icon turned left for right: a two-way switch's other side (black / white),
@@ -317,6 +327,9 @@ impl<'a> Btn<'a> {
         }
         if pressed {
             fill = fill.gamma_multiply(0.8);
+        }
+        if let Some(t) = self.tint {
+            fg = t;
         }
         let mut chevron_color = theme::TEXT3;
         let mut label_color = if self.muted_label { theme::TEXT3 } else { fg };
@@ -1281,6 +1294,17 @@ pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
             .request_repaint_after(std::time::Duration::from_secs_f64(due.max(0.0)));
     }
     step.clicks
+}
+
+/// The hint under a monitor mark's tooltip: a double-click marks it as an audience
+/// screen; a hold makes it the primary, or, on the primary, marks it too.
+pub fn audience_hold_tip(primary: bool, audience: bool) -> &'static str {
+    match (primary, audience) {
+        (true, true) => "audience-hold-primary-off-tip",
+        (true, false) => "audience-hold-primary-tip",
+        (false, true) => "audience-hold-off-tip",
+        (false, false) => "audience-hold-tip",
+    }
 }
 
 /// How long a press must last to count as a long press (a fade, not a click).

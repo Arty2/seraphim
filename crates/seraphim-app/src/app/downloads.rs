@@ -39,7 +39,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Downloads that finished: the file joins the recent media (what plays doesn't
+    /// Downloads that finished: the file takes a Media place (what plays doesn't
     /// change).
     pub(super) fn downloaded(&mut self, ctx: &Context) {
         for done in self.downloads_rx.try_iter().collect::<Vec<_>>() {
@@ -52,13 +52,10 @@ impl SeraphimApp {
                         Ok(rel) => rel.to_string_lossy().into_owned(),
                         Err(_) => path.to_string_lossy().into_owned(),
                     };
-                    let current = self.settings.test_pattern.image.clone();
-                    // What plays now stays first, if it was (a camera isn't in the list).
-                    let first = self.settings.test_pattern.recent().first().copied()
-                        == Some(current.as_str());
-                    self.settings.test_pattern.remember(&name);
-                    if first {
-                        self.settings.test_pattern.remember(&current);
+                    // An empty place, or one that isn't what plays now.
+                    let tp = &mut self.settings.test_pattern;
+                    if let Some(slot) = tp.place_for_new(&name, &tp.image) {
+                        tp.put(slot, &name);
                     }
                     self.thumbs_asked.remove(&name);
                     ctx.request_repaint();

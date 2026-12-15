@@ -5,6 +5,112 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.12, unreleased** (Linux-checked only: gates, fmt, core and CLI tests, clippy for
+Windows with the default and all features). From the owner's v0.4.11 test runs (both
+scripts passed every check; their only warning, `screenshot not saved`, is the check that
+a screenshot never replaces a file):
+- The main window's smallest size follows what's open (`app::min_size`): the soundboard,
+  the docked Show panel and the Inspector, plus `CANVAS_MIN` for the canvas, capped by the
+  monitor; set again when that changes, and a smaller window (Windows shrank it on
+  undocking) grows to it. The widget keeps `WIDGET_MIN`. Not yet tried on Windows:
+  undock a laptop with the window open, and drag its edges with each panel open.
+- Show panel sections: Clear (an icon, `Btn::tint` in `theme::preview` while enabled),
+  then the Preview | Live switch to its right: its Live half `column` wide, under the
+  header's Live; its Preview half what the widest of `SECTION_TITLES` leaves. Titles
+  at the wordmark's size (`header::section_title`), `TEXT3`. Timer: field · Set / Clear (`PromptSession`, `UpdateNow`) · black / white;
+  Send / Hide are `SendAlt` / `NotSent`. The Inspector's toggle shows
+  `Icon::RightPanelClose` while it's open (the action search too).
+- Bottom bar: over the Inspector, Discard keeps its label when Queue and Apply still fit
+  their halves beside it (`over_inspector`); otherwise an icon, as before.
+- Inspector: the Native Mode row's label starts with `edit::NATIVE_MARK`.
+- Window resizing (`chrome::resize_edges`): edges registered first, the corners
+  (`RESIZE_CORNER`) over them, the bottom-right grip (the only one drawn) last; the
+  edges used to take each corner's outer 5 points.
+- Action search: each row's icon (`palette::icon_of`, from the command it runs) in a
+  column of `ICON_COL`, left empty for rows without one.
+- Disconnected monitors: `Profile::disconnected` lists the active profile's displays
+  with no connected monitor and their saved place; the canvas draws each (Pixels only)
+  as a dashed `disconnected_outline` under the tiles, labelled `canvas-disconnected`.
+  Manage Profiles shows `Icon::Unlink` (Carbon `unlink.svg`) in the list row, the
+  summary and the display's # column. Check in the demo with a profile saved, then a
+  monitor gone (real mode: unplug one). In Physical units the placeholders go through
+  `layout::physical` after the monitors, with no size of their own (their pixels at the
+  others' density). The list's small layout dashes them (`mini_layout`'s `missing`).
+- `seraphim-cli screenshot` refused for an existing file (no `--replace`) logs at info,
+  not as a warning (`control::NotSaved::exists`): it's what the test script checks, and
+  it was the only entry under Recent warnings in Settings → Debug.
+- A placeholder can't be selected; its `Icon::ScreenOff` (where a tile has its Show
+  square; not while the Queue is hidden) sends `Command::ForgetDisplay`, staged as
+  `Change::Forget` (`Staging::forget`, undoable, in the Queue, dropped by Discard or by
+  loading a profile). Each Apply that goes ahead (after the audience confirmation, if
+  any) first runs `forget_staged`: the keys leave the current profile, which is saved
+  (left staged if it can't be). Placeholders sit beside the connected monitors
+  (`Profile::disconnected` moves them as far as a connected one moved), plus the
+  staged shift.
+  Once carried out, a removal leaves the Undo and Redo steps too (`take_forgotten`).
+  A display change (`reconcile`) keeps removals, doesn't report them as dropped edits,
+  and drops one whose monitor is connected again; the audience-screen confirmation
+  ignores them (they change no screen).
+- Manage Profiles: brightness and contrast are two columns headed by `Icon::Light` and
+  `Icon::Contrast`, as in the table view.
+- Tabular: the last (Sound) column is clipped. Unclipped, it kept the widest its header
+  (Copy All, right to left, then 7 px) had been, so it grew on every repaint.
+- Demo: the ultrawide's native mode read 22.80 Hz (its 144 Hz pixel clock overflowed the
+  detailed timing's 16 bits); the demo EDID now writes the fastest of
+  `DTD_FALLBACK_HZ` that fits, as real monitors do.
+- Patterns: `Pattern::Noise` (number `NOISE_NUMBER` = 100, past your own 07–99), drawn
+  once per change by `patterns::noise` (xorshift64*, 64 pixels a draw, fixed seed).
+  Display order is `Pattern::ALL` (Checkerboard, Grid, Color Bars, Sync, White, Black,
+  Gray, Noise); `number()` stays each pattern's file and IPC id. The Show panel has no
+  None tile.
+- Media places: `test_pattern.recent` holds `MEDIA_SLOTS` (4) places in order, empty
+  ones as empty names (`slots`, `put`, `remember(name, slot)`, `place_for_new`,
+  `move_slot`, `moved_slot`); old five-long lists keep their first four. The app keeps
+  the picked place (`media_slot`): a click on a filled one uses it, on an empty one
+  only picks it; Choose… (and a link) fill or replace the picked place; drops and
+  downloads take an empty place, never the one playing. Alt+1 … Alt+4 and
+  `seraphim-cli media <monitor> 1-4` use places. Tiles drag to reorder (a line marks
+  where). The camera row is above the places; no name under the big picture.
+- Links shown short by `links::short_link`: the real host (`links::host`: after the
+  last `@`, up to `/ ? # \`, IDN as `xn--` by our own Punycode, `www.` dropped),
+  then `/…` and the `v=` or last path part; control and bidi characters become `�`.
+  `parse_link` refuses a user name before the host and any backslash.
+- Mirror: `test_pattern.flip` (`MediaFlip`), cycled by the button after R
+  (`ReflectHorizontal` / `ReflectVertical`); pictures through `patterns::orient` on the
+  turning worker (cached by turn and mirror), previews by flipped UVs in
+  `canvas::turned_image`, mpv by `--vf` / the `vf` property (`video::mpv_flip`). Not
+  for a video in Windows' player.
+- Holding the primary's mark toggles the audience (with one monitor there's nothing to
+  make primary). Identify draws the mark with GDI (`overlay::paint_mark`): a star, a red
+  ring round a disc, or the star in the ring.
+- Specs: Integrated (both `Internal` and eDP) with no Monitor Input row; Through says
+  Graphics Card and short names; HDR's Not Supported explains Windows' HDR video
+  setting (a laptop panel Windows reports without HDR can still play HDR video).
+- Show panel title bar: badge `BUTTON_H` (as the panic button), mark, name and model
+  placed as in the Inspector.
+- Show panel focus: the section under the pointer (`focused_section`, kept in `ctx.data`)
+  takes Ctrl+Enter (Live) and Ctrl+Shift+Enter (Preview) in `section_keys`, before the
+  timer's keys and in place of Apply (`keys.rs` checks `any_section_focused`); only its
+  switch has the coloured outline (`Fit::outline`), others colour the label. Live shows
+  the dot-in-circle icon when it fits; Preview has none. Dividers stop at the right edge
+  and leave the left margin.
+- Floating Show panel: hidden from capture with Seraphim's window (Settings → Hide from
+  Screen Captures; `panel_capture`); the Live picture fills its place
+  (`header::panel_cover`). Not tried on Windows.
+- Test script (`seraphim-demo-test.ps1`): noise among the patterns and checked to be
+  black and white pixels about half each; media 0 and 5 refused; in the demo, places 1-4
+  go Live or are not found; checks by eye for this batch's UI. Parsed in PowerShell 7
+  here, not run (no Windows).
+- Low-level hook threads (Find My Mouse, Mouse Between Screens, volume keys) run at
+  `THREAD_PRIORITY_TIME_CRITICAL` and out of power throttling (`hook_thread::favour_current`):
+  Windows waits on them for every pointer move, and a starved or EcoQoS-throttled one made
+  the pointer slow and choppy (Find My Mouse's shake hook is on by default). The edges
+  hook skips `GetCursorPos` for moves that stay on a monitor. Not measured on Windows.
+- Undo ignores a whole-desktop shift (`staging::normalized` compared in `edit`): a lone
+  monitor dragged and snapped back is no step.
+
+### Before
+
 **v0.4.10, released as the pre-release `v0.4.10-beta`** (Linux-checked only: gates, fmt, core and CLI
 tests, clippy for Windows with the default and all features). From the v0.4.8 and v0.4.9
 test runs (both scripts passed but one check, a timing slip the script no longer

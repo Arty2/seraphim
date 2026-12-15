@@ -188,10 +188,10 @@ enum VideoMsg {
     Paused(bool),
 }
 
-/// No pattern, in [`WM_SET_PATTERN`]'s `wparam` (a pattern's is its number, 0–99).
+/// No pattern, in [`WM_SET_PATTERN`]'s `wparam` (a pattern's is its number, 0–100).
 const NO_PATTERN: usize = 1000;
 
-/// Your own patterns' numbers (07–99) that have files: ← → go through them after Outline.
+/// Your own patterns' numbers (07–99) that have files: ← → go through them after Noise.
 static EXTRA_PATTERNS: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
 
 /// Sets which of your own patterns ← → go through ([`EXTRA_PATTERNS`]).

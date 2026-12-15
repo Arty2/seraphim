@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::join::Join;
-use crate::model::{Mode, Monitor, MonitorKey, Rotation};
+use crate::model::{IRect, Mode, Monitor, MonitorKey, Rotation};
 use crate::settings::{MatchBy, write_atomic};
 
 /// Profile files' format version.
@@ -195,6 +195,44 @@ impl Profile {
         let x1 = rects.iter().map(|r| r.2).max()?;
         let y1 = rects.iter().map(|r| r.3).max()?;
         Some((x0, y0, x1, y1))
+    }
+}
+
+impl Profile {
+    /// The profile's displays with no connected monitor, each where the profile has it
+    /// beside the ones still connected: its saved place, moved as far as a connected
+    /// monitor of the profile has moved since (undocked, the laptop becomes the primary
+    /// at 0, 0). A mirror shares its source's place, so it has none.
+    pub fn disconnected<'a>(
+        &'a self,
+        monitors: &[Monitor],
+        by: MatchBy,
+    ) -> Vec<(&'a ProfileDisplay, IRect)> {
+        let m = match_monitors(self, monitors, by);
+        // Moved by a connected one: the primary if it's one of them, else the first.
+        let anchor = m
+            .pairs
+            .iter()
+            .find(|&&(_, mi)| monitors[mi].primary)
+            .or_else(|| m.pairs.first());
+        let (dx, dy) = anchor.map_or((0, 0), |&(pi, mi)| {
+            let d = &self.displays[pi];
+            (monitors[mi].rect.x - d.x, monitors[mi].rect.y - d.y)
+        });
+        m.missing
+            .into_iter()
+            .map(|i| &self.displays[i])
+            .filter(|d| d.mirror_of.is_none())
+            .map(|d| {
+                let r = IRect::new(
+                    d.x + dx,
+                    d.y + dy,
+                    i32::try_from(d.mode.width).unwrap_or(i32::MAX),
+                    i32::try_from(d.mode.height).unwrap_or(i32::MAX),
+                );
+                (d, r)
+            })
+            .collect()
     }
 }
 
@@ -619,7 +657,7 @@ impl ProfileStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ColorState, IRect, OutputTech, TargetRef};
+    use crate::model::{ColorState, OutputTech, TargetRef};
 
     fn mon(number: u32, serial: u32, x: i32, primary: bool) -> Monitor {
         Monitor {
@@ -651,6 +689,41 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn a_disconnected_display_keeps_its_saved_place() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let p = Profile::from_current("Desk", &ms);
+        let by = MatchBy::ModelAndSerial;
+        assert!(p.disconnected(&ms, by).is_empty(), "all connected");
+        let gone = p.disconnected(&ms[..1], by);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].0.key, ms[1].key);
+        assert_eq!(gone[0].1, ms[1].rect, "where it was when saved");
+    }
+
+    #[test]
+    fn a_disconnected_display_keeps_its_place_beside_one_that_moved() {
+        // Docked: the external monitor primary at 0, 0, the laptop panel to its right.
+        let docked = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let p = Profile::from_current("Desk", &docked);
+        // Undocked: the panel alone, now the primary at 0, 0.
+        let mut laptop = docked[1].clone();
+        laptop.rect.x = 0;
+        laptop.primary = true;
+        let gone = p.disconnected(&[laptop], MatchBy::ModelAndSerial);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].1.x, -3840, "still left of the panel, not over it");
+    }
+
+    #[test]
+    fn a_disconnected_mirror_has_no_place_of_its_own() {
+        let mut ms = vec![mon(1, 10, 0, true), mon(2, 20, 0, false)];
+        ms[1].mirror_of = Some(1);
+        let p = Profile::from_current("Desk", &ms);
+        assert!(p.displays[1].mirror_of.is_some(), "saved as a mirror");
+        assert!(p.disconnected(&ms[..1], MatchBy::ModelAndSerial).is_empty());
     }
 
     #[test]

@@ -9,12 +9,13 @@
 use std::sync::Once;
 
 use seraphim_core::model::IRect;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
+    BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, CreatePen, CreateSolidBrush, DEFAULT_CHARSET,
     DEFAULT_QUALITY, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
-    DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, FillRect, FrameRect,
-    HDC, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    DeleteObject, DrawTextW, Ellipse, EndPaint, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, FillRect,
+    FrameRect, GetStockObject, GetTextMetricsW, HDC, NULL_BRUSH, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+    PS_SOLID, Polygon, SelectObject, SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -309,20 +310,36 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
         let pad = side / 8;
         panel.left += pad;
         panel.right -= pad / 2;
-        let title_font = font(side * 22 / 100, FW_SEMIBOLD.0 as i32);
+        let title_font = font(side * TITLE_PCT / 100, FW_SEMIBOLD.0 as i32);
         SelectObject(hdc, title_font.into());
         let mut title_rect = RECT {
             top: rc.top + side * 8 / 100,
             bottom: rc.top + side * 36 / 100,
             ..panel
         };
-        let mark = match (label.primary, label.audience) {
-            (true, true) => "\u{2605} \u{25C9} ",
-            (true, false) => "\u{2605} ",
-            (false, true) => "\u{25C9} ",
-            (false, false) => "",
-        };
-        let mut title: Vec<u16> = format!("{mark}{}", label.title).encode_utf16().collect();
+        // The mark before the title, drawn as the canvas draws it above a tile: a star
+        // for the primary, a red ring round a disc for an audience screen, and round
+        // the star when it's both. Level with the title's capitals.
+        if label.primary || label.audience {
+            let mut tm = TEXTMETRICW::default();
+            let _ = GetTextMetricsW(hdc, &mut tm);
+            let em = side * TITLE_PCT / 100;
+            let cap_mid = title_rect.top + tm.tmAscent - em * CAP_PCT / 200;
+            let d = side * MARK_PCT / 100;
+            paint_mark(
+                hdc,
+                RECT {
+                    left: title_rect.left,
+                    top: cap_mid - d / 2,
+                    right: title_rect.left + d,
+                    bottom: cap_mid - d / 2 + d,
+                },
+                label.primary,
+                label.audience,
+            );
+            title_rect.left += d + side * MARK_GAP_PCT / 100;
+        }
+        let mut title: Vec<u16> = label.title.encode_utf16().collect();
         DrawTextW(
             hdc,
             &mut title,
@@ -354,6 +371,77 @@ extern "system" fn identify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
         let _ = EndPaint(hwnd, &ps);
     }
     LRESULT(0)
+}
+
+/// The title's size, as a share of the number's square, %.
+const TITLE_PCT: i32 = 22;
+/// A capital letter's height in Segoe UI, as a share of the font's size, %.
+const CAP_PCT: i32 = 70;
+/// The mark before the title, and the room after it, as shares of the square, %.
+const MARK_PCT: i32 = 17;
+const MARK_GAP_PCT: i32 = 5;
+
+/// The audience ring's line, as a share of the mark's side: about the canvas's 1.5 px
+/// ring on its 18 px mark.
+const RING_SHARE: f32 = 12.0;
+
+/// A five-pointed star's corners, point up, its tips on a circle of `r` round `(cx, cy)`.
+fn star_points(cx: f32, cy: f32, r: f32) -> [POINT; 10] {
+    /// A regular star's inner corners, as a share of its tips' radius.
+    const INNER: f32 = 0.382;
+    std::array::from_fn(|i| {
+        let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+        let rr = if i % 2 == 0 { r } else { r * INNER };
+        POINT {
+            x: (cx + rr * a.cos()).round() as i32,
+            y: (cy + rr * a.sin()).round() as i32,
+        }
+    })
+}
+
+/// Paints the primary / audience mark into `rc` (a square), as the app's canvas does.
+///
+/// # Safety
+/// `hdc` is a device context being painted (between `BeginPaint` and `EndPaint`).
+unsafe fn paint_mark(hdc: HDC, rc: RECT, primary: bool, audience: bool) {
+    // SAFETY: GDI calls on the caller's painting `hdc`; the pens and brushes made here
+    // are deselected and deleted before returning.
+    unsafe {
+        let d = (rc.right - rc.left) as f32;
+        let (cx, cy) = (rc.left as f32 + d / 2.0, rc.top as f32 + d / 2.0);
+        let colour = if audience { AUDIENCE_RED } else { WHITE };
+        let ring = (d / RING_SHARE).round().max(1.0) as i32;
+        let pen = CreatePen(PS_SOLID, 1, colour);
+        let brush = CreateSolidBrush(colour);
+        let old_pen = SelectObject(hdc, pen.into());
+        let old_brush = SelectObject(hdc, brush.into());
+        // Inside the ring, a gap as wide as its line.
+        let inner = if audience {
+            d / 2.0 - 2.0 * ring as f32
+        } else {
+            d / 2.0
+        };
+        if primary {
+            let _ = Polygon(hdc, &star_points(cx, cy, inner));
+        } else {
+            let r = inner.round() as i32;
+            let (x, y) = (cx.round() as i32, cy.round() as i32);
+            let _ = Ellipse(hdc, x - r, y - r, x + r, y + r);
+        }
+        if audience {
+            let ring_pen = CreatePen(PS_SOLID, ring, colour);
+            SelectObject(hdc, ring_pen.into());
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            let h = ring / 2;
+            let _ = Ellipse(hdc, rc.left + h, rc.top + h, rc.right - h, rc.bottom - h);
+            SelectObject(hdc, pen.into());
+            let _ = DeleteObject(ring_pen.into());
+        }
+        SelectObject(hdc, old_brush);
+        SelectObject(hdc, old_pen);
+        let _ = DeleteObject(brush.into());
+        let _ = DeleteObject(pen.into());
+    }
 }
 
 /// Paints the arrangement `screens` would make, fitted into `area` on the panel's grey:
@@ -607,7 +695,7 @@ impl Drop for Blackout {
 }
 
 fn create_blackout(rect: IRect, opacity: u8, white: bool) -> Option<HWND> {
-    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH, WHITE_BRUSH};
+    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, HBRUSH, WHITE_BRUSH};
     static REGISTER: Once = Once::new();
     let class_name = if white {
         w!("SeraphimBlackoutWhite")
@@ -663,9 +751,7 @@ fn create_blackout(rect: IRect, opacity: u8, white: bool) -> Option<HWND> {
 }
 
 extern "system" fn blackout_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    use windows::Win32::Graphics::Gdi::{
-        BLACK_BRUSH, GetStockObject, HBRUSH, InvalidateRect, WHITE_BRUSH,
-    };
+    use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, HBRUSH, InvalidateRect, WHITE_BRUSH};
     use windows::Win32::UI::WindowsAndMessaging::{
         PostQuitMessage, SW_HIDE, WM_DESTROY, WM_ERASEBKGND,
     };

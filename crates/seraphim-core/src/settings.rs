@@ -105,6 +105,28 @@ choice!(
     PreviewOverlays { Translucent = "translucent", Opaque = "opaque" } default Translucent
 );
 choice!(
+    /// The media mirrored: left to right, top to bottom, or not. Its button goes through
+    /// them in this order ([`MediaFlip::next`]).
+    MediaFlip {
+        None = "none",
+        Horizontal = "horizontal",
+        Vertical = "vertical",
+    }
+    default None
+);
+
+impl MediaFlip {
+    /// The one after it: none → horizontal → vertical → none.
+    pub fn next(self) -> Self {
+        match self {
+            Self::None => Self::Horizontal,
+            Self::Horizontal => Self::Vertical,
+            Self::Vertical => Self::None,
+        }
+    }
+}
+
+choice!(
     /// Settings → Show → Video Player: mpv when it's found (Auto), mpv wanted, or always
     /// Windows' own player. See [`crate::video::uses_mpv`].
     VideoPlayer {
@@ -454,8 +476,9 @@ pub struct TestPatternSettings {
     /// How long every fade takes, in ms: blackouts and patterns faded in or out with a
     /// long press, and the volume menu's steps. One of [`FADE_MS`].
     pub fade_ms: u32,
-    /// The pictures chosen before, newest first, as in [`Self::image`], joined by `|`
-    /// (which paths can't hold). Personal: never in Debug.
+    /// The Media section's places ([`MEDIA_SLOTS`]), in order, as in [`Self::image`],
+    /// joined by `|` (which paths can't hold); an empty place is an empty name. Personal:
+    /// never in Debug. ([`Self::slots`].)
     pub recent: String,
     /// The messages sent to screens before, newest first, one per line (a message is a
     /// single line). Personal: never in Debug. ([`Self::remember_message`].)
@@ -475,6 +498,8 @@ pub struct TestPatternSettings {
     pub offset_y: i32,
     /// The picture turned clockwise, degrees, any angle ([`ROTATION_DEG`]).
     pub rotation_deg: u32,
+    /// The picture mirrored (before it's turned).
+    pub flip: MediaFlip,
     /// The size a camera is asked to send, as `1920x1080`; empty for the camera's own.
     pub camera_size: String,
     /// Which player plays videos, links and cameras.
@@ -518,26 +543,115 @@ pub const VIDEO_VOLUME: std::ops::RangeInclusive<u32> = 0..=200;
 /// The picture's scale, percent: from a tenth to ten times its fitted size.
 pub const IMAGE_SCALE: std::ops::RangeInclusive<u32> = 10..=1000;
 
-/// How many pictures the recent list keeps: the newest shown wide, four more under it.
-pub const RECENT_IMAGES: usize = 5;
+/// The Media section's places for pictures, videos and links, side by side.
+pub const MEDIA_SLOTS: usize = 4;
+
+/// Where the place at `i` ends up once the place `from` is moved to `to`
+/// ([`TestPatternSettings::move_slot`]), the others closing up behind it.
+pub fn moved_slot(i: usize, from: usize, to: usize) -> usize {
+    if i == from {
+        return to;
+    }
+    let mut i = i;
+    if from < i {
+        i -= 1;
+    }
+    if to <= i {
+        i += 1;
+    }
+    i
+}
 
 /// How many sent messages the message field's list keeps.
 pub const RECENT_MESSAGES: usize = 5;
 
 impl TestPatternSettings {
-    /// The recent pictures, newest first.
-    pub fn recent(&self) -> Vec<&str> {
-        self.recent.split('|').filter(|s| !s.is_empty()).collect()
+    /// The Media section's places, in order; `None` where one is empty. Lists from
+    /// before places (newest first, five long) keep their first four.
+    pub fn slots(&self) -> [Option<&str>; MEDIA_SLOTS] {
+        let mut out = [None; MEDIA_SLOTS];
+        for (slot, name) in out.iter_mut().zip(self.recent.split('|')) {
+            *slot = Some(name).filter(|n| !n.is_empty());
+        }
+        out
     }
 
-    /// Takes `name` out of the recent list (its file is gone).
+    /// Changes the places through `f`, then stores them.
+    fn edit_slots(&mut self, f: impl FnOnce(&mut Vec<Option<String>>)) {
+        let mut slots: Vec<Option<String>> =
+            self.slots().iter().map(|s| s.map(str::to_owned)).collect();
+        f(&mut slots);
+        let names: Vec<&str> = slots.iter().map(|s| s.as_deref().unwrap_or("")).collect();
+        self.recent = names.join("|").trim_end_matches('|').to_owned();
+    }
+
+    /// The pictures, videos and links in the places, in their order.
+    pub fn recent(&self) -> Vec<&str> {
+        self.slots().into_iter().flatten().collect()
+    }
+
+    /// The place `name` is in, if any.
+    pub fn slot_of(&self, name: &str) -> Option<usize> {
+        self.slots().iter().position(|s| *s == Some(name))
+    }
+
+    /// Puts `name` in place `slot` (the last if past it), replacing what was there; out
+    /// of another place it was in, which is left empty.
+    pub fn put(&mut self, slot: usize, name: &str) {
+        self.edit_slots(|slots| {
+            for s in slots.iter_mut() {
+                if s.as_deref() == Some(name) {
+                    *s = None;
+                }
+            }
+            slots[slot.min(MEDIA_SLOTS - 1)] = Some(name.to_owned());
+        });
+    }
+
+    /// The place for `name`: the one it's in already, or else `slot`, which it then fills
+    /// (replacing what was there).
+    pub fn remember(&mut self, name: &str, slot: usize) -> usize {
+        if let Some(at) = self.slot_of(name) {
+            return at;
+        }
+        self.put(slot, name);
+        slot.min(MEDIA_SLOTS - 1)
+    }
+
+    /// The place for something new that shouldn't take the place of `keep` (what plays):
+    /// the first empty one, else the last that isn't `keep`'s. `None` when it's there
+    /// already.
+    pub fn place_for_new(&self, name: &str, keep: &str) -> Option<usize> {
+        let slots = self.slots();
+        if slots.contains(&Some(name)) {
+            return None;
+        }
+        slots
+            .iter()
+            .position(Option::is_none)
+            .or_else(|| slots.iter().rposition(|s| *s != Some(keep)))
+    }
+
+    /// Moves the place `from` to `to`, the others closing up behind it (empty ones too).
+    pub fn move_slot(&mut self, from: usize, to: usize) {
+        if from >= MEDIA_SLOTS || to >= MEDIA_SLOTS || from == to {
+            return;
+        }
+        self.edit_slots(|slots| {
+            let moved = slots.remove(from);
+            slots.insert(to, moved);
+        });
+    }
+
+    /// Empties the place `name` is in (its file is gone).
     pub fn forget(&mut self, name: &str) {
-        self.recent = self
-            .recent()
-            .into_iter()
-            .filter(|n| *n != name)
-            .collect::<Vec<_>>()
-            .join("|");
+        self.edit_slots(|slots| {
+            for s in slots.iter_mut() {
+                if s.as_deref() == Some(name) {
+                    *s = None;
+                }
+            }
+        });
     }
 
     /// The messages sent before, newest first.
@@ -562,15 +676,6 @@ impl TestPatternSettings {
         list.truncate(RECENT_MESSAGES);
         self.messages = list.join("\n");
     }
-
-    /// Puts `name` first in the recent list, once, keeping [`RECENT_IMAGES`].
-    pub fn remember(&mut self, name: &str) {
-        let mut list: Vec<&str> = std::iter::once(name)
-            .chain(self.recent().into_iter().filter(|n| *n != name))
-            .collect();
-        list.truncate(RECENT_IMAGES);
-        self.recent = list.join("|");
-    }
 }
 
 impl Default for TestPatternSettings {
@@ -589,6 +694,7 @@ impl Default for TestPatternSettings {
             offset_x: 0,
             offset_y: 0,
             rotation_deg: 0,
+            flip: MediaFlip::None,
             camera_size: String::new(),
             sync_offset_ms: 0,
         }
@@ -1147,6 +1253,7 @@ impl Settings {
             &mut self.test_pattern.rotation_deg,
             ROTATION_DEG,
         );
+        v.choice("test_pattern", "flip", &mut self.test_pattern.flip);
     }
 
     /// Puts what Settings shows in `section` back to its defaults, leaving everything
@@ -2077,13 +2184,17 @@ mod tests {
     }
 
     #[test]
-    fn a_recent_picture_is_forgotten() {
-        let mut t = TestPatternSettings::default();
-        for n in ["a.png", "b.png", "c.png"] {
-            t.remember(n);
-        }
+    fn a_gone_file_leaves_its_place_empty() {
+        let mut t = TestPatternSettings {
+            recent: "a.png|b.png|c.png".into(),
+            ..Default::default()
+        };
         t.forget("b.png");
-        assert_eq!(t.recent(), ["c.png", "a.png"]);
+        assert_eq!(t.slots(), [Some("a.png"), None, Some("c.png"), None]);
+        assert_eq!(t.recent(), ["a.png", "c.png"]);
+        assert_eq!(t.recent, "a.png||c.png");
+        t.forget("c.png");
+        assert_eq!(t.recent, "a.png", "no empty places kept at the end");
     }
 
     #[test]
@@ -2131,14 +2242,88 @@ mod tests {
     }
 
     #[test]
-    fn recent_pictures_newest_first_once_each() {
+    fn media_places_are_filled_replaced_and_moved() {
         let mut t = TestPatternSettings::default();
-        for n in [
-            "a.png", "b.png", "a.png", "c.png", "d.png", "e.png", "f.png",
-        ] {
-            t.remember(n);
+        assert_eq!(t.slots(), [None; MEDIA_SLOTS]);
+        // Chosen into the place picked; one already in a place stays where it is.
+        assert_eq!(t.remember("a.png", 2), 2);
+        assert_eq!(t.remember("b.png", 0), 0);
+        assert_eq!(t.remember("a.png", 3), 2);
+        assert_eq!(t.slots(), [Some("b.png"), None, Some("a.png"), None]);
+        // Chosen over a filled place: replaces it.
+        assert_eq!(t.remember("c.png", 2), 2);
+        assert_eq!(t.slots(), [Some("b.png"), None, Some("c.png"), None]);
+        // Put where another is: out of its old place.
+        t.put(1, "b.png");
+        assert_eq!(t.slots(), [None, Some("b.png"), Some("c.png"), None]);
+        // Past the end: the last place.
+        t.put(9, "d.png");
+        assert_eq!(t.slots()[MEDIA_SLOTS - 1], Some("d.png"));
+        // Dragged to the front: the others close up behind it, empty ones too.
+        t.move_slot(2, 0);
+        assert_eq!(
+            t.slots(),
+            [Some("c.png"), None, Some("b.png"), Some("d.png")]
+        );
+        t.move_slot(0, 3);
+        assert_eq!(
+            t.slots(),
+            [None, Some("b.png"), Some("d.png"), Some("c.png")]
+        );
+        // A place picked follows its media.
+        let before = t.slots();
+        for (from, to) in [(0, 3), (3, 0), (1, 2), (2, 1)] {
+            let mut moved = t.clone();
+            moved.move_slot(from, to);
+            for (i, was) in before.iter().enumerate() {
+                assert_eq!(
+                    moved.slots()[moved_slot(i, from, to)],
+                    *was,
+                    "{i} {from}→{to}"
+                );
+            }
         }
-        assert_eq!(t.recent(), ["f.png", "e.png", "d.png", "c.png", "a.png"]);
+        t.move_slot(0, 9);
+        assert_eq!(
+            t.slots(),
+            [None, Some("b.png"), Some("d.png"), Some("c.png")]
+        );
+        // Through the file.
+        let s = Settings {
+            test_pattern: t.clone(),
+            ..Default::default()
+        };
+        let (back, _) = Settings::from_toml(&s.to_toml()).unwrap();
+        assert_eq!(back.test_pattern.slots(), t.slots());
+    }
+
+    #[test]
+    fn new_media_takes_an_empty_place_and_never_what_plays() {
+        let mut t = TestPatternSettings {
+            recent: "a.png||c.png".into(),
+            ..Default::default()
+        };
+        assert_eq!(t.place_for_new("n.mp4", "a.png"), Some(1));
+        assert_eq!(t.place_for_new("c.png", "a.png"), None, "there already");
+        t.recent = "a.png|b.png|c.png|d.png".into();
+        assert_eq!(t.place_for_new("n.mp4", "a.png"), Some(3));
+        assert_eq!(t.place_for_new("n.mp4", "d.png"), Some(2));
+    }
+
+    #[test]
+    fn a_list_from_before_places_keeps_its_first_four() {
+        let t = TestPatternSettings {
+            recent: "f.png|e.png|d.png|c.png|a.png".into(),
+            ..Default::default()
+        };
+        assert_eq!(t.recent(), ["f.png", "e.png", "d.png", "c.png"]);
+    }
+
+    #[test]
+    fn flip_goes_round() {
+        assert_eq!(MediaFlip::None.next(), MediaFlip::Horizontal);
+        assert_eq!(MediaFlip::Horizontal.next(), MediaFlip::Vertical);
+        assert_eq!(MediaFlip::Vertical.next(), MediaFlip::None);
     }
 
     #[test]
@@ -2416,6 +2601,7 @@ mod tests {
             offset_x: -120,
             offset_y: 40,
             rotation_deg: 45,
+            flip: MediaFlip::Vertical,
             camera_size: "1280x720".into(),
             sync_offset_ms: -120,
         };

@@ -214,13 +214,18 @@ impl SeraphimApp {
         });
         // Apply's and Undo's keys belong to a text field while one is being typed in,
         // and there's no staging while read-only.
+        // Over a Show panel section, Ctrl+Enter is the section's (Live).
         if !ctx.egui_wants_keyboard_input() && !self.read_only() {
+            let section = crate::views::pattern_window::any_section_focused(ctx);
             ctx.input_mut(|i| {
                 for (a, cmd) in [
                     (Action::Apply, Command::Apply),
                     (Action::Redo, Command::Redo),
                     (Action::Undo, Command::Undo),
                 ] {
+                    if section && a == Action::Apply {
+                        continue;
+                    }
                     if take(i, keys.keys(a)) {
                         out.push(cmd);
                     }
@@ -303,6 +308,8 @@ impl SeraphimApp {
         if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
             self.widget_size = r.size();
         }
+        // The full window's own smallest size, set again on the next frame.
+        self.min_size = None;
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(crate::MIN_SIZE.into()));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(w.rect.min));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(w.rect.size()));
@@ -355,7 +362,7 @@ impl SeraphimApp {
                 Some((on, d)) if *on == *g => d.clone(),
                 _ => String::new(),
             };
-            // Not with Alt held: Alt+0 … Alt+5 are the screen's pattern and media keys
+            // Not with Alt held: Alt+0 … Alt+4 are the screen's pattern and media keys
             // (`timer_keys`), and a plain-digit match would take them.
             for (n, key) in DIGIT_KEYS.iter().enumerate() {
                 if !i.modifiers.alt

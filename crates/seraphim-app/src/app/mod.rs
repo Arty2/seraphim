@@ -46,6 +46,7 @@ mod keys;
 pub mod marks;
 mod masks;
 pub mod media;
+mod min_size;
 mod mouse;
 mod outputs;
 mod profile;
@@ -308,6 +309,12 @@ pub enum Command {
     SetMediaOffset(i32, i32),
     /// Turns the media picture or video clockwise, degrees (0, 90, 180, 270).
     SetMediaRotation(u32),
+    /// Mirror the media: none, left to right, or top to bottom.
+    SetMediaFlip(seraphim_core::settings::MediaFlip),
+    /// Pick a Media place (an empty one: Choose fills it).
+    SelectMediaSlot(usize),
+    /// Move a Media place to another, the others closing up (dragged).
+    MoveMediaSlot(usize, usize),
     /// Canvas drop: a monitor's new desktop position (already snapped).
     StageMove(MonitorKey, i32, i32),
     /// Arrow keys on the canvas: moves the selected monitor, staying in contact.
@@ -333,6 +340,8 @@ pub enum Command {
     /// Removes one staged change (× in the Staged list).
     Unstage(seraphim_core::staging::Change),
     DiscardStaged,
+    /// Stages taking a monitor that isn't connected out of the current profile.
+    ForgetDisplay(MonitorKey),
     OpenStaged(bool),
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,
@@ -406,6 +415,8 @@ pub struct SeraphimApp {
     /// Last known window placement, written to settings on exit only (not while dragging).
     live_geometry: Option<WindowGeometry>,
     pub maximized: bool,
+    /// The window's smallest size last set (`keep_min_size`); `None` sets it afresh.
+    min_size: Option<egui::Vec2>,
     hidden: bool,
     /// In widget mode: the full window's place to go back to.
     pub widget: Option<WidgetRestore>,
@@ -595,6 +606,8 @@ pub struct SeraphimApp {
     demo_restore: std::collections::HashMap<isize, IRect>,
     /// The recent pictures were checked for files gone since the pattern window opened.
     recent_checked: bool,
+    /// The Media place picked (from 0): what Choose fills or replaces.
+    pub media_slot: usize,
     /// The recent pictures' files found gone, from the worker that looked.
     recent_gone: Option<Receiver<Vec<String>>>,
     /// The second the countdowns were last checked for their warning and zero.
@@ -720,6 +733,9 @@ pub struct SeraphimApp {
     pub self_rect: Option<IRect>,
     /// The floating Show panel's window in desktop pixels, outlined in previews too.
     pub panel_rect: Option<IRect>,
+    /// The floating Show panel's window and whether it's hidden from capture, as last
+    /// set.
+    panel_capture: Option<(isize, bool)>,
     /// The pointer is over the widget (its background shows then, see-through or not).
     widget_hovered: bool,
     pub previews: Previews,
@@ -946,7 +962,12 @@ impl SeraphimApp {
             let kept = settings.sounds.music_seed;
             (kept > 0).then_some(u64::from(kept))
         });
+        let media_slot = settings
+            .test_pattern
+            .slot_of(&settings.test_pattern.image)
+            .unwrap_or_default();
         let mut app = Self {
+            media_slot,
             saved,
             settings,
             settings_path,
@@ -956,6 +977,7 @@ impl SeraphimApp {
             settings_open: false,
             live_geometry,
             maximized: false,
+            min_size: None,
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
@@ -983,6 +1005,7 @@ impl SeraphimApp {
             show_at_start: true,
             self_rect: None,
             panel_rect: None,
+            panel_capture: None,
             widget_hovered: false,
             previews: if demo {
                 Previews::still()
@@ -1847,6 +1870,7 @@ impl eframe::App for SeraphimApp {
             }
         }
         self.track_window(ctx);
+        self.keep_min_size(ctx);
         if let Some(u) = &self.usage {
             u.set_notify(self.settings.show_usage);
         }
@@ -1967,9 +1991,18 @@ impl eframe::App for SeraphimApp {
         } else {
             self.hwnd.and_then(seraphim_win::shell::frame_bounds)
         };
-        self.panel_rect = views::pattern_window::window_title(ctx, self)
-            .and_then(|title| seraphim_win::shell::own_window(&title))
-            .and_then(seraphim_win::shell::frame_bounds);
+        let panel = views::pattern_window::window_title(ctx, self)
+            .and_then(|title| seraphim_win::shell::own_window(&title));
+        self.panel_rect = panel.and_then(seraphim_win::shell::frame_bounds);
+        // The floating Show panel, as Seraphim's window, out of the previews (Settings →
+        // Hide from Screen Captures); the Live picture marks where it covers the screen.
+        let want = panel.map(|h| (h.0, self.settings.window.hide_from_capture));
+        if want != self.panel_capture {
+            if let Some((h, hide)) = want {
+                seraphim_win::shell::set_capture_excluded(seraphim_win::Hwnd(h), hide);
+            }
+            self.panel_capture = want;
+        }
         // Moved onto (or off) a covered screen, or back from the widget: restack, so it's
         // above its overlays there and an ordinary window elsewhere.
         if self.on_covered_screen() != self.above_overlays {

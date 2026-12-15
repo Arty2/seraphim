@@ -81,6 +81,10 @@ pub enum Change {
         key: MonitorKey,
         of: Option<MonitorKey>,
     },
+    /// A monitor of the current profile that isn't connected, to be taken out of it.
+    Forget {
+        key: MonitorKey,
+    },
 }
 
 impl Change {
@@ -93,7 +97,8 @@ impl Change {
             | Change::Orientation { key, .. }
             | Change::Scale { key, .. }
             | Change::Hdr { key, .. }
-            | Change::Mirror { key, .. } => key,
+            | Change::Mirror { key, .. }
+            | Change::Forget { key } => key,
         }
     }
 
@@ -119,6 +124,8 @@ pub struct Staging {
     undo: Vec<Snapshot>,
     /// States Undo went back from, newest last, for Redo; a new edit clears them.
     redo: Vec<Snapshot>,
+    /// Monitors that aren't connected, to be taken out of the current profile on Apply.
+    forgotten: Vec<MonitorKey>,
 }
 
 /// One state of the staged setup, for Undo and Redo.
@@ -126,6 +133,7 @@ pub struct Staging {
 struct Snapshot {
     target: Vec<MonitorSetup>,
     placed: Vec<(MonitorKey, (i32, i32))>,
+    forgotten: Vec<MonitorKey>,
 }
 
 /// How many steps Undo keeps: far more than anyone clicks back through, and a few
@@ -156,6 +164,7 @@ impl Staging {
                 .collect(),
             undo: Vec::new(),
             redo: Vec::new(),
+            forgotten: Vec::new(),
         }
     }
 
@@ -163,12 +172,14 @@ impl Staging {
         Snapshot {
             target: self.target.clone(),
             placed: self.placed.clone(),
+            forgotten: self.forgotten.clone(),
         }
     }
 
     fn restore(&mut self, s: Snapshot) {
         self.target = s.target;
         self.placed = s.placed;
+        self.forgotten = s.forgotten;
     }
 
     /// Makes an edit (a drag, a new mode, Unstage, ...) one step for Undo: when `f`
@@ -177,7 +188,11 @@ impl Staging {
     pub fn edit<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let before = self.snapshot();
         let r = f(self);
-        if self.target != before.target {
+        // Moved as a whole (one monitor dragged, then put back with the primary at 0, 0
+        // when applied): nothing to undo.
+        if normalized(&self.target) != normalized(&before.target)
+            || self.forgotten != before.forgotten
+        {
             self.undo.push(before);
             if self.undo.len() > UNDO_STEPS {
                 self.undo.remove(0);
@@ -234,7 +249,33 @@ impl Staging {
             s.target = fresh.target;
             s.now = fresh.now;
             s.placed = fresh.placed;
+            s.forgotten.clear();
         });
+    }
+
+    /// Stages taking a monitor that isn't connected out of the current profile.
+    pub fn forget(&mut self, key: &MonitorKey) {
+        if !self.forgotten.contains(key) {
+            self.forgotten.push(key.clone());
+        }
+    }
+
+    /// Whether `key` is staged to be taken out of the current profile.
+    pub fn is_forgotten(&self, key: &MonitorKey) -> bool {
+        self.forgotten.contains(key)
+    }
+
+    /// Takes the monitors staged to be forgotten off the list (Apply carries them out),
+    /// those connected again left out. They leave the Undo and Redo steps too: done,
+    /// Undo then Redo would queue them again for a profile that no longer has them.
+    pub fn take_forgotten(&mut self, current: &[Monitor]) -> Vec<MonitorKey> {
+        let all = std::mem::take(&mut self.forgotten);
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.forgotten.retain(|k| !all.contains(k));
+        }
+        all.into_iter()
+            .filter(|k| !current.iter().any(|m| &m.key == k))
+            .collect()
     }
 
     /// Takes every target's position as placed on purpose, after targets were replaced
@@ -273,7 +314,15 @@ impl Staging {
     /// Windows Settings doesn't show up as a staged change undoing it).
     /// `previous` is what was connected before the change.
     pub fn reconcile(&mut self, previous: &[Monitor], current: &[Monitor]) -> Vec<MonitorKey> {
-        let before = self.changes(previous);
+        // The displays' own changes: a monitor staged to leave the profile isn't one of them.
+        let before: Vec<Change> = self
+            .changes(previous)
+            .into_iter()
+            .filter(|c| !matches!(c, Change::Forget { .. }))
+            .collect();
+        // Connected again: nothing to take out of the profile.
+        self.forgotten
+            .retain(|k| !current.iter().any(|m| &m.key == k));
         let edited: Vec<&MonitorKey> = before.iter().map(Change::key).collect();
         // Kept (edited) targets are in staging's own coordinates; the others are about to
         // take Windows' new ones (which move when Apply puts the primary at 0, 0). Move the
@@ -474,6 +523,13 @@ impl Staging {
                 out.push(Change::Hdr { key: k(), on });
             }
         }
+        // A monitor that's connected again has nothing to forget.
+        out.extend(
+            self.forgotten
+                .iter()
+                .filter(|k| !current.iter().any(|m| &m.key == *k))
+                .map(|k| Change::Forget { key: k.clone() }),
+        );
         out
     }
 
@@ -710,6 +766,10 @@ impl Staging {
 
     /// Reverts one change to what's connected now.
     pub fn revert(&mut self, change: &Change, current: &[Monitor]) {
+        if let Change::Forget { key } = change {
+            self.forgotten.retain(|k| k != key);
+            return;
+        }
         let Some(m) = current.iter().find(|m| &m.key == change.key()) else {
             return;
         };
@@ -740,6 +800,7 @@ impl Staging {
                     t.hdr = now.hdr;
                 }
             }
+            Change::Forget { .. } => {}
         }
     }
 
@@ -839,6 +900,8 @@ impl Staging {
     /// Monitors it doesn't mention keep their staged settings, moved clear if the
     /// profile's layout lands on them. Returns how many profile displays are missing.
     pub fn stage_profile(&mut self, profile: &Profile, current: &[Monitor], by: MatchBy) -> usize {
+        // Monitors staged to leave the profile that was current: not this one's.
+        self.forgotten.clear();
         let m = match_monitors(profile, current, by);
         let key_of = |pi: usize| {
             m.pairs
@@ -935,15 +998,7 @@ impl Staging {
 
     /// The target desktop with the primary at (0, 0), as it would be applied.
     pub fn normalized(&self) -> Vec<MonitorSetup> {
-        let mut out = self.target.clone();
-        let mut rects: Vec<IRect> = out.iter().map(|t| t.rect).collect();
-        if let Some(p) = out.iter().position(|t| t.primary) {
-            normalize(&mut rects, p);
-        }
-        for (t, r) in out.iter_mut().zip(rects) {
-            t.rect = r;
-        }
-        out
+        normalized(&self.target)
     }
 
     /// After a reshape: keeps the monitor touching and out of the others' way.
@@ -997,6 +1052,19 @@ pub struct ExtendMap {
     pub screens: Vec<(u32, IRect)>,
 }
 
+/// `target` with its primary at (0, 0), as it would be applied.
+fn normalized(target: &[MonitorSetup]) -> Vec<MonitorSetup> {
+    let mut out = target.to_vec();
+    let mut rects: Vec<IRect> = out.iter().map(|t| t.rect).collect();
+    if let Some(p) = out.iter().position(|t| t.primary) {
+        normalize(&mut rects, p);
+    }
+    for (t, r) in out.iter_mut().zip(rects) {
+        t.rect = r;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1039,6 +1107,52 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn forgetting_a_disconnected_monitor_is_a_queued_change() {
+        let now = setup();
+        let gone = mon(3, 3840, 1920, 1080).key;
+        let mut s = Staging::new(&now);
+        s.edit(|s| s.forget(&gone));
+        assert_eq!(s.changes(&now), vec![Change::Forget { key: gone.clone() }]);
+        assert!(s.undo(), "one step to undo");
+        assert!(s.is_empty(&now));
+        assert!(s.redo());
+        s.revert(&Change::Forget { key: gone.clone() }, &now);
+        assert!(s.is_empty(&now), "reverted from the Queue");
+        s.edit(|s| s.forget(&gone));
+        s.discard(&now);
+        assert!(s.is_empty(&now), "Discard drops it");
+        s.edit(|s| s.forget(&gone));
+        let back = [now.clone(), vec![mon(3, 3840, 1920, 1080)]].concat();
+        assert!(s.is_empty(&back), "connected again: nothing to forget");
+        assert!(s.take_forgotten(&back).is_empty());
+        s.edit(|s| s.forget(&gone));
+        // A display change keeps it, and doesn't count it as dropped.
+        let mut moved = now.clone();
+        moved[1].rect.x = 2000;
+        assert!(s.reconcile(&now, &moved).is_empty(), "nothing dropped");
+        assert!(s.is_forgotten(&gone));
+        s.reconcile(&moved, &now);
+        // Connected again: nothing to forget, even after it's unplugged again.
+        let back = [now.clone(), vec![mon(3, 3840, 1920, 1080)]].concat();
+        s.reconcile(&now, &back);
+        s.reconcile(&back, &now);
+        assert!(!s.is_forgotten(&gone), "its plugging back in dropped it");
+        s.edit(|s| s.forget(&gone));
+        // Another edit after it: its Undo step remembers the removal.
+        s.edit(|s| s.set_primary(&now[1].key));
+        assert_eq!(s.take_forgotten(&now), vec![gone]);
+        assert!(
+            !s.changes(&now)
+                .iter()
+                .any(|c| matches!(c, Change::Forget { .. })),
+            "Apply took it"
+        );
+        // Undo after Apply doesn't queue it again.
+        assert!(s.undo());
+        assert!(s.is_empty(&now), "gone from the steps too");
     }
 
     fn setup() -> Vec<Monitor> {
@@ -1173,6 +1287,18 @@ mod tests {
         assert!(s.is_empty(&cur));
         assert!(s.undo());
         assert!(!s.is_empty(&cur));
+    }
+
+    #[test]
+    fn a_lone_monitor_dragged_away_is_no_step() {
+        let mut one = mon(1, 0, 1920, 1080);
+        one.primary = true;
+        let cur = vec![one];
+        let mut s = Staging::new(&cur);
+        // Applied, it goes back to 0, 0: nothing changes, nothing to undo.
+        s.edit(|s| s.set_position(&cur[0].key, 500, 300));
+        assert!(!s.can_undo());
+        assert!(s.is_empty(&cur));
     }
 
     proptest::proptest! {

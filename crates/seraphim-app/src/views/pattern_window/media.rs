@@ -13,11 +13,8 @@ use seraphim_core::show::{Screen, Section};
 use super::header::section_head;
 use super::{WIDTH, edit, fit_image, frame, mark_of, media_ground, placeholder, screen_image};
 
-/// The gap between the recent pictures under the current one.
+/// The gap between the Media places (and the pattern tiles, which line up with them).
 pub(super) const RECENT_GAP: f32 = 8.0;
-
-/// How many recent pictures show under the current one, side by side.
-pub(super) const RECENT_SHOWN: usize = seraphim_core::settings::RECENT_IMAGES - 1;
 
 /// A video's icon on the current media, which has no preview: big enough to read as its
 /// picture.
@@ -26,13 +23,18 @@ pub(super) const VIDEO_ICON: f32 = 28.0;
 /// How dark the disc behind a video's icon is, over its preview.
 pub(super) const VIDEO_ICON_BACK_ALPHA: u8 = 140;
 
-/// A video's name under the Media heading, in characters before it's shortened (the
-/// section's width in small type).
-pub(super) const VIDEO_NAME_CHARS: usize = 32;
+/// Choose…'s label, in characters before the name in it is shortened (the button's
+/// width, with its icon, its size and the folder button beside it).
+const CHOOSE_CHARS: usize = 36;
 
-/// The chosen picture or video, large (click to show it on the screen) with its name
-/// under it; the four chosen before it in a row below (click one to use it), empty places
-/// shown as such; Choose…, Show in Folder, and Play, Loop and Mute (for videos); the fit.
+/// A place's name in its tooltip, in characters before it's shortened.
+const SLOT_TIP_CHARS: usize = 48;
+
+/// The chosen picture or video, large (click to show it on the screen); the camera; four
+/// places in a row (click one to use it, drag one to move it), empty ones shown as such;
+/// Choose… (named for the place picked: what it chooses goes there), Show in Folder and a
+/// link; Play, Loop and Mute (for videos); the fit, where it sits, how it's turned and
+/// mirrored.
 pub(super) fn media_section(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -55,7 +57,16 @@ pub(super) fn media_section(
     match image {
         Some(i) => {
             let tp = &app.settings.test_pattern;
-            screen_image(ui, big, (m.rect.w, m.rect.h), &i.sharp, tp, media_ground(s));
+            let flip = app.media_flip();
+            screen_image(
+                ui,
+                big,
+                (m.rect.w, m.rect.h),
+                &i.sharp,
+                tp,
+                flip,
+                media_ground(s),
+            );
         }
         // A video (or a picture still loading): its preview frame, with the video's
         // mark over it.
@@ -154,30 +165,6 @@ pub(super) fn media_section(
             None => {}
         }
     }
-    // Its name, and its size on the right.
-    let (name, size) = match (image, video) {
-        (Some(i), _) => (file_name(&i.name), Some((i.width, i.height))),
-        (None, Some(v)) => (file_name(v), app.recent_size(v)),
-        (None, None) => (String::new(), None),
-    };
-    if chosen {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(seraphim_core::show::short_name(&name, VIDEO_NAME_CHARS))
-                    .font(theme::small())
-                    .color(theme::TEXT2),
-            );
-            if let Some((w, h)) = size {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("{w} × {h}"))
-                            .font(theme::small())
-                            .color(theme::TEXT3),
-                    );
-                });
-            }
-        });
-    }
     // Why the chosen file doesn't show: what's inside it instead.
     if let Some(note) = &app.media_note {
         ui.label(
@@ -188,89 +175,13 @@ pub(super) fn media_section(
     }
     ui.add_space(4.0);
 
-    // The ones chosen before, newest first; empty places as placeholders.
-    let recent: Vec<String> = app
-        .settings
-        .test_pattern
-        .recent()
-        .into_iter()
-        .skip(1)
-        .take(RECENT_SHOWN)
-        .map(str::to_owned)
-        .collect();
-    let side = (WIDTH - RECENT_GAP * (RECENT_SHOWN - 1) as f32) / RECENT_SHOWN as f32;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = RECENT_GAP;
-        for k in 0..RECENT_SHOWN {
-            let (r, resp) =
-                ui.allocate_exact_size(vec2(side, side * 9.0 / 16.0), egui::Sense::click());
-            ui.painter()
-                .rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
-            let Some(name) = recent.get(k) else {
-                placeholder(ui, r);
-                frame(ui, r, false, false);
-                continue;
-            };
-            match app.recent_thumb(name) {
-                // On the ground its screen would show it on (black or white).
-                Some(tex) => {
-                    ui.painter()
-                        .rect_filled(r, egui::CornerRadius::ZERO, media_ground(s));
-                    fit_image(ui, r, tex);
-                }
-                None if seraphim_core::video::is_video(name) => Icon::Video.paint(
-                    ui,
-                    Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON)),
-                    theme::TEXT3,
-                ),
-                None => {}
-            }
-            frame(ui, r, false, resp.hovered());
-            // Its name and size; a click uses it, a double-click uses it and puts it Live.
-            let tip = match app.recent_size(name) {
-                Some((w, h)) => format!("{}\n{w} × {h}", file_name(name)),
-                None => file_name(name),
-            };
-            let resp = resp
-                .on_hover_text(tip)
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            match crate::widgets::single_or_double(ui, &resp) {
-                Some(crate::widgets::Clicks::Single) => {
-                    out.push(Command::UseRecentImage(name.clone()));
-                }
-                Some(crate::widgets::Clicks::Double) => {
-                    out.push(Command::UseRecentImage(name.clone()));
-                    if !on {
-                        edit(out, m, ScreenEdit::Media(true));
-                    }
-                    edit(out, m, ScreenEdit::Stage(Section::Media, false));
-                }
-                None => {}
-            }
-        }
-    });
+    // The camera, the four places, Choose… · Show in Folder for the place picked, and a
+    // link.
+    camera_row(ui, app, m, s, out);
+    slot_tiles(ui, app, m, s, out);
     ui.add_space(6.0);
-    // Choose… · Show in Folder, above the camera and the link.
-    ui.horizontal(|ui| {
-        let folder_w = theme::BUTTON_H;
-        if Btn::new(Icon::FolderAdd, &t("pattern-choose"))
-            .min_width(WIDTH - folder_w - ui.spacing().item_spacing.x)
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::ChoosePatternImage);
-        }
-        if Btn::icon(Icon::Folder)
-            .tip(&t("pattern-reveal"))
-            .enabled(chosen && !seraphim_core::video::is_stream(&app.settings.test_pattern.image))
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::RevealMedia);
-        }
-    });
-
-    camera_and_link(ui, app, m, s, out);
+    choose_row(ui, app, out);
+    link_row(ui, app, m, out);
 
     // The rows below share four columns, so their fields and buttons line up: Play over
     // X, Stop and Loop over Y, the volume over S, Mute and the R field ending together.
@@ -407,18 +318,18 @@ pub(super) fn media_section(
             edit(out, m, ScreenEdit::MediaWhite(!white));
         }
     });
-    // X, Y, S and R, on one row. X / Y: moved from the centre, screen pixels (double-click:
-    // centered); S: the size on top of its fit, % (double-click: 100 %); R: turned
-    // clockwise, degrees (double-click: 0°). Each is dragged or typed. Stretch shows R
-    // alone.
+    // X, Y, S and R, on one row, then the mirror. X / Y: moved from the centre, screen
+    // pixels (double-click: centered); S: the size on top of its fit, % (double-click:
+    // 100 %); R: turned clockwise, degrees (double-click: 0°). Each is dragged or typed.
+    // Stretch shows R alone.
     let stretch = app.settings.test_pattern.fit == ImageFit::Stretch;
     let line = vec2(WIDTH, theme::BUTTON_H);
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let tp = &app.settings.test_pattern;
         let (mut x, mut y) = (tp.offset_x, tp.offset_y);
-        // Each letter and its field fill one column.
+        // Each letter and its field fill a quarter of what the mirror leaves.
         let letter_w = 10.0;
-        let field_w = cell - letter_w - gap;
+        let field_w = (WIDTH - theme::BUTTON_H - 4.0 * gap) / 4.0 - letter_w - gap;
         let label = |ui: &mut Ui, text: &str| {
             ui.add_sized(
                 vec2(letter_w, theme::BUTTON_H),
@@ -496,6 +407,34 @@ pub(super) fn media_section(
         } else if r.changed() && i64::from(turn(v)) != deg {
             out.push(Command::SetMediaRotation(turn(v)));
         }
+        // The mirror, at the row's end: left to right, then top to bottom, then not.
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            use seraphim_core::settings::MediaFlip;
+            let (icon, tip) = match tp.flip {
+                MediaFlip::None => (Icon::ReflectHorizontal, "pw-flip-none-tip"),
+                MediaFlip::Horizontal => (Icon::ReflectHorizontal, "pw-flip-h-tip"),
+                MediaFlip::Vertical => (Icon::ReflectVertical, "pw-flip-v-tip"),
+            };
+            // As R: a video mirrors only with mpv. A moving picture's frames aren't.
+            let moving = app
+                .pattern_image
+                .as_ref()
+                .is_some_and(|i| i.animation.is_some());
+            let tip = match (turns, moving) {
+                (_, true) => t("pw-flip-moving-tip"),
+                (false, false) => t("pw-flip-mpv-tip"),
+                (true, false) => t(tip),
+            };
+            if Btn::icon(icon)
+                .on(tp.flip != MediaFlip::None && !moving)
+                .enabled(turns && !moving)
+                .tip(&tip)
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::SetMediaFlip(tp.flip.next()));
+            }
+        });
     });
     ui.add_space(6.0);
 }
@@ -513,17 +452,10 @@ pub(super) fn play_pause(app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut V
     }
 }
 
-/// A camera as the media (No Camera first), and a web video by its link (YouTube and
-/// others, through yt-dlp). A link plays with mpv only; a camera with mpv or, without it,
-/// Windows' own player (at the camera's own size). A camera picked while Media is in
-/// Preview waits there at once, so it shows without Play.
-pub(super) fn camera_and_link(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    m: &Monitor,
-    s: &Screen,
-    out: &mut Vec<Command>,
-) {
+/// A camera as the media (No Camera first), with mpv or, without it, Windows' own player
+/// (at the camera's own size). A camera picked while Media is in Preview waits there at
+/// once, so it shows without Play.
+fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let in_preview = app.settings.ui.show_preview && s.staged.media;
     let use_camera = |out: &mut Vec<Command>, device: Option<String>| {
@@ -631,7 +563,7 @@ pub(super) fn camera_and_link(
         }
     }
     if single.is_some() {
-        return link_row(ui, app, m, out);
+        return;
     }
     crate::widgets::fit_menu(egui::Popup::menu(&pick).gap(4.0), |ui| {
         if crate::widgets::menu_row(ui, Some(Icon::VideoOff), &t("pw-no-camera"), None, true)
@@ -666,10 +598,8 @@ pub(super) fn camera_and_link(
             }
         }
     });
-    link_row(ui, app, m, out);
 }
 
-/// A link: pasted, then Enter.
 /// Media's picture just came into view (scrolled to, or the panel opened) without mpv
 /// found: look for it, so links and camera sizes open up if it was put in place since.
 /// Kept per window (the panel docked or floating), each counting its own frames.
@@ -690,6 +620,8 @@ fn came_into_view(ui: &Ui, app: &SeraphimApp, r: egui::Rect, out: &mut Vec<Comma
     }
 }
 
+/// A web video by its link (YouTube and others, through yt-dlp), with mpv only: pasted,
+/// then Enter.
 fn link_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let key = egui::Id::unique(("media link", m.gdi_name.as_str()));
@@ -813,6 +745,220 @@ pub(super) fn mute_button(
     {
         out.push(Command::SetVideoMuted(!muted));
     }
+}
+
+/// A place's media as shown in `max` characters: a link by its host and its end
+/// ([`seraphim_core::links::short_link`]), a file by its name.
+pub(super) fn shown_name(name: &str, max: usize) -> String {
+    if seraphim_core::video::is_stream(name) {
+        seraphim_core::links::short_link(name, max)
+    } else {
+        seraphim_core::show::short_name(&file_name(name), max)
+    }
+}
+
+/// The four places side by side, the one picked outlined (red or dashed while it's on
+/// its screen). A click uses one (an empty one is only picked, for Choose… to fill), a
+/// double-click uses it and puts it Live, and a drag moves it among the others.
+fn slot_tiles(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let tp = &app.settings.test_pattern;
+    let slots = tp.slots();
+    let n = slots.len();
+    let side = (WIDTH - RECENT_GAP * (n - 1) as f32) / n as f32;
+    // The place being dragged, from its press until it's let go.
+    let drag_id = egui::Id::unique(("media slot drag", ui.ctx().viewport_id()));
+    let mut dragging: Option<usize> = ui.data(|d| d.get_temp(drag_id));
+    let mut dropped = None;
+    let mut rects = Vec::with_capacity(n);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = RECENT_GAP;
+        for (k, name) in slots.iter().enumerate() {
+            let (r, resp) = ui
+                .allocate_exact_size(vec2(side, side * 9.0 / 16.0), egui::Sense::click_and_drag());
+            rects.push(r);
+            ui.painter()
+                .rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
+            match name {
+                None => placeholder(ui, r),
+                Some(name) => match app.recent_thumb(name) {
+                    // On the ground its screen would show it on (black or white).
+                    Some(tex) => {
+                        ui.painter()
+                            .rect_filled(r, egui::CornerRadius::ZERO, media_ground(s));
+                        fit_image(ui, r, tex);
+                    }
+                    None if seraphim_core::video::is_video(name)
+                        || seraphim_core::video::is_stream(name) =>
+                    {
+                        Icon::Video.paint(
+                            ui,
+                            Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON)),
+                            theme::TEXT3,
+                        );
+                    }
+                    None => {}
+                },
+            }
+            // The one being moved, dimmed where it was.
+            if dragging == Some(k) {
+                ui.painter().rect_filled(
+                    r,
+                    egui::CornerRadius::ZERO,
+                    egui::Color32::from_black_alpha(DRAGGED_DIM),
+                );
+            }
+            if app.media_slot == k {
+                // Red or dashed while what's in it is on the screen; plain accent else.
+                let showing = s.media.is_some() && *name == Some(tp.image.as_str());
+                let mark = if showing {
+                    mark_of(s, Section::Media)
+                } else {
+                    crate::widgets::LiveMark::None
+                };
+                chosen_outline(ui, r, mark, egui::StrokeKind::Inside, 0);
+            } else {
+                frame(ui, r, false, resp.hovered());
+            }
+            if resp.drag_started() && name.is_some() {
+                dragging = Some(k);
+            }
+            if resp.drag_stopped() && dragging == Some(k) {
+                dropped = Some(k);
+            }
+            let tip = match name {
+                Some(name) => {
+                    let shown = shown_name(name, SLOT_TIP_CHARS);
+                    match app.recent_size(name) {
+                        Some((w, h)) => format!("{shown}\n{w} × {h}\n{}", t("pw-media-slot-tip")),
+                        None => format!("{shown}\n{}", t("pw-media-slot-tip")),
+                    }
+                }
+                None => t("pw-media-slot-empty-tip"),
+            };
+            let resp = resp
+                .on_hover_text(tip)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            // Picked first (and used, when it's filled): a place whose file is gone
+            // can still be picked, for Choose… to replace it.
+            match crate::widgets::single_or_double(ui, &resp) {
+                Some(crate::widgets::Clicks::Single) => out.push(Command::SelectMediaSlot(k)),
+                Some(crate::widgets::Clicks::Double) => {
+                    out.push(Command::SelectMediaSlot(k));
+                    if name.is_some() {
+                        if s.media.is_none() {
+                            edit(out, m, ScreenEdit::Media(true));
+                        }
+                        edit(out, m, ScreenEdit::Stage(Section::Media, false));
+                    }
+                }
+                None => {}
+            }
+        }
+    });
+    // Where a dragged place would go: the place under the pointer, marked by a line on
+    // the side it goes in at.
+    let pointer = ui.input(|i| i.pointer.interact_pos());
+    let target = pointer.and_then(|p| {
+        rects
+            .iter()
+            .position(|r| p.x < r.right() + RECENT_GAP / 2.0)
+            .or(Some(n - 1))
+            .filter(|_| {
+                let reach = side * DROP_REACH;
+                rects
+                    .iter()
+                    .any(|r| p.y >= r.top() - reach && p.y <= r.bottom() + reach)
+            })
+    });
+    if let Some(from) = dragging {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if let Some(to) = target.filter(|&to| to != from)
+            && let Some(r) = rects.get(to)
+        {
+            let x = if to > from {
+                r.right() + RECENT_GAP / 2.0
+            } else {
+                r.left() - RECENT_GAP / 2.0
+            };
+            ui.painter().line_segment(
+                [egui::pos2(x, r.top()), egui::pos2(x, r.bottom())],
+                egui::Stroke::new(2.0, theme::accent()),
+            );
+        }
+    }
+    if let Some(from) = dropped {
+        if let Some(to) = target.filter(|&to| to != from) {
+            out.push(Command::MoveMediaSlot(from, to));
+        }
+        dragging = None;
+    }
+    // Let go elsewhere (outside the window): nothing moves.
+    if dragging.is_some() && !ui.input(|i| i.pointer.any_down()) && dropped.is_none() {
+        dragging = None;
+    }
+    ui.data_mut(|d| match dragging {
+        Some(k) => {
+            d.insert_temp(drag_id, k);
+        }
+        None => d.remove::<usize>(drag_id),
+    });
+}
+
+/// How far above or below the places a dragged one can still be let go to move it, in
+/// places' widths: generous, as the pointer drifts while dragging sideways; further
+/// away, letting go puts nothing anywhere.
+const DROP_REACH: f32 = 1.0;
+
+/// How dark a place being dragged is, where it was.
+const DRAGGED_DIM: u8 = 150;
+
+/// Choose… and Show in Folder, for the place picked: named for what's in it (and its
+/// size), whose place what's chosen takes; plain Choose… for an empty place, with
+/// nothing to show in a folder.
+fn choose_row(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let picked = app
+        .settings
+        .test_pattern
+        .slots()
+        .get(app.media_slot)
+        .copied()
+        .flatten();
+    let label = match picked {
+        Some(name) => match app.recent_size(name) {
+            Some((w, h)) => {
+                let size = format!(" · {w} × {h}");
+                let room = CHOOSE_CHARS.saturating_sub(size.chars().count());
+                format!("{}{size}", shown_name(name, room))
+            }
+            None => shown_name(name, CHOOSE_CHARS),
+        },
+        None => t("pattern-choose"),
+    };
+    ui.horizontal(|ui| {
+        let folder_w = theme::BUTTON_H;
+        if Btn::new(Icon::FolderAdd, &label)
+            .min_width(WIDTH - folder_w - ui.spacing().item_spacing.x)
+            .tip(&t(if picked.is_some() {
+                "pw-choose-replace-tip"
+            } else {
+                "pw-choose-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::ChoosePatternImage);
+        }
+        if Btn::icon(Icon::Folder)
+            .tip(&t("pattern-reveal"))
+            .enabled(picked.is_some_and(|n| !seraphim_core::video::is_stream(n)))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::RevealMedia);
+        }
+    });
 }
 
 /// The file name of a recent entry (a full path, or a name in `images\`).

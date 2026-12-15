@@ -66,9 +66,9 @@ fn edid_for(s: &Spec) -> Vec<u8> {
     // Detailed timing (CVT reduced-blanking-ish).
     let (w, h, hz) = s.native;
     let (hb, vb) = (160u32, 62u32);
-    let clock = ((w + hb) * (h + vb)) as u64 * u64::from(hz) / 10_000;
+    let clock = dtd_clock(w + hb, h + vb, hz);
     let d = &mut b[54..72];
-    d[0..2].copy_from_slice(&(clock as u16).to_le_bytes());
+    d[0..2].copy_from_slice(&clock.to_le_bytes());
     d[2] = (w & 0xFF) as u8;
     d[3] = (hb & 0xFF) as u8;
     d[4] = (((w >> 8) as u8) << 4) | ((hb >> 8) as u8);
@@ -186,6 +186,21 @@ fn monitor(
         edid_raw: Some(raw),
         edid: parsed,
     }
+}
+
+/// Rates a monitor whose native rate is too fast for the base block's detailed timing puts
+/// there instead, fastest first (as real ones do: 3440 × 1440 at 144 Hz needs about
+/// 780 MHz, and the field holds at most 655.35).
+const DTD_FALLBACK_HZ: [u32; 3] = [120, 100, 60];
+
+/// A detailed timing's pixel clock, in its 10 kHz units, for `h_total` × `v_total` at
+/// `hz`, or at the fastest of [`DTD_FALLBACK_HZ`] that fits its 16 bits.
+fn dtd_clock(h_total: u32, v_total: u32, hz: u32) -> u16 {
+    let at = |hz: u32| u64::from(h_total) * u64::from(v_total) * u64::from(hz) / 10_000;
+    std::iter::once(hz)
+        .chain(DTD_FALLBACK_HZ.into_iter().filter(|&r| r < hz))
+        .find_map(|r| u16::try_from(at(r)).ok())
+        .unwrap_or(u16::MAX)
 }
 
 /// Five monitors: a 4K primary, an ultrawide, a portrait screen, a laptop panel, and a
@@ -431,6 +446,33 @@ mod tests {
         assert_eq!(
             audio(&ms).default_output().unwrap().kind,
             OutputKind::Display
+        );
+    }
+
+    #[test]
+    fn each_native_mode_is_a_rate_the_monitor_offers() {
+        for m in monitors() {
+            let e = m.edid.as_ref().expect("demo EDIDs parse");
+            let t = e.preferred.expect("demo EDIDs have a native mode");
+            let hz = t.refresh_mhz as f64 / 1000.0;
+            let max = e.range.map_or(u16::MAX, |r| r.max_v_hz);
+            assert!(
+                (59.0..=f64::from(max) + 1.0).contains(&hz),
+                "{}: native {hz:.2} Hz, up to {max} Hz",
+                m.full_model()
+            );
+        }
+    }
+
+    #[test]
+    fn a_clock_too_fast_for_the_descriptor_falls_back_to_a_slower_rate() {
+        // 3440 × 1440 at 144 Hz with reduced blanking: about 779 MHz.
+        let clock = dtd_clock(3600, 1502, 144);
+        let hz = f64::from(clock) * 10_000.0 / (3600.0 * 1502.0);
+        assert!((119.0..=121.0).contains(&hz), "{hz:.2} Hz");
+        assert_eq!(
+            dtd_clock(4000, 2222, 60),
+            (4000 * 2222 * 60 / 10_000) as u16
         );
     }
 }

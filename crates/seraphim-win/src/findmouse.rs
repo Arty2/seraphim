@@ -170,6 +170,7 @@ fn run(
     shared: Arc<Shared>,
     started: &mpsc::Sender<Result<u32, String>>,
 ) {
+    crate::hook_thread::favour_current();
     // SAFETY: hooks are installed, called and removed on this thread, which pumps
     // messages (low-level hooks are delivered through its message loop). The state the
     // hook procedures use is this thread's own.

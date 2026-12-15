@@ -53,10 +53,10 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   blackout <monitor> [on|off|toggle]
   blackout others <monitor> [on|off|toggle]
                                       Every screen but this one to black, or back
-  pattern <monitor> <name|none>       sync, grid, color_bars, white, black, gray, checkerboard,
+  pattern <monitor> <name|none>       checkerboard, grid, color_bars, sync, white, black, gray, noise,
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
-  media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
-                                      use, 2-5: the ones before it); off takes it off
+  media <monitor> <1-4|off>           The media in place 1-4 of the Show panel on the
+                                      screen, Live; off takes it off
   media <monitor> camera [<name>]     A camera as the media, Live; part of its name will
                                       do when only one camera has it (\"usb\"); no name:
                                       the only camera there is
@@ -828,6 +828,8 @@ impl ChangeOut {
             Change::Scale { from, to, .. } => ("scale", json!(from), json!(to)),
             Change::Hdr { on, .. } => ("hdr", json!(!on), json!(on)),
             // Display numbers: the one it mirrors now, and after; null is extended.
+            // Never in a profile's own changes (only the app's Queue has it).
+            Change::Forget { .. } => ("forget", json!(null), json!(null)),
             Change::Mirror { key, of } => (
                 "mirror",
                 json!(

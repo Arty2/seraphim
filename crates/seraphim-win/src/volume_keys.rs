@@ -130,6 +130,7 @@ impl Drop for VolumeKeys {
 }
 
 fn run(shared: Arc<Shared>, started: &mpsc::Sender<windows::core::Result<u32>>) {
+    crate::hook_thread::favour_current();
     // SAFETY: the hook is installed, called and removed on this thread, which pumps
     // messages (low-level hooks are delivered through its message loop). The state the
     // hook procedure uses is this thread's own.

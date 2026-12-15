@@ -22,6 +22,7 @@ pub mod history;
 pub mod join;
 pub mod keymap;
 pub mod layout;
+pub mod links;
 pub mod model;
 pub mod music;
 pub mod output_wake;

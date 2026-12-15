@@ -171,7 +171,8 @@ fn profile_list(
                         pos2(r.left() + 12.0, r.center().y - 15.0),
                         vec2(52.0, 30.0),
                     );
-                    mini_layout(ui, p, thumb, on);
+                    let matched = match_monitors(p, monitors, by);
+                    mini_layout(ui, p, thumb, on, &matched.missing);
                     let left = thumb.right() + 10.0;
                     let w = r.right() - left - 8.0;
                     let name = crate::widgets::truncated(
@@ -183,10 +184,23 @@ fn profile_list(
                     );
                     ui.painter()
                         .galley(pos2(left, r.top() + 10.0), name, theme::TEXT);
-                    let desc = description(app, p, monitors, by);
-                    let d = crate::widgets::truncated(ui, &desc, theme::small(), theme::TEXT3, w);
-                    ui.painter()
-                        .galley(pos2(left, r.top() + 29.0), d, theme::TEXT3);
+                    let missing = matched.missing.len();
+                    let desc = description(app, p, missing);
+                    // A display missing: the disconnected icon before the line.
+                    let mut at = pos2(left, r.top() + 29.0);
+                    if missing > 0 {
+                        let icon = Rect::from_min_size(at, egui::Vec2::splat(MISSING_ICON));
+                        Icon::Unlink.paint(ui, icon, theme::TEXT3);
+                        at.x += MISSING_ICON + 4.0;
+                    }
+                    let d = crate::widgets::truncated(
+                        ui,
+                        &desc,
+                        theme::small(),
+                        theme::TEXT3,
+                        w - (at.x - left),
+                    );
+                    ui.painter().galley(at, d, theme::TEXT3);
                     if resp.clicked() {
                         *selected = Some(p.name.clone());
                     }
@@ -261,17 +275,15 @@ fn delete_button(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Comm
     }
 }
 
+/// The disconnected icon before a profile's line in the list, points: its small text's
+/// height, so it sits level with it.
+const MISSING_ICON: f32 = 12.0;
+
 /// "3 displays · current", "1 display · 1 missing".
-fn description(
-    app: &SeraphimApp,
-    p: &Profile,
-    monitors: &[seraphim_core::model::Monitor],
-    by: seraphim_core::settings::MatchBy,
-) -> String {
+fn description(app: &SeraphimApp, p: &Profile, missing: usize) -> String {
     let mut s = app
         .i18n
         .t_args("profile-desc", &[("count", p.displays.len().into())]);
-    let missing = match_monitors(p, monitors, by).missing.len();
     if missing > 0 {
         s.push_str(&format!(
             " · {}",
@@ -284,15 +296,27 @@ fn description(
     s
 }
 
+/// A missing display's dashes in the small layout, points: short enough that a laptop
+/// panel's few points of edge still show a break.
+const MINI_DASH: f32 = 3.0;
+const MINI_GAP: f32 = 2.0;
+
 /// The profile's layout in a small box (`.mini-lay`); the primary outlined in accent.
-fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool) {
+/// The displays in `missing` (indices in `p.displays`, not connected) are dashed
+/// outlines with no fill, as their placeholders on the canvas.
+fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool, missing: &[usize]) {
     let Some((x0, y0, x1, y1)) = p.bounds() else {
         return;
     };
     let (w, h) = ((x1 - x0).max(1) as f32, (y1 - y0).max(1) as f32);
     let s = (rect.width() / w).min(rect.height() / h);
     let off = rect.center() - vec2(w * s, h * s) / 2.0;
-    for d in p.displays.iter().filter(|d| d.mirror_of.is_none()) {
+    for (i, d) in p
+        .displays
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.mirror_of.is_none())
+    {
         let r = Rect::from_min_size(
             pos2(off.x + (d.x - x0) as f32 * s, off.y + (d.y - y0) as f32 * s),
             vec2(d.mode.width as f32 * s, d.mode.height as f32 * s),
@@ -303,6 +327,22 @@ fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool) {
         } else {
             Color32::from_rgb(0x66, 0x66, 0x66)
         };
+        if missing.contains(&i) {
+            let c = [
+                r.left_top(),
+                r.right_top(),
+                r.right_bottom(),
+                r.left_bottom(),
+                r.left_top(),
+            ];
+            ui.painter().extend(egui::Shape::dashed_line(
+                &c,
+                Stroke::new(1.0, stroke),
+                MINI_DASH,
+                MINI_GAP,
+            ));
+            continue;
+        }
         ui.painter().rect_filled(
             r,
             CornerRadius::same(2),
@@ -385,7 +425,7 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 )
             } else {
                 (
-                    Icon::Information,
+                    Icon::Unlink,
                     app.i18n
                         .t_args("profile-n-missing", &[("count", m.missing.len().into())]),
                 )
@@ -402,7 +442,7 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
             });
 
             caps_heading(ui, &t("displays"));
-            // Seven columns can be wider than the pane: they scroll across, not clipped.
+            // Eight columns can be wider than the pane: they scroll across, not clipped.
             ScrollArea::horizontal()
                 .id_salt("profile_displays_scroll")
                 .show(ui, |ui| displays_table(ui, app, p, &m));
@@ -420,7 +460,7 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
         );
     };
     egui::Grid::new("profile_displays")
-        .num_columns(7)
+        .num_columns(8)
         .spacing(vec2(16.0, 8.0))
         .striped(false)
         .show(ui, |ui| {
@@ -431,9 +471,18 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                 &t("col-resolution"),
                 &t("col-scale"),
                 &t("col-hdr"),
-                &t("col-bright-contrast"),
             ] {
                 head(ui, h);
+            }
+            // Brightness and contrast: the table view's icons, named in their tips.
+            for (icon, tip) in [
+                (Icon::Light, t("col-brightness")),
+                (Icon::Contrast, t("col-contrast")),
+            ] {
+                let (r, resp) =
+                    ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SMALL), Sense::hover());
+                icon.paint(ui, r, theme::TEXT3);
+                resp.on_hover_text(tip);
             }
             ui.end_row();
             for (i, d) in p.displays.iter().enumerate() {
@@ -449,10 +498,17 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                             .color(theme::TEXT),
                     );
                 };
-                cell(
-                    ui,
-                    connected.map_or_else(|| "—".into(), |c| c.number.to_string()),
-                );
+                // Its number, or the disconnected icon.
+                match connected {
+                    Some(c) => cell(ui, c.number.to_string()),
+                    None => {
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::Vec2::splat(theme::ICON_SMALL),
+                            Sense::hover(),
+                        );
+                        Icon::Unlink.paint(ui, r, theme::TEXT3);
+                    }
+                }
                 ui.horizontal(|ui| {
                     if d.primary {
                         let (r, _) =
@@ -493,11 +549,9 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                     d.hdr
                         .map_or_else(|| "—".into(), |h| if h { t("on") } else { t("off") }),
                 );
-                let bc = match (d.brightness, d.contrast) {
-                    (Some(b), Some(c)) => format!("{b} / {c}"),
-                    _ => "—".into(),
-                };
-                cell(ui, bc);
+                for v in [d.brightness, d.contrast] {
+                    cell(ui, v.map_or_else(|| "—".into(), |v| v.to_string()));
+                }
                 ui.end_row();
             }
         });

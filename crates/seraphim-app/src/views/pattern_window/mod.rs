@@ -44,7 +44,7 @@ const MAX_FLOAT_H: f32 = 8192.0;
 const FLOAT_H: f32 = 640.0;
 
 /// Docked, egui's line between the panel and the canvas takes a point of its width too.
-const DOCKED_W: f32 = PANEL_W + 1.0;
+pub(crate) const DOCKED_W: f32 = PANEL_W + 1.0;
 
 /// Whether a section's content is waiting in Preview, on the screen, or not set.
 fn mark_of(s: &Screen, section: Section) -> LiveMark {
@@ -352,6 +352,9 @@ fn panel_contents(
     // panel, the Timer's keys work on its screen: digits typed make a countdown, the
     // numpad adjusts it, and the timer keys.
     let free = !ui.ctx().egui_wants_keyboard_input();
+    if free {
+        section_keys(ui.ctx(), m, &app.show.screen(&m.key.id()), out);
+    }
     if free && ui.ui_contains_pointer() {
         app.typed_keys(ui.ctx(), &m.gdi_name, out);
         let frame = ui.ctx().cumulative_frame_nr();
@@ -456,12 +459,13 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     // Each section's area, for Shift+Space (Preview ↔ Live for the one under the pointer).
     let mut areas: Vec<(Rect, Section)> = Vec::new();
     for (n, (section, which)) in sections.into_iter().enumerate() {
-        // A line between two sections, edge to edge as the one under the header (the
-        // section's head adds its own space under it).
+        // A line between two sections (the section's head adds its own space under it).
         if n > 0 {
             ui.add_space(8.0);
             let y = ui.cursor().top();
-            let x = ui.max_rect().expand2(vec2(PAD, 0.0)).x_range();
+            // From the panel's left edge to the content's right: the right margin is
+            // the scroll bar's.
+            let x = egui::Rangef::new(ui.max_rect().left() - PAD, ui.max_rect().right());
             let clip = Rect::from_x_y_ranges(x, ui.clip_rect().y_range());
             ui.painter()
                 .with_clip_rect(clip)
@@ -500,6 +504,26 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
             out.push(Command::DropMedia(m.gdi_name.clone(), path));
         }
     }
+    // The section the pointer is over has the focus: its switch outlined, and Ctrl+Enter
+    // and Ctrl+Shift+Enter for it ([`section_keys`]).
+    let over = ui
+        .ctx()
+        .pointer_hover_pos()
+        .and_then(|p| areas.iter().find(|(r, _)| r.contains(p)))
+        .map(|(_, which)| *which);
+    let ctx = ui.ctx();
+    if focused_section(ctx, &m.gdi_name) != over {
+        ctx.request_repaint();
+    }
+    // Stamped with the frame, so a panel closed or moved to another screen leaves no
+    // focus behind (`fresh`).
+    let frame = ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT);
+    ctx.data_mut(|d| match over {
+        Some(which) => {
+            d.insert_temp(focus_id(), (m.gdi_name.clone(), which, frame));
+        }
+        None => d.remove::<Focus>(focus_id()),
+    });
     let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
     if !ui.ctx().egui_wants_keyboard_input()
         && let Some(p) = ui.ctx().pointer_hover_pos()
@@ -515,6 +539,56 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
     // (or the selected tile's outline, drawn outside it).
     ui.add_space(PAD);
+}
+
+/// Where the section with the focus is kept: its screen and which.
+fn focus_id() -> egui::Id {
+    egui::Id::unique("show panel focused section")
+}
+
+/// A section with the focus: its screen, which, and the (main window's) frame it was
+/// last drawn in.
+type Focus = (String, Section, u64);
+
+/// The focus kept, if it was drawn this frame or the last: the panel's keys come before
+/// its drawing, and a panel no longer drawn has no focus.
+fn fresh(ctx: &egui::Context) -> Option<(String, Section)> {
+    let now = ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT);
+    ctx.data(|d| d.get_temp::<Focus>(focus_id()))
+        .filter(|(_, _, frame)| frame + 1 >= now)
+        .map(|(g, s, _)| (g, s))
+}
+
+/// The Show panel's section with the focus (the pointer over it) on screen `gdi`, if any.
+pub(crate) fn focused_section(ctx: &egui::Context, gdi: &str) -> Option<Section> {
+    fresh(ctx).filter(|(g, _)| g == gdi).map(|(_, s)| s)
+}
+
+/// Whether a Show panel section has the focus: its keys come before Apply's.
+pub(crate) fn any_section_focused(ctx: &egui::Context) -> bool {
+    fresh(ctx).is_some()
+}
+
+/// The focused section's keys: Ctrl+Enter puts it Live (when it has something),
+/// Ctrl+Shift+Enter in Preview. Before the Timer's keys, whose Ctrl+Enter resets it.
+fn section_keys(ctx: &egui::Context, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
+    let Some(which) = focused_section(ctx, &m.gdi_name) else {
+        return;
+    };
+    let ctrl_shift = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+    let (preview, live) = ctx.input_mut(|i| {
+        let preview = i.consume_key(ctrl_shift, egui::Key::Enter);
+        // Exactly Ctrl: egui would take Ctrl+Shift for it too.
+        let live = !preview
+            && !i.modifiers.shift
+            && i.consume_key(egui::Modifiers::CTRL, egui::Key::Enter);
+        (preview, live)
+    });
+    if preview {
+        edit(out, m, ScreenEdit::Stage(which, true));
+    } else if live && s.has(which) {
+        edit(out, m, ScreenEdit::Stage(which, false));
+    }
 }
 
 /// The Media section's area last drawn, for Space over it.
@@ -559,6 +633,7 @@ fn screen_image(
     size: (i32, i32),
     tex: &egui::TextureHandle,
     tp: &seraphim_core::settings::TestPatternSettings,
+    flip: seraphim_core::settings::MediaFlip,
     ground: egui::Color32,
 ) {
     let offset = (tp.offset_x, tp.offset_y);
@@ -581,6 +656,7 @@ fn screen_image(
         screen.center() + vec2(offset.0 as f32, offset.1 as f32) * k,
         drawn,
         tp.rotation_deg,
+        flip,
     );
 }
 

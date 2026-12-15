@@ -196,7 +196,10 @@ impl SeraphimApp {
                         );
                     }
                     #[cfg(feature = "apply")]
-                    Some(Confirm::Apply) if go => self.apply_staged(true),
+                    Some(Confirm::Apply) if go => {
+                        self.forget_staged();
+                        self.apply_staged(true);
+                    }
                     _ => {}
                 }
             }
@@ -762,11 +765,31 @@ impl SeraphimApp {
                     m.set_volume(pct.min(100) as f32 / 100.0);
                 }
             }
+            Command::SelectMediaSlot(k) => {
+                self.media_slot = k.min(seraphim_core::settings::MEDIA_SLOTS - 1);
+                if let Some(name) = self.settings.test_pattern.slots()[self.media_slot] {
+                    let name = name.to_owned();
+                    self.use_recent_image(ctx, &name);
+                }
+            }
+            Command::MoveMediaSlot(from, to) => {
+                self.settings.test_pattern.move_slot(from, to);
+                self.media_slot = seraphim_core::settings::moved_slot(self.media_slot, from, to);
+            }
             Command::RevealMedia => {
-                let name = &self.settings.test_pattern.image;
+                // The picked place's file (a camera may be playing instead).
+                let slots = self.settings.test_pattern.slots();
+                let picked = slots
+                    .get(self.media_slot)
+                    .copied()
+                    .flatten()
+                    .map(str::to_owned);
                 // A link or a camera isn't in a folder.
-                if Self::media_name_ok(name) && !seraphim_core::video::is_stream(name) {
-                    seraphim_win::shell::reveal(&self.media_path(name));
+                if let Some(name) = picked
+                    && Self::media_name_ok(&name)
+                    && !seraphim_core::video::is_stream(&name)
+                {
+                    seraphim_win::shell::reveal(&self.media_path(&name));
                 }
             }
             // Each staged edit is one step for Undo (and Ctrl+Z starts over from it).
@@ -824,6 +847,7 @@ impl SeraphimApp {
                 };
                 self.staging.edit(|s| s.revert(&change, monitors));
             }
+            Command::ForgetDisplay(k) => self.staging.edit(|s| s.forget(&k)),
             Command::DiscardStaged => {
                 let monitors = match &self.displays {
                     Displays::Ready(m) => m.as_slice(),
@@ -877,7 +901,12 @@ impl SeraphimApp {
             }
             // The demo's monitors are made up: Apply puts the staged setup in place at
             // once, and their windows (and the primary's icons) go along.
-            Command::Apply if self.is_demo() => self.demo_apply(ctx),
+            // Each Apply that goes ahead first takes the disconnected monitors staged for
+            // it out of the current profile (`forget_staged`).
+            Command::Apply if self.is_demo() => {
+                self.forget_staged();
+                self.demo_apply(ctx);
+            }
             #[cfg(feature = "apply")]
             Command::Apply if self.confirm.is_some() => {}
             #[cfg(feature = "apply")]
@@ -887,10 +916,13 @@ impl SeraphimApp {
             #[cfg(feature = "apply")]
             Command::Apply => {
                 self.undo_into_history = 0;
+                self.forget_staged();
                 self.apply_staged(true);
             }
             #[cfg(not(feature = "apply"))]
             Command::Apply => {
+                // A profile's file is still Seraphim's own to change.
+                self.forget_staged();
                 // Without the `apply` feature nothing here changes the displays.
                 tracing::info!(
                     "Apply is switched off in this build; {} staged change(s) kept",
@@ -934,6 +966,11 @@ impl SeraphimApp {
             }
             Command::SetMediaRotation(deg) => {
                 self.settings.test_pattern.rotation_deg = deg % 360;
+                self.turn_pattern_image(ctx);
+                self.reopen_patterns(ctx);
+            }
+            Command::SetMediaFlip(flip) => {
+                self.settings.test_pattern.flip = flip;
                 self.turn_pattern_image(ctx);
                 self.reopen_patterns(ctx);
             }

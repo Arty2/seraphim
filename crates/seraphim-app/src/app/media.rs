@@ -3,6 +3,7 @@
 
 use crate::media::PICTURE_TYPES;
 use egui::Context;
+use seraphim_core::settings::MediaFlip;
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 
@@ -355,6 +356,15 @@ impl SeraphimApp {
     pub(super) fn imported_media(&mut self, ctx: &Context) {
         for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
             if done.dropped.is_some() {
+                // Dropped media takes an empty place (not the one playing), unless it's
+                // in one already.
+                if let Some(slot) = self
+                    .settings
+                    .test_pattern
+                    .place_for_new(&done.name, &self.settings.test_pattern.image)
+                {
+                    self.media_slot = slot;
+                }
                 // Dropped media fills its screen (Cover), at its fitted size.
                 self.settings.test_pattern.fit = seraphim_core::settings::ImageFit::Cover;
                 self.settings.test_pattern.scale_pct = 100;
@@ -381,16 +391,16 @@ impl SeraphimApp {
     /// the screens show it once it's ready ([`Self::turned_image`]). One worker at a
     /// time: angles asked for meanwhile (R dragged) wait, and the latest is turned next.
     pub(super) fn turn_pattern_image(&mut self, ctx: &Context) {
-        let deg = self.settings.test_pattern.rotation_deg % 360;
+        let want = self.orientation();
         let Some(i) = self.pattern_image.as_mut() else {
             return;
         };
-        if deg == 0 {
+        if want == (0, MediaFlip::None) {
             i.turned = None;
             self.turning = None;
             return;
         }
-        if i.turned.as_ref().is_some_and(|t| t.0 == deg) || self.turning.is_some() {
+        if i.turned.as_ref().is_some_and(|t| t.0 == want) || self.turning.is_some() {
             return;
         }
         let (rgba, w, h, name) = (
@@ -404,14 +414,34 @@ impl SeraphimApp {
         let spawned = std::thread::Builder::new()
             .name("turn-picture".into())
             .spawn(move || {
-                let (px, tw, th) = seraphim_core::patterns::rotate_any(&rgba, w, h, deg);
-                let _ = tx.send((name, deg, std::sync::Arc::new(px), tw, th));
+                let (px, tw, th) = seraphim_core::patterns::orient(&rgba, w, h, want.0, want.1);
+                let _ = tx.send((name, want, std::sync::Arc::new(px), tw, th));
                 wake.request_repaint();
             });
         match spawned {
             Ok(_) => self.turning = Some(rx),
             Err(e) => tracing::warn!(error = %e, "picture not turned"),
         }
+    }
+
+    /// The mirror the screens show the media with: none for a moving picture, whose
+    /// frames aren't mirrored (or turned).
+    pub fn media_flip(&self) -> MediaFlip {
+        if self
+            .pattern_image
+            .as_ref()
+            .is_some_and(|i| i.animation.is_some())
+        {
+            MediaFlip::None
+        } else {
+            self.settings.test_pattern.flip
+        }
+    }
+
+    /// How the media is turned (degrees) and mirrored.
+    pub(super) fn orientation(&self) -> Orientation {
+        let t = &self.settings.test_pattern;
+        (t.rotation_deg % 360, t.flip)
     }
 
     /// A turned copy made by [`Self::turn_pattern_image`]: used if it's still for the
@@ -429,13 +459,13 @@ impl SeraphimApp {
             Some(Err(TryRecvError::Disconnected)) => None,
         };
         self.turning = None;
-        let want = self.settings.test_pattern.rotation_deg % 360;
-        if let Some((name, deg, px, w, h)) = done
+        let want = self.orientation();
+        if let Some((name, got, px, w, h)) = done
             && let Some(i) = self.pattern_image.as_mut()
             && i.name == name
-            && deg == want
+            && got == want
         {
-            i.turned = Some((deg, px, w, h));
+            i.turned = Some((got, px, w, h));
             self.reopen_patterns(ctx);
             return;
         }
@@ -549,6 +579,7 @@ impl SeraphimApp {
             fade_ms: t.fade_ms,
             offset: (t.offset_x, t.offset_y),
             rotation_deg: t.rotation_deg % 360,
+            flip: t.flip,
             camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
             // Set per screen as its output takes it.
             white: false,
@@ -620,7 +651,7 @@ impl SeraphimApp {
         {
             self.look_for_mpv(ctx);
         }
-        self.settings.test_pattern.remember(name);
+        self.media_slot = self.settings.test_pattern.remember(name, self.media_slot);
         name.clone_into(&mut self.settings.test_pattern.image);
         self.load_pattern_image(ctx);
         self.reopen_patterns(ctx);
@@ -801,8 +832,11 @@ pub fn file_drag_pos(ctx: &Context) -> Option<egui::Pos2> {
     ))
 }
 
-/// A turned copy of the media picture: its name, the turn, its pixels and size.
-pub(super) type TurnedPicture = (String, u32, std::sync::Arc<Vec<u8>>, u32, u32);
+/// A turned copy of the media picture: its name, the turn and mirror, its pixels and size.
+pub(super) type TurnedPicture = (String, Orientation, std::sync::Arc<Vec<u8>>, u32, u32);
+
+/// The media's turn, degrees clockwise, and its mirror.
+pub type Orientation = (u32, MediaFlip);
 
 /// A recent file's preview, and the file's size in pixels.
 pub(super) type RecentThumb = (egui::TextureHandle, (u32, u32));
@@ -850,7 +884,7 @@ pub struct PatternImage {
     pub texture: egui::TextureHandle,
     /// A larger copy (up to [`SHARP_SIDE`] px across) for the tiles and the Show panel.
     pub sharp: egui::TextureHandle,
-    /// The still picture turned as Settings asks: the turn (degrees), its pixels and
-    /// size. `None` when it isn't turned. A moving picture's frames aren't turned.
-    pub turned: Option<(u32, std::sync::Arc<Vec<u8>>, u32, u32)>,
+    /// The still picture turned and mirrored as asked: the turn (degrees) and mirror,
+    /// its pixels and size. `None` when it's as it is. A moving picture's frames aren't.
+    pub turned: Option<(Orientation, std::sync::Arc<Vec<u8>>, u32, u32)>,
 }

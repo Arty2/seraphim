@@ -110,12 +110,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     // the next button).
                     let edge = inspector.map_or(column.left() - SOUNDBOARD_GAP, |r| r.right());
                     ui.add_space((ui.max_rect().right() - edge).max(0.0));
-                    let share = inspector.map(|r| share_of(ui, r));
+                    let over = inspector.map(|r| over_inspector(ui, app, &labels, &changes, r));
+                    let share = over.map(|o| o.share);
+                    let discard_icon = fit.discard_icon() || over.is_some_and(|o| o.discard_icon);
                     // Laid out right to left: Apply, Discard, Queue.
                     if apply_button(&labels, &changes, share).show(ui).clicked() {
                         out.push(Command::Apply);
                     }
-                    if discard_button(&labels, &changes, fit, inspector.is_some())
+                    if discard_button(&labels, &changes, discard_icon)
                         .show(ui)
                         .clicked()
                     {
@@ -153,11 +155,40 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
-/// Over the Inspector, Queue's and Apply's width: each half of what Discard (an icon)
-/// and the gaps leave of it.
-fn share_of(ui: &Ui, inspector: egui::Rect) -> f32 {
+/// Queue · Discard · Apply over the Inspector.
+#[derive(Debug, Clone, Copy)]
+struct OverInspector {
+    /// Queue's and Apply's width: each half of what Discard and the gaps leave.
+    share: f32,
+    /// Discard without its label: only when Queue or Apply wouldn't fit their half
+    /// beside the labelled one.
+    discard_icon: bool,
+}
+
+fn over_inspector(
+    ui: &Ui,
+    app: &SeraphimApp,
+    l: &Labels,
+    changes: &[Change],
+    inspector: egui::Rect,
+) -> OverInspector {
     let sp = ui.spacing().item_spacing.x;
-    (inspector.width() - theme::BUTTON_H - 2.0 * sp) / 2.0
+    let share = |discard: f32| (inspector.width() - discard - 2.0 * sp) / 2.0;
+    let widest = queue_button(l, app, changes, None, Fit(0))
+        .width(ui)
+        .max(apply_button(l, changes, None).width(ui));
+    let labelled = share(discard_button(l, changes, false).width(ui));
+    if labelled >= widest {
+        OverInspector {
+            share: labelled,
+            discard_icon: false,
+        }
+    } else {
+        OverInspector {
+            share: share(theme::BUTTON_H),
+            discard_icon: true,
+        }
+    }
 }
 
 /// How far the bar is cut down to fit the window, one step at a time: Identify's label
@@ -238,7 +269,7 @@ impl Fit {
                         None => {
                             queue_button(l, app, changes, None, fit).width(ui)
                                 + sp
-                                + discard_button(l, changes, fit, false).width(ui)
+                                + discard_button(l, changes, fit.discard_icon()).width(ui)
                                 + sp
                                 + apply_button(l, changes, None).width(ui)
                                 + SOUNDBOARD_GAP
@@ -293,7 +324,7 @@ impl Labels {
     }
 }
 
-/// Apply: its share of the Inspector's width when over it ([`share_of`]). Applying stays switched off until
+/// Apply: its share of the Inspector's width when over it ([`over_inspector`]). Applying stays switched off until
 /// it has been tested on real hardware (built without the `apply` feature).
 fn apply_button<'a>(l: &'a Labels, changes: &[Change], share: Option<f32>) -> Btn<'a> {
     let mut apply = Btn::new(Icon::Checkmark, &l.apply).tip(&l.apply_tip);
@@ -326,10 +357,11 @@ fn queue_button<'a>(
         .enabled(!changes.is_empty() || app.staged_open)
 }
 
-/// Discard: an icon between Queue and Apply over the Inspector, so they keep their room.
-fn discard_button<'a>(l: &'a Labels, changes: &[Change], fit: Fit, over: bool) -> Btn<'a> {
+/// Discard, between Queue and Apply; `icon_only` when the bar or the Inspector is short
+/// of room ([`Fit`], [`over_inspector`]).
+fn discard_button<'a>(l: &'a Labels, changes: &[Change], icon_only: bool) -> Btn<'a> {
     Btn::new(Icon::RowDelete, &l.discard)
-        .icon_only(fit.discard_icon() || over)
+        .icon_only(icon_only)
         .tip(&l.discard_tip)
         .enabled(!changes.is_empty())
 }
@@ -644,10 +676,14 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
     let i18n = &app.i18n;
     let monitors = app.monitors();
     let name = |k: &MonitorKey| {
-        monitors.iter().find(|m| &m.key == k).map_or_else(
-            || k.id(),
-            |m| format!("{} {}", m.number, crate::specs::title(m)),
-        )
+        match monitors.iter().find(|m| &m.key == k) {
+            Some(m) => format!("{} {}", m.number, crate::specs::title(m)),
+            // Not connected: the name the current profile keeps for it.
+            None => app
+                .active_profile()
+                .and_then(|p| p.displays.iter().find(|d| &d.key == k))
+                .map_or_else(|| k.id(), |d| d.name.clone()),
+        }
     };
     let n = name(c.key());
     let arg = |id: &str, args: &[(&str, String)]| {
@@ -685,6 +721,15 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
         Change::Hdr { on: false, .. } => arg("staged-hdr-off", &[]),
         Change::Mirror { of: Some(of), .. } => arg("staged-mirror", &[("of", name(of))]),
         Change::Mirror { of: None, .. } => arg("staged-extend", &[]),
+        Change::Forget { .. } => arg(
+            "staged-forget",
+            &[(
+                "profile",
+                app.active_profile()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default(),
+            )],
+        ),
     }
 }
 

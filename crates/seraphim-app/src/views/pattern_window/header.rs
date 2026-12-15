@@ -7,7 +7,7 @@ use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, Kind};
-use egui::{Align, Layout, Rect, RichText, Ui, vec2};
+use egui::{Align, Layout, Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::show::{Screen, Section, Staged};
 
@@ -39,59 +39,76 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         }
     }
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
-        // As big as the tile's and the Inspector's; the line centres the name on it.
-        let side = crate::views::canvas::BADGE;
-        let (badge, _) = ui.allocate_exact_size(vec2(side, side), egui::Sense::hover());
+        // As big as the panic button under it; the mark, the name and what it is laid
+        // out round it as the Inspector lays them round its badge.
+        let side = theme::BUTTON_H;
+        // ▾, Pin and Dock; Close when floating, after the name.
+        let buttons = 3.0 + f32::from(u8::from(close));
+        let name_w =
+            (ui.available_width() - side - BADGE_GAP - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
+        let (r, _) =
+            ui.allocate_exact_size(vec2(side + BADGE_GAP + name_w, side), egui::Sense::hover());
+        let badge = Rect::from_min_size(r.min, vec2(side, side));
         crate::widgets::number_badge(
             ui,
             badge,
             m.number,
-            egui::FontId::new(crate::views::canvas::BADGE_FONT, theme::semibold()),
+            egui::FontId::new(
+                crate::views::canvas::BADGE_FONT * side / crate::views::canvas::BADGE,
+                theme::semibold(),
+            ),
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
             egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
             false,
         );
-        let (mark, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, side), egui::Sense::hover());
+        let left = badge.right() + BADGE_GAP;
+        // The ☐ / ★ just below the badge's top, the name's capitals centred on it.
+        let marker = Rect::from_min_size(
+            egui::pos2(left, badge.top() + crate::views::canvas::MARKER_DROP),
+            egui::Vec2::splat(theme::ICON_SMALL),
+        );
         crate::widgets::monitor_marker(
             ui,
-            Rect::from_center_size(mark.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
+            marker,
             m.primary,
             app.is_audience(&m.key),
             if m.primary { theme::TEXT } else { theme::TEXT3 },
         );
-        // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
-        // buttons on the right.
-        // ▾, Pin and Dock; Close when floating.
-        let buttons = 3.0 + f32::from(u8::from(close));
-        let room = (ui.available_width() - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
-        // The name over what it is (`brand · size`), as in the Inspector; the two
-        // lines centred on the badge.
-        let title_font = egui::FontId::new(13.5, theme::semibold());
-        let sub_font = crate::views::inspector::sub_font();
-        let height = ui.fonts_mut(|f| f.row_height(&title_font) + f.row_height(&sub_font));
-        ui.allocate_ui_with_layout(vec2(room, height), Layout::top_down(Align::Min), |ui| {
-            ui.set_max_width(room);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            // Not selectable: a drag on them moves the floating window.
-            ui.add(
-                egui::Label::new(
-                    RichText::new(crate::specs::title(m))
-                        .font(title_font)
-                        .color(theme::TEXT),
-                )
-                .selectable(false)
-                .truncate(),
-            );
-            ui.add(
-                egui::Label::new(
-                    RichText::new(crate::specs::identity(m))
-                        .font(sub_font)
-                        .color(theme::TEXT3),
-                )
-                .selectable(false)
-                .truncate(),
-            );
-        });
+        let title_font = theme::title();
+        let cap = title_font.size * crate::widgets::CAP_HEIGHT;
+        let probe = ui
+            .painter()
+            .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
+        let title_top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
+        let title_left = marker.right() + 6.0;
+        let title = crate::specs::title(m);
+        let tg =
+            crate::widgets::truncated(ui, &title, title_font, theme::TEXT, r.right() - title_left);
+        let title_rect = Rect::from_min_size(egui::pos2(title_left, title_top), tg.size());
+        let elided = tg.elided;
+        ui.painter().galley(title_rect.min, tg, theme::TEXT);
+        // Cut short: the whole name on hover.
+        if elided {
+            ui.interact(
+                title_rect,
+                egui::Id::unique(("show_panel_title", &m.key)),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(&title);
+        }
+        // What it is (`brand · size`), ending level with the badge's bottom.
+        let sg = crate::widgets::truncated(
+            ui,
+            &crate::specs::identity(m),
+            crate::views::inspector::sub_font(),
+            theme::TEXT3,
+            r.right() - left,
+        );
+        ui.painter().galley(
+            egui::pos2(left, badge.bottom() - sg.size().y),
+            sg,
+            theme::TEXT3,
+        );
         // ▾: another monitor (it's selected, and the panel follows).
         let pick = Btn::icon(Icon::ChevronDown)
             .kind(Kind::Quiet)
@@ -161,10 +178,17 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
     });
 }
 
+/// Between the badge and the mark, name and what it is, as in the Inspector.
+const BADGE_GAP: f32 = 10.0;
+
 /// The header's switch labels, at most.
 const HEADER_TEXT: f32 = 12.5;
 /// A section's switch labels, at most (its halves are half as wide).
 const SECTION_TEXT: f32 = 12.0;
+/// The sections' titles, to give every section's Preview half the same width.
+const SECTION_TITLES: [&str; 4] = ["pw-clock", "pw-media", "pw-masks", "pw-patterns"];
+/// Space kept after the widest section title, before Clear.
+const TITLE_ROOM: f32 = 6.0;
 
 /// The header's (and each section row's) column: half the content, less half the gap.
 fn column(ui: &Ui) -> f32 {
@@ -395,6 +419,11 @@ pub(super) fn composite(
                 if live && black {
                     p.rect_filled(r, egui::CornerRadius::ZERO, egui::Color32::BLACK);
                 }
+                // The floating panel is left out of the previews, but the audience sees
+                // it where it covers this screen: Live shows its place, filled.
+                if live && app.settings.window.hide_from_capture {
+                    panel_cover(&p, app, m, r);
+                }
             } else {
                 // Preview off: crossed out, corner to corner.
                 let stroke = egui::Stroke::new(1.0, color);
@@ -415,11 +444,13 @@ pub(super) fn composite(
 /// screen's would push the sections far down).
 pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
-/// A section's title row, on the header's columns: the title on the left; on the right
-/// its Preview | Live switch (one element, two halves) and Clear (the section back as it
-/// started, in Preview). Editing a section never changes the switch; with nothing set,
-/// it can't go Live. With Preview off, the title and Clear only, Clear then labelled
-/// (alone on the row, an icon is easy to miss).
+/// A section's title row: the title (white) on the left; on the right Clear (the section
+/// back as it started, in Preview) and, right of it, its Preview | Live switch (one
+/// element, two halves). The Live half is as wide as the header's Live button above it,
+/// in the Live picture's column; the Preview half takes what the widest section title
+/// leaves, at most half the old switch. Editing a section never changes the switch;
+/// with nothing set, it can't go Live. With Preview off, the title and Clear only. Clear
+/// is an icon, in the Preview colour while there's something to clear.
 pub(super) fn section_head(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -435,33 +466,55 @@ pub(super) fn section_head(
     let show_preview = app.settings.ui.show_preview;
     let id = egui::Id::unique(("stage switch", m.gdi_name.as_str(), section as u8));
     ui.add_space(6.0);
+    let sp = ui.spacing().item_spacing.x;
+    let live_w = column(ui);
+    // The Preview half: what's left beside the widest title, the same in every section.
+    let widest_title = SECTION_TITLES
+        .iter()
+        .map(|id| section_title(ui, &t(id)).size().x)
+        .fold(0.0, f32::max);
+    let preview_w = (WIDTH - live_w - theme::BUTTON_H - 2.0 * sp - widest_title - TITLE_ROOM)
+        .min(beside_button(ui) / 2.0)
+        // A long title (another language) can't squeeze it to nothing.
+        .max(theme::BUTTON_H);
+    let title_w = if show_preview {
+        WIDTH - live_w - preview_w - theme::BUTTON_H - 2.0 * sp
+    } else {
+        column(ui)
+    };
     ui.horizontal(|ui| {
-        let (r, _) =
-            ui.allocate_exact_size(vec2(column(ui), theme::BUTTON_H), egui::Sense::hover());
-        let g = crate::widgets::caps_galley(ui, title);
+        let (r, _) = ui.allocate_exact_size(vec2(title_w, theme::BUTTON_H), egui::Sense::hover());
+        let g = section_title(ui, title);
         ui.painter().galley(
             egui::pos2(r.left(), r.center().y - g.size().y / 2.0),
             g,
             theme::TEXT3,
         );
         let enabled = set || s.on_screen(section) || (show_preview && !staged);
-        // Preview off: Clear alone, labelled.
+        // Clear: an icon, in the Preview colour while there's something to clear.
+        let clear = || {
+            Btn::icon(Icon::ResetAlt)
+                .kind(Kind::Quiet)
+                .enabled(enabled)
+                .tint(enabled.then(theme::preview))
+        };
+        // Preview off: Clear alone, at the row's end.
         if !show_preview {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Btn::new(Icon::ResetAlt, &t("show-clear-section"))
-                    .kind(Kind::Quiet)
-                    .enabled(enabled)
-                    .tip(&t("show-clear-section-tip"))
-                    .show(ui)
-                    .clicked()
-                {
+                if clear().tip(&t("show-clear-section-tip")).show(ui).clicked() {
                     edit(out, m, ScreenEdit::Clear(section));
                 }
             });
             return;
         }
-        let w = beside_button(ui);
-        let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
+        // Clear first, the switch to its right, flush with the Live picture's edge.
+        if clear().tip(&t("show-clear-section-tip")).show(ui).clicked() {
+            edit(out, m, ScreenEdit::Clear(section));
+        }
+        let (r, _) = ui.allocate_exact_size(
+            vec2(preview_w + live_w, theme::BUTTON_H),
+            egui::Sense::hover(),
+        );
         let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
         ui.painter().rect_stroke(
             r,
@@ -469,9 +522,16 @@ pub(super) fn section_head(
             egui::Stroke::new(1.0, theme::LINE),
             egui::StrokeKind::Inside,
         );
-        let left = Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom()));
-        let section_fit = fit(ui, app, left.width(), SECTION_TEXT);
-        let right = Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max);
+        let split = r.left() + preview_w;
+        let left = Rect::from_min_max(r.min, egui::pos2(split, r.bottom()));
+        // Both labels the size the narrower Preview half allows; the lit half outlined
+        // only while the section has the focus (the pointer over it).
+        let focused = super::focused_section(ui.ctx(), &m.gdi_name) == Some(section);
+        let section_fit = Fit {
+            outline: focused,
+            ..fit(ui, app, left.width(), SECTION_TEXT)
+        };
+        let right = Rect::from_min_max(egui::pos2(split, r.top()), r.max);
         let live_tip = t(if set {
             "show-live-tip"
         } else {
@@ -508,15 +568,6 @@ pub(super) fn section_head(
         {
             edit(out, m, ScreenEdit::Stage(section, false));
         }
-        if Btn::icon(Icon::ResetAlt)
-            .kind(Kind::Quiet)
-            .enabled(enabled)
-            .tip(&t("show-clear-section-tip"))
-            .show(ui)
-            .clicked()
-        {
-            edit(out, m, ScreenEdit::Clear(section));
-        }
     });
     ui.add_space(6.0);
 }
@@ -542,10 +593,10 @@ enum Corners {
     Right,
 }
 
-/// One half of a Preview | Live switch in `r`, with no fill: lit, it's outlined in its
-/// colour ([`theme::preview`], [`theme::live`]) and its ring and label take
-/// that colour. Not `usable`: dimmed and not clickable. Whether it was clicked. Its
-/// label's size and ring are the switch's [`Fit`], shared by both halves.
+/// One half of a Preview | Live switch in `r`, with no fill: lit, its label (and Live's
+/// dot in a ring) take its colour ([`theme::preview`], [`theme::live`]), and it's
+/// outlined in it when the [`Fit`] says. Not `usable`: dimmed and not clickable. Whether
+/// it was clicked. Its label's size is the switch's [`Fit`], shared by both halves.
 #[expect(
     clippy::too_many_arguments,
     reason = "one drawing call, its parts named"
@@ -562,9 +613,10 @@ fn switch_half(
     corners: Corners,
     fit: Fit,
 ) -> bool {
+    // Live carries the dot in a ring, as on air; Preview has no mark.
     let (icon, label, lit_color) = match half {
-        Half::Preview => (Icon::RadioButton, "show-stage", theme::preview()),
-        Half::Live => (Icon::RadioButtonChecked, "show-live", theme::live()),
+        Half::Preview => (None, "show-stage", theme::preview()),
+        Half::Live => (Some(Icon::RadioButtonChecked), "show-live", theme::live()),
     };
     let br = theme::BUTTON_RADIUS;
     let radius = match corners {
@@ -609,7 +661,7 @@ fn switch_half(
         theme::TEXT3
     };
     let p = ui.painter();
-    if lit {
+    if lit && fit.outline {
         p.rect_stroke(
             r,
             radius,
@@ -622,15 +674,13 @@ fn switch_half(
         egui::FontId::new(fit.size, theme::semibold()),
         color,
     );
-    let ring = if fit.ring {
-        theme::ICON_SMALL + RING_GAP
-    } else {
-        0.0
-    };
-    // The label in the middle, its ring to its left: the labels line up with those of
-    // the switches above and below, ringed or not.
+    // The label in the middle, the ring to its left where there's room for it on both
+    // sides: the labels line up with those of the switches above and below.
+    let ring = theme::ICON_SMALL + RING_GAP;
     let left = r.center().x - text.size().x / 2.0;
-    if fit.ring {
+    if let Some(icon) = icon
+        && 2.0 * (ring + SIDE_ROOM) + text.size().x <= r.width()
+    {
         icon.paint(
             ui,
             Rect::from_center_size(
@@ -657,17 +707,18 @@ const SMALLEST: f32 = 10.5;
 /// keeps as much size as fits; smaller only takes more tries (once per width).
 const SHRINK_STEP: f32 = 0.5;
 
-/// How both halves of a switch draw their labels, the same for both: the type size, and
-/// whether the rings fit.
+/// How both halves of a switch draw their labels, the same for both: the type size; and
+/// whether the lit half is outlined in its colour (the header's always, a section's
+/// while it has the focus; else only its label is coloured).
 #[derive(Clone, Copy)]
 struct Fit {
     size: f32,
-    ring: bool,
+    outline: bool,
 }
 
-/// The fit for halves `w` wide, from `size` down: SIDE_ROOM either side of the ring and
-/// the longer label; else of the label alone; else the label smaller, down to SMALLEST.
-/// Kept between frames: it changes only with the width, the size or the language.
+/// The fit for halves `w` wide, from `size` down: SIDE_ROOM either side of the longer
+/// label, else the label smaller, down to SMALLEST. Outlined. Kept between frames: it
+/// changes only with the width, the size or the language.
 fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
     let labels = [
         switch_label(app, "show-stage"),
@@ -693,15 +744,13 @@ fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
             })
             .fold(0.0, f32::max)
     };
-    // The label is centred, so the ring needs its room on both sides.
-    let fit = if 2.0 * (theme::ICON_SMALL + RING_GAP) + widest(size) <= room {
-        Fit { size, ring: true }
-    } else {
-        let mut size = size;
-        while widest(size) > room && size > SMALLEST {
-            size = (size - SHRINK_STEP).max(SMALLEST);
-        }
-        Fit { size, ring: false }
+    let mut size = size;
+    while widest(size) > room && size > SMALLEST {
+        size = (size - SHRINK_STEP).max(SMALLEST);
+    }
+    let fit = Fit {
+        size,
+        outline: true,
     };
     ui.ctx().data_mut(|d| d.insert_temp(key, fit));
     fit
@@ -712,3 +761,51 @@ pub(super) const SWITCH_STROKE: f32 = 1.5;
 
 /// How strongly a half shows when it can't be clicked.
 pub(super) const DISABLED_ALPHA: f32 = 0.5;
+
+/// A section's title: in capitals, as big as the SERAPHIM wordmark, so it stands out
+/// from the controls under it.
+fn section_title(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
+    let font = egui::FontId::new(theme::wordmark().size, theme::semibold());
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        &text.to_uppercase(),
+        0.0,
+        egui::TextFormat {
+            font_id: font.clone(),
+            color: theme::TEXT3,
+            extra_letter_spacing: font.size * SECTION_TITLE_SPACING,
+            ..Default::default()
+        },
+    );
+    ui.painter().layout_job(job)
+}
+
+/// A section title's letters apart, as a share of its size (as the small capitals').
+const SECTION_TITLE_SPACING: f32 = 0.07;
+
+/// Where the floating Show panel covers `m`'s screen, drawn on its picture `r`: the
+/// panel's ground, outlined.
+fn panel_cover(p: &egui::Painter, app: &SeraphimApp, m: &Monitor, r: Rect) {
+    let Some(w) = app
+        .panel_rect
+        .and_then(|w| crate::previews::intersect(w, m.rect))
+    else {
+        return;
+    };
+    let sx = r.width() / m.rect.w.max(1) as f32;
+    let sy = r.height() / m.rect.h.max(1) as f32;
+    let mapped = Rect::from_min_size(
+        egui::pos2(
+            r.left() + (w.x - m.rect.x) as f32 * sx,
+            r.top() + (w.y - m.rect.y) as f32 * sy,
+        ),
+        vec2(w.w as f32 * sx, w.h as f32 * sy),
+    );
+    p.rect_filled(mapped, egui::CornerRadius::ZERO, theme::BG2);
+    p.rect_stroke(
+        mapped,
+        egui::CornerRadius::ZERO,
+        egui::Stroke::new(1.0, theme::LINE2),
+        egui::StrokeKind::Inside,
+    );
+}

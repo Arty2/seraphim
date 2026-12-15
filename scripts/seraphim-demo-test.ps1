@@ -553,7 +553,7 @@ try {
         Skip "patterns on $A" "screen $A has something waiting in Preview ($((& $heldOf (Get-Screen $Before $A)) -join ', ')), which they'd replace; clear it in the Show panel to run them"
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
-        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'checkerboard') {
+        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'checkerboard', 'noise') {
             Check "pattern $p on $A" {
                 $r = Invoke-Cli @('pattern', "$A", $p)
                 if ($r.Code -ne 0) { return "exit $($r.Code)" }
@@ -563,6 +563,17 @@ try {
             $shot = Save-ScreenShot $A "pattern-$p"
             Check "screen $A shows $p (not black)" { if (-not (Test-AllBlack $shot)) { $true } else { 'all black' } } $shot
         }
+        # Noise: every pixel black or white at random, so about half are lit (checked
+        # on every pixel; a scaled or blurred picture would be gray, all lit).
+        $shot = Get-ChildItem -Path $Out -Filter '*pattern-noise*.png' | Select-Object -First 1 -ExpandProperty FullName
+        Check 'noise is black and white pixels, about half each' {
+            if (-not $shot) { return 'no screenshot' }
+            $lit = [SeraphimTestWin32]::CountLit($shot, 1)
+            $bmp = New-Object System.Drawing.Bitmap $shot
+            try { $all = [long]$bmp.Width * $bmp.Height } finally { $bmp.Dispose() }
+            $share = $lit / [double]$all
+            if ($share -gt 0.4 -and $share -lt 0.6) { $true } else { 'lit share {0:N2}' -f $share }
+        } $shot
         # Color bars: SMPTE RP 219, drawn from assets\patterns\02_color-bars.svg: the 40 % gray
         # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % gray bottom side.
         $shot = Join-Path $Out ('screen-{0}-pattern-color_bars.png' -f $A)
@@ -734,6 +745,13 @@ try {
         Check 'media 9 is refused (exit 2)' {
             $r = Invoke-Cli @('media', "$A", '9')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
+        # The Media section has four places: 0 and 5 aren't any.
+        foreach ($n in 0, 5) {
+            Check "media $A $n is refused (exit 2)" {
+                $r = Invoke-Cli @('media', "$A", "$n")
+                if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+            }
         }
         Check 'sync offset 0.9 is refused (exit 2)' {
             $r = Invoke-Cli @('sync', 'offset', '0.9')
@@ -1016,6 +1034,23 @@ try {
     # its own, not the user's); the first camera Windows has goes Live on screen A for a
     # moment (its light comes on), then off. This check takes no screenshot.
     if ($Demo) {
+        # Each of the four media places: Live when it holds something, not found (exit 3)
+        # when it's empty. Demo only: it picks the media, which a real run would change.
+        Check "media $A 1 to 4: Live when filled, not found when empty" {
+            try {
+                foreach ($n in 1..4) {
+                    $r = Invoke-Cli @('media', "$A", "$n")
+                    if ($r.Code -eq 0) {
+                        if (-not (Get-Screen (Get-State) $A).media) { return "place ${n}: screen $A shows no media" }
+                    } elseif ($r.Code -ne 3) {
+                        return "place ${n}: exit $($r.Code): $($r.Error)"
+                    }
+                }
+            } finally {
+                Invoke-Cli @('media', "$A", 'off') | Out-Null
+            }
+            if (-not (Get-Screen (Get-State) $A).media) { $true } else { 'still on the screen' }
+        }
         $cams = @((Invoke-Cli @('cameras')).Json.data.cameras)
         if ($cams.Count -gt 0 -and $cams[0]) {
             $cam = $cams[0].name
@@ -1192,7 +1227,7 @@ foreach ($item in @(
     'The Show panel looks centred: the same space left and right of its contents, the scrollbar included.',
     'The main window and the floating Show panel each have a resize grip (six dots) at the bottom right that resizes them.',
     'Settings > Debug: right-click the text for Copy and Select All; Copy with some text selected copies that, otherwise all of it. Copy in the Inspector copies too (paste it in Notepad).',
-    'A video in Recent media: its preview is sharp and not stretched (try a 16:9 and a 4:3 or portrait video).',
+    'A video in a media place: its preview is sharp and not stretched (try a 16:9 and a 4:3 or portrait video).',
     'The checkerboard pattern starts with a light square at the top-left corner, and every square shows its name (A1, B1 ...).',
     'The patterns list fills the panel width, four to a row, like the media tiles.',
     'Media rotation (R) works like the scale (S): drag it, type a number, double-click for 0. The scale has an S before it.',
@@ -1202,7 +1237,17 @@ foreach ($item in @(
     'Playing sounds show levels: six thin bars, centred, a wave passing across them.',
     'The timer on a screen, its tile and the Show panel pictures: no red tint at the digits'' edges, and Preview looks like Live.',
     'Find My Mouse (Ctrl twice, or a shake) shows its ring while Seraphim itself is in front too.',
-    'The logo at the top-left turns red while something is Live on a screen.'
+    'The logo at the top-left turns red while something is Live on a screen.',
+    'Show panel: with the mouse over a section, Ctrl+Enter puts it Live and Ctrl+Shift+Enter in Preview; only that section''s Preview | Live switch is outlined, the others colour only the label. Live has the dot-in-circle, Preview no icon.',
+    'Show panel: the lines between sections reach the left edge but stop before the scroll bar on the right.',
+    'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
+    'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
+    'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',
+    'Patterns: Checkerboard, Grid, Color Bars, Sync, White, Black, Gray, Noise, in that order, and no None tile.',
+    'Identify on a primary audience monitor: the star sits inside the red ring, as above its tile on the canvas.',
+    'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
+    'With Settings > Hide from Screen Captures on, the floating Show panel is left out of the Preview pictures and its place is shown on Live.',
+    'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')

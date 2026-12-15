@@ -2,6 +2,23 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.12 · 2026-12-15
+
+### New
+- Show panel: each section's Clear is an icon, with the Preview | Live switch to its right; section titles as big as the wordmark; the number as big as the panic button, laid out as in the Inspector; Ctrl+Enter puts the section under the mouse Live, Ctrl+Shift+Enter in Preview, and only that section's switch is outlined
+- Media: four places to pick, fill (Choose… names the place's file and size) and drag into order, under the camera; a mirror button after R; links show their real host and the end that names the video; seraphim-cli media and Alt+1 … Alt+4 take place 1-4
+- Patterns: Noise added and a new order; the None tile is gone (Clear takes a pattern away)
+- Timer: Set, Clear, Send and Hide have icons, and the black / white button sits after Set
+- The current profile's monitors that aren't connected show on the canvas as dashed Disconnected placeholders, which their screen-off button takes out of the profile; Manage Profiles marks and dashes them too
+- Identify draws the canvas's star and ring; specs say Integrated for a laptop's screen (no input named) and Graphics Card under Through
+- Bottom bar shows Discard's label when there's room; the action search shows icons; Native Mode reads * Native Mode; the floating Show panel follows Hide from Screen Captures, its place shown on Live
+
+### Fixed
+- Holding the mark of the only (primary) monitor marks it for the audience, and dragging a lone monitor that snaps back leaves no Undo step
+- The pointer no longer moves slowly or choppily while Seraphim runs, in the tray too: Find My Mouse's and Mouse Between Screens' hooks answer first
+- Tabular view: the sideways scroll bar no longer grows as the mouse moves
+- The window resizes from all four corners, and can no longer be shrunk (as when undocking a laptop) past the room the canvas needs
+
 ## v0.4.11 · 2026-12-15
 
 ### New
