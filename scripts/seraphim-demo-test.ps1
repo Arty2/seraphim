@@ -1244,6 +1244,7 @@ foreach ($item in @(
     'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
     'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',
     'Patterns: Checkerboard, Grid, Color Bars, Sync, White, Black, Gray, Noise, in that order, and no None tile.',
+    'Noise on a screen moves like a television''s static and hisses quietly; a blackout over it (or the panic button) silences it, and it hisses again when lifted.',
     'Identify on a primary audience monitor: the star sits inside the red ring, as above its tile on the canvas.',
     'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
     'With Settings > Hide from Screen Captures on, the floating Show panel is left out of the Preview pictures and its place is shown on Live.',

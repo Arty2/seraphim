@@ -55,6 +55,25 @@ pub fn click(rate: u32) -> Vec<f32> {
         .collect()
 }
 
+/// White noise's level, of full scale: a hiss heard under a room's talk, not over it;
+/// higher makes the Noise pattern's sound louder.
+const HISS: f32 = 0.08;
+
+/// White noise for the Noise pattern, filling `out` (−[`HISS`] … [`HISS`]) and carrying
+/// the generator's `state` (xorshift32; any start but 0) on to the next call.
+pub fn hiss(out: &mut [f32], state: &mut u32) {
+    for v in out {
+        let mut x = (*state).max(1);
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        *state = x;
+        // The top 24 bits as a fraction, 0 … 1, then centred.
+        let unit = (x >> 8) as f32 / (1u32 << 24) as f32;
+        *v = (unit * 2.0 - 1.0) * HISS;
+    }
+}
+
 /// The click's length, seconds.
 const CLICK_SECS: f32 = 0.012;
 /// The click's pitch, Hz: high and short, so its moment is exact.
@@ -234,6 +253,20 @@ pub fn audible_span(samples: &[f32], channels: usize, rate: u32) -> Option<(f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hiss_spreads_both_ways_within_its_level_and_goes_on() {
+        let mut state = 1;
+        let mut a = vec![0.0f32; 4800];
+        hiss(&mut a, &mut state);
+        assert!(a.iter().all(|v| v.abs() <= HISS));
+        let mean = a.iter().sum::<f32>() / a.len() as f32;
+        assert!(mean.abs() < HISS / 10.0, "centred on silence: {mean}");
+        assert!(a.iter().any(|v| *v > HISS / 2.0) && a.iter().any(|v| *v < -HISS / 2.0));
+        let mut b = vec![0.0f32; 4800];
+        hiss(&mut b, &mut state);
+        assert_ne!(a, b, "the next block carries on, not repeats");
+    }
 
     #[test]
     fn cues_start_sharp_and_the_rest_fade_in() {

@@ -1877,6 +1877,10 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("mouse hooks");
         self.find_mouse(ctx);
         self.mouse_edges();
+        // A blacked-out screen's window: no hiss, no frames nobody sees.
+        for (g, o) in &self.outputs {
+            o.win.hush(self.blackouts.contains_key(g));
+        }
         self.pattern_events(ctx);
         if let Some(h) = &mut self.hotkeys {
             let recording =

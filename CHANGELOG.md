@@ -2,6 +2,11 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.13 · unreleased
+
+### New
+- Patterns: Noise moves like a television's static, with a quiet hiss that stops under a blackout
+
 ## v0.4.12 · 2026-12-15
 
 ### New

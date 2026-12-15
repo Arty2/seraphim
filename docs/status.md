@@ -59,7 +59,12 @@ a screenshot never replaces a file):
   detailed timing's 16 bits); the demo EDID now writes the fastest of
   `DTD_FALLBACK_HZ` that fits, as real monitors do.
 - Patterns: `Pattern::Noise` (number `NOISE_NUMBER` = 100, past your own 07–99), drawn
-  once per change by `patterns::noise` (xorshift64*, 64 pixels a draw, fixed seed).
+  by `patterns::noise` (xorshift64*, 64 pixels a draw), a new frame every `NOISE_FRAME`
+  (`noise_seed(n)`; `render_whole` returns early with `next_in`). Its hiss
+  (`sounds::hiss`, level `HISS`) plays through `noise_audio::Hiss`, one stream however
+  many screens hold it; the output window holds it while it shows Noise and isn't covered
+  (`PatternWindow::hush`, set each frame from the blackouts; covered, no frames either).
+  Not heard or seen on Windows yet.
   Display order is `Pattern::ALL` (Checkerboard, Grid, Color Bars, Sync, White, Black,
   Gray, Noise); `number()` stays each pattern's file and IPC id. The Show panel has no
   None tile.
