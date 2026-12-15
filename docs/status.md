@@ -200,7 +200,7 @@ The click / double-click / hold timing is in core (`clicks::ClickTimer`, `HoldTi
 tested with timestamps; `widgets::single_or_double` and `long_press` use it. Combination
 tests (`seraphim-core/tests/show_combinations.rs`): media (picture, video, camera), masks,
 the timer and patterns together, in Preview and Live; masks over media and the timer,
-a section's Reset leaving the others, Live swaps, the hold clear, and no screen changing
+a section's Clear leaving the others, Live swaps, the hold clear, and no screen changing
 another's. The PREVIOUS POSITION outline carries the monitor's number, name, and model
 and size; the bottom bar's queued count is a circle, Apply a plain button with an accent
 outline, and History off with no history. Review fixes: a Pre-release channel saved by

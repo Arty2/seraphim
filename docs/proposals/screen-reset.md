@@ -4,7 +4,7 @@
 |---|---|
 | Size | Small: a row of three buttons in the Show panel, the switch row rearranged, and a shortcut; core already has the reset |
 | Depends on | nothing |
-| Related | the per-section Reset (`header::section_head`), the tile's Show square long-press (`ScreenEdit::ClearPreview`), the panic eye |
+| Related | the per-section Clear (`header::section_head`), the tile's Show square long-press (`ScreenEdit::ClearPreview`), the panic button |
 | Mockups | [`design/mockups/screen-reset.html`](../../design/mockups/screen-reset.html) (sketches A–D, revised: Blackout · FTB · Clear All) |
 | Breaks a rule | none |
 
@@ -27,7 +27,7 @@ screen keeps a mask or a message nobody meant to leave there.
   black, every section Live (as a new screen), the blackout kept. Used when the show file
   is reset (`Show::keep_only_blackouts`). A screen reset is this, for one screen, with
   the sections then put in Preview while Preview is on.
-- **Black** and **the panic eye**: take everything off the screen at once, and bring it
+- **Black** and **the panic button**: take everything off the screen at once, and bring it
   back. They're for an emergency and can be undone; a reset can't.
 
 ## Options weighed
@@ -38,7 +38,7 @@ screen keeps a mask or a message nobody meant to leave there.
 |---|---|---|
 | Fits the panel | Yes: the panel is about one screen | No: the panel would act on screens it doesn't show |
 | Risk | One screen | Every screen, the audience's included |
-| Already covered | No | Partly: the panic eye hides every audience screen (but keeps what's set) |
+| Already covered | No | Partly: the panic button hides every audience screen (but keeps what's set) |
 
 **Black.** Reset leaves Black as it is. Taking Black off as part of a reset would show the
 desktop on a screen someone blacked out on purpose; Black has its own button beside it.
@@ -52,7 +52,7 @@ desktop on a screen someone blacked out on purpose; Black has its own button bes
 | Cost | No height | No height | One row (`theme::BUTTON_H` and spacing) |
 
 **The row (revised).** The first design put a row of Reset Screen, Fade to Black and a
-panic eye under the switches. The owner replaced it: a row of three equal, labelled
+panic button under the switches. The owner replaced it: a row of three equal, labelled
 buttons above the pictures, then revised again: **Blackout** (the panic button, icon
 only), **FTB** (Fade to Black, this screen's Black moved from the switch row) and **Clear
 All** (`reset--alt`, as wide as the Live picture). Under the pictures, the Preview toggle (now `split-screen`, not a checkbox)
@@ -64,7 +64,7 @@ moves to the left of Preview, and Live fills its column.
 |---|---|---|---|
 | Speed | Fastest | Two clicks | `LONG_PRESS` |
 | A slip | Loses the setup (a video, the timer, the message) | Safe | Safe |
-| Seen elsewhere in the app | Section Reset | Nowhere yet | The tile's Show square, the panic eye's fade, soundboard buttons |
+| Seen elsewhere in the app | Section Reset | Nowhere yet | The tile's Show square, the panic button's fade, soundboard buttons |
 
 Decided with the owner: a plain click, as the section Resets. Reset is a working tool
 between acts, used often; labelled, alone in its column over Live rather than beside a window button.

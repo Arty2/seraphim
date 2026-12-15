@@ -1,6 +1,6 @@
 //! Global shortcuts (Settings → Shortcuts → Global): they work while another app has
-//! focus: widget mode, Identify, Find My Mouse, the panic eye, a blackout of the monitor
-//! under the pointer, and the countdown's start / pause and reset.
+//! focus: widget mode, Identify, Find My Mouse, the panic button, a blackout of the monitor
+//! under the pointer, the countdown's start / pause and reset, and Clear the Screen.
 //!
 //! Key presses arrive on another thread; they're queued here and the UI is woken.
 

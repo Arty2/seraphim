@@ -2,7 +2,7 @@
 //! touching as they do on the desktop, each with a header (number, primary marker, title,
 //! subtitle) and spec lines above, below or inside the tile, wherever its neighbours
 //! leave room (inside when previews are off). Pixels / Physical sits in the
-//! bottom-left corner, the panic eye top left, the Inspector's toggle top right. Each box
+//! bottom-left corner, the panic button top left, the Inspector's toggle top right. Each box
 //! shows the monitor's live preview while Preview is on.
 
 use std::collections::HashMap;
@@ -1352,7 +1352,7 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         return;
     }
     let alpha = ((HINT_SHOW - age) / HINT_FADE).clamp(0.0, 1.0) as f32;
-    // At the top middle of the canvas, level with the corners' buttons (the panic eye,
+    // At the top middle of the canvas, level with the corners' buttons (the panic button,
     // the Show button), on a dark pill readable over any preview.
     let g = ui
         .painter()

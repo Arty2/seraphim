@@ -248,7 +248,7 @@ Tick what works; note what doesn't.
 - [ ] **Preview keeps the screen**: Preview on; a countdown and a pattern Live; switch the
       Pattern section to Preview: the screen doesn't change, the section is empty; pick
       another pattern: only the Preview picture shows it; Live: the screen changes. Live
-      with nothing picked: the screen keeps its pattern. Reset in Preview: only what waits
+      with nothing picked: the screen keeps its pattern. Clear in Preview: only what waits
       goes; again, with nothing waiting: the screen's pattern goes. Preview off with something waiting: it's dropped, the screens as they were.
       A video waiting in Preview plays in the Media picture.
 - [ ] **Soundboard volume**: hover and click into it: its outline shows whole.
@@ -377,8 +377,8 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Show panel grid**: Start, the video's Mute and the bars' black / white end on the
       same right edge as the rows above; black / white flip their icon, no accent.
 - [ ] **Settings**: the pages read Application and Interactive.
-- [ ] **Off the screen**: Timer Live at 15:00, then Preview, then set 10:00: Reset clears
-      the 10:00; Reset again takes the 15:00 off the screen. Switches read PREVIEW, LIVE.
+- [ ] **Off the screen**: Timer Live at 15:00, then Preview, then set 10:00: Clear clears
+      the 10:00; Clear again takes the 15:00 off the screen. Switches read PREVIEW, LIVE.
 - [ ] **Camera in Preview**: Media in Preview, pick a camera: its picture shows in Media
       and the Preview picture at once, no Play; Live puts it on the screen.
 
@@ -692,16 +692,16 @@ Apply for these (see "Apply" below for that).
       fit (Mute and the volume, the size field, the mask color). Its own × in the title
       row closes it. Docked in the Layout view, no ×: the canvas's Show button
       (lit while it's open) or Esc closes it; docked in the Table view, the panel's
-      own ×. The title row reads number, ★, name, ▾ … Black, Pin, Float. Under the
-      pictures, the screen's Preview | Live runs the full width on its own. Each
+      own ×. The title row reads number, ★, name, ▾ … Pin, Float; under it Blackout, FTB and Clear All. Under the
+      pictures, the split-screen toggle, the screen's Preview and Live. Each
       section's name (TIMER, MEDIA, MASKS, PATTERNS) has its narrower Preview | Live and
-      Reset (a curved arrow) on the right of the same row. A line runs under the header; the
+      Clear (the reset-alt arrow) on the right of the same row. A line runs under the header; the
       sections scroll right under it, down to the window's bottom edge with no gap. The
       ▾ beside the monitor's name is centered on the line. Pin it, then Ctrl+W (widget):
       the panel stays up and pinned. With a blackout or pattern on Seraphim's screen, the
       floating panel stays above it.
 - [ ] **Preview / Live**: with nothing set, a section's Live half is greyed and can't be
-      clicked (Timer, Media, Masks, Patterns; the top row too). Reset (the arrow right of
+      clicked (Timer, Media, Masks, Patterns; the top row too). Clear (the arrow right of
       each switch) clears the section and puts it in Preview. Switching the Timer or a
       mask between Preview and Live fades it in and out over the Fade Time. The rings
       sit level with their labels. A section in Preview: the chosen pattern, picture or

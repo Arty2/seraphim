@@ -1,4 +1,4 @@
-//! Masks, blackouts and the panic eye: the strips and black covers over screens.
+//! Masks, blackouts and the panic button: the strips and black covers over screens.
 
 use egui::Context;
 use seraphim_core::model::{IRect, Monitor};
@@ -180,7 +180,7 @@ impl SeraphimApp {
 
     /// Blacks out the audience screens, or every screen when none is marked, and mutes the
     /// sound (Windows' mute, as the audio row's button); the screens all back if they're
-    /// all out already, and the sound too if this muted it (the panic eye, top right of
+    /// all out already, and the sound too if this muted it (the panic button, top left of
     /// the canvas). `fade`: screens and sound fade out or in instead of at once.
     pub(super) fn panic(&mut self, ctx: &Context, fade: bool) {
         self.panic_screens(ctx, fade, true);
@@ -238,7 +238,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Whether the panic eye's screens (the audience's, or all) are all blacked out.
+    /// Whether the panic button's screens (the audience's, or all) are all blacked out.
     pub fn panic_on(&self) -> bool {
         let screens: Vec<&Monitor> = self
             .monitors()

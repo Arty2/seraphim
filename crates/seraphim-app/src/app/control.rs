@@ -448,7 +448,7 @@ impl SeraphimApp {
                     self.show.drop_previews();
                 }
                 if all || part == Some(ResetPart::Blackouts) {
-                    // The panic eye first: it gives back the sound it muted.
+                    // The panic button first: it gives back the sound it muted.
                     if self.panic_on() {
                         self.panic(ctx, false);
                     }

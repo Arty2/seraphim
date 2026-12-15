@@ -33,7 +33,7 @@ pub enum Action {
     ToggleWidget,
     Identify,
     FindMouse,
-    /// The panic eye: black out the audience screens (or all), or bring them back.
+    /// The panic button: black out the audience screens (or all), or bring them back.
     Panic,
     /// Black out the monitor under the pointer, or bring it back.
     BlackoutHere,

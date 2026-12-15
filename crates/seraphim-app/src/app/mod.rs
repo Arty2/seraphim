@@ -113,7 +113,7 @@ pub enum Command {
     /// Nothing selected (Esc on the canvas).
     Deselect,
     Identify,
-    /// The panic eye held: its screens fade out (or back in).
+    /// The panic button held: its screens fade out (or back in).
     FadePanic,
     /// Interactive mode's click on a preview: the pointer to that spot on the desktop.
     MovePointer(i32, i32),
@@ -222,9 +222,9 @@ pub enum Command {
     SetDdc(MonitorKey, u8, u8),
     /// The answer to the audience confirmation (go ahead, or not).
     Confirmed(bool),
-    /// The panic eye: black out the audience screens (or all), or bring them back.
+    /// The panic button: black out the audience screens (or all), or bring them back.
     Panic,
-    /// The panic eye with Shift: its screens only, the sound left as it is; faded
+    /// The panic button with Shift: its screens only, the sound left as it is; faded
     /// (`true`) or at once.
     PanicScreens(bool),
     /// The pattern window: open (for a monitor), or closed.
@@ -700,7 +700,7 @@ pub struct SeraphimApp {
     /// A mute fading out: when the sound reaches nothing, and the level to keep for
     /// unmuting (`fade_mute`).
     mute_after: Option<(std::time::Instant, f32)>,
-    /// The panic eye muted the sound (it wasn't muted before): bringing the screens back
+    /// The panic button muted the sound (it wasn't muted before): bringing the screens back
     /// unmutes it.
     panic_muted: bool,
     /// The level an unmute fades back to.

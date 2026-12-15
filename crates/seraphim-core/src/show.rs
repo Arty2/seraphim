@@ -2513,16 +2513,20 @@ mod tests {
         s.mask = Some(Mask::Aspect { w: 4, h: 3 });
         s.to_preview(Section::Timer);
         s.clock = Some(Clock::new(ClockMode::Clock));
+        // Clear All with Preview on: emptied, then every section in Preview.
         s.keep_only_blackout();
+        s.stage_all(true);
         assert!(s.blackout, "Black stays");
-        s.blackout = false;
-        assert!(s.is_clear(), "nothing set, nothing on the screen: {s:?}");
         assert!(!s.mask_white && !s.timer_white, "the whites back to black");
-        assert!(
-            Section::ALL
-                .iter()
-                .all(|x| !s.has(*x) && s.live().is_clear())
-        );
+        assert_eq!(s.staged, Staged::all(true), "every section in Preview");
+        assert!(!s.holds_in_preview(), "nothing waits: {s:?}");
+        let mut shown = s.live();
+        shown.blackout = false;
+        assert!(shown.is_clear(), "nothing on the screen: {shown:?}");
+        // With Preview off the sections go back Live: a clear screen, but for Black.
+        s.stage_all(false);
+        s.blackout = false;
+        assert!(s.is_clear(), "{s:?}");
     }
 
     #[test]
