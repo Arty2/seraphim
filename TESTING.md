@@ -985,7 +985,7 @@ request #3, in rough order of risk.
 - [ ] Drag the toolbar's empty area to move; double-click it to maximize / restore.
 - [ ] Resize from every edge and corner.
 - [ ] Layout ↔ Table (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
-      toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
+      toggles); fps menu; Inspector (Ctrl+J); Show panel (Ctrl+B).
 - [ ] In Table, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
 - [ ] The Inspector's toggle sits at the top of the soundboard column, centred, with a
       short line under it; the sound buttons start below the line and scroll under it.

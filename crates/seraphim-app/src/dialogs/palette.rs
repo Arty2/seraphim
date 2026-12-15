@@ -1,4 +1,4 @@
-//! Ctrl+K: search Seraphim's actions by name and run one. Lists each action with its
+//! Ctrl+K (or Ctrl+Shift+P): search Seraphim's actions by name and run one. Lists each action with its
 //! keys, filtered as you type ([`seraphim_core::search`]); ↑ ↓ pick, Enter runs, Esc
 //! closes.
 
@@ -173,6 +173,11 @@ fn entries(app: &SeraphimApp) -> Vec<Entry> {
         keys(Action::Inspector),
         Command::ToggleInspector,
     );
+    add(
+        t("sc-show-panel"),
+        keys(Action::ShowPanel),
+        Command::OpenPatternWindow(crate::views::canvas::show_toggle(app)),
+    );
     add(t("sc-panic"), keys(Action::Panic), Command::Panic);
     add(
         t("manage-profiles-title"),
@@ -202,7 +207,8 @@ fn entries(app: &SeraphimApp) -> Vec<Entry> {
         add(label, String::new(), Command::SelectProfile(p.name.clone()));
     }
     for m in app.monitors() {
-        let screen = format!("{} {}", m.number, crate::specs::title(m));
+        // The number in brackets, so it reads apart from the name ("[ 2 ] WIDE 34").
+        let screen = format!("[ {} ] {}", m.number, crate::specs::title(m));
         let with = |id: &str| app.i18n.t_args(id, &[("screen", screen.as_str().into())]);
         let digit = if m.number <= 9 {
             m.number.to_string()

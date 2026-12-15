@@ -1213,6 +1213,7 @@ pub fn action_label(app: &SeraphimApp, a: Action) -> String {
         Action::Previews => "sc-preview",
         Action::Interactive => "sc-interactive",
         Action::Inspector => "sc-inspector",
+        Action::ShowPanel => "sc-show-panel",
         Action::BlackoutTile => "sc-blackout-tile",
         Action::Apply => "sc-apply",
         Action::Undo => "sc-undo",

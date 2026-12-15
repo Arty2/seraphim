@@ -473,6 +473,7 @@ sc-view = Layout / Table
 sc-preview = Toggle Previews
 sc-interactive = Toggle Interactive
 sc-inspector = Toggle Inspector
+sc-show-panel = Toggle Show Panel
 sc-blackout-tile = Black Out the Screen Under the Pointer
 sc-timer-start = Start / Pause the Countdown Under the Pointer
 sc-timer-reset = Reset It

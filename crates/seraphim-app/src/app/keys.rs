@@ -104,7 +104,7 @@ impl SeraphimApp {
         }
         let keys = &self.settings.shortcuts;
         let ctrl = Modifiers::COMMAND;
-        // Over a monitor's tile: Ctrl+B (as Settings has it) blacks out that screen; over one with a clock or
+        // Over a monitor's tile: Ctrl+Shift+B (as Settings has it) blacks out that screen; over one with a clock or
         // countdown, Space or Enter starts / pauses it, Ctrl+Enter resets it, and the
         // arrows add or take off time (↑ +10 min, ↓ −5, → +1, ← −1). They win over the
         // keys' other uses (Apply, nudging) while the pointer is there.
@@ -199,6 +199,10 @@ impl SeraphimApp {
             (Action::Previews, Command::TogglePreview),
             (Action::Interactive, Command::ToggleInteractive),
             (Action::Inspector, Command::ToggleInspector),
+            (
+                Action::ShowPanel,
+                Command::OpenPatternWindow(crate::views::canvas::show_toggle(self)),
+            ),
             (Action::Palette, Command::OpenPalette(true)),
         ];
         ctx.input_mut(|i| {

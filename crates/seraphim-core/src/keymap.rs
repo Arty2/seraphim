@@ -51,6 +51,8 @@ pub enum Action {
     Interactive,
     /// In-app: the inspector on or off.
     Inspector,
+    /// In-app: the Show panel open (on the selected monitor, or the primary) or closed.
+    ShowPanel,
     /// In-app, over a monitor's tile: black it out, or bring it back.
     BlackoutTile,
     /// In-app: apply the queued changes.
@@ -66,7 +68,7 @@ pub enum Action {
 impl Action {
     /// Every action, in the order Settings lists them and in which a key two of them
     /// share is kept by the first: the global ones (which every app loses) first.
-    pub const ALL: [Action; 18] = [
+    pub const ALL: [Action; 19] = [
         Action::ToggleWidget,
         Action::Identify,
         Action::FindMouse,
@@ -79,6 +81,7 @@ impl Action {
         Action::Previews,
         Action::Interactive,
         Action::Inspector,
+        Action::ShowPanel,
         Action::BlackoutTile,
         Action::Apply,
         Action::Undo,
@@ -118,6 +121,7 @@ impl Action {
             Action::Previews => "previews".into(),
             Action::Interactive => "interactive".into(),
             Action::Inspector => "inspector".into(),
+            Action::ShowPanel => "show_panel".into(),
             Action::BlackoutTile => "blackout_tile".into(),
             Action::Apply => "apply".into(),
             Action::Undo => "undo".into(),
@@ -161,12 +165,16 @@ impl Action {
             Action::Panic => vec![hyper('B')],
             Action::BlackoutHere => vec![hyper('K')],
             Action::FindMouse | Action::ClockStart | Action::ClockReset => Vec::new(),
-            Action::Palette => vec![ctrl(Key::Letter('K'))],
+            Action::Palette => vec![
+                ctrl(Key::Letter('K')),
+                Shortcut::ctrl_shift(Key::Letter('P')),
+            ],
             Action::SwitchView => vec![ctrl(Key::Letter('T'))],
             Action::Previews => vec![ctrl(Key::Letter('P'))],
             Action::Interactive => vec![ctrl(Key::Letter('I'))],
             Action::Inspector => vec![ctrl(Key::Letter('J'))],
-            Action::BlackoutTile => vec![ctrl(Key::Letter('B'))],
+            Action::ShowPanel => vec![ctrl(Key::Letter('B'))],
+            Action::BlackoutTile => vec![Shortcut::ctrl_shift(Key::Letter('B'))],
             Action::Apply => vec![ctrl(Key::Enter)],
             Action::Undo => vec![ctrl(Key::Letter('Z'))],
             Action::Redo => vec![
@@ -426,6 +434,24 @@ impl Keymap {
                 _ => fixes.push(Fix::new(key.clone(), "not a table; defaults")),
             }
         }
+        // A file from before the Show panel had keys: Ctrl+B, then the tile's blackout
+        // default, is the Show panel's now, and the blackout moves to its new default.
+        let listed = |name: &str| {
+            table
+                .get("in_app")
+                .and_then(Value::as_table)
+                .is_some_and(|t| t.contains_key(name))
+        };
+        let old_blackout: Shortcut = Shortcut {
+            ctrl: true,
+            shift: false,
+            alt: false,
+            win: false,
+            key: Key::Letter('B'),
+        };
+        if !listed(&Action::ShowPanel.name()) && map.keys(Action::BlackoutTile) == [old_blackout] {
+            map.set(Action::BlackoutTile, Action::BlackoutTile.defaults());
+        }
         map.tidy(&mut fixes);
         Ok((map, fixes))
     }
@@ -572,6 +598,32 @@ mod tests {
         // One readable among them: that one.
         let (m, _) = read("[global]\nfind_mouse = [\"Ctrl+Nope\", \"Ctrl+Alt+M\"]\n");
         assert_eq!(keys(&m, Action::FindMouse), ["Ctrl+Alt+M"]);
+    }
+
+    #[test]
+    fn ctrl_b_moves_from_the_tile_blackout_to_the_show_panel() {
+        // A file from before the Show panel had keys, with the old default.
+        let (m, fixes) = read("[in_app]\nblackout_tile = [\"Ctrl+B\"]\ninspector = [\"Ctrl+J\"]\n");
+        assert!(fixes.is_empty(), "{fixes:?}");
+        assert_eq!(keys(&m, Action::ShowPanel), ["Ctrl+B"]);
+        assert_eq!(keys(&m, Action::BlackoutTile), ["Ctrl+Shift+B"]);
+        // Once the Show panel is in the file, Ctrl+B on the blackout is the person's.
+        let (m, _) =
+            read("[in_app]\nblackout_tile = [\"Ctrl+B\"]\nshow_panel = [\"Ctrl+Alt+S\"]\n");
+        assert_eq!(keys(&m, Action::BlackoutTile), ["Ctrl+B"]);
+        assert_eq!(keys(&m, Action::ShowPanel), ["Ctrl+Alt+S"]);
+        // Another key the person gave the blackout stays.
+        let (m, _) = read("[in_app]\nblackout_tile = [\"Ctrl+Alt+B\"]\n");
+        assert_eq!(keys(&m, Action::BlackoutTile), ["Ctrl+Alt+B"]);
+        assert_eq!(keys(&m, Action::ShowPanel), ["Ctrl+B"]);
+    }
+
+    #[test]
+    fn the_action_search_has_two_keys() {
+        assert_eq!(
+            Keymap::default().text(Action::Palette),
+            "Ctrl+K / Ctrl+Shift+P"
+        );
     }
 
     #[test]
