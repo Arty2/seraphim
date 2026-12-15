@@ -18,6 +18,8 @@ a screenshot never replaces a file):
 - Bottom bar: over the Inspector, Discard keeps its label when Queue and Apply still fit
   their halves beside it (`over_inspector`); otherwise an icon, as before.
 - Inspector: the Native Mode row's label starts with `edit::NATIVE_MARK`.
+- Action search: each row's icon (`palette::icon_of`, from the command it runs) in a
+  column of `ICON_COL`, left empty for rows without one.
 - Demo: the ultrawide's native mode read 22.80 Hz (its 144 Hz pixel clock overflowed the
   detailed timing's 16 bits); the demo EDID now writes the fastest of
   `DTD_FALLBACK_HZ` that fits, as real monitors do.

@@ -8,6 +8,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Show panel: each section's Preview | Live switch sits right of its Clear button
 - The bottom bar shows Discard's label between Queue and Apply when there's room
 - Inspector: Native Mode reads * Native Mode, the mark its resolution and rate carry in the dropdowns
+- The action search (Ctrl+K, Ctrl+Shift+P) shows each action's icon in a column before its name
 
 ### Fixed
 - The main window can no longer be shrunk (or squeezed by Windows, as when undocking a laptop) past the room the canvas needs beside the open panels
