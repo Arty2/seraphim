@@ -656,6 +656,20 @@ fn page(
                 if !s.safety.remember_actions {
                     s.ui.recent_actions.clear();
                 }
+                row(
+                    ui,
+                    &t("set-music-kept"),
+                    Some(&t("set-music-kept-sub")),
+                    |ui| {
+                        let opts: Vec<_> = seraphim_core::settings::MUSIC_KEPT
+                            .iter()
+                            .map(|&n| (n, app.i18n.t_args("music-kept-n", &[("n", n.into())])))
+                            .collect();
+                        if let Some(v) = dropdown(ui, s.safety.music_kept, &opts, CONTROL_W) {
+                            s.safety.music_kept = v;
+                        }
+                    },
+                );
                 toggle_row(
                     ui,
                     &t("set-clear-history"),

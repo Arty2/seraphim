@@ -191,6 +191,8 @@ pub enum Command {
     RememberAction(String),
     /// Takes an action out of the action search's recent ones.
     ForgetAction(String),
+    /// The waiting music plays the piece with this seed next (typed in its popup).
+    MusicSeed(u64),
     RenameProfile {
         from: String,
         to: String,
@@ -1717,6 +1719,9 @@ impl eframe::App for SeraphimApp {
             );
         }
         self.files_gone(ctx);
+        // Settings → History's limit on the waiting music's pieces.
+        self.music_pieces
+            .set_limit(self.settings.safety.music_kept as usize);
         self.capture_setting();
         self.accent_setting(ctx);
         self.finish_mute(ctx);

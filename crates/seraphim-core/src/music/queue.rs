@@ -8,12 +8,16 @@
 pub const AHEAD: usize = 3;
 /// The most pieces kept in all: the oldest played go first past this.
 pub const KEPT: usize = 100;
+/// The fewest a limit can keep: the one playing and those ready after it.
+pub const KEPT_LEAST: usize = AHEAD + 1;
 
 /// The pieces, by seed, and which one plays (or would).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pieces {
     list: Vec<u64>,
     at: usize,
+    /// How many are kept at most ([`Self::set_limit`]).
+    limit: usize,
 }
 
 impl Pieces {
@@ -24,6 +28,7 @@ impl Pieces {
         let mut p = Self {
             list: vec![first],
             at: 0,
+            limit: KEPT,
         };
         p.fill(&mut fresh);
         p
@@ -74,13 +79,34 @@ impl Pieces {
         true
     }
 
-    /// [`AHEAD`] pieces after the one playing; the oldest dropped past [`KEPT`].
+    /// Keeps at most `n` pieces (between [`KEPT_LEAST`] and [`KEPT`]), the oldest
+    /// played going first.
+    pub fn set_limit(&mut self, n: usize) {
+        self.limit = n.clamp(KEPT_LEAST, KEPT);
+        let over = self.list.len().saturating_sub(self.limit).min(self.at);
+        self.list.drain(..over);
+        self.at -= over;
+    }
+
+    /// Plays piece `seed` next: put in after the one playing and gone on to, the ones
+    /// ready after it kept (one already in the list is gone to where it is).
+    pub fn play_seed(&mut self, seed: u64, mut fresh: impl FnMut(u64) -> u64) {
+        if let Some(k) = self.list.iter().position(|s| *s == seed) {
+            self.at = k;
+        } else {
+            self.list.insert(self.at + 1, seed);
+            self.at += 1;
+        }
+        self.fill(&mut fresh);
+    }
+
+    /// [`AHEAD`] pieces after the one playing; the oldest dropped past the limit.
     fn fill(&mut self, fresh: &mut impl FnMut(u64) -> u64) {
         while self.list.len() < self.at + 1 + AHEAD {
             let last = *self.list.last().unwrap_or(&0);
             self.list.push(fresh(last));
         }
-        let over = self.list.len().saturating_sub(KEPT).min(self.at);
+        let over = self.list.len().saturating_sub(self.limit).min(self.at);
         self.list.drain(..over);
         self.at -= over;
     }
@@ -142,6 +168,33 @@ mod tests {
         assert!(!p.pick(99, &mut fresh), "no such piece");
         assert_eq!(p.now(), 103);
         assert_eq!(p.all().0[0], 7, "the pieces before are kept");
+    }
+
+    #[test]
+    fn a_seed_typed_plays_next_and_a_limit_keeps_the_newest() {
+        let mut fresh = counter();
+        let mut p = Pieces::new(Some(7), &mut fresh);
+        p.play_seed(42, &mut fresh);
+        assert_eq!(p.now(), 42);
+        assert!(p.back());
+        assert_eq!(p.now(), 7);
+        // One in the list already: gone to where it is.
+        p.play_seed(42, &mut fresh);
+        assert_eq!(p.now(), 42);
+        assert_eq!(p.all().0.iter().filter(|s| **s == 42).count(), 1);
+        p.set_limit(6);
+        for _ in 0..20 {
+            p.forward(&mut fresh);
+        }
+        let (all, at) = p.all();
+        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), at + 1 + AHEAD);
+        p.set_limit(1);
+        assert_eq!(
+            p.all().0.len(),
+            KEPT_LEAST,
+            "never fewer than the ones ready"
+        );
     }
 
     #[test]

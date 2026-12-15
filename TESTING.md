@@ -347,11 +347,15 @@ screens, Identify side by side) need a second extended screen.
       Update, the release page's button right of it, the changelog open with the update's
       notes first (its version and date in the accent), and the changelog scrolls in a box
       shorter than the page.
-- [ ] **Music popup**: hover Generative Chiptune Jazz: up to six pieces, a scroll bar past
+- [ ] **Music popup**: hover Generative Chiptune: up to six pieces, a scroll bar past
       that; a click on another piece plays it, on the playing one pauses and plays on. Back
       repeatedly: stops (dimmed) at the oldest piece, never swinging between the last two.
+      Its header's seed field takes digits only; type 1234 and Enter: that piece plays and
+      joins the list. Settings → History → Waiting Music Kept at 6: the list keeps six.
+      Instruments read in Title Case (Piano, Organ); tempos are common ones (84–126).
 - [ ] **Cue popups**: hover the ding, the bells, the announcement, a short sound of yours:
-      a popup with its name, Play and Stop (Stop dimmed while silent), and its keys
+      one row, its name at the left (cut in the middle when long), Replace (yours), Play and
+      Stop at the right (Stop dimmed while silent); under a hairline, its keys
       (Ctrl+1 plays · Ctrl+Shift+1 stops). A playlist's popup reads next / back keys; the
       music's Ctrl+0 and Ctrl+Shift+0, and its pieces end in BPM.
 - [ ] **Fades**: your own long sound fades in and, stopped, out; the ding, the bells, the

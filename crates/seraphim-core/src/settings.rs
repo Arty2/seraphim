@@ -687,7 +687,13 @@ pub struct SafetySettings {
     pub warn_audience_drop: bool,
     /// The action search lists the last actions run from it first ([`UiState::recent_actions`]).
     pub remember_actions: bool,
+    /// How many pieces the waiting music's popup keeps, one of [`MUSIC_KEPT`].
+    pub music_kept: u32,
 }
+
+/// How many pieces the waiting music's popup can keep: the one playing and three ready
+/// after it at least.
+pub const MUSIC_KEPT: [u32; 5] = [6, 12, 25, 50, 100];
 
 /// Settings → Application and Appearance, and About's updates.
 #[derive(Debug, Clone, PartialEq)]
@@ -901,6 +907,7 @@ impl Default for Settings {
                 clear_history_on_exit: false,
                 warn_audience_drop: false,
                 remember_actions: true,
+                music_kept: 12,
             },
             window: WindowSettings {
                 start_with_windows: false,
@@ -988,6 +995,7 @@ impl Settings {
         v.bool("safety", "confirm_disable", &mut s.confirm_disable);
         v.bool("safety", "warn_audience_drop", &mut s.warn_audience_drop);
         v.bool("safety", "remember_actions", &mut s.remember_actions);
+        v.one_of("safety", "music_kept", &mut s.music_kept, &MUSIC_KEPT);
         v.range("safety", "history_size", &mut s.history_size, HISTORY_SIZE);
         v.bool(
             "safety",
@@ -2353,6 +2361,7 @@ mod tests {
         s.ui.video_preview = false;
         s.ui.recent_actions = "Identify Displays\nBlack Out [ 2 ] WIDE 34".into();
         s.safety.remember_actions = false;
+        s.safety.music_kept = 25;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.accent = Accent::Custom;

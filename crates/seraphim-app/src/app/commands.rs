@@ -503,6 +503,7 @@ impl SeraphimApp {
                     self.settings.ui.remember_action(&label);
                 }
             }
+            Command::MusicSeed(seed) => self.music_seed(seed),
             Command::ForgetAction(label) => {
                 self.settings.ui.forget_action(&label);
             }

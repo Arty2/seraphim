@@ -27,7 +27,7 @@ depends on):
   opens, the update's own notes first (its tag and day in the accent), in a box of
   `CHANGELOG_H` that scrolls. Release notes on GitHub start with the version's
   changelog, then a `---` rule (`update::Release::changelog` reads up to it).
-- Generative Chiptune Jazz (button 0): `music::queue::Pieces` keeps the pieces played
+- Generative Chiptune (button 0): `music::queue::Pieces` keeps the pieces played
   (up to `KEPT`) and `AHEAD` picked ahead; Back stops at the oldest. The popup lists all
   pieces or a playlist's entries, `ROWS_SHOWN` at a time with a scroll bar; a click
   plays a row, on the current one pauses or plays on. Every sound has a popup: a cue
