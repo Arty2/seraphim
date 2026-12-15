@@ -123,9 +123,9 @@ check; not seen in `--demo` yet). Since v0.4.14:
   hovered (`shell::set_frame_shown`); its shape kept to the monitors' while resized
   (`snap::Aspect` on `WM_SIZING`) and set tight once the mouse is up
   (`layout::tight_size`, `views::widget::tight`). Its tiles may now scale past 0.3.
-- Disconnected monitors: the dashed number square is empty (double-click: audience, red
-  and still dashed); the take-out button has no background and sits in the middle above
-  DISCONNECTED; the resolution is under the outline. Their eye and Show square work
+- Disconnected monitors: the take-out button in the dashed number square (a double-click
+  on the outline: audience, red and still dashed); no background on the button,
+  as the eye. The resolution is under the outline. Their eye and Show square work
   through a stand-in (`ProfileDisplay::stand_in`, display name `profiles::STAND_IN` +
   show id): `screen_id` gives its id, so the Show panel's edits and the eye
   (`flip_disconnected_blackout`) change its saved show; nothing opens on the desktop. The
@@ -221,7 +221,7 @@ a screenshot never replaces a file):
   many screens hold it; the output window holds it while it shows Noise and isn't covered
   (`PatternWindow::hush`, set each frame from the blackouts; covered, no frames either).
   Not heard or seen on Windows yet.
-  Display order is `Pattern::ALL` (Checkerboard, Grid, Color Bars, Sync, White, Black,
+  Display order is `Pattern::ALL` (Grid, Checkerboard, Color Bars, Sync, Black, White,
   Gray, Noise); `number()` stays each pattern's file and IPC id. The Show panel has no
   None tile.
 - Media places: `test_pattern.recent` holds `MEDIA_SLOTS` (4) places in order, empty

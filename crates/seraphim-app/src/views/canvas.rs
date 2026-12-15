@@ -1955,7 +1955,7 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
 /// tile's header, greyed).
 fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
     let p = ui.painter();
-    let _ = outline_word(ui, r, label, true, theme::TEXT3);
+    outline_word(ui, r, label, true, theme::TEXT3);
     let word_h = 14.0;
     if r.height() < word_h + 8.0 || r.width() < 70.0 {
         return;
@@ -2013,11 +2013,32 @@ fn disconnected_outline(
     out: &mut Vec<Command>,
 ) -> Option<egui::Response> {
     let editable = !app.read_only();
-    let resp = (editable && movable).then(|| {
-        ui.interact(r, Id::unique(("move disconnected", &d.key)), Sense::drag())
-            .on_hover_cursor(egui::CursorIcon::Grab)
-            .on_hover_text(app.i18n.t("canvas-disconnected-move-tip"))
+    // Drag to move it (in Pixels); double-click to mark it as a screen the audience
+    // sees, or not, as a tile's number.
+    let drags = editable && movable;
+    let audience = app.is_audience(&d.key);
+    let mut tip = app.i18n.t(if audience {
+        "audience-on-tip"
+    } else {
+        "audience-tip"
     });
+    if drags {
+        tip = format!("{}\n{tip}", app.i18n.t("canvas-disconnected-move-tip"));
+    }
+    let whole = ui.interact(
+        r,
+        Id::unique(("move disconnected", &d.key)),
+        if drags {
+            Sense::click_and_drag()
+        } else {
+            Sense::click()
+        },
+    );
+    if whole.double_clicked() {
+        out.push(Command::ToggleAudience(d.key.clone()));
+    }
+    let whole = whole.on_hover_text(tip);
+    let resp = drags.then(|| whole.on_hover_cursor(egui::CursorIcon::Grab));
     // As a tile's header: the Show square and the eye at the right, for its screen when
     // it's back (a stand-in takes the commands: they set up its saved show).
     let m = d.stand_in(at);
@@ -2048,11 +2069,13 @@ fn disconnected_outline(
     } else {
         theme::TEXT3
     };
-    let word_h = disconnected_marks(ui, r, &word, color);
+    disconnected_marks(ui, r, &word, color);
+    disconnected_header(ui, app, r, right, d);
+    // In the dashed number square.
     if editable {
-        forget_button(ui, app, r, word_h, &d.key, out);
+        let badge = Rect::from_center_size(pos2(r.left() + 15.0, line_y), vec2(30.0, 30.0));
+        forget_button(ui, app, badge, &d.key, out);
     }
-    disconnected_header(ui, app, r, right, d, out);
     // Under it, as a tile's specs: only its resolution (the rest waits for the monitor).
     ui.painter().with_clip_rect(ui.clip_rect()).text(
         pos2(r.left() + 2.0, r.bottom() + SPEC_GAP),
@@ -2074,7 +2097,6 @@ fn disconnected_header(
     r: Rect,
     right: f32,
     d: &seraphim_core::profiles::ProfileDisplay,
-    out: &mut Vec<Command>,
 ) {
     let id = d.key.id();
     let nickname = app
@@ -2100,31 +2122,16 @@ fn disconnected_header(
         pos2(header.left(), header.center().y - 15.0),
         vec2(30.0, 30.0),
     );
-    // Double-click marks it as a screen the audience sees, or not, as a tile's number.
-    let audience = app.is_audience(&d.key);
+    // Red for a screen the audience sees, dashed all the same.
     dashed_rect(
         ui,
         badge.shrink(0.75),
-        if audience {
+        if app.is_audience(&d.key) {
             theme::DANGER
         } else {
             theme::TEXT3
         },
     );
-    let badge_resp = ui
-        .interact(
-            badge,
-            Id::unique(("disconnected badge", &d.key)),
-            Sense::click(),
-        )
-        .on_hover_text(if audience {
-            app.i18n.t("audience-on-tip")
-        } else {
-            app.i18n.t("audience-tip")
-        });
-    if badge_resp.double_clicked() {
-        out.push(Command::ToggleAudience(d.key.clone()));
-    }
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
     if w < 30.0 {
@@ -2140,27 +2147,16 @@ fn disconnected_header(
     p.galley(pos2(band.left(), top + title_h), sg, theme::TEXT3);
 }
 
-/// The screen-off button inside a disconnected monitor's outline, in the middle above
-/// its word (`word_h` tall; 0 when it isn't drawn): stages taking it out of the current
-/// profile. No background, as the eye over a tile.
+/// The screen-off button in a disconnected monitor's dashed number square (`badge`):
+/// stages taking it out of the current profile. No background, as the eye over a tile.
 fn forget_button(
     ui: &mut Ui,
     app: &SeraphimApp,
-    r: Rect,
-    word_h: f32,
+    badge: Rect,
     key: &MonitorKey,
     out: &mut Vec<Command>,
 ) {
-    let above = if word_h > 0.0 {
-        word_h / 2.0 + 4.0 + BADGE / 2.0
-    } else {
-        0.0
-    };
-    let square =
-        Rect::from_center_size(pos2(r.center().x, r.center().y - above), vec2(BADGE, BADGE));
-    if !r.contains_rect(square) {
-        return;
-    }
+    let square = Rect::from_center_size(badge.center(), vec2(BADGE, BADGE));
     let resp = ui
         .interact(square, Id::unique(("forget display", key)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -2176,13 +2172,12 @@ fn forget_button(
     }
 }
 
-/// The dashed outline and its word in `color`, for [`disconnected_outline`]. Returns the
-/// word's height (0 when it isn't drawn).
-fn disconnected_marks(ui: &Ui, r: Rect, word: &str, color: Color32) -> f32 {
-    outline_word(ui, r, word, false, color)
+/// The dashed outline and its word in `color`, for [`disconnected_outline`].
+fn disconnected_marks(ui: &Ui, r: Rect, word: &str, color: Color32) {
+    outline_word(ui, r, word, false, color);
 }
 
-fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) -> f32 {
+fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {
     let p = ui.painter();
     let c = [
         r.left_top(),
@@ -2202,7 +2197,7 @@ fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) -> f
         ));
     }
     if r.width() < 70.0 || r.height() < 24.0 {
-        return 0.0;
+        return;
     }
     p.text(
         r.center(),
@@ -2210,8 +2205,7 @@ fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) -> f
         word,
         egui::FontId::new(10.5, theme::semibold()),
         color,
-    )
-    .height()
+    );
 }
 
 /// Points between a MOVED outline's dots: sparse, against DISCONNECTED's dashes.

@@ -1252,7 +1252,7 @@ foreach ($item in @(
     'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
     'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
     'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',
-    'Patterns: Checkerboard, Grid, Color Bars, Sync, White, Black, Gray, Noise, in that order, and no None tile.',
+    'Patterns: Grid, Checkerboard, Color Bars, Sync, Black, White, Gray, Noise, in that order, and no None tile.',
     'Noise on a screen moves like a television''s static and hisses quietly; a blackout over it (or the panic button) silences it, and it hisses again when lifted.',
     'Patterns: Sync and Noise have a small speaker before their names; the Noise tile moves, its dots as fine as the screen''s.',
     'Timer with nothing set: Start runs a 15-minute countdown at once (its tip says so); Page Up does the same.',
@@ -1281,7 +1281,7 @@ foreach ($item in @(
     'A beta build''s fresh install shows the CPU and memory lines in the toolbar.',
     'Find My Mouse with Seraphim minimized: the big arrow covers the real pointer (no small arrow shows inside it); when it fades the pointer is back as it was, your own cursor scheme included.',
     'Widget: CPU and memory sit right after the frame-rate button; the take-out-of-profile button over a disconnected monitor has no background, hovered or not.',
-    'A disconnected monitor: its eye and Show square sit at the right of its header, as a tile''s. Set a picture or blackout there, plug the monitor in: the screen shows it. Unplug a monitor showing something and plug it back: it shows it again. Under the outline only its resolution; the take-out-of-profile button sits in the middle, above DISCONNECTED. Double-click its dashed number square: it and the outline turn red (audience), dashed still.',
+    'A disconnected monitor: its eye and Show square sit at the right of its header, as a tile''s. Set a picture or blackout there, plug the monitor in: the screen shows it. Unplug a monitor showing something and plug it back: it shows it again. Under the outline only its resolution; the take-out-of-profile button sits in its dashed number square. Double-click the outline: the square and outline turn red (audience), dashed still.',
     'Widget: no border or shadow until the pointer is over it. Drag any edge or corner: it keeps the monitors'' shape, tight round them; after a monitor is plugged in or out it fits again once the mouse is up.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')

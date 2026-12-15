@@ -42,12 +42,12 @@ impl Pattern {
     /// Every built-in pattern, in the order the picker shows them and ← → cycles through
     /// them.
     pub const ALL: [Pattern; 8] = [
-        Pattern::Checkerboard,
         Pattern::Grid,
+        Pattern::Checkerboard,
         Pattern::ColorBars,
         Pattern::Sync,
-        Pattern::White,
         Pattern::Black,
+        Pattern::White,
         Pattern::Gray50,
         Pattern::Noise,
     ];
