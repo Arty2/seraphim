@@ -64,7 +64,7 @@ pub(super) fn icon_pixels(
                 height: side,
                 maintain_aspect_ratio: true,
             },
-            &resvg::usvg::Options::default(),
+            &crate::media::svg_options(),
         )
         .ok()?,
     );

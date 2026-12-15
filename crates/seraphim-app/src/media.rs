@@ -300,6 +300,16 @@ fn animated(path: &Path) -> Option<Decoded> {
     from_animation(a).ok()
 }
 
+/// How every SVG is read: pictures it embeds (`data:`) are drawn, but no file or share it
+/// names is opened. An SVG is data from anywhere (a pattern, a picture); an
+/// `<image href="\\server\share\x.png">` would otherwise make Windows sign in to that
+/// server as the user, and any local file could be pulled into the picture.
+pub fn svg_options() -> resvg::usvg::Options<'static> {
+    let mut o = resvg::usvg::Options::default();
+    o.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    o
+}
+
 /// An SVG drawn at up to [`SVG_SIDE`].
 fn svg(path: &Path) -> anyhow::Result<image::RgbaImage> {
     let bytes = std::fs::read(path)?;
@@ -310,7 +320,7 @@ fn svg(path: &Path) -> anyhow::Result<image::RgbaImage> {
             height: SVG_SIDE,
             maintain_aspect_ratio: true,
         },
-        &resvg::usvg::Options::default(),
+        &crate::media::svg_options(),
     )
     .map_err(anyhow::Error::msg)?;
     let [w, h] = drawn.size;

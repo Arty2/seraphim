@@ -30,7 +30,8 @@ pub fn render(command: &Command, v: &Value) -> String {
             ..
         } => settings(v),
         Command::Control { .. } => "Done.\n".to_owned(),
-        Command::Completions => text(&v["script"]),
+        // A script, printed as it is (its own text, with its lines).
+        Command::Completions => v["script"].as_str().unwrap_or_default().to_owned(),
         Command::Help | Command::Version => format!(
             "seraphim-cli for Seraphim {} (JSON contract version {})\n",
             text(&v["seraphim"]),
@@ -75,11 +76,16 @@ pub fn error(v: &Value) -> String {
     format!("error: {}\n", text(&v["error"]["message"]))
 }
 
-/// A JSON value as plain text: strings without quotes, null as "—".
+/// A JSON value as plain text: strings without quotes, null as "—". Control characters
+/// (escape sequences among them) show as "�": a name comes from a monitor's EDID or an
+/// imported profile, and must not steer the terminal.
 fn text(v: &Value) -> String {
     match v {
         Value::Null => "—".to_owned(),
-        Value::String(s) => s.clone(),
+        Value::String(s) => s
+            .chars()
+            .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+            .collect(),
         Value::Bool(true) => "yes".to_owned(),
         Value::Bool(false) => "no".to_owned(),
         other => other.to_string(),

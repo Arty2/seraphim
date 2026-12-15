@@ -39,7 +39,7 @@ mod imp {
                 height: px,
                 maintain_aspect_ratio: true,
             },
-            &resvg::usvg::Options::default(),
+            &crate::media::svg_options(),
         )
         .ok()?;
         let [w, h] = img.size;

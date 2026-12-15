@@ -138,8 +138,8 @@ a screenshot never replaces a file):
   they're there when connected again. With one monitor left, dragging it moves the
   disconnected ones the other way. A header over each outline as a tile's, without a
   number: nickname (from Settings) or the profile's name, then model and brand. The
-  outline where a moved monitor is now reads MOVED, drawn as DISCONNECTED
-  (`dashed_outline_word`). Not tried on Windows.
+  outline where a moved monitor is now reads MOVED, sparsely dotted where
+  DISCONNECTED's is dashed (`outline_word`). Not tried on Windows.
 - A disconnected monitor's header has a dashed square where the number goes, no number:
   the place for a device's power button (docs/proposals/device-control.md).
 - The Inspector and the Show panel follow their monitor through a display change, not
@@ -183,6 +183,19 @@ a screenshot never replaces a file):
   A media name from the show file plays only if the recent list would take it
   (`media_name_ok`). `Media`'s Debug leaves its path out (it now holds one). Not tried
   on Windows.
+- `seraphim-cli` with no arguments prints the help; opened by a double-click (its console
+  its own: `os::console_of_its_own`, `GetConsoleProcessList` is 1) it waits for Enter
+  before the console closes. Never from a terminal, nor with input or output redirected.
+- Second security pass: SVGs (patterns, media, Seraphim's own) are read with
+  `media::svg_options`, which opens no file or share an `<image href>` names (a UNC path
+  would make Windows sign in to that server as the user); embedded `data:` pictures
+  still draw. `--format table` shows control characters as "�" (an EDID or imported
+  profile name can't send escape sequences to the terminal). mpv's control pipe has an
+  unguessable name, is used only when served by a process of this user, and its lines
+  are read at most 64 KiB long. mpv and yt-dlp are never looked for in the current
+  folder (an empty or relative PATH entry). Not tried on Windows.
+- Waiting music popup: the seed field is the header row's height, its middle on the
+  title's line (a field's button height put it low), its digits centred.
 - Next/Live, from a review: fit, scale, offset and turn changed for Next, and a section's
   white, no longer reach the screen until Live; `timer|media … off`, `pattern … none`,
   Alt+0 and No Pattern take the section off the screen while it waits in Next

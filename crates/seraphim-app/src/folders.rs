@@ -422,7 +422,7 @@ fn listing(dir: &Path) -> Listing {
 /// format); `None` when it can't be read.
 pub fn render_svg(svg: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
     use resvg::{tiny_skia, usvg};
-    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;
+    let tree = usvg::Tree::from_data(svg, &crate::media::svg_options()).ok()?;
     let (w, h) = (w.max(1), h.max(1));
     let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
     let size = tree.size();

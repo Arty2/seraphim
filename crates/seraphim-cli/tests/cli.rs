@@ -778,3 +778,12 @@ fn new_commands_and_near_misses() {
         );
     }
 }
+
+/// A name with an escape sequence (from an EDID or an imported profile) never reaches
+/// the terminal as one in a table.
+#[test]
+fn tables_never_print_control_characters() {
+    let v = serde_json::json!({ "version": 1, "error": { "code": "x", "message": "bad\u{1b}]0;owned\u{7}name" } });
+    let t = seraphim_cli::table::error(&v);
+    assert!(!t.chars().any(|c| c.is_control() && c != '\n'), "{t:?}");
+}

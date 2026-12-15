@@ -163,6 +163,12 @@ pub fn serving(demo: bool) -> bool {
     unsafe { WaitNamedPipeW(&name, 1).as_bool() || GetLastError() != ERROR_FILE_NOT_FOUND }
 }
 
+/// Whether the pipe `file` is open on is served by a process of this user.
+pub(crate) fn pipe_served_by_this_user(file: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle as _;
+    served_by_this_user(HANDLE(file.as_raw_handle()))
+}
+
 /// Whether the process serving `pipe` runs as this process's user (another user may
 /// have made a pipe of the same name first).
 fn served_by_this_user(pipe: HANDLE) -> bool {

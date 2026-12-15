@@ -1949,13 +1949,13 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
     ui.ctx().data_mut(|x| x.insert_temp(win_drag_id(), d));
 }
 
-/// The current shape of a monitor whose staged shape or place differs: a dashed outline
-/// with "MOVED" in its middle, as a disconnected monitor's, and in its corner the
-/// monitor's number, its name, and its model and size under them (as its tile's header,
-/// greyed).
+/// The current shape of a monitor whose staged shape or place differs: a sparsely dotted
+/// outline (a disconnected monitor's is dashed) with "MOVED" in its middle, and in its
+/// corner the monitor's number, its name, and its model and size under them (as its
+/// tile's header, greyed).
 fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
     let p = ui.painter();
-    dashed_outline_word(ui, r, label);
+    outline_word(ui, r, label, true);
     let word_h = 14.0;
     if r.height() < word_h + 8.0 || r.width() < 70.0 {
         return;
@@ -2119,12 +2119,13 @@ fn forget_button(
 
 /// The dashed outline and its word, for [`disconnected_outline`].
 fn disconnected_marks(ui: &Ui, app: &SeraphimApp, r: Rect) {
-    dashed_outline_word(ui, r, &app.i18n.t("canvas-disconnected"));
+    outline_word(ui, r, &app.i18n.t("canvas-disconnected"), false);
 }
 
-/// A dashed outline with a word in small capitals in its middle, when there's room: a
-/// disconnected monitor (DISCONNECTED), or where a moved one is now (MOVED).
-fn dashed_outline_word(ui: &Ui, r: Rect, word: &str) {
+/// An outline with a word in small capitals in its middle, when there's room: dashed for
+/// a disconnected monitor (DISCONNECTED), sparsely dotted where a moved one is now
+/// (MOVED), so the two never read alike.
+fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool) {
     let p = ui.painter();
     let c = [
         r.left_top(),
@@ -2133,12 +2134,21 @@ fn dashed_outline_word(ui: &Ui, r: Rect, word: &str) {
         r.left_bottom(),
         r.left_top(),
     ];
-    p.extend(egui::Shape::dashed_line(
-        &c,
-        Stroke::new(1.5, theme::TEXT3),
-        6.0,
-        4.0,
-    ));
+    if dotted {
+        p.extend(egui::Shape::dotted_line(
+            &c,
+            theme::TEXT3,
+            MOVED_DOT_GAP,
+            1.0,
+        ));
+    } else {
+        p.extend(egui::Shape::dashed_line(
+            &c,
+            Stroke::new(1.5, theme::TEXT3),
+            6.0,
+            4.0,
+        ));
+    }
     if r.width() < 70.0 || r.height() < 24.0 {
         return;
     }
@@ -2150,6 +2160,9 @@ fn dashed_outline_word(ui: &Ui, r: Rect, word: &str) {
         theme::TEXT3,
     );
 }
+
+/// Points between a MOVED outline's dots: sparse, against DISCONNECTED's dashes.
+const MOVED_DOT_GAP: f32 = 7.0;
 
 /// An alignment guide while dragging: a dashed accent line across the aligned edges.
 fn draw_guide(ui: &Ui, frame: Rect, g: &layout::Guide) {

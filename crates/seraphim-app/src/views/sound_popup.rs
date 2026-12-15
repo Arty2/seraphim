@@ -401,12 +401,15 @@ fn seed_field(ui: &mut Ui, at: Rect, app: &SeraphimApp, out: &mut Vec<Command>) 
         now
     };
     let digits = seraphim_core::settings::MUSIC_SEED_MAX.to_string().len();
+    // The header row's height (a field keeps a button's, which put it below the
+    // title's line), its middle on the title's; the digits in its middle.
     ui.put(
-        at.shrink2(vec2(0.0, 2.0)),
+        at,
         crate::widgets::field(&mut text)
             .id(id)
+            .min_size(vec2(0.0, at.height()))
             .char_limit(digits)
-            .align(egui::Align2::RIGHT_CENTER)
+            .align(egui::Align2::CENTER_CENTER)
             .desired_width(at.width()),
     )
     .on_hover_text(app.i18n.t("music-seed-field-tip"));
