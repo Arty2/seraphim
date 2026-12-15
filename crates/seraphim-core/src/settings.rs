@@ -685,6 +685,8 @@ pub struct SafetySettings {
     pub clear_history_on_exit: bool,
     /// Ask before a window dropped on a preview lands on an audience screen.
     pub warn_audience_drop: bool,
+    /// The action search lists the last actions run from it first ([`UiState::recent_actions`]).
+    pub remember_actions: bool,
 }
 
 /// Settings → Application and Appearance, and About's updates.
@@ -831,6 +833,47 @@ pub struct UiState {
     /// decodes a second, silent copy of it). On by default.
     pub video_preview: bool,
     pub canvas_units: CanvasUnits,
+    /// The actions last run from the action search, newest first, one name per line
+    /// (as the search lists them). Personal (a monitor's name): never in Debug.
+    pub recent_actions: String,
+}
+
+/// How many actions the action search remembers.
+pub const RECENT_ACTIONS: usize = 3;
+
+impl UiState {
+    /// The actions last run from the action search, newest first.
+    pub fn recent_actions(&self) -> Vec<&str> {
+        self.recent_actions
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .take(RECENT_ACTIONS)
+            .collect()
+    }
+
+    /// Puts `label` first among the recent actions, once, keeping [`RECENT_ACTIONS`].
+    pub fn remember_action(&mut self, label: &str) {
+        let label = label.trim();
+        if label.is_empty() || label.contains(['\n', '\r']) {
+            return;
+        }
+        let mut list: Vec<&str> = std::iter::once(label)
+            .chain(self.recent_actions().into_iter().filter(|a| *a != label))
+            .collect();
+        list.truncate(RECENT_ACTIONS);
+        self.recent_actions = list.join("\n");
+    }
+
+    /// Takes `label` out of the recent actions.
+    pub fn forget_action(&mut self, label: &str) {
+        self.recent_actions = self
+            .recent_actions()
+            .into_iter()
+            .filter(|a| *a != label)
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
 }
 
 impl Default for Settings {
@@ -857,6 +900,7 @@ impl Default for Settings {
                 history_size: 50,
                 clear_history_on_exit: false,
                 warn_audience_drop: false,
+                remember_actions: true,
             },
             window: WindowSettings {
                 start_with_windows: false,
@@ -894,6 +938,7 @@ impl Default for Settings {
                 show_preview: false,
                 video_preview: true,
                 canvas_units: CanvasUnits::default(),
+                recent_actions: String::new(),
             },
             last_seen_version: String::new(),
             test_pattern: TestPatternSettings::default(),
@@ -942,6 +987,7 @@ impl Settings {
         v.bool("safety", "confirm_scale", &mut s.confirm_scale);
         v.bool("safety", "confirm_disable", &mut s.confirm_disable);
         v.bool("safety", "warn_audience_drop", &mut s.warn_audience_drop);
+        v.bool("safety", "remember_actions", &mut s.remember_actions);
         v.range("safety", "history_size", &mut s.history_size, HISTORY_SIZE);
         v.bool(
             "safety",
@@ -1001,6 +1047,7 @@ impl Settings {
         v.string("ui", "profile", &mut u.profile);
         v.bool("ui", "pinned", &mut u.pinned);
         v.choice("ui", "canvas_units", &mut u.canvas_units);
+        v.string("ui", "recent_actions", &mut u.recent_actions);
 
         v.string("app", "last_seen_version", &mut self.last_seen_version);
 
@@ -2272,6 +2319,29 @@ mod tests {
     }
 
     #[test]
+    fn recent_actions_newest_first_once_each() {
+        let mut u = Settings::default().ui;
+        for a in [
+            "Identify Displays",
+            "Toggle Inspector",
+            "Undo",
+            "Identify Displays",
+        ] {
+            u.remember_action(a);
+        }
+        assert_eq!(
+            u.recent_actions(),
+            ["Identify Displays", "Undo", "Toggle Inspector"]
+        );
+        u.remember_action("Redo");
+        assert_eq!(u.recent_actions(), ["Redo", "Identify Displays", "Undo"]);
+        u.forget_action("Identify Displays");
+        assert_eq!(u.recent_actions(), ["Redo", "Undo"]);
+        u.remember_action("two\nlines");
+        assert_eq!(u.recent_actions(), ["Redo", "Undo"]);
+    }
+
+    #[test]
     fn round_trip_without_fixes() {
         let mut s = Settings::default();
         s.ui.view = View::Tabular;
@@ -2281,6 +2351,8 @@ mod tests {
         s.preview.widget_fps_adaptive = false;
         s.ui.show_preview = true;
         s.ui.video_preview = false;
+        s.ui.recent_actions = "Identify Displays\nBlack Out [ 2 ] WIDE 34".into();
+        s.safety.remember_actions = false;
         s.ui.settings_section = SettingsSection::Debug;
         s.window.close_button = CloseButton::Quit;
         s.window.accent = Accent::Custom;

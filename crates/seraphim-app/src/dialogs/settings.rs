@@ -645,6 +645,19 @@ fn page(
                 });
                 toggle_row(
                     ui,
+                    &t("set-remember-actions"),
+                    Some(&app.i18n.t_args(
+                        "set-remember-actions-sub",
+                        &[("n", seraphim_core::settings::RECENT_ACTIONS.into())],
+                    )),
+                    &mut s.safety.remember_actions,
+                );
+                // Off: the ones remembered go too.
+                if !s.safety.remember_actions {
+                    s.ui.recent_actions.clear();
+                }
+                toggle_row(
+                    ui,
                     &t("set-clear-history"),
                     Some(&t("set-clear-history-sub")),
                     &mut s.safety.clear_history_on_exit,

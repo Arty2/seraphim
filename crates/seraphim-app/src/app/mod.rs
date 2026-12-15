@@ -187,6 +187,10 @@ pub enum Command {
     OpenProfiles(bool),
     /// Opens or closes the Ctrl+K action search.
     OpenPalette(bool),
+    /// Puts an action first among the action search's recent ones (by its name).
+    RememberAction(String),
+    /// Takes an action out of the action search's recent ones.
+    ForgetAction(String),
     RenameProfile {
         from: String,
         to: String,
@@ -2150,9 +2154,10 @@ impl eframe::App for SeraphimApp {
             tracing::info!("exit during the countdown: reverting");
             self.revert_applied();
         }
-        // The messages sent go with the history.
+        // The messages sent, and the actions searched for, go with the history.
         if self.settings.safety.clear_history_on_exit {
             self.settings.test_pattern.messages.clear();
+            self.settings.ui.recent_actions.clear();
         }
         self.persist(None);
         self.save_show(None);
