@@ -549,17 +549,16 @@ fn cells(
             } else {
                 "make-primary-tip"
             }),
-            i18n.t(if audience {
-                "audience-hold-off-tip"
-            } else {
-                "audience-hold-tip"
-            })
+            i18n.t(crate::widgets::audience_hold_tip(m.primary, audience))
         );
         let resp = resp
             .on_hover_text(tip)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if held && can_stage {
             out.push(Command::StagePrimary(m.key.clone()));
+        } else if held && m.primary {
+            // Already the primary (always so with one monitor): holding marks it instead.
+            out.push(Command::ToggleAudience(m.key.clone()));
         }
         if resp.double_clicked() {
             out.push(Command::ToggleAudience(m.key.clone()));

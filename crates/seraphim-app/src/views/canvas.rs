@@ -1228,11 +1228,8 @@ fn header(
     };
     let tip = format!(
         "{tip}\n{}",
-        app.i18n.t(if audience {
-            "audience-hold-off-tip"
-        } else {
-            "audience-hold-tip"
-        })
+        app.i18n
+            .t(crate::widgets::audience_hold_tip(m.primary, audience))
     );
     // The mark: a click does nothing; double-clicked, it marks the screen as one the
     // audience sees, or not; held, it stages this monitor as the primary (mirrors can't
@@ -1256,6 +1253,9 @@ fn header(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if held && can_stage {
         out.push(Command::StagePrimary(m.key.clone()));
+    } else if held && m.primary {
+        // Already the primary (always so with one monitor): holding marks it instead.
+        out.push(Command::ToggleAudience(m.key.clone()));
     }
     if resp.double_clicked() {
         out.push(Command::ToggleAudience(m.key.clone()));

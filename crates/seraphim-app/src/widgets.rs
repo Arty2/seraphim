@@ -1296,6 +1296,17 @@ pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
     step.clicks
 }
 
+/// The hint under a monitor mark's tooltip: a double-click marks it as an audience
+/// screen; a hold makes it the primary, or, on the primary, marks it too.
+pub fn audience_hold_tip(primary: bool, audience: bool) -> &'static str {
+    match (primary, audience) {
+        (true, true) => "audience-hold-primary-off-tip",
+        (true, false) => "audience-hold-primary-tip",
+        (false, true) => "audience-hold-off-tip",
+        (false, false) => "audience-hold-tip",
+    }
+}
+
 /// How long a press must last to count as a long press (a fade, not a click).
 pub const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(600);
 
