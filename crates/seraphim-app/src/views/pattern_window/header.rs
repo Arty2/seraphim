@@ -277,8 +277,16 @@ pub(super) fn top_row(
 /// would show with every section Live (over the desktop, as on its tile), and what Live
 /// shows now. No labels: the outline's colour (accent, red) and the buttons under them
 /// say which. With Preview off, the Preview picture is crossed out.
-pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen) {
+pub(super) fn composite(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    s: &Screen,
+    out: &mut Vec<Command>,
+) {
     let w = column(ui);
+    let set = Section::ALL.iter().any(|x| s.has(*x));
+    let any = any_live(s);
     let aspect = m.rect.h.max(1) as f32 / m.rect.w.max(1) as f32;
     let h = (w * aspect).min(w * COMPOSITE_TALLEST);
     let preview = app.settings.ui.show_preview;
@@ -286,7 +294,28 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
     let black = app.is_blacked_out(&m.gdi_name);
     ui.horizontal(|ui| {
         for (screen, live) in [(&everything, false), (&s.live(), true)] {
-            let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+            // A click does what the button under it does: Preview puts every section in
+            // Preview; Live puts them all Live, or (all Live) back in Preview.
+            let usable = preview && (!live || set);
+            let sense = if usable {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            };
+            let (r, resp) = ui.allocate_exact_size(vec2(w, h), sense);
+            if usable {
+                let tip = app.i18n.t(match (live, any) {
+                    (false, _) => "show-stage-all-tip",
+                    (true, true) => "show-live-off-tip",
+                    (true, false) => "show-live-all-tip",
+                });
+                let resp = resp
+                    .on_hover_text(tip)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if resp.clicked() {
+                    edit(out, m, ScreenEdit::StageAll(if live { any } else { true }));
+                }
+            }
             let p = ui.painter().with_clip_rect(r);
             p.rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
             let color = if live {

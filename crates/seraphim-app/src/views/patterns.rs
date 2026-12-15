@@ -284,9 +284,11 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
         painter.rect_filled(r, CornerRadius::ZERO, c);
     };
     match p {
+        // As thin as the tile's border, and its colour. The empty media places are drawn
+        // the same.
         None => {
             solid(theme::BG);
-            let s = Stroke::new(1.0, theme::TEXT3);
+            let s = Stroke::new(1.0, theme::LINE2);
             painter.line_segment([r.left_top(), r.right_bottom()], s);
             painter.line_segment([r.right_top(), r.left_bottom()], s);
         }

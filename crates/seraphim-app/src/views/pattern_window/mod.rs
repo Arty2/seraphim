@@ -387,7 +387,7 @@ fn panel_contents(
             ui.set_max_width(WIDTH);
             title_bar(ui, app, m, out);
             ui.add_space(8.0);
-            composite(ui, app, m, &screen);
+            composite(ui, app, m, &screen, out);
             ui.add_space(8.0);
             top_row(ui, app, m, &screen, out);
             ui.add_space(8.0);
@@ -557,13 +557,14 @@ fn screen_image(
     size: (i32, i32),
     tex: &egui::TextureHandle,
     tp: &seraphim_core::settings::TestPatternSettings,
+    ground: egui::Color32,
 ) {
     let offset = (tp.offset_x, tp.offset_y);
     let (sw, sh) = (size.0.max(1) as f32, size.1.max(1) as f32);
     let k = (r.width() / sw).min(r.height() / sh);
     let screen = Rect::from_center_size(r.center(), vec2(sw * k, sh * k));
     ui.painter()
-        .rect_filled(screen, egui::CornerRadius::ZERO, egui::Color32::BLACK);
+        .rect_filled(screen, egui::CornerRadius::ZERO, ground);
     let [w, h] = tex.size();
     let drawn = super::canvas::media_size(
         (w as f32, h as f32),
@@ -579,6 +580,16 @@ fn screen_image(
         drawn,
         tp.rotation_deg,
     );
+}
+
+/// The ground round a picture or video on its screen: black, or white when the Media
+/// section's black / white says so.
+fn media_ground(s: &Screen) -> egui::Color32 {
+    if s.media_white {
+        egui::Color32::WHITE
+    } else {
+        egui::Color32::BLACK
+    }
 }
 
 /// An empty place: the crossed "nothing" square's look.
