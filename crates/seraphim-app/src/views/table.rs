@@ -148,7 +148,10 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             _ => Column::auto().at_least(36.0).clip(true),
         });
     }
-    builder = builder.column(Column::remainder().at_least(56.0));
+    // Clipped: its header's Copy All fills the column, and an unclipped remainder column
+    // keeps the widest its cells ever were, so it grew a little on every repaint (a
+    // sideways scroll bar that lengthened as the mouse moved).
+    builder = builder.column(Column::remainder().at_least(56.0).clip(true));
 
     builder
         .header(HEADER_H, |mut row| {

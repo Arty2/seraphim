@@ -131,6 +131,26 @@ impl SeraphimApp {
         })
     }
 
+    /// Takes the monitors staged to be forgotten out of the current profile and saves it
+    /// (Apply). Left staged if it can't be saved.
+    pub(super) fn forget_staged(&mut self) {
+        let monitors = self.monitors().to_vec();
+        let keys = self.staging.take_forgotten(&monitors);
+        if keys.is_empty() {
+            return;
+        }
+        let Some(mut p) = self.active_profile().cloned() else {
+            return;
+        };
+        p.displays.retain(|d| !keys.contains(&d.key));
+        tracing::info!(count = keys.len(), "forgotten from the profile");
+        if !self.store_profile(p) {
+            for k in &keys {
+                self.staging.forget(k);
+            }
+        }
+    }
+
     /// Writes a profile and puts it in the list (replacing one of the same name). If the
     /// write fails the list is left alone and the user is told. Returns whether it saved.
     pub(crate) fn store_profile(&mut self, p: Profile) -> bool {

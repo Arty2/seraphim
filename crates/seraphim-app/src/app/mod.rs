@@ -334,6 +334,8 @@ pub enum Command {
     /// Removes one staged change (× in the Staged list).
     Unstage(seraphim_core::staging::Change),
     DiscardStaged,
+    /// Stages taking a monitor that isn't connected out of the current profile.
+    ForgetDisplay(MonitorKey),
     OpenStaged(bool),
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,

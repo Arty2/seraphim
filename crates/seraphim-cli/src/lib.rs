@@ -828,6 +828,8 @@ impl ChangeOut {
             Change::Scale { from, to, .. } => ("scale", json!(from), json!(to)),
             Change::Hdr { on, .. } => ("hdr", json!(!on), json!(on)),
             // Display numbers: the one it mirrors now, and after; null is extended.
+            // Never in a profile's own changes (only the app's Queue has it).
+            Change::Forget { .. } => ("forget", json!(null), json!(null)),
             Change::Mirror { key, of } => (
                 "mirror",
                 json!(

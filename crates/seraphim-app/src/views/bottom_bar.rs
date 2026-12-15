@@ -676,10 +676,14 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
     let i18n = &app.i18n;
     let monitors = app.monitors();
     let name = |k: &MonitorKey| {
-        monitors.iter().find(|m| &m.key == k).map_or_else(
-            || k.id(),
-            |m| format!("{} {}", m.number, crate::specs::title(m)),
-        )
+        match monitors.iter().find(|m| &m.key == k) {
+            Some(m) => format!("{} {}", m.number, crate::specs::title(m)),
+            // Not connected: the name the current profile keeps for it.
+            None => app
+                .active_profile()
+                .and_then(|p| p.displays.iter().find(|d| &d.key == k))
+                .map_or_else(|| k.id(), |d| d.name.clone()),
+        }
     };
     let n = name(c.key());
     let arg = |id: &str, args: &[(&str, String)]| {
@@ -717,6 +721,15 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
         Change::Hdr { on: false, .. } => arg("staged-hdr-off", &[]),
         Change::Mirror { of: Some(of), .. } => arg("staged-mirror", &[("of", name(of))]),
         Change::Mirror { of: None, .. } => arg("staged-extend", &[]),
+        Change::Forget { .. } => arg(
+            "staged-forget",
+            &[(
+                "profile",
+                app.active_profile()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default(),
+            )],
+        ),
     }
 }
 

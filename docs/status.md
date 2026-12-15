@@ -20,6 +20,20 @@ a screenshot never replaces a file):
 - Inspector: the Native Mode row's label starts with `edit::NATIVE_MARK`.
 - Action search: each row's icon (`palette::icon_of`, from the command it runs) in a
   column of `ICON_COL`, left empty for rows without one.
+- Disconnected monitors: `Profile::disconnected` lists the active profile's displays
+  with no connected monitor and their saved place; the canvas draws each (Pixels only)
+  as a dashed `disconnected_outline` under the tiles, labelled `canvas-disconnected`.
+  Manage Profiles shows `Icon::Unlink` (Carbon `unlink.svg`) in the list row, the
+  summary and the display's # column. Check in the demo with a profile saved, then a
+  monitor gone (real mode: unplug one).
+- A placeholder can't be selected; its `Icon::ScreenOff` (where a tile has its Show
+  square) sends `Command::ForgetDisplay`, staged as `Change::Forget` (`Staging::forget`,
+  undoable, in the Queue, dropped by Discard). Apply first runs `forget_staged`: the
+  keys leave the current profile, which is saved (left staged if it can't be).
+- Manage Profiles: brightness and contrast are two columns headed by `Icon::Light` and
+  `Icon::Contrast`, as in the table view.
+- Tabular: the last (Sound) column is clipped. Unclipped, it kept the widest its header
+  (Copy All, right to left, then 7 px) had been, so it grew on every repaint.
 - Demo: the ultrawide's native mode read 22.80 Hz (its 144 Hz pixel clock overflowed the
   detailed timing's 16 bits); the demo EDID now writes the fastest of
   `DTD_FALLBACK_HZ` that fits, as real monitors do.

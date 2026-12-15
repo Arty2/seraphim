@@ -9,6 +9,11 @@ use super::{Command, Confirm, Displays, ExitChoice, PatternWindowState, Seraphim
 impl SeraphimApp {
     pub fn dispatch(&mut self, ctx: &Context, cmd: Command) {
         seraphim_win::freeze::doing(&crate::freeze::command_name(&cmd));
+        // Apply first takes the disconnected monitors staged for it out of the current
+        // profile; the displays' own changes follow as before.
+        if matches!(cmd, Command::Apply) && self.confirm.is_none() {
+            self.forget_staged();
+        }
         let ui = &mut self.settings.ui;
         match cmd {
             Command::ToggleView => {
@@ -824,6 +829,7 @@ impl SeraphimApp {
                 };
                 self.staging.edit(|s| s.revert(&change, monitors));
             }
+            Command::ForgetDisplay(k) => self.staging.edit(|s| s.forget(&k)),
             Command::DiscardStaged => {
                 let monitors = match &self.displays {
                     Displays::Ready(m) => m.as_slice(),

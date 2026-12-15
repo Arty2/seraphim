@@ -184,9 +184,21 @@ fn profile_list(
                     ui.painter()
                         .galley(pos2(left, r.top() + 10.0), name, theme::TEXT);
                     let desc = description(app, p, monitors, by);
-                    let d = crate::widgets::truncated(ui, &desc, theme::small(), theme::TEXT3, w);
-                    ui.painter()
-                        .galley(pos2(left, r.top() + 29.0), d, theme::TEXT3);
+                    // A display missing: the disconnected icon before the line.
+                    let mut at = pos2(left, r.top() + 29.0);
+                    if !match_monitors(p, monitors, by).missing.is_empty() {
+                        let icon = Rect::from_min_size(at, egui::Vec2::splat(MISSING_ICON));
+                        Icon::Unlink.paint(ui, icon, theme::TEXT3);
+                        at.x += MISSING_ICON + 4.0;
+                    }
+                    let d = crate::widgets::truncated(
+                        ui,
+                        &desc,
+                        theme::small(),
+                        theme::TEXT3,
+                        w - (at.x - left),
+                    );
+                    ui.painter().galley(at, d, theme::TEXT3);
                     if resp.clicked() {
                         *selected = Some(p.name.clone());
                     }
@@ -260,6 +272,10 @@ fn delete_button(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Comm
             .request_repaint_after(std::time::Duration::from_millis(200));
     }
 }
+
+/// The disconnected icon before a profile's line in the list, points: its small text's
+/// height, so it sits level with it.
+const MISSING_ICON: f32 = 12.0;
 
 /// "3 displays · current", "1 display · 1 missing".
 fn description(
@@ -385,7 +401,7 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 )
             } else {
                 (
-                    Icon::Information,
+                    Icon::Unlink,
                     app.i18n
                         .t_args("profile-n-missing", &[("count", m.missing.len().into())]),
                 )
@@ -402,7 +418,7 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
             });
 
             caps_heading(ui, &t("displays"));
-            // Seven columns can be wider than the pane: they scroll across, not clipped.
+            // Eight columns can be wider than the pane: they scroll across, not clipped.
             ScrollArea::horizontal()
                 .id_salt("profile_displays_scroll")
                 .show(ui, |ui| displays_table(ui, app, p, &m));
@@ -420,7 +436,7 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
         );
     };
     egui::Grid::new("profile_displays")
-        .num_columns(7)
+        .num_columns(8)
         .spacing(vec2(16.0, 8.0))
         .striped(false)
         .show(ui, |ui| {
@@ -431,9 +447,18 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                 &t("col-resolution"),
                 &t("col-scale"),
                 &t("col-hdr"),
-                &t("col-bright-contrast"),
             ] {
                 head(ui, h);
+            }
+            // Brightness and contrast: the table view's icons, named in their tips.
+            for (icon, tip) in [
+                (Icon::Light, t("col-brightness")),
+                (Icon::Contrast, t("col-contrast")),
+            ] {
+                let (r, resp) =
+                    ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SMALL), Sense::hover());
+                icon.paint(ui, r, theme::TEXT3);
+                resp.on_hover_text(tip);
             }
             ui.end_row();
             for (i, d) in p.displays.iter().enumerate() {
@@ -449,10 +474,17 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                             .color(theme::TEXT),
                     );
                 };
-                cell(
-                    ui,
-                    connected.map_or_else(|| "—".into(), |c| c.number.to_string()),
-                );
+                // Its number, or the disconnected icon.
+                match connected {
+                    Some(c) => cell(ui, c.number.to_string()),
+                    None => {
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::Vec2::splat(theme::ICON_SMALL),
+                            Sense::hover(),
+                        );
+                        Icon::Unlink.paint(ui, r, theme::TEXT3);
+                    }
+                }
                 ui.horizontal(|ui| {
                     if d.primary {
                         let (r, _) =
@@ -493,11 +525,9 @@ fn displays_table(ui: &mut Ui, app: &SeraphimApp, p: &Profile, m: &seraphim_core
                     d.hdr
                         .map_or_else(|| "—".into(), |h| if h { t("on") } else { t("off") }),
                 );
-                let bc = match (d.brightness, d.contrast) {
-                    (Some(b), Some(c)) => format!("{b} / {c}"),
-                    _ => "—".into(),
-                };
-                cell(ui, bc);
+                for v in [d.brightness, d.contrast] {
+                    cell(ui, v.map_or_else(|| "—".into(), |v| v.to_string()));
+                }
                 ui.end_row();
             }
         });

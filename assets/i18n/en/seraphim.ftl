@@ -143,6 +143,7 @@ staged-hdr-on = { $n } → HDR on
 staged-hdr-off = { $n } → HDR off
 staged-mirror = { $n } → duplicate of { $of }
 staged-extend = { $n } → extend
+staged-forget = { $n } → out of “{ $profile }”
 before = PREVIOUS
     POSITION
 scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.
@@ -559,12 +560,14 @@ profile-desc = { $count ->
 profile-desc-current = current
 profile-desc-missing = { $count } missing
 displays = Displays
-col-bright-contrast = Bright / Contrast
 col-arrangement = Arrangement
 profile-extend-at = Extend · { $x }, { $y }
 profile-duplicate-of = Duplicate of { $name }
 profile-duplicate = Duplicate
 not-connected = not connected
+# A dashed placeholder on the canvas: the current profile's monitor that isn't connected.
+canvas-disconnected = DISCONNECTED
+canvas-forget-tip = Take it out of this profile (in the Queue until you Apply)
 no-profiles-yet = No saved profiles yet. To save the current setup, click Save in the bottom bar.
 
 ## Nicknames and physical size

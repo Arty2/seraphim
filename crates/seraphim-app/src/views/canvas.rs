@@ -244,6 +244,17 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 }
             })
     };
+    // The current profile's monitors that aren't connected, where it saved them (Pixels
+    // only: a profile keeps no physical place).
+    // Those staged to be taken out of it are gone already.
+    let gone: Vec<(&seraphim_core::profiles::ProfileDisplay, IRect)> = match app.active_profile() {
+        Some(p) if pixels => p
+            .disconnected(current, app.settings.profiles.match_by)
+            .into_iter()
+            .filter(|(d, _)| !app.staging.is_forgotten(&d.key))
+            .collect(),
+        _ => Vec::new(),
+    };
     let (world, max_scale) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (
             monitors
@@ -254,6 +265,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                     RectF::new(r.x + dx, r.y + dy, r.w, r.h)
                 })
                 .chain(before.iter().map(|r| RectF::from(*r)))
+                .chain(gone.iter().map(|(_, r)| RectF::from(*r)))
                 .collect::<Vec<_>>(),
             0.3,
         ),
@@ -300,8 +312,12 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .round_to_pixels(ppp)
         })
         .collect();
-    let duplicate_rects = rects.split_off(monitors.len() + before.len());
+    let duplicate_rects = rects.split_off(monitors.len() + before.len() + gone.len());
+    let gone_rects = rects.split_off(monitors.len() + before.len());
     let before_rects = rects.split_off(monitors.len());
+    for (r, (d, _)) in gone_rects.iter().zip(&gone) {
+        disconnected_outline(ui, app, *r, d, out);
+    }
     for (r, m) in before_rects.iter().zip(&before_of) {
         before_outline(ui, *r, &app.i18n.t("before"), m);
     }
@@ -1892,6 +1908,78 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
             egui::FontId::new(10.5, theme::semibold()),
             theme::TEXT3,
         );
+    }
+}
+
+/// A monitor of the current profile that isn't connected, where the profile has it: a
+/// dashed outline with its name in the corner and "DISCONNECTED" in its middle, under
+/// the tiles. It can't be selected; above its right corner, where a tile has its Show
+/// square, a button stages taking it out of the profile.
+fn disconnected_outline(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    r: Rect,
+    d: &seraphim_core::profiles::ProfileDisplay,
+    out: &mut Vec<Command>,
+) {
+    let square = Rect::from_center_size(
+        pos2(
+            r.right() - EYE_MARGIN - BADGE / 2.0,
+            r.top() - HEADER_GAP - HEADER_H / 2.0,
+        ),
+        vec2(BADGE, BADGE),
+    );
+    let resp = ui
+        .interact(
+            square,
+            Id::unique(("forget display", &d.key)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(app.i18n.t("canvas-forget-tip"));
+    if resp.hovered() {
+        ui.painter().rect_filled(
+            square,
+            CornerRadius::same(theme::BUTTON_RADIUS),
+            theme::HOVER,
+        );
+    }
+    let color = if resp.hovered() {
+        theme::TEXT
+    } else {
+        theme::TEXT2
+    };
+    Icon::ScreenOff.paint(ui, square.shrink((BADGE - theme::ICON) / 2.0), color);
+    if resp.clicked() {
+        out.push(Command::ForgetDisplay(d.key.clone()));
+    }
+    let label = app.i18n.t("canvas-disconnected");
+    let name = d.name.as_str();
+    let label = label.as_str();
+    let p = ui.painter();
+    let c = [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+        r.left_top(),
+    ];
+    p.extend(egui::Shape::dashed_line(
+        &c,
+        Stroke::new(1.5, theme::TEXT3),
+        6.0,
+        4.0,
+    ));
+    let font = egui::FontId::new(10.5, theme::semibold());
+    if r.width() < 70.0 || r.height() < 24.0 {
+        return;
+    }
+    p.text(r.center(), Align2::CENTER_CENTER, label, font, theme::TEXT3);
+    // Its name, when there's room above the word.
+    let text_w = r.width() - 16.0;
+    if r.height() >= 70.0 && text_w > 30.0 {
+        let g = truncated(ui, name, theme::body(), theme::TEXT3, text_w);
+        p.galley(r.min + vec2(8.0, 6.0), g, theme::TEXT3);
     }
 }
 
