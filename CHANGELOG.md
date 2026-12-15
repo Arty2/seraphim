@@ -6,7 +6,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - Show panel: each section's Clear is an icon, with the Preview | Live switch to its right; section titles as big as the wordmark; the number as big as the panic button, laid out as in the Inspector
-- Media: four places to pick, fill (Choose… names the place's file and size) and drag into order, under the camera; a mirror button after R; links show their real host and the end that names the video
+- Media: four places to pick, fill (Choose… names the place's file and size) and drag into order, under the camera; a mirror button after R; links show their real host and the end that names the video; seraphim-cli media and Alt+1 … Alt+4 take place 1-4
 - Patterns: Noise added and a new order; the None tile is gone (Clear takes a pattern away)
 - Timer: Set, Clear, Send and Hide have icons, and the black / white button sits after Set
 - The current profile's monitors that aren't connected show on the canvas as dashed Disconnected placeholders, which their screen-off button takes out of the profile; Manage Profiles marks and dashes them too

@@ -741,6 +741,7 @@ pw-choose-replace-tip = Choose a picture or video to put in this place, in place
 pw-flip-none-tip = Not mirrored. Click to mirror it left to right.
 pw-flip-h-tip = Mirrored left to right. Click to mirror it top to bottom instead.
 pw-flip-v-tip = Mirrored top to bottom. Click to show it as it is.
+pw-flip-moving-tip = A moving picture can't be mirrored.
 pw-flip-mpv-tip = Videos mirror only with mpv (Windows' own player can't mirror them).
 pw-mask-same-tip = The screen already has this shape
 pw-mask-tip = { $shape }: { $what }. Bars cover the rest of the screen. Double-click to put it Live.

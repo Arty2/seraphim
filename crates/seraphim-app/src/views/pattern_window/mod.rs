@@ -559,6 +559,7 @@ fn screen_image(
     size: (i32, i32),
     tex: &egui::TextureHandle,
     tp: &seraphim_core::settings::TestPatternSettings,
+    flip: seraphim_core::settings::MediaFlip,
     ground: egui::Color32,
 ) {
     let offset = (tp.offset_x, tp.offset_y);
@@ -581,7 +582,7 @@ fn screen_image(
         screen.center() + vec2(offset.0 as f32, offset.1 as f32) * k,
         drawn,
         tp.rotation_deg,
-        tp.flip,
+        flip,
     );
 }
 

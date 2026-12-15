@@ -381,6 +381,10 @@ const CAP_PCT: i32 = 70;
 const MARK_PCT: i32 = 17;
 const MARK_GAP_PCT: i32 = 5;
 
+/// The audience ring's line, as a share of the mark's side: about the canvas's 1.5 px
+/// ring on its 18 px mark.
+const RING_SHARE: f32 = 12.0;
+
 /// A five-pointed star's corners, point up, its tips on a circle of `r` round `(cx, cy)`.
 fn star_points(cx: f32, cy: f32, r: f32) -> [POINT; 10] {
     /// A regular star's inner corners, as a share of its tips' radius.
@@ -406,7 +410,7 @@ unsafe fn paint_mark(hdc: HDC, rc: RECT, primary: bool, audience: bool) {
         let d = (rc.right - rc.left) as f32;
         let (cx, cy) = (rc.left as f32 + d / 2.0, rc.top as f32 + d / 2.0);
         let colour = if audience { AUDIENCE_RED } else { WHITE };
-        let ring = (d / 12.0).round().max(1.0) as i32;
+        let ring = (d / RING_SHARE).round().max(1.0) as i32;
         let pen = CreatePen(PS_SOLID, 1, colour);
         let brush = CreateSolidBrush(colour);
         let old_pen = SelectObject(hdc, pen.into());

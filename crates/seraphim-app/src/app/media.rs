@@ -424,6 +424,20 @@ impl SeraphimApp {
         }
     }
 
+    /// The mirror the screens show the media with: none for a moving picture, whose
+    /// frames aren't mirrored (or turned).
+    pub fn media_flip(&self) -> MediaFlip {
+        if self
+            .pattern_image
+            .as_ref()
+            .is_some_and(|i| i.animation.is_some())
+        {
+            MediaFlip::None
+        } else {
+            self.settings.test_pattern.flip
+        }
+    }
+
     /// How the media is turned (degrees) and mirrored.
     pub(super) fn orientation(&self) -> Orientation {
         let t = &self.settings.test_pattern;

@@ -82,7 +82,7 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             center,
             vec2(size.x * sx, size.y * sy),
             tp.rotation_deg,
-            tp.flip,
+            app.media_flip(),
         );
     }
     if let Some(c) = &screen.clock {

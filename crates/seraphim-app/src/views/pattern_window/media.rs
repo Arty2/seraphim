@@ -57,7 +57,16 @@ pub(super) fn media_section(
     match image {
         Some(i) => {
             let tp = &app.settings.test_pattern;
-            screen_image(ui, big, (m.rect.w, m.rect.h), &i.sharp, tp, media_ground(s));
+            let flip = app.media_flip();
+            screen_image(
+                ui,
+                big,
+                (m.rect.w, m.rect.h),
+                &i.sharp,
+                tp,
+                flip,
+                media_ground(s),
+            );
         }
         // A video (or a picture still loading): its preview frame, with the video's
         // mark over it.
@@ -406,11 +415,19 @@ pub(super) fn media_section(
                 MediaFlip::Horizontal => (Icon::ReflectHorizontal, "pw-flip-h-tip"),
                 MediaFlip::Vertical => (Icon::ReflectVertical, "pw-flip-v-tip"),
             };
-            // As R: a video mirrors only with mpv.
-            let tip = if turns { t(tip) } else { t("pw-flip-mpv-tip") };
+            // As R: a video mirrors only with mpv. A moving picture's frames aren't.
+            let moving = app
+                .pattern_image
+                .as_ref()
+                .is_some_and(|i| i.animation.is_some());
+            let tip = match (turns, moving) {
+                (_, true) => t("pw-flip-moving-tip"),
+                (false, false) => t("pw-flip-mpv-tip"),
+                (true, false) => t(tip),
+            };
             if Btn::icon(icon)
-                .on(tp.flip != MediaFlip::None)
-                .enabled(turns)
+                .on(tp.flip != MediaFlip::None && !moving)
+                .enabled(turns && !moving)
                 .tip(&tip)
                 .show(ui)
                 .clicked()
@@ -822,19 +839,20 @@ fn slot_tiles(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
             let resp = resp
                 .on_hover_text(tip)
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-            match (crate::widgets::single_or_double(ui, &resp), name) {
-                (Some(crate::widgets::Clicks::Single), Some(name)) => {
-                    out.push(Command::UseRecentImage((*name).to_owned()));
-                }
-                (Some(crate::widgets::Clicks::Double), Some(name)) => {
-                    out.push(Command::UseRecentImage((*name).to_owned()));
-                    if s.media.is_none() {
-                        edit(out, m, ScreenEdit::Media(true));
+            // Picked first (and used, when it's filled): a place whose file is gone
+            // can still be picked, for Choose… to replace it.
+            match crate::widgets::single_or_double(ui, &resp) {
+                Some(crate::widgets::Clicks::Single) => out.push(Command::SelectMediaSlot(k)),
+                Some(crate::widgets::Clicks::Double) => {
+                    out.push(Command::SelectMediaSlot(k));
+                    if name.is_some() {
+                        if s.media.is_none() {
+                            edit(out, m, ScreenEdit::Media(true));
+                        }
+                        edit(out, m, ScreenEdit::Stage(Section::Media, false));
                     }
-                    edit(out, m, ScreenEdit::Stage(Section::Media, false));
                 }
-                (Some(_), None) => out.push(Command::SelectMediaSlot(k)),
-                (None, _) => {}
+                None => {}
             }
         }
     });
@@ -847,9 +865,10 @@ fn slot_tiles(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
             .position(|r| p.x < r.right() + RECENT_GAP / 2.0)
             .or(Some(n - 1))
             .filter(|_| {
+                let reach = side * DROP_REACH;
                 rects
                     .iter()
-                    .any(|r| p.y >= r.top() - side && p.y <= r.bottom() + side)
+                    .any(|r| p.y >= r.top() - reach && p.y <= r.bottom() + reach)
             })
     });
     if let Some(from) = dragging {
@@ -885,6 +904,11 @@ fn slot_tiles(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
         None => d.remove::<usize>(drag_id),
     });
 }
+
+/// How far above or below the places a dragged one can still be let go to move it, in
+/// places' widths: generous, as the pointer drifts while dragging sideways; further
+/// away, letting go puts nothing anywhere.
+const DROP_REACH: f32 = 1.0;
 
 /// How dark a place being dragged is, where it was.
 const DRAGGED_DIM: u8 = 150;

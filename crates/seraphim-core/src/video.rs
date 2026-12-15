@@ -179,7 +179,8 @@ pub fn find_camera<'a>(names: &'a [String], query: Option<&str>) -> Result<&'a s
 ///
 /// Not one with a user name before its host (`https://youtube.com@evil.example`) or a
 /// backslash: what they go to isn't what they seem to, and players and browsers can
-/// read them differently.
+/// read them differently. Nor one with `|`, which separates the Media places where
+/// they're kept.
 pub fn parse_link(text: &str) -> Option<String> {
     let t = text.trim();
     let lower = t.to_ascii_lowercase();
@@ -189,7 +190,7 @@ pub fn parse_link(text: &str) -> Option<String> {
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     (host.contains('.')
         && !host.contains('@')
-        && !t.contains('\\')
+        && !t.contains(['\\', '|'])
         && !t.contains(char::is_whitespace))
     .then(|| t.to_owned())
 }
@@ -687,5 +688,6 @@ mod tests {
             parse_link("https://example.com/a@b").is_some(),
             "@ in the path is fine"
         );
+        assert_eq!(parse_link("https://example.com/v?a=1|2"), None);
     }
 }
