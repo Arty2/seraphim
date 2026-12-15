@@ -419,6 +419,11 @@ pub(super) fn composite(
                 if live && black {
                     p.rect_filled(r, egui::CornerRadius::ZERO, egui::Color32::BLACK);
                 }
+                // The floating panel is left out of the previews, but the audience sees
+                // it where it covers this screen: Live shows its place, filled.
+                if live && app.settings.window.hide_from_capture {
+                    panel_cover(&p, app, m, r);
+                }
             } else {
                 // Preview off: crossed out, corner to corner.
                 let stroke = egui::Stroke::new(1.0, color);
@@ -774,3 +779,30 @@ fn section_title(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
 
 /// A section title's letters apart, as a share of its size (as the small capitals').
 const SECTION_TITLE_SPACING: f32 = 0.07;
+
+/// Where the floating Show panel covers `m`'s screen, drawn on its picture `r`: the
+/// panel's ground, outlined.
+fn panel_cover(p: &egui::Painter, app: &SeraphimApp, m: &Monitor, r: Rect) {
+    let Some(w) = app
+        .panel_rect
+        .and_then(|w| crate::previews::intersect(w, m.rect))
+    else {
+        return;
+    };
+    let sx = r.width() / m.rect.w.max(1) as f32;
+    let sy = r.height() / m.rect.h.max(1) as f32;
+    let mapped = Rect::from_min_size(
+        egui::pos2(
+            r.left() + (w.x - m.rect.x) as f32 * sx,
+            r.top() + (w.y - m.rect.y) as f32 * sy,
+        ),
+        vec2(w.w as f32 * sx, w.h as f32 * sy),
+    );
+    p.rect_filled(mapped, egui::CornerRadius::ZERO, theme::BG2);
+    p.rect_stroke(
+        mapped,
+        egui::CornerRadius::ZERO,
+        egui::Stroke::new(1.0, theme::LINE2),
+        egui::StrokeKind::Inside,
+    );
+}

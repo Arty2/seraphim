@@ -733,6 +733,9 @@ pub struct SeraphimApp {
     pub self_rect: Option<IRect>,
     /// The floating Show panel's window in desktop pixels, outlined in previews too.
     pub panel_rect: Option<IRect>,
+    /// The floating Show panel's window and whether it's hidden from capture, as last
+    /// set.
+    panel_capture: Option<(isize, bool)>,
     /// The pointer is over the widget (its background shows then, see-through or not).
     widget_hovered: bool,
     pub previews: Previews,
@@ -1002,6 +1005,7 @@ impl SeraphimApp {
             show_at_start: true,
             self_rect: None,
             panel_rect: None,
+            panel_capture: None,
             widget_hovered: false,
             previews: if demo {
                 Previews::still()
@@ -1987,9 +1991,18 @@ impl eframe::App for SeraphimApp {
         } else {
             self.hwnd.and_then(seraphim_win::shell::frame_bounds)
         };
-        self.panel_rect = views::pattern_window::window_title(ctx, self)
-            .and_then(|title| seraphim_win::shell::own_window(&title))
-            .and_then(seraphim_win::shell::frame_bounds);
+        let panel = views::pattern_window::window_title(ctx, self)
+            .and_then(|title| seraphim_win::shell::own_window(&title));
+        self.panel_rect = panel.and_then(seraphim_win::shell::frame_bounds);
+        // The floating Show panel, as Seraphim's window, out of the previews (Settings →
+        // Hide from Screen Captures); the Live picture marks where it covers the screen.
+        let want = panel.map(|h| (h.0, self.settings.window.hide_from_capture));
+        if want != self.panel_capture {
+            if let Some((h, hide)) = want {
+                seraphim_win::shell::set_capture_excluded(seraphim_win::Hwnd(h), hide);
+            }
+            self.panel_capture = want;
+        }
         // Moved onto (or off) a covered screen, or back from the widget: restack, so it's
         // above its overlays there and an ordinary window elsewhere.
         if self.on_covered_screen() != self.above_overlays {
