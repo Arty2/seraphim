@@ -220,7 +220,8 @@ a screenshot never replaces a file):
   the pointer is, on the previews (`views/find_mouse::arrow`) and over the real pointer
   (`patterns::find_mouse_arrow`, the layered window's top-left `ARROW_PAD` up and left of
   the pointer so the tip sits on it). Shake distances 1200–4800, 2400 by default; 600 and
-  900 load as 1200.
+  900 load as 1200; settings schema 3 lifts an older file's distance to 2400 once, and turns
+  the usage lines on once in a beta.
 - Sound popups: every header row `HEADER_H` tall (cue, playlist, music); the seed field
   and Replace centred in it. Settings tips cut down to a line each where they could be.
 - Inspector: the nickname button and the spec-search icon centred on their text's

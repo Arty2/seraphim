@@ -22,7 +22,7 @@ use crate::keymap::{self, Action, Keymap};
 /// Bumped when the lenient reader can't take a change, or a stored value moves on once.
 ///
 /// 2: Find My Mouse's On the Screen goes from When Seraphim Is Hidden to Always.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 // ---------------------------------------------------------------------------------------
 // Choices
@@ -1371,6 +1371,19 @@ impl Settings {
             .is_some_and(|v| v < 2);
         if before_2 && settings.find_mouse.on_screen == FindMouseScreen::WhenHidden {
             settings.find_mouse.on_screen = FindMouseScreen::Always;
+        }
+        // Before schema 3 the shake was far too easy to set off (1200 was the default):
+        // the new default, once. And betas show their CPU and memory use from now on.
+        let before_3 = table
+            .get("schema_version")
+            .and_then(Value::as_integer)
+            .is_some_and(|v| v < 3);
+        if before_3 {
+            let f = &mut settings.find_mouse;
+            f.shake_distance_px = f
+                .shake_distance_px
+                .max(FindMouseSettings::default().shake_distance_px);
+            settings.show_usage |= Settings::default().show_usage;
         }
         let mut fixes = reader.fixes;
         read_dropped_fps(&table, &mut settings, &mut fixes);
@@ -2811,13 +2824,13 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("seraphim.conf.toml");
-        let text = "schema_version = 3\n[ui]\npinned = true\n[future]\nx = 1\n";
+        let text = "schema_version = 99\n[ui]\npinned = true\n[future]\nx = 1\n";
         fs::write(&path, text).unwrap();
 
         let loaded = Settings::load(&path);
         assert!(loaded.settings.ui.pinned, "what's understood is read");
         let LoadOutcome::Newer {
-            version: 3,
+            version: 99,
             backup: Some(ref backup),
         } = loaded.outcome
         else {
@@ -2826,7 +2839,7 @@ mod tests {
                 loaded.outcome
             );
         };
-        assert_eq!(backup, &dir.join("seraphim.conf.toml.v3"));
+        assert_eq!(backup, &dir.join("seraphim.conf.toml.v99"));
         assert_eq!(fs::read_to_string(backup).unwrap(), text);
         assert!(loaded.outcome.may_overwrite());
 
@@ -2943,5 +2956,30 @@ mod tests {
         assert_eq!(t.camera_size(), None);
         t.set_camera_size(None);
         assert!(t.camera_size.is_empty());
+    }
+    #[test]
+    fn schema_2_shakes_take_the_new_default_once() {
+        let old = "schema_version = 2\n[find_mouse]\nshake_distance_px = 1200\n";
+        let (s, _) = Settings::from_toml(old).unwrap();
+        assert_eq!(s.find_mouse.shake_distance_px, 2400);
+        let kept = "schema_version = 2\n[find_mouse]\nshake_distance_px = 3600\n";
+        assert_eq!(
+            Settings::from_toml(kept)
+                .unwrap()
+                .0
+                .find_mouse
+                .shake_distance_px,
+            3600
+        );
+        let now =
+            format!("schema_version = {SCHEMA_VERSION}\n[find_mouse]\nshake_distance_px = 1200\n");
+        assert_eq!(
+            Settings::from_toml(&now)
+                .unwrap()
+                .0
+                .find_mouse
+                .shake_distance_px,
+            1200
+        );
     }
 }
