@@ -328,7 +328,8 @@ pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 /// A section's title row, on the header's columns: the title on the left; on the right
 /// its Preview | Live switch (one element, two halves) and Reset (the section back as it
 /// started, in Preview). Editing a section never changes the switch; with nothing set,
-/// it can't go Live. With Preview off, the title and Reset only.
+/// it can't go Live. With Preview off, the title and Reset only, Reset then labelled
+/// (alone on the row, an icon is easy to miss).
 pub(super) fn section_head(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -353,59 +354,73 @@ pub(super) fn section_head(
             g,
             theme::TEXT3,
         );
+        let enabled = set || s.on_screen(section) || (show_preview && !staged);
+        // Preview off: Reset alone, labelled.
+        if !show_preview {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Btn::new(Icon::Reset, &t("show-reset-section"))
+                    .kind(Kind::Quiet)
+                    .enabled(enabled)
+                    .tip(&t("show-reset-section-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    edit(out, m, ScreenEdit::Clear(section));
+                }
+            });
+            return;
+        }
         let w = beside_button(ui);
         let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
-        if show_preview {
-            let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
-            ui.painter().rect_stroke(
-                r,
-                radius,
-                egui::Stroke::new(1.0, theme::LINE),
-                egui::StrokeKind::Inside,
-            );
-            let left = Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom()));
-            let section_fit = fit(ui, app, left.width(), SECTION_TEXT);
-            let right = Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max);
-            let live_tip = t(if set {
-                "show-live-tip"
-            } else {
-                "show-live-empty-tip"
-            });
-            let stage_tip = t("show-stage-tip");
-            if switch_half(
-                ui,
-                app,
-                id.with(0),
-                left,
-                Half::Preview,
-                staged,
-                true,
-                &stage_tip,
-                Corners::Left,
-                section_fit,
-            ) && !staged
-            {
-                edit(out, m, ScreenEdit::Stage(section, true));
-            }
-            if switch_half(
-                ui,
-                app,
-                id.with(1),
-                right,
-                Half::Live,
-                !staged,
-                set,
-                &live_tip,
-                Corners::Right,
-                section_fit,
-            ) && staged
-            {
-                edit(out, m, ScreenEdit::Stage(section, false));
-            }
+        let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
+        ui.painter().rect_stroke(
+            r,
+            radius,
+            egui::Stroke::new(1.0, theme::LINE),
+            egui::StrokeKind::Inside,
+        );
+        let left = Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom()));
+        let section_fit = fit(ui, app, left.width(), SECTION_TEXT);
+        let right = Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max);
+        let live_tip = t(if set {
+            "show-live-tip"
+        } else {
+            "show-live-empty-tip"
+        });
+        let stage_tip = t("show-stage-tip");
+        if switch_half(
+            ui,
+            app,
+            id.with(0),
+            left,
+            Half::Preview,
+            staged,
+            true,
+            &stage_tip,
+            Corners::Left,
+            section_fit,
+        ) && !staged
+        {
+            edit(out, m, ScreenEdit::Stage(section, true));
+        }
+        if switch_half(
+            ui,
+            app,
+            id.with(1),
+            right,
+            Half::Live,
+            !staged,
+            set,
+            &live_tip,
+            Corners::Right,
+            section_fit,
+        ) && staged
+        {
+            edit(out, m, ScreenEdit::Stage(section, false));
         }
         if Btn::icon(Icon::Reset)
             .kind(Kind::Quiet)
-            .enabled(set || s.on_screen(section) || (show_preview && !staged))
+            .enabled(enabled)
             .tip(&t("show-reset-section-tip"))
             .show(ui)
             .clicked()
