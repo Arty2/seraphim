@@ -417,9 +417,9 @@ pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
 /// A section's title row, on the header's columns: the title on the left; on the right
 /// Clear (the section back as it started, in Preview) and, right of it, its Preview |
-/// Live switch (one element, two halves). Editing a section never changes the switch; with nothing set,
-/// it can't go Live. With Preview off, the title and Clear only. Clear is an icon, in the
-/// Preview colour while there's something to clear.
+/// Live switch (one element, two halves). Editing a section never changes the switch;
+/// with nothing set, it can't go Live. With Preview off, the title and Clear only. Clear
+/// is an icon, in the Preview colour while there's something to clear.
 pub(super) fn section_head(
     ui: &mut Ui,
     app: &SeraphimApp,

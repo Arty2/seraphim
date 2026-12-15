@@ -193,6 +193,8 @@ impl SeraphimApp {
         self.staging
             .changes(self.monitors())
             .iter()
+            // Taking a disconnected monitor out of the profile changes no screen.
+            .filter(|c| !matches!(c, seraphim_core::staging::Change::Forget { .. }))
             .any(|c| self.show.is_audience(&c.key().id()))
     }
 

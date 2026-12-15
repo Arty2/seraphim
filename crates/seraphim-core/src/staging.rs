@@ -262,9 +262,13 @@ impl Staging {
     }
 
     /// Takes the monitors staged to be forgotten off the list (Apply carries them out),
-    /// those connected again left out.
+    /// those connected again left out. They leave the Undo and Redo steps too: done,
+    /// Undo then Redo would queue them again for a profile that no longer has them.
     pub fn take_forgotten(&mut self, current: &[Monitor]) -> Vec<MonitorKey> {
         let all = std::mem::take(&mut self.forgotten);
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.forgotten.retain(|k| !all.contains(k));
+        }
         all.into_iter()
             .filter(|k| !current.iter().any(|m| &m.key == k))
             .collect()
@@ -306,7 +310,15 @@ impl Staging {
     /// Windows Settings doesn't show up as a staged change undoing it).
     /// `previous` is what was connected before the change.
     pub fn reconcile(&mut self, previous: &[Monitor], current: &[Monitor]) -> Vec<MonitorKey> {
-        let before = self.changes(previous);
+        // The displays' own changes: a monitor staged to leave the profile isn't one of them.
+        let before: Vec<Change> = self
+            .changes(previous)
+            .into_iter()
+            .filter(|c| !matches!(c, Change::Forget { .. }))
+            .collect();
+        // Connected again: nothing to take out of the profile.
+        self.forgotten
+            .retain(|k| !current.iter().any(|m| &m.key == k));
         let edited: Vec<&MonitorKey> = before.iter().map(Change::key).collect();
         // Kept (edited) targets are in staging's own coordinates; the others are about to
         // take Windows' new ones (which move when Apply puts the primary at 0, 0). Move the
@@ -1108,8 +1120,30 @@ mod tests {
         assert!(s.is_empty(&back), "connected again: nothing to forget");
         assert!(s.take_forgotten(&back).is_empty());
         s.edit(|s| s.forget(&gone));
+        // A display change keeps it, and doesn't count it as dropped.
+        let mut moved = now.clone();
+        moved[1].rect.x = 2000;
+        assert!(s.reconcile(&now, &moved).is_empty(), "nothing dropped");
+        assert!(s.is_forgotten(&gone));
+        s.reconcile(&moved, &now);
+        // Connected again: nothing to forget, even after it's unplugged again.
+        let back = [now.clone(), vec![mon(3, 3840, 1920, 1080)]].concat();
+        s.reconcile(&now, &back);
+        s.reconcile(&back, &now);
+        assert!(!s.is_forgotten(&gone), "its plugging back in dropped it");
+        s.edit(|s| s.forget(&gone));
+        // Another edit after it: its Undo step remembers the removal.
+        s.edit(|s| s.set_primary(&now[1].key));
         assert_eq!(s.take_forgotten(&now), vec![gone]);
-        assert!(s.is_empty(&now), "Apply took it");
+        assert!(
+            !s.changes(&now)
+                .iter()
+                .any(|c| matches!(c, Change::Forget { .. })),
+            "Apply took it"
+        );
+        // Undo after Apply doesn't queue it again.
+        assert!(s.undo());
+        assert!(s.is_empty(&now), "gone from the steps too");
     }
 
     fn setup() -> Vec<Monitor> {

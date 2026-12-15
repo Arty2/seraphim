@@ -36,6 +36,10 @@ a screenshot never replaces a file):
   (left staged if it can't be). Placeholders sit beside the connected monitors
   (`Profile::disconnected` moves them as far as a connected one moved), plus the
   staged shift.
+  Once carried out, a removal leaves the Undo and Redo steps too (`take_forgotten`).
+  A display change (`reconcile`) keeps removals, doesn't report them as dropped edits,
+  and drops one whose monitor is connected again; the audience-screen confirmation
+  ignores them (they change no screen).
 - Manage Profiles: brightness and contrast are two columns headed by `Icon::Light` and
   `Icon::Contrast`, as in the table view.
 - Tabular: the last (Sound) column is clipped. Unclipped, it kept the widest its header

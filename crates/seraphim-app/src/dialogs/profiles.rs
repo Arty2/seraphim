@@ -183,10 +183,11 @@ fn profile_list(
                     );
                     ui.painter()
                         .galley(pos2(left, r.top() + 10.0), name, theme::TEXT);
-                    let desc = description(app, p, monitors, by);
+                    let missing = match_monitors(p, monitors, by).missing.len();
+                    let desc = description(app, p, missing);
                     // A display missing: the disconnected icon before the line.
                     let mut at = pos2(left, r.top() + 29.0);
-                    if !match_monitors(p, monitors, by).missing.is_empty() {
+                    if missing > 0 {
                         let icon = Rect::from_min_size(at, egui::Vec2::splat(MISSING_ICON));
                         Icon::Unlink.paint(ui, icon, theme::TEXT3);
                         at.x += MISSING_ICON + 4.0;
@@ -278,16 +279,10 @@ fn delete_button(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Comm
 const MISSING_ICON: f32 = 12.0;
 
 /// "3 displays · current", "1 display · 1 missing".
-fn description(
-    app: &SeraphimApp,
-    p: &Profile,
-    monitors: &[seraphim_core::model::Monitor],
-    by: seraphim_core::settings::MatchBy,
-) -> String {
+fn description(app: &SeraphimApp, p: &Profile, missing: usize) -> String {
     let mut s = app
         .i18n
         .t_args("profile-desc", &[("count", p.displays.len().into())]);
-    let missing = match_monitors(p, monitors, by).missing.len();
     if missing > 0 {
         s.push_str(&format!(
             " · {}",
