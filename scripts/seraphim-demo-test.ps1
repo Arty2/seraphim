@@ -1234,7 +1234,7 @@ foreach ($item in @(
     'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.',
     'Floating Show panel (Pin it off the Inspector): no Windows title bar; drag it by its header (not by the screen menu or the buttons); its top and bottom edges resize it; x closes it; the taskbar shows its title. Docked, it has no Pin button.',
     'The Show panel looks centred: the same space left and right of its contents, the scrollbar included.',
-    'The main window and the floating Show panel each have a resize grip (six dots) at the bottom right that resizes them.',
+    'The main window, the floating Show panel and the widget show no resize grip, but each still resizes from its edges and bottom-right corner.',
     'Settings > Debug: right-click the text for Copy and Select All; Copy with some text selected copies that, otherwise all of it. Copy in the Inspector copies too (paste it in Notepad).',
     'A video in a media place: its preview is sharp and not stretched (try a 16:9 and a 4:3 or portrait video).',
     'The checkerboard pattern starts with a light square at the top-left corner, and every square shows its name (A1, B1 ...).',
