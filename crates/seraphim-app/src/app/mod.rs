@@ -707,6 +707,9 @@ pub struct SeraphimApp {
     /// Started in the tray (`--tray`): the window is hidden once eframe has shown it
     /// after the first frame.
     hide_after_first_frame: bool,
+    /// The Show panel is still to open at start, with the first monitors read (once:
+    /// a reading after a failed one doesn't reopen a panel the user closed).
+    show_at_start: bool,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
     /// The floating Show panel's window in desktop pixels, outlined in previews too.
@@ -971,6 +974,7 @@ impl SeraphimApp {
             mute_fading_step: false,
             unmuting: None,
             hide_after_first_frame: in_tray,
+            show_at_start: true,
             self_rect: None,
             panel_rect: None,
             widget_hovered: false,
@@ -1482,7 +1486,9 @@ impl SeraphimApp {
                         .map(|p| p.joins_for(self.monitors(), by))
                         .unwrap_or_default();
                     self.set_joins(joins);
-                    self.open_show_at_start();
+                    if self.show_at_start {
+                        self.open_show_at_start();
+                    }
                 }
                 self.restore_active_profile(&arrived);
                 // A reverted Apply: what was applied goes back into Staged.
@@ -1500,6 +1506,7 @@ impl SeraphimApp {
 
     /// The Show panel starts open, docked, on the primary screen (not in the widget).
     pub(crate) fn open_show_at_start(&mut self) {
+        self.show_at_start = false;
         if self.pattern_window.is_none()
             && self.widget.is_none()
             && let Some(k) = crate::views::canvas::show_toggle(self)

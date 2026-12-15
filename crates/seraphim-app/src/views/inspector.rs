@@ -122,13 +122,17 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
-    let badge = Rect::from_min_size(pos2(rect.left(), rect.top() + 14.0), vec2(30.0, 30.0));
+    let badge_side = crate::views::canvas::BADGE;
+    let badge = Rect::from_min_size(
+        pos2(rect.left(), rect.top() + 14.0),
+        vec2(badge_side, badge_side),
+    );
     let link = m.link();
     crate::widgets::number_badge(
         ui,
         badge,
         m.number,
-        egui::FontId::new(16.0, theme::semibold()),
+        egui::FontId::new(crate::views::canvas::BADGE_FONT, theme::semibold()),
         theme::accent(),
         theme::accent(),
         link.is_dock_or_adapter(),

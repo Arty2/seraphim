@@ -45,7 +45,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             ui,
             badge,
             m.number,
-            egui::FontId::new(16.0, theme::semibold()),
+            egui::FontId::new(crate::views::canvas::BADGE_FONT, theme::semibold()),
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
             egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
             false,

@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.10 · 2026-12-14
+## v0.4.10 · 2026-12-15
 
 ### New
 - Settings → About: with an update, Check for Updates becomes Update, the release's page beside it, and the changelog opens with the new version's notes on top; it scrolls in a shorter box
@@ -11,14 +11,14 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Every soundboard sound has a popup: the cues their name, Play and Stop; each popup shows its keys, and a piece's tempo reads BPM
 - The Inspector's button is top left of the canvas, the panic eye top right (Shift: the screens only, the sound left as it is); Show at the top of the soundboard, in both views
 - Settings: General is now Application, App Windows Interactive
-- Show panel: open at start (the Inspector closed); the monitor's number as big as elsewhere and its model and size under its name; PREVIEW and LIVE in capitals; a camera picked with Media in Preview shows there at once
+- Show panel: open at start (with new settings, the Inspector starts closed); the monitor's number as big as elsewhere and its model and size under its name; PREVIEW and LIVE in capitals; a camera picked with Media in Preview shows there at once
 
 ### Fixed
 - Sounds play whole: Seraphim wakes a quiet sound output (a monitor's speakers, many USB and Bluetooth ones) before a sound, keeps it awake while a countdown's bells or the waiting music are due, and lets a sound's end play out
 - Sounds Windows wouldn't open by their name (0xC00D36C4) are opened by their contents
 - `seraphim-cli` reaches Seraphim again after an update restarts it
 - A selected monitor's Show square takes the click again, and its border sits over its neighbours'
-- With the Inspector closed nothing stays selected; renaming a monitor no longer pulls the Inspector's tabs up over its header
+- With the Inspector closed nothing stays selected
 - A section in Preview can be taken off the screen: Reset with nothing waiting clears what the screen still shows
 
 ## v0.4.9 · 2026-12-14

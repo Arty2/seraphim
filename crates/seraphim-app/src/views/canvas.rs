@@ -668,6 +668,9 @@ const STAGED_EXTEND_DIM: Color32 = Color32::from_rgba_premultiplied(
 );
 /// The number badge's side (mockup `.hd .n`).
 pub(crate) const BADGE: f32 = 30.0;
+/// The number's size in the badge, sized to fill `BADGE` (mockup `.hd .n`); the Show
+/// panel's header uses it too, so the two read alike.
+pub(crate) const BADGE_FONT: f32 = 16.0;
 /// Space between the screen's square and the header's right end.
 const EYE_MARGIN: f32 = 6.0;
 /// Space between the blackout eye and the screen's square.
@@ -1104,7 +1107,7 @@ fn header(
         ui,
         badge,
         m.number,
-        egui::FontId::new(16.0, theme::semibold()),
+        egui::FontId::new(BADGE_FONT, theme::semibold()),
         fill,
         stroke,
         link.is_dock_or_adapter(),
