@@ -9,11 +9,6 @@ use super::{Command, Confirm, Displays, ExitChoice, PatternWindowState, Seraphim
 impl SeraphimApp {
     pub fn dispatch(&mut self, ctx: &Context, cmd: Command) {
         seraphim_win::freeze::doing(&crate::freeze::command_name(&cmd));
-        // Apply first takes the disconnected monitors staged for it out of the current
-        // profile; the displays' own changes follow as before.
-        if matches!(cmd, Command::Apply) && self.confirm.is_none() {
-            self.forget_staged();
-        }
         let ui = &mut self.settings.ui;
         match cmd {
             Command::ToggleView => {
@@ -201,7 +196,10 @@ impl SeraphimApp {
                         );
                     }
                     #[cfg(feature = "apply")]
-                    Some(Confirm::Apply) if go => self.apply_staged(true),
+                    Some(Confirm::Apply) if go => {
+                        self.forget_staged();
+                        self.apply_staged(true);
+                    }
                     _ => {}
                 }
             }
@@ -883,7 +881,12 @@ impl SeraphimApp {
             }
             // The demo's monitors are made up: Apply puts the staged setup in place at
             // once, and their windows (and the primary's icons) go along.
-            Command::Apply if self.is_demo() => self.demo_apply(ctx),
+            // Each Apply that goes ahead first takes the disconnected monitors staged for
+            // it out of the current profile (`forget_staged`).
+            Command::Apply if self.is_demo() => {
+                self.forget_staged();
+                self.demo_apply(ctx);
+            }
             #[cfg(feature = "apply")]
             Command::Apply if self.confirm.is_some() => {}
             #[cfg(feature = "apply")]
@@ -893,10 +896,13 @@ impl SeraphimApp {
             #[cfg(feature = "apply")]
             Command::Apply => {
                 self.undo_into_history = 0;
+                self.forget_staged();
                 self.apply_staged(true);
             }
             #[cfg(not(feature = "apply"))]
             Command::Apply => {
+                // A profile's file is still Seraphim's own to change.
+                self.forget_staged();
                 // Without the `apply` feature nothing here changes the displays.
                 tracing::info!(
                     "Apply is switched off in this build; {} staged change(s) kept",

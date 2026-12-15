@@ -589,7 +589,6 @@ show-paused = PAUSED
 show-stage-tip = Preview: set this section up without showing it on the screen (Shift+Space over the section)
 show-live-tip = Live: show this section on the screen (Shift+Space over the section)
 show-live-empty-tip = Live: nothing is set in this section yet, so there's nothing to show
-show-clear-section = Clear
 show-clear-section-tip = Clear this section and put it back in Preview. With nothing waiting in Preview, it takes the section off the screen
 show-clear-all = Clear All
 show-clear-all-tip = Clear this screen: every section emptied and back in Preview, whatever waits in Preview too. Black stays.

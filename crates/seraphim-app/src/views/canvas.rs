@@ -91,11 +91,16 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
     );
     let clicked = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            Btn::icon(Icon::RightPanelOpen)
-                .on(on)
-                .tip(&tip)
-                .show(ui)
-                .clicked()
+            // Open: the icon that closes it.
+            Btn::icon(if on {
+                Icon::RightPanelClose
+            } else {
+                Icon::RightPanelOpen
+            })
+            .on(on)
+            .tip(&tip)
+            .show(ui)
+            .clicked()
         })
         .inner;
     if clicked {
@@ -244,14 +249,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 }
             })
     };
-    // The current profile's monitors that aren't connected, where it saved them (Pixels
-    // only: a profile keeps no physical place).
-    // Those staged to be taken out of it are gone already.
+    // The current profile's monitors that aren't connected, where it has them beside the
+    // connected ones, in the staged setup's coordinates as the BEFORE outlines (Pixels
+    // only: a profile keeps no physical place). Those staged to leave it are gone already.
     let gone: Vec<(&seraphim_core::profiles::ProfileDisplay, IRect)> = match app.active_profile() {
         Some(p) if pixels => p
             .disconnected(current, app.settings.profiles.match_by)
             .into_iter()
             .filter(|(d, _)| !app.staging.is_forgotten(&d.key))
+            .map(|(d, r)| (d, IRect::new(r.x + shift.0, r.y + shift.1, r.w, r.h)))
             .collect(),
         _ => Vec::new(),
     };
@@ -1914,12 +1920,28 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
 /// A monitor of the current profile that isn't connected, where the profile has it: a
 /// dashed outline with its name in the corner and "DISCONNECTED" in its middle, under
 /// the tiles. It can't be selected; above its right corner, where a tile has its Show
-/// square, a button stages taking it out of the profile.
+/// square, a button stages taking it out of the profile (not while the Queue is hidden,
+/// with the Inspector closed).
 fn disconnected_outline(
     ui: &mut Ui,
     app: &SeraphimApp,
     r: Rect,
     d: &seraphim_core::profiles::ProfileDisplay,
+    out: &mut Vec<Command>,
+) {
+    if !app.read_only() {
+        forget_button(ui, app, r, &d.key, out);
+    }
+    disconnected_marks(ui, app, r, &d.name);
+}
+
+/// The screen-off button over a disconnected monitor's outline, where a tile has its
+/// Show square: stages taking it out of the current profile.
+fn forget_button(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    r: Rect,
+    key: &MonitorKey,
     out: &mut Vec<Command>,
 ) {
     let square = Rect::from_center_size(
@@ -1930,11 +1952,7 @@ fn disconnected_outline(
         vec2(BADGE, BADGE),
     );
     let resp = ui
-        .interact(
-            square,
-            Id::unique(("forget display", &d.key)),
-            Sense::click(),
-        )
+        .interact(square, Id::unique(("forget display", key)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(app.i18n.t("canvas-forget-tip"));
     if resp.hovered() {
@@ -1951,11 +1969,12 @@ fn disconnected_outline(
     };
     Icon::ScreenOff.paint(ui, square.shrink((BADGE - theme::ICON) / 2.0), color);
     if resp.clicked() {
-        out.push(Command::ForgetDisplay(d.key.clone()));
+        out.push(Command::ForgetDisplay(key.clone()));
     }
-    let label = app.i18n.t("canvas-disconnected");
-    let name = d.name.as_str();
-    let label = label.as_str();
+}
+
+/// The dashed outline and its words, for [`disconnected_outline`].
+fn disconnected_marks(ui: &Ui, app: &SeraphimApp, r: Rect, name: &str) {
     let p = ui.painter();
     let c = [
         r.left_top(),
@@ -1974,7 +1993,13 @@ fn disconnected_outline(
     if r.width() < 70.0 || r.height() < 24.0 {
         return;
     }
-    p.text(r.center(), Align2::CENTER_CENTER, label, font, theme::TEXT3);
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        app.i18n.t("canvas-disconnected"),
+        font,
+        theme::TEXT3,
+    );
     // Its name, when there's room above the word.
     let text_w = r.width() - 16.0;
     if r.height() >= 70.0 && text_w > 30.0 {

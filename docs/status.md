@@ -14,7 +14,9 @@ a screenshot never replaces a file):
   monitor; set again when that changes, and a smaller window (Windows shrank it on
   undocking) grows to it. The widget keeps `WIDGET_MIN`. Not yet tried on Windows:
   undock a laptop with the window open, and drag its edges with each panel open.
-- Show panel sections: Clear, then the Preview | Live switch to its right.
+- Show panel sections: Clear (an icon, `Btn::tint` in `theme::preview` while enabled),
+  then the Preview | Live switch to its right. The Inspector's toggle shows
+  `Icon::RightPanelClose` while it's open (the action search too).
 - Bottom bar: over the Inspector, Discard keeps its label when Queue and Apply still fit
   their halves beside it (`over_inspector`); otherwise an icon, as before.
 - Inspector: the Native Mode row's label starts with `edit::NATIVE_MARK`.
@@ -27,9 +29,13 @@ a screenshot never replaces a file):
   summary and the display's # column. Check in the demo with a profile saved, then a
   monitor gone (real mode: unplug one).
 - A placeholder can't be selected; its `Icon::ScreenOff` (where a tile has its Show
-  square) sends `Command::ForgetDisplay`, staged as `Change::Forget` (`Staging::forget`,
-  undoable, in the Queue, dropped by Discard). Apply first runs `forget_staged`: the
-  keys leave the current profile, which is saved (left staged if it can't be).
+  square; not while the Queue is hidden) sends `Command::ForgetDisplay`, staged as
+  `Change::Forget` (`Staging::forget`, undoable, in the Queue, dropped by Discard or by
+  loading a profile). Each Apply that goes ahead (after the audience confirmation, if
+  any) first runs `forget_staged`: the keys leave the current profile, which is saved
+  (left staged if it can't be). Placeholders sit beside the connected monitors
+  (`Profile::disconnected` moves them as far as a connected one moved), plus the
+  staged shift.
 - Manage Profiles: brightness and contrast are two columns headed by `Icon::Light` and
   `Icon::Contrast`, as in the table view.
 - Tabular: the last (Sound) column is clipped. Unclipped, it kept the widest its header

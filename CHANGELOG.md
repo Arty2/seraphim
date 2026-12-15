@@ -5,7 +5,8 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ## v0.4.12 · unreleased
 
 ### New
-- Show panel: each section's Preview | Live switch sits right of its Clear button
+- Show panel: each section's Clear is an icon, in the Preview colour while there's something to clear, with the Preview | Live switch to its right
+- The Inspector's button shows the close-panel icon while it's open
 - The bottom bar shows Discard's label between Queue and Apply when there's room
 - Inspector: Native Mode reads * Native Mode, the mark its resolution and rate carry in the dropdowns
 - The action search (Ctrl+K, Ctrl+Shift+P) shows each action's icon in a column before its name

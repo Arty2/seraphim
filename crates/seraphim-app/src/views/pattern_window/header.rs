@@ -418,8 +418,8 @@ pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 /// A section's title row, on the header's columns: the title on the left; on the right
 /// Clear (the section back as it started, in Preview) and, right of it, its Preview |
 /// Live switch (one element, two halves). Editing a section never changes the switch; with nothing set,
-/// it can't go Live. With Preview off, the title and Clear only, Clear then labelled
-/// (alone on the row, an icon is easy to miss).
+/// it can't go Live. With Preview off, the title and Clear only. Clear is an icon, in the
+/// Preview colour while there's something to clear.
 pub(super) fn section_head(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -445,29 +445,24 @@ pub(super) fn section_head(
             theme::TEXT3,
         );
         let enabled = set || s.on_screen(section) || (show_preview && !staged);
-        // Preview off: Clear alone, labelled.
+        // Clear: an icon, in the Preview colour while there's something to clear.
+        let clear = || {
+            Btn::icon(Icon::ResetAlt)
+                .kind(Kind::Quiet)
+                .enabled(enabled)
+                .tint(enabled.then(theme::preview))
+        };
+        // Preview off: Clear alone, at the row's end.
         if !show_preview {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Btn::new(Icon::ResetAlt, &t("show-clear-section"))
-                    .kind(Kind::Quiet)
-                    .enabled(enabled)
-                    .tip(&t("show-clear-section-tip"))
-                    .show(ui)
-                    .clicked()
-                {
+                if clear().tip(&t("show-clear-section-tip")).show(ui).clicked() {
                     edit(out, m, ScreenEdit::Clear(section));
                 }
             });
             return;
         }
         // Clear first, the switch to its right, flush with the Live picture's edge.
-        if Btn::icon(Icon::ResetAlt)
-            .kind(Kind::Quiet)
-            .enabled(enabled)
-            .tip(&t("show-clear-section-tip"))
-            .show(ui)
-            .clicked()
-        {
+        if clear().tip(&t("show-clear-section-tip")).show(ui).clicked() {
             edit(out, m, ScreenEdit::Clear(section));
         }
         let w = beside_button(ui);

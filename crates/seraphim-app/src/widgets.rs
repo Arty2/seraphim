@@ -48,6 +48,8 @@ pub struct Btn<'a> {
     looks: (bool, bool),
     /// The icon turned left for right.
     mirrored: bool,
+    /// The icon's and label's colour while enabled, in place of the kind's.
+    tint: Option<Color32>,
 }
 
 impl<'a> Btn<'a> {
@@ -81,7 +83,15 @@ impl<'a> Btn<'a> {
             unavailable: false,
             looks: (false, false),
             mirrored: false,
+            tint: None,
         }
+    }
+
+    /// Colours the icon and label `tint` while it's enabled (a Show section's Clear in
+    /// the Preview colour while there's something to clear).
+    pub fn tint(mut self, tint: Option<Color32>) -> Self {
+        self.tint = tint;
+        self
     }
 
     /// The icon turned left for right: a two-way switch's other side (black / white),
@@ -317,6 +327,9 @@ impl<'a> Btn<'a> {
         }
         if pressed {
             fill = fill.gamma_multiply(0.8);
+        }
+        if let Some(t) = self.tint {
+            fg = t;
         }
         let mut chevron_color = theme::TEXT3;
         let mut label_color = if self.muted_label { theme::TEXT3 } else { fg };

@@ -199,22 +199,34 @@ impl Profile {
 }
 
 impl Profile {
-    /// The profile's displays with no connected monitor, each with its place on the
-    /// desktop as saved; a mirror shares its source's place, so it has none.
+    /// The profile's displays with no connected monitor, each where the profile has it
+    /// beside the ones still connected: its saved place, moved as far as a connected
+    /// monitor of the profile has moved since (undocked, the laptop becomes the primary
+    /// at 0, 0). A mirror shares its source's place, so it has none.
     pub fn disconnected<'a>(
         &'a self,
         monitors: &[Monitor],
         by: MatchBy,
     ) -> Vec<(&'a ProfileDisplay, IRect)> {
-        match_monitors(self, monitors, by)
-            .missing
+        let m = match_monitors(self, monitors, by);
+        // Moved by a connected one: the primary if it's one of them, else the first.
+        let anchor = m
+            .pairs
+            .iter()
+            .find(|&&(_, mi)| monitors[mi].primary)
+            .or_else(|| m.pairs.first());
+        let (dx, dy) = anchor.map_or((0, 0), |&(pi, mi)| {
+            let d = &self.displays[pi];
+            (monitors[mi].rect.x - d.x, monitors[mi].rect.y - d.y)
+        });
+        m.missing
             .into_iter()
             .map(|i| &self.displays[i])
             .filter(|d| d.mirror_of.is_none())
             .map(|d| {
                 let r = IRect::new(
-                    d.x,
-                    d.y,
+                    d.x + dx,
+                    d.y + dy,
                     i32::try_from(d.mode.width).unwrap_or(i32::MAX),
                     i32::try_from(d.mode.height).unwrap_or(i32::MAX),
                 );
@@ -689,6 +701,20 @@ mod tests {
         assert_eq!(gone.len(), 1);
         assert_eq!(gone[0].0.key, ms[1].key);
         assert_eq!(gone[0].1, ms[1].rect, "where it was when saved");
+    }
+
+    #[test]
+    fn a_disconnected_display_keeps_its_place_beside_one_that_moved() {
+        // Docked: the external monitor primary at 0, 0, the laptop panel to its right.
+        let docked = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let p = Profile::from_current("Desk", &docked);
+        // Undocked: the panel alone, now the primary at 0, 0.
+        let mut laptop = docked[1].clone();
+        laptop.rect.x = 0;
+        laptop.primary = true;
+        let gone = p.disconnected(&[laptop], MatchBy::ModelAndSerial);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].1.x, -3840, "still left of the panel, not over it");
     }
 
     #[test]

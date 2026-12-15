@@ -884,6 +884,8 @@ impl Staging {
     /// Monitors it doesn't mention keep their staged settings, moved clear if the
     /// profile's layout lands on them. Returns how many profile displays are missing.
     pub fn stage_profile(&mut self, profile: &Profile, current: &[Monitor], by: MatchBy) -> usize {
+        // Monitors staged to leave the profile that was current: not this one's.
+        self.forgotten.clear();
         let m = match_monitors(profile, current, by);
         let key_of = |pi: usize| {
             m.pairs
