@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.12 · unreleased
+## v0.4.12 · 2026-12-15
 
 ### New
 - Show panel: each section's Clear is an icon, with the Preview | Live switch to its right; section titles as big as the wordmark; the number as big as the panic button, laid out as in the Inspector; Ctrl+Enter puts the section under the mouse Live, Ctrl+Shift+Enter in Preview, and only that section's switch is outlined
