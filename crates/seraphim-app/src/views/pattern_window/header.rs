@@ -441,7 +441,7 @@ pub(super) fn composite(
                     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     p.image(tex.id(), r, uv, egui::Color32::WHITE);
                 }
-                crate::views::layers::paint_screen(ui, app, m, screen, r);
+                crate::views::layers::paint_screen(ui, app, m, screen, r, live);
                 if live && black {
                     p.rect_filled(r, egui::CornerRadius::ZERO, egui::Color32::BLACK);
                 }

@@ -451,9 +451,9 @@ pub struct SeraphimApp {
     control_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The media's picture, decoded.
     pub pattern_image: Option<PatternImage>,
-    /// Pictures screens show while their Media waits in Preview with another picked, by
-    /// name ([`Self::picture_of`]).
-    pub held_images: std::collections::HashMap<String, PatternImage>,
+    /// By screen id: the media a screen shows while its Media waits in Next
+    /// ([`Self::keep_on_air_media`]).
+    pub on_air_media: std::collections::HashMap<String, media::OnAirMedia>,
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
@@ -1090,7 +1090,7 @@ impl SeraphimApp {
             control_rx,
             control_ready,
             pattern_image: None,
-            held_images: std::collections::HashMap::new(),
+            on_air_media: std::collections::HashMap::new(),
             pattern_image_tried: false,
             pattern_video: None,
             live_video: None,
@@ -2468,6 +2468,9 @@ pub enum ScreenEdit {
     Clear(seraphim_core::show::Section),
     /// Everything waiting in Preview gone; the Live sections stay.
     ClearPreview,
+    /// A section off the screen and Live, what waits in Next too (a script's `off`, No
+    /// Pattern): [`seraphim_core::show::Screen::switch_off`].
+    SwitchOff(seraphim_core::show::Section),
     /// Clear All: every section emptied and in Preview, what waits in Preview too, the
     /// whites back to black; Black stays.
     ClearAll,
@@ -2520,6 +2523,7 @@ impl ScreenEdit {
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::ClearPreview => s.clear_preview(),
+            ScreenEdit::SwitchOff(section) => s.switch_off(*section),
             ScreenEdit::ClearAll => {
                 // Every section empty and in Preview, as a new screen with Preview on
                 // has it; with Preview off, the caller puts them back Live.

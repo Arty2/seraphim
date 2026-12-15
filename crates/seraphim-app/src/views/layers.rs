@@ -11,12 +11,19 @@ use crate::app::SeraphimApp;
 
 /// Draws `m`'s layers over its preview in `r` (blackouts are dimmed by the caller).
 pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
-    paint_screen(ui, app, m, &app.show.live(&m.key.id()), r);
+    paint_screen(ui, app, m, &app.show.live(&m.key.id()), r, true);
 }
 
-/// Draws `screen`'s layers, as `m` would show them, in `r`: what's Live on a tile, or
-/// what Live would show in the Show panel's preview.
-pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r: Rect) {
+/// Draws `screen`'s layers, as `m` would show them, in `r`: what's Live on a tile
+/// (`on_air`), or what Live would show in the Show panel's preview.
+pub fn paint_screen(
+    ui: &Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    screen: &Screen,
+    r: Rect,
+    on_air: bool,
+) {
     if screen.is_clear() {
         return;
     }
@@ -45,12 +52,8 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
     };
     // A video plays in the output window, which capture then includes: the preview
     // under this already shows it.
-    let picture = screen.media.as_ref().and_then(|m| app.picture_of(m));
-    let video = picture.is_none()
-        && screen
-            .media
-            .as_ref()
-            .is_some_and(|m| app.video_of(m).is_some());
+    let (picture, video, look) = app.media_shown(&m.key.id(), screen, on_air);
+    let video = picture.is_none() && video.is_some();
     let [gr, gg, gb] = screen.background_rgb();
     let ground = Color32::from_rgb(gr, gg, gb);
     if (screen.media.is_some() || screen.clock.is_some() || !screen.message.is_empty()) && !video {
@@ -60,20 +63,19 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
     if let Some(img) = picture {
         // Laid on the whole picture (a joined pair's) with its fit and scale, as the
         // output window does; this tile shows its own slice of that.
-        let tp = &app.settings.test_pattern;
         let [iw, ih] = img.sharp.size();
         let size = super::canvas::media_size(
             (iw as f32, ih as f32),
             (w as f32, h as f32),
-            tp.fit,
-            tp.scale_pct as f32 / 100.0,
-            tp.rotation_deg,
+            look.fit,
+            look.scale_pct as f32 / 100.0,
+            look.rotation_deg,
         );
         let (sx, sy) = (
             r.width() / slice.w.max(1) as f32,
             r.height() / slice.h.max(1) as f32,
         );
-        let (ox, oy) = (tp.offset_x as f32, tp.offset_y as f32);
+        let (ox, oy) = (look.offset.0 as f32, look.offset.1 as f32);
         let center = pos2(
             r.left() + (w as f32 / 2.0 + ox - slice.x as f32) * sx,
             r.top() + (h as f32 / 2.0 + oy - slice.y as f32) * sy,
@@ -83,8 +85,13 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
             img.sharp.id(),
             center,
             vec2(size.x * sx, size.y * sy),
-            tp.rotation_deg,
-            app.media_flip(),
+            look.rotation_deg,
+            // A moving picture's frames aren't mirrored.
+            if img.animation.is_some() {
+                seraphim_core::settings::MediaFlip::None
+            } else {
+                look.flip
+            },
         );
     }
     if let Some(c) = &screen.clock {

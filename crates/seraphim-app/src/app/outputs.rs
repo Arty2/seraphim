@@ -25,7 +25,11 @@ impl SeraphimApp {
             return;
         };
         let before = self.show.live(&id);
-        self.show.update(&id, |s| s.pattern = pattern);
+        // No pattern: off the screen, even while the section waits in Next.
+        self.show.update(&id, |s| match pattern {
+            Some(_) => s.pattern = pattern,
+            None => s.switch_off(seraphim_core::show::Section::Pattern),
+        });
         self.refresh_output(ctx, &gdi_name);
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, &gdi_name);
@@ -48,8 +52,8 @@ impl SeraphimApp {
             })
         });
         // Turned as asked (made once, in `turn_pattern_image`); a screen whose Media waits
-        // in Preview keeps the picture it shows.
-        let picture = screen.media.as_ref().and_then(|m| self.picture_of(m));
+        // in Next keeps the picture it shows, laid as it was.
+        let (picture, _, look) = self.media_shown(&key.id(), screen, true);
         let image = picture.map(|i| match &i.turned {
             Some((_, rgba, w, h)) => (std::sync::Arc::clone(rgba), *w, *h),
             None => (std::sync::Arc::clone(&i.rgba), i.width, i.height),
@@ -60,12 +64,9 @@ impl SeraphimApp {
             screen: screen.clone(),
             image,
             animation,
-            fit: self.settings.test_pattern.fit,
-            scale: f64::from(self.settings.test_pattern.scale_pct) / 100.0,
-            offset: (
-                self.settings.test_pattern.offset_x,
-                self.settings.test_pattern.offset_y,
-            ),
+            fit: look.fit,
+            scale: f64::from(look.scale_pct) / 100.0,
+            offset: look.offset,
             span,
             svgs: std::sync::Arc::clone(&self.folders.svgs),
             cues: Cues {
@@ -149,7 +150,7 @@ impl SeraphimApp {
             return;
         };
         let state = self.output_state(&screen, &key);
-        let video = self.video_spec(&screen).map(|mut v| {
+        let video = self.video_spec(&id, &screen).map(|mut v| {
             // Media White shows round a video as round a picture.
             v.white = state.screen.media_white;
             v

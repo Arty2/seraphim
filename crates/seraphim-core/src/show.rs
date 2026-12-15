@@ -724,6 +724,13 @@ pub struct OnAir {
     pub message: String,
     #[serde(default)]
     pub mask: Option<Mask>,
+    /// The sections' whites as the screen shows them: what is set for Next may differ.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mask_white: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub media_white: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timer_white: bool,
 }
 
 impl OnAir {
@@ -732,15 +739,22 @@ impl OnAir {
         *self == OnAir::default()
     }
 
-    /// The screen no longer shows section `s`.
+    /// The screen no longer shows section `s` (its white back to black).
     fn take_off(&mut self, s: Section) {
         match s {
             Section::Timer => {
                 self.clock = None;
                 self.message.clear();
+                self.timer_white = false;
             }
-            Section::Media => self.media = None,
-            Section::Mask => self.mask = None,
+            Section::Media => {
+                self.media = None;
+                self.media_white = false;
+            }
+            Section::Mask => {
+                self.mask = None;
+                self.mask_white = false;
+            }
             Section::Pattern => self.pattern = None,
         }
     }
@@ -881,9 +895,22 @@ impl Screen {
                 self.message.clone()
             },
             mask: if st.mask { air.mask } else { self.mask },
-            mask_white: self.mask_white,
-            media_white: self.media_white,
-            timer_white: self.timer_white,
+            // Each white as the screen shows it: one set for Next waits with its section.
+            mask_white: if st.mask {
+                air.mask_white
+            } else {
+                self.mask_white
+            },
+            media_white: if st.media {
+                air.media_white
+            } else {
+                self.media_white
+            },
+            timer_white: if st.timer {
+                air.timer_white
+            } else {
+                self.timer_white
+            },
             staged: Staged::default(),
             on_air: OnAir::default(),
         }
@@ -907,9 +934,16 @@ impl Screen {
             Section::Timer => {
                 self.clock = from.clock.clone();
                 self.message = from.message.clone();
+                self.timer_white = from.timer_white;
             }
-            Section::Media => self.media = from.media.clone(),
-            Section::Mask => self.mask = from.mask,
+            Section::Media => {
+                self.media = from.media.clone();
+                self.media_white = from.media_white;
+            }
+            Section::Mask => {
+                self.mask = from.mask;
+                self.mask_white = from.mask_white;
+            }
             Section::Pattern => self.pattern = from.pattern,
         }
     }
@@ -924,9 +958,16 @@ impl Screen {
             Section::Timer => {
                 self.on_air.clock = self.clock.take();
                 self.on_air.message = std::mem::take(&mut self.message);
+                self.on_air.timer_white = self.timer_white && self.on_air.has(s);
             }
-            Section::Media => self.on_air.media = self.media.take(),
-            Section::Mask => self.on_air.mask = self.mask.take(),
+            Section::Media => {
+                self.on_air.media = self.media.take();
+                self.on_air.media_white = self.media_white && self.on_air.has(s);
+            }
+            Section::Mask => {
+                self.on_air.mask = self.mask.take();
+                self.on_air.mask_white = self.mask_white && self.on_air.has(s);
+            }
             Section::Pattern => self.on_air.pattern = self.pattern.take(),
         }
         self.staged.set(s, true);
@@ -945,21 +986,20 @@ impl Screen {
                 Section::Timer => {
                     self.clock = air.clock;
                     self.message = air.message;
+                    self.timer_white = air.timer_white;
                 }
-                Section::Media => self.media = air.media,
-                Section::Mask => self.mask = air.mask,
+                Section::Media => {
+                    self.media = air.media;
+                    self.media_white = air.media_white;
+                }
+                Section::Mask => {
+                    self.mask = air.mask;
+                    self.mask_white = air.mask_white;
+                }
                 Section::Pattern => self.pattern = air.pattern,
             }
         }
-        match s {
-            Section::Timer => {
-                rest.clock = None;
-                rest.message.clear();
-            }
-            Section::Media => rest.media = None,
-            Section::Mask => rest.mask = None,
-            Section::Pattern => rest.pattern = None,
-        }
+        rest.take_off(s);
         self.on_air = rest;
         self.staged.set(s, false);
     }
@@ -974,6 +1014,21 @@ impl Screen {
                 self.go_live(x);
             }
         }
+    }
+
+    /// Section `s` off the screen at once, and Live: what the screen shows of it and what
+    /// waits in Next both go. A script's `off` and `none`, and No Pattern. The timer's
+    /// message stays (only its clock goes), as its `off` always had it; the whites stay.
+    pub fn switch_off(&mut self, s: Section) {
+        if s == Section::Timer {
+            self.clock = None;
+            self.on_air.clock = None;
+        } else {
+            self.take_off(s);
+            self.on_air.take_off(s);
+        }
+        // Nothing waits now: going Live keeps what the screen still shows (a message).
+        self.go_live(s);
     }
 
     /// Everything waiting in Preview gone ([`Self::clear`] on each section with something
@@ -1243,21 +1298,6 @@ impl Show {
                 was.clone_into(&mut m.path);
             }
         }
-    }
-
-    /// The pictures and videos the screens show (by name) that aren't `picked`: those
-    /// kept on the screen while their Media section waits in Preview.
-    pub fn media_held(&self, picked: &str) -> Vec<String> {
-        let mut held: Vec<String> = self
-            .screens
-            .values()
-            .filter_map(|s| s.live().media)
-            .map(|m| m.path)
-            .filter(|p| !p.is_empty() && p != picked)
-            .collect();
-        held.sort();
-        held.dedup();
-        held
     }
 
     /// The show reset (its file deleted): no audience, and every screen clear but for
@@ -2573,7 +2613,7 @@ mod tests {
     }
 
     /// Picking another picture while a screen's Media waits in Preview changes only what
-    /// waits: the screen keeps the one it shows, and that one is held until it goes.
+    /// waits: the screen keeps the one it shows.
     #[test]
     fn a_picture_picked_in_preview_waits() {
         let media = |path: &str| Media {
@@ -2609,10 +2649,38 @@ mod tests {
             "two.png",
             "what waits"
         );
-        assert_eq!(show.media_held("two.png"), vec!["one.png".to_owned()]);
         show.update("b", |s| s.go_live(Section::Media));
         assert_eq!(show.live("b").media.unwrap().path, "two.png");
-        assert!(show.media_held("two.png").is_empty(), "nothing held now");
+    }
+
+    /// `off` while the section waits in Next takes it off the screen too, not only what
+    /// waits (going Live used to put the screen's own back).
+    #[test]
+    fn switched_off_in_next_leaves_the_screen() {
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            clock: Some(Clock::new(ClockMode::Clock)),
+            ..Screen::default()
+        };
+        s.to_preview(Section::Pattern);
+        s.pattern = Some(Pattern::White);
+        s.switch_off(Section::Pattern);
+        assert!(s.live().pattern.is_none() && s.pattern.is_none());
+        assert!(!s.staged.pattern);
+        // The timer: its clock goes from both; a message on the screen stays.
+        s.message = "Doors".into();
+        s.to_preview(Section::Timer);
+        s.clock = Some(Clock::new(ClockMode::Stopwatch));
+        s.switch_off(Section::Timer);
+        let live = s.live();
+        assert!(live.clock.is_none() && live.message == "Doors");
+        // Live already: as before, the section emptied.
+        let mut t = Screen {
+            pattern: Some(Pattern::Grid),
+            ..Screen::default()
+        };
+        t.switch_off(Section::Pattern);
+        assert!(t.is_clear());
     }
 
     #[test]
@@ -2682,6 +2750,20 @@ mod tests {
         let mut held = media.clone();
         held.to_preview(Section::Media);
         assert!(held.live().media_white && held.live().timer_white);
+        // One changed for Next waits with it: the screen keeps its own until Live.
+        held.media.clone_from(&media.media);
+        held.media_white = false;
+        assert!(held.live().media_white, "Live keeps white");
+        assert!(!held.preview().media_white, "Next shows black");
+        held.go_live(Section::Media);
+        assert!(!held.live().media_white, "Live now black");
+        // With nothing waiting, going Live keeps the screen's white.
+        let mut kept = media.clone();
+        kept.to_preview(Section::Media);
+        kept.media = None;
+        kept.media_white = false;
+        kept.go_live(Section::Media);
+        assert!(kept.media.is_some() && kept.media_white);
     }
 
     #[test]

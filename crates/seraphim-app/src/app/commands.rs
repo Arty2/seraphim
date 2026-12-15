@@ -9,6 +9,8 @@ use super::{Command, Confirm, Displays, ExitChoice, PatternWindowState, Seraphim
 impl SeraphimApp {
     pub fn dispatch(&mut self, ctx: &Context, cmd: Command) {
         seraphim_win::freeze::doing(&crate::freeze::command_name(&cmd));
+        // What screens show of media waiting in Next is kept before anything changes.
+        self.keep_on_air_media();
         let ui = &mut self.settings.ui;
         match cmd {
             Command::ToggleView => {

@@ -310,7 +310,8 @@ impl SeraphimApp {
                     Timer::Reset => vec![ScreenEdit::Reset],
                     Timer::Lap => vec![ScreenEdit::Lap],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
-                    Timer::Off => vec![ScreenEdit::Clock(None)],
+                    // Off the screen too, even while the timer waits in Next.
+                    Timer::Off => vec![ScreenEdit::SwitchOff(seraphim_core::show::Section::Timer)],
                 };
                 // A script acts on the screen: the timer goes Live, after the change (so a
                 // timer held on Stage never shows on the way).
@@ -444,12 +445,14 @@ impl SeraphimApp {
                         self.dispatch(ctx, Command::UseRecentImage(name));
                     }
                 }
-                // Live, as Alt+1 … Alt+4 do; off takes it off the screen.
+                // Live, as Alt+1 … Alt+4 do; off takes it off the screen (what waits in
+                // Next too).
                 for g in gdis {
-                    self.dispatch(
-                        ctx,
-                        Command::Screen(g.clone(), ScreenEdit::Media(recent.is_some())),
-                    );
+                    let edit = match recent {
+                        Some(_) => ScreenEdit::Media(true),
+                        None => ScreenEdit::SwitchOff(seraphim_core::show::Section::Media),
+                    };
+                    self.dispatch(ctx, Command::Screen(g.clone(), edit));
                     if recent.is_some() {
                         self.dispatch(
                             ctx,
