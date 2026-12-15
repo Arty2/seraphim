@@ -1948,6 +1948,79 @@ fn scale_at(p: POINT) -> f32 {
     x as f32 / 96.0
 }
 
+/// Hides the real pointer (every system cursor shape blank) while the big arrow is up,
+/// so the arrow shows on top of where it is. [`show_real_cursor`] puts the user's own
+/// cursors back; a marker file left behind (Seraphim stopped while it was hidden) makes
+/// [`restore_cursor_if_left_hidden`] do that at the next start.
+fn hide_real_cursor() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateCursor, OCR_APPSTARTING, OCR_CROSS, OCR_HAND, OCR_HELP, OCR_IBEAM, OCR_NO,
+        OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENS, OCR_SIZENWSE, OCR_SIZEWE, OCR_UP,
+        OCR_WAIT, SetSystemCursor,
+    };
+    let _ = std::fs::write(cursor_marker(), b"");
+    // 32 × 32, 1 bit a pixel: AND all set, XOR clear, which leaves the screen as it is.
+    let and = [0xffu8; 128];
+    let xor = [0u8; 128];
+    for id in [
+        OCR_NORMAL,
+        OCR_IBEAM,
+        OCR_WAIT,
+        OCR_CROSS,
+        OCR_UP,
+        OCR_SIZENWSE,
+        OCR_SIZENESW,
+        OCR_SIZEWE,
+        OCR_SIZENS,
+        OCR_SIZEALL,
+        OCR_NO,
+        OCR_HAND,
+        OCR_APPSTARTING,
+        OCR_HELP,
+    ] {
+        // SAFETY: both planes are 32 × 32 bits and outlive the call; SetSystemCursor
+        // takes the new cursor over (it destroys it), so it's made again for each shape.
+        unsafe {
+            if let Ok(blank) = CreateCursor(
+                None,
+                0,
+                0,
+                32,
+                32,
+                and.as_ptr().cast(),
+                xor.as_ptr().cast(),
+            ) {
+                let _ = SetSystemCursor(blank, id);
+            }
+        }
+    }
+}
+
+/// Puts the user's own cursors back (from their settings), after [`hide_real_cursor`].
+fn show_real_cursor() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_SETCURSORS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    // SAFETY: SPI_SETCURSORS takes no parameters; it reloads the cursors set for the user.
+    let _ = unsafe {
+        SystemParametersInfoW(SPI_SETCURSORS, 0, None, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
+    };
+    let _ = std::fs::remove_file(cursor_marker());
+}
+
+/// The real pointer was hidden for Find My Mouse when Seraphim last stopped (it was
+/// closed or crashed then): shows it again.
+pub fn restore_cursor_if_left_hidden() {
+    if cursor_marker().exists() {
+        tracing::warn!("the pointer was left hidden by Find My Mouse; showing it again");
+        show_real_cursor();
+    }
+}
+
+fn cursor_marker() -> std::path::PathBuf {
+    std::env::temp_dir().join("seraphim-find-mouse-cursor-hidden")
+}
+
 fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     const TICK: Duration = Duration::from_millis(16);
@@ -2006,6 +2079,8 @@ fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
         let old = SelectObject(mem, dib.into());
         std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        // The arrow stands in for the pointer: the real one would show on top of it.
+        hide_real_cursor();
 
         let extent = SIZE {
             cx: w as i32,
@@ -2057,6 +2132,7 @@ fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
             std::thread::sleep(TICK);
         }
 
+        show_real_cursor();
         SelectObject(mem, old);
         let _ = DeleteObject(dib.into());
         let _ = DeleteDC(mem);
