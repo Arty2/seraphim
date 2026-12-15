@@ -116,7 +116,7 @@ pub enum Request {
         section: Option<crate::show::Section>,
         state: Switch,
     },
-    /// The Show panel's Preview checkbox: `On` lets sections wait in Preview, `Off` puts
+    /// The Show panel's Preview toggle: `On` lets sections wait in Preview, `Off` puts
     /// everything Live and throws away what waited there.
     Preview {
         state: Switch,

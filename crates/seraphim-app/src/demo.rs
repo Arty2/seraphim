@@ -909,7 +909,7 @@ fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
 pub enum Focus {
     /// That section scrolled to the top of the panel.
     Section(Section),
-    /// The Black button's menu open.
+    /// The FTB button's menu open.
     BlackMenu,
 }
 

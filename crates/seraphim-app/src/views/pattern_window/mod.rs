@@ -318,9 +318,9 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// The panel: its header, which stays put (the title bar, Preview and Live side by side
-/// over Preview with its checkbox and Live with Black) and a line, over the four sections, which scroll
-/// just under the line. With the pointer over it (and no field typed in), the timer keys
+/// The panel: its header, which stays put (the title bar; Blackout, FTB and Clear All;
+/// the Preview and Live pictures side by side, over the Preview toggle with Preview, and
+/// Live) and a line, over the four sections, which scroll just under the line. With the pointer over it (and no field typed in), the timer keys
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
 /// the section under the pointer between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {

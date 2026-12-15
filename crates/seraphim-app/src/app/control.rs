@@ -202,7 +202,7 @@ impl SeraphimApp {
                     Switch::Off => false,
                     Switch::Toggle => !self.settings.ui.show_preview,
                 };
-                // Off throws away what waits in Preview, as the Show panel's checkbox.
+                // Off throws away what waits in Preview, as the Show panel's Preview toggle.
                 self.dispatch(ctx, Command::SetShowPreview(on));
                 Reply::ok()
             }
