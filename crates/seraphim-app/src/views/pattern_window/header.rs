@@ -165,6 +165,10 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
 const HEADER_TEXT: f32 = 12.5;
 /// A section's switch labels, at most (its halves are half as wide).
 const SECTION_TEXT: f32 = 12.0;
+/// The sections' titles, to give every section's Preview half the same width.
+const SECTION_TITLES: [&str; 4] = ["pw-clock", "pw-media", "pw-masks", "pw-patterns"];
+/// Space kept after the widest section title, before Clear.
+const TITLE_ROOM: f32 = 6.0;
 
 /// The header's (and each section row's) column: half the content, less half the gap.
 fn column(ui: &Ui) -> f32 {
@@ -415,9 +419,11 @@ pub(super) fn composite(
 /// screen's would push the sections far down).
 pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
-/// A section's title row, on the header's columns: the title on the left; on the right
-/// Clear (the section back as it started, in Preview) and, right of it, its Preview |
-/// Live switch (one element, two halves). Editing a section never changes the switch;
+/// A section's title row: the title (white) on the left; on the right Clear (the section
+/// back as it started, in Preview) and, right of it, its Preview | Live switch (one
+/// element, two halves). The Live half is as wide as the header's Live button above it,
+/// in the Live picture's column; the Preview half takes what the widest section title
+/// leaves, at most half the old switch. Editing a section never changes the switch;
 /// with nothing set, it can't go Live. With Preview off, the title and Clear only. Clear
 /// is an icon, in the Preview colour while there's something to clear.
 pub(super) fn section_head(
@@ -435,14 +441,29 @@ pub(super) fn section_head(
     let show_preview = app.settings.ui.show_preview;
     let id = egui::Id::unique(("stage switch", m.gdi_name.as_str(), section as u8));
     ui.add_space(6.0);
+    let sp = ui.spacing().item_spacing.x;
+    let live_w = column(ui);
+    // The Preview half: what's left beside the widest title, the same in every section.
+    let widest_title = SECTION_TITLES
+        .iter()
+        .map(|id| crate::widgets::caps_galley(ui, &t(id)).size().x)
+        .fold(0.0, f32::max);
+    let preview_w = (WIDTH - live_w - theme::BUTTON_H - 2.0 * sp - widest_title - TITLE_ROOM)
+        .min(beside_button(ui) / 2.0)
+        // A long title (another language) can't squeeze it to nothing.
+        .max(theme::BUTTON_H);
+    let title_w = if show_preview {
+        WIDTH - live_w - preview_w - theme::BUTTON_H - 2.0 * sp
+    } else {
+        column(ui)
+    };
     ui.horizontal(|ui| {
-        let (r, _) =
-            ui.allocate_exact_size(vec2(column(ui), theme::BUTTON_H), egui::Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(title_w, theme::BUTTON_H), egui::Sense::hover());
         let g = crate::widgets::caps_galley(ui, title);
-        ui.painter().galley(
+        ui.painter().galley_with_override_text_color(
             egui::pos2(r.left(), r.center().y - g.size().y / 2.0),
             g,
-            theme::TEXT3,
+            theme::TEXT,
         );
         let enabled = set || s.on_screen(section) || (show_preview && !staged);
         // Clear: an icon, in the Preview colour while there's something to clear.
@@ -465,8 +486,10 @@ pub(super) fn section_head(
         if clear().tip(&t("show-clear-section-tip")).show(ui).clicked() {
             edit(out, m, ScreenEdit::Clear(section));
         }
-        let w = beside_button(ui);
-        let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
+        let (r, _) = ui.allocate_exact_size(
+            vec2(preview_w + live_w, theme::BUTTON_H),
+            egui::Sense::hover(),
+        );
         let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
         ui.painter().rect_stroke(
             r,
@@ -474,9 +497,11 @@ pub(super) fn section_head(
             egui::Stroke::new(1.0, theme::LINE),
             egui::StrokeKind::Inside,
         );
-        let left = Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom()));
+        let split = r.left() + preview_w;
+        let left = Rect::from_min_max(r.min, egui::pos2(split, r.bottom()));
+        // Both labels the size the narrower Preview half allows.
         let section_fit = fit(ui, app, left.width(), SECTION_TEXT);
-        let right = Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max);
+        let right = Rect::from_min_max(egui::pos2(split, r.top()), r.max);
         let live_tip = t(if set {
             "show-live-tip"
         } else {

@@ -15,7 +15,10 @@ a screenshot never replaces a file):
   undocking) grows to it. The widget keeps `WIDGET_MIN`. Not yet tried on Windows:
   undock a laptop with the window open, and drag its edges with each panel open.
 - Show panel sections: Clear (an icon, `Btn::tint` in `theme::preview` while enabled),
-  then the Preview | Live switch to its right. The Inspector's toggle shows
+  then the Preview | Live switch to its right: its Live half `column` wide, under the
+  header's Live; its Preview half what the widest of `SECTION_TITLES` leaves. Titles
+  white. Timer: field · Set / Clear (`PromptSession`, `UpdateNow`) · black / white;
+  Send / Hide are `SendAlt` / `NotSent`. The Inspector's toggle shows
   `Icon::RightPanelClose` while it's open (the action search too).
 - Bottom bar: over the Inspector, Discard keeps its label when Queue and Apply still fit
   their halves beside it (`over_inspector`); otherwise an icon, as before.

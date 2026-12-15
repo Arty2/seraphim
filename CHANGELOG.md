@@ -7,6 +7,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ### New
 - Show panel: each section's Clear is an icon, in the Preview colour while there's something to clear, with the Preview | Live switch to its right
 - The Inspector's button shows the close-panel icon while it's open
+- Show panel: section titles in white, each section's Live as wide as the Live button above; Timer: Set, Clear, Send and Hide have icons, and the black / white button sits after Set
 - The bottom bar shows Discard's label between Queue and Apply when there's room
 - Inspector: Native Mode reads * Native Mode, the mark its resolution and rate carry in the dropdowns
 - The action search (Ctrl+K, Ctrl+Shift+P) shows each action's icon in a column before its name

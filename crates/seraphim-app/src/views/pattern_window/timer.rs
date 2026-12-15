@@ -46,12 +46,13 @@ pub(super) fn clock_section(
         .data(|d| d.get_temp(last_key))
         .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
 
-    // Typed length or time · black / white · Set (Enter sets and starts it). Once set, the field shows the time
-    // running (it can't be typed in) and Set is Clear, which takes the timer away and
-    // empties the field for a new one.
+    // Typed length or time · Set (Enter sets and starts it) · black / white. Once set,
+    // the field shows the time running (it can't be typed in) and Set is Clear, which
+    // takes the timer away and empties the field for a new one.
     let key = egui::Id::unique(("typed countdown", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let parsed = seraphim_core::show::parse_typed(&typed);
+    let (set_label, clear_label) = (t("pw-set"), t("pw-clear"));
     // The timer's ground beside Set: black (the default) or white, its ink then black.
     let ground = |ui: &mut Ui, out: &mut Vec<Command>| {
         let white = s.timer_white;
@@ -68,8 +69,11 @@ pub(super) fn clock_section(
             edit(out, m, ScreenEdit::TimerWhite(!white));
         }
     };
+    let set_btn = || Btn::new(Icon::PromptSession, &set_label);
+    let clear_btn = || Btn::new(Icon::UpdateNow, &clear_label);
     ui.horizontal(|ui| {
-        let set_w = 64.0;
+        // Set and Clear take each other's place: as wide as the wider.
+        let set_w = set_btn().width(ui).max(clear_btn().width(ui));
         let field_w = WIDTH - set_w - theme::BUTTON_H - 2.0 * gap;
         if let Some(c) = clock {
             let mut shown = c.face(seraphim_win::os::now()).digits;
@@ -77,10 +81,9 @@ pub(super) fn clock_section(
                 false,
                 crate::widgets::field(&mut shown).desired_width(field_w),
             );
-            ground(ui, out);
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
-            if Btn::text(&t("pw-clear"))
+            if clear_btn()
                 .min_width(set_w)
                 .tip(&t("pw-clear-tip"))
                 .show(ui)
@@ -89,6 +92,7 @@ pub(super) fn clock_section(
                 edit(out, m, ScreenEdit::Clock(None));
                 typed.clear();
             }
+            ground(ui, out);
             return;
         }
         let hint = t("pw-typed-hint");
@@ -113,12 +117,12 @@ pub(super) fn clock_section(
             resp.request_focus();
         }
         let entered = enter || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-        ground(ui, out);
-        let set = Btn::text(&t("pw-set"))
+        let set = set_btn()
             .min_width(set_w)
             .enabled(parsed.is_some())
             .tip(&t("pw-set-tip"))
             .show(ui);
+        ground(ui, out);
         // A double-click on Set puts the Timer Live as well.
         let clicks = crate::widgets::single_or_double(ui, &set);
         if (clicks.is_some() || entered)
@@ -459,10 +463,17 @@ pub(super) fn message_row(
     ui.horizontal(|ui| {
         let gap = ui.spacing().item_spacing.x;
         // Both buttons measured, so the row ends where the panel's grid does.
-        let send = Btn::text(&label)
-            .min_width(72.0)
-            .enabled(showing || !typed.trim().is_empty())
-            .tip(&tip);
+        let send = Btn::new(
+            if showing {
+                Icon::NotSent
+            } else {
+                Icon::SendAlt
+            },
+            &label,
+        )
+        .min_width(72.0)
+        .enabled(showing || !typed.trim().is_empty())
+        .tip(&tip);
         // ▾ beside the field: the messages sent before (a click fills the field).
         let list = (!earlier.is_empty()).then(|| Btn::icon(Icon::ChevronDown).tip(&list_tip));
         let list_w = list.as_ref().map_or(0.0, |b| b.width(ui) + gap);
