@@ -216,6 +216,26 @@ a screenshot never replaces a file):
   hook skips `GetCursorPos` for moves that stay on a monitor. Not measured on Windows.
 - Undo ignores a whole-desktop shift (`staging::normalized` compared in `edit`): a lone
   monitor dragged and snapped back is no step.
+- Find My Mouse shows a big inverted arrow (Windows' arrow, black with a white edge) where
+  the pointer is, on the previews (`views/find_mouse::arrow`) and over the real pointer
+  (`patterns::find_mouse_arrow`, the layered window's top-left `ARROW_PAD` up and left of
+  the pointer so the tip sits on it). Shake distances 1200–4800, 2400 by default; 600 and
+  900 load as 1200.
+- Sound popups: every header row `HEADER_H` tall (cue, playlist, music); the seed field
+  and Replace centred in it. Settings tips cut down to a line each where they could be.
+- Inspector: the nickname button and the spec-search icon centred on their text's
+  capitals. Manage Profiles: room under the displays table for the floating scroll bar.
+- Disconnected monitors: `Icon::Unlink` in the dashed number square. The status bar's
+  "monitor not connected" is a warning (yellow, ⚠).
+- No drawn resize grip; the bottom-right corner still resizes.
+- Waiting music: `COMMON_BPM` is 90, 100, 110, 120, 124 (pop and swing 120 or 124, lounge
+  110, noir 90).
+- Logo: 28 points (`chrome::LOGO`, the largest on a tile's preview); the gaps between
+  the rings are filled by triangles through their edge midpoints (no antialiasing seam;
+  `seraphim.ico` and `seraphim-256.png` rendered again from `seraphim-app.svg`). Live
+  paints only the centre eye red (`seraphim-eye.svg` over `seraphim-rest.svg`).
+- Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
+- `show_usage` defaults on in pre-release builds.
 
 ### Before
 

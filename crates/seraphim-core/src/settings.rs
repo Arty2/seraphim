@@ -328,7 +328,8 @@ pub struct Settings {
     pub shortcuts: Keymap,
     pub find_mouse: FindMouseSettings,
     pub mouse_edges: MouseEdges,
-    /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar.
+    /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar. On by
+    /// default in beta builds.
     pub show_usage: bool,
     /// Toolbar and layout state, remembered between runs instead of being settings.
     pub ui: UiState,
@@ -1036,7 +1037,8 @@ impl Default for Settings {
             shortcuts: Keymap::default(),
             find_mouse: FindMouseSettings::default(),
             mouse_edges: MouseEdges::default(),
-            show_usage: false,
+            // On in beta builds, where how much they use is worth seeing.
+            show_usage: crate::update::BuildKind::current() == crate::update::BuildKind::PreRelease,
             ui: UiState {
                 view: View::default(),
                 preview: true,

@@ -1582,7 +1582,11 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -
         .painter()
         .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(12.0), color);
     let extra = if removable { X_W } else { 0.0 };
-    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(16.0 + extra, 6.0), Sense::click());
+    // As tall as the + button beside it; the keys and × in its middle.
+    let (r, resp) = ui.allocate_exact_size(
+        vec2(g.size().x + 16.0 + extra, theme::BUTTON_H),
+        Sense::click(),
+    );
     let fill = if resp.hovered() {
         Color32::from_rgb(0x38, 0x38, 0x38)
     } else {
@@ -1595,16 +1599,19 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -
         Stroke::new(1.0, edge),
         egui::StrokeKind::Inside,
     );
-    ui.painter().galley(r.min + vec2(8.0, 3.0), g, color);
+    ui.painter().galley(
+        pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0),
+        g,
+        color,
+    );
     let mut remove = false;
     if removable && resp.hovered() {
         let x = Rect::from_min_max(pos2(r.right() - X_W - 4.0, r.top()), r.right_bottom());
         let over = resp.hover_pos().is_some_and(|p| x.contains(p));
-        ui.painter().text(
-            x.center(),
-            Align2::CENTER_CENTER,
-            "×",
-            egui::FontId::proportional(14.0),
+        // Carbon's ×, not the font's (which sits low): square in the cap's middle.
+        Icon::Close.paint(
+            ui,
+            Rect::from_center_size(pos2(x.center().x, r.center().y), vec2(12.0, 12.0)),
             if over { theme::TEXT } else { theme::TEXT3 },
         );
         remove = over && resp.clicked();
@@ -1623,7 +1630,9 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
             egui::FontId::monospace(12.0),
             theme::TEXT,
         );
-        let (r, _) = ui.allocate_exact_size(g.size() + vec2(16.0, 6.0), Sense::hover());
+        // As tall as the editable keys' caps, the keys in its middle.
+        let (r, _) =
+            ui.allocate_exact_size(vec2(g.size().x + 16.0, theme::BUTTON_H), Sense::hover());
         ui.painter()
             .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x2e, 0x2e, 0x2e));
         ui.painter().rect_stroke(
@@ -1632,7 +1641,11 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
             Stroke::new(1.0, theme::LINE),
             egui::StrokeKind::Inside,
         );
-        ui.painter().galley(r.min + vec2(8.0, 3.0), g, theme::TEXT);
+        ui.painter().galley(
+            pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0),
+            g,
+            theme::TEXT,
+        );
     });
 }
 

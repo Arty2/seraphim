@@ -1245,8 +1245,8 @@ foreach ($item in @(
     'The walk-in music button has no circle around it.',
     'Playing sounds show levels: six thin bars, centred, a wave passing across them.',
     'The timer on a screen, its tile and the Show panel pictures: no red tint at the digits'' edges, and Next looks like Live.',
-    'Find My Mouse (Ctrl twice, or a shake) shows its ring while Seraphim itself is in front too.',
-    'The logo at the top-left turns red while something is Live on a screen.',
+    'Find My Mouse (Ctrl twice, or a shake) shows a big black arrow, edged in white, while Seraphim itself is in front too; with Seraphim minimized, the arrow sits over the real pointer, its tip on the pointer''s spot. Shake Distance defaults to 2400 px and goes no lower than 1200.',
+    'The logo at the top-left is as big as on the tile previews, with no gaps round its eyes; only its centre eye (and ring) turns red while something is Live on a screen.',
     'Show panel: with the mouse over a section, Ctrl+Enter puts it Live and Ctrl+Shift+Enter in Next; only that section''s Next | Live switch is outlined, the others colour only the label. Live has the dot-in-circle, Next no icon.',
     'Show panel: the lines between sections run from edge to edge, as the line under the header.',
     'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
@@ -1270,7 +1270,15 @@ foreach ($item in @(
     'Settings > About: Application Folder ("Where this instance is.") and Configuration Folder ("Settings and profiles.") sit above Update Channel; the changelog, unfolded, is about three times as tall as before.',
     'Ctrl+K: Restart Seraphim saves and comes back (the show as it was); Check for Updates and Update and Restart are there in a release with update checks on. seraphim-cli restart does the same; seraphim-cli update check answers with current, latest and newer.',
     'Widget Transparent Until Hovered sits under Settings > Application, its tip "Requires a restart."; on (then restart): the widget shows the desktop through it, and the log has no "Transparent window was requested" warning.',
-    'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.'
+    'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.',
+    'Media popups: the header row is the same height for a cue, a playlist and the waiting music (switch between buttons with the popup open).',
+    'Settings tips are short, one line in most rows.',
+    'Inspector: the nickname pencil and the search icon after the model sit level with the middle of their text.',
+    'Manage Profiles, a profile with many monitors in a narrow window: the horizontal scroll bar sits under the last monitor row, not over it.',
+    'A disconnected monitor''s dashed number square holds the unlink icon, as Manage Profiles shows for it; the status bar reads the missing monitor in yellow with a warning sign.',
+    'Waiting music: pieces are at 90, 110, 120 or 124 BPM (the popup''s four words end with it).',
+    'Settings > Shortcuts: each key cap is as tall as the + button, its keys and × (on hover) in its middle; the label, + and caps are level in their rows.',
+    'A beta build''s fresh install shows the CPU and memory lines in the toolbar.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')
