@@ -160,6 +160,9 @@ check; not seen in `--demo` yet). Since v0.4.14:
   room, the rest widening Queue and Apply alike (`over_inspector`).
 - With previews off a disconnected monitor's header and resolution sit inside its
   outline, as every tile's then.
+- The Inspector's header matches the Show panel's: a `HEADER_BADGE` (`BUTTON_H`) number
+  square in `header_badge_font`, the same `BADGE_GAP` and `MARK_GAP`, the Show square
+  and eye centred on it.
 
 **v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs

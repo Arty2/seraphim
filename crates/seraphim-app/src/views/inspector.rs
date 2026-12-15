@@ -144,7 +144,7 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
-    let badge_side = crate::views::canvas::BADGE;
+    let badge_side = HEADER_BADGE;
     let badge = Rect::from_min_size(
         pos2(rect.left(), rect.top() + 14.0),
         vec2(badge_side, badge_side),
@@ -164,7 +164,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     } else {
         header_controls(ui, app, m, rect, badge, out)
     };
-    let left = badge.right() + 10.0;
+    let left = badge.right() + BADGE_GAP;
     let width = controls_left - 8.0 - left;
     // As the tile's header: the ☐ / ★ just below the badge's top, the title's capitals
     // centred on it, in the same font.
@@ -177,7 +177,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
     crate::widgets::monitor_marker(ui, marker, m.primary, app.is_audience(&m.key), color);
     let title = specs::title(m);
-    let title_left = marker.right() + 6.0;
+    let title_left = marker.right() + MARK_GAP;
     let edit_id = egui::Id::unique(("nickname_edit", &m.key));
     let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
     let probe = ui
@@ -345,7 +345,7 @@ fn header_controls(
         ui,
         badge,
         m.number,
-        egui::FontId::new(crate::views::canvas::BADGE_FONT, theme::semibold()),
+        header_badge_font(),
         theme::accent(),
         theme::accent(),
         link.is_dock_or_adapter(),
@@ -360,10 +360,11 @@ fn header_controls(
     }
 
     // Test-pattern swatch at the right (mockups 06i, 06j).
+    // Centred on the number square.
     let swatch = Rect::from_min_size(
         pos2(
             rect.right() - crate::views::patterns::SWATCH,
-            badge.top() + 1.0,
+            badge.center().y - crate::views::patterns::SWATCH / 2.0,
         ),
         vec2(
             crate::views::patterns::SWATCH,
@@ -394,6 +395,18 @@ fn header_controls(
         out,
     );
     eye.left()
+}
+
+/// The number square in the Inspector's and the Show panel's headers: as big as a
+/// button, so the name and what it is have room between them.
+pub(crate) const HEADER_BADGE: f32 = theme::BUTTON_H;
+
+/// The number's font in a [`HEADER_BADGE`]: the tiles' badge font, scaled to its side.
+pub(crate) fn header_badge_font() -> egui::FontId {
+    egui::FontId::new(
+        crate::views::canvas::BADGE_FONT * HEADER_BADGE / crate::views::canvas::BADGE,
+        theme::semibold(),
+    )
 }
 
 /// The header's small lines, as the tile's subtitle.
@@ -509,6 +522,10 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 
 /// The header's space from the panel's sides (the badge's left edge).
 const HEADER_INSET: f32 = 14.0;
+/// From the number square to the mark and what it is, and from the mark to the name:
+/// the Show panel's header uses the same.
+pub(crate) const BADGE_GAP: f32 = 10.0;
+pub(crate) const MARK_GAP: f32 = 6.0;
 /// A tab's padding either side of its label.
 const TAB_PAD: f32 = 10.0;
 

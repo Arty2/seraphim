@@ -12,6 +12,7 @@ use seraphim_core::model::Monitor;
 use seraphim_core::show::{Screen, Section, Staged};
 
 use super::{WIDTH, any_live, edit};
+use crate::views::inspector::{BADGE_GAP, MARK_GAP};
 
 /// The monitor it works on (number, mark, name) with ▾ to pick another, then Pin (the
 /// floating panel stays on top), Dock / Float and Close at the far right while
@@ -41,7 +42,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         // As big as the panic button under it; the mark, the name and what it is laid
         // out round it as the Inspector lays them round its badge.
-        let side = theme::BUTTON_H;
+        let side = crate::views::inspector::HEADER_BADGE;
         // ▾, Pin and Dock; Close when floating, after the name.
         let buttons = 3.0 + f32::from(u8::from(close));
         let title = crate::specs::title(m);
@@ -69,10 +70,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             ui,
             badge,
             m.number,
-            egui::FontId::new(
-                crate::views::canvas::BADGE_FONT * side / crate::views::canvas::BADGE,
-                theme::semibold(),
-            ),
+            crate::views::inspector::header_badge_font(),
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
             egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
             false,
@@ -191,11 +189,6 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         });
     });
 }
-
-/// Between the badge and the mark, name and what it is, as in the Inspector.
-const BADGE_GAP: f32 = 10.0;
-/// Between the ☐ / ★ mark and the name.
-const MARK_GAP: f32 = 6.0;
 
 /// The header's switch labels, at most.
 const HEADER_TEXT: f32 = 12.5;
