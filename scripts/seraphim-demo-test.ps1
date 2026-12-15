@@ -1247,7 +1247,7 @@ foreach ($item in @(
     'Noise on a screen moves like a television''s static and hisses quietly; a blackout over it (or the panic button) silences it, and it hisses again when lifted.',
     'Patterns: Sync and Noise have a small speaker before their names; the Noise tile moves, its dots as fine as the screen''s.',
     'Timer with nothing set: Start runs a 15-minute countdown at once (its tip says so); Page Up does the same.',
-    'Show panel: each section''s Next half holds its label inside its border, a line divides it from Live, and the titles fit before Clear.',
+    'Show panel: each section''s Next half holds its label inside its border, a line divides it from Live, and the titles fit before Clear. The Live button under the pictures has a grey border, only its label red when Live.',
     'Identify on a primary audience monitor: the star sits inside the red ring, as above its tile on the canvas.',
     'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
     'With Settings > Hide from Screen Captures on, the floating Show panel is left out of the Next pictures and its place is shown on Live.',

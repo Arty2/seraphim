@@ -351,7 +351,12 @@ pub(super) fn top_row(
             preview && set,
             &tip,
             Corners::All,
-            header_fit,
+            // Lit, only its label and ring are red: the pictures above already say what's
+            // Live, and an outline read as a button held down.
+            Fit {
+                outline: false,
+                ..header_fit
+            },
         ) {
             edit(out, m, ScreenEdit::StageAll(live));
         }

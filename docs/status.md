@@ -24,6 +24,8 @@ default and all features; not seen in `--demo` yet). From the owner's v0.4.13 te
   shortcut agree; its tip is `pw-start-new-tip`. `seraphim-cli timer pause|reset|lap`
   skips screens with no clock, so it never makes one.
 - Pattern tiles: `Pattern::sounds` (Sync, Noise) puts `Icon::VolumeUp` before the name.
+- The header's Live half is never outlined: lit, its label and ring are red, over its
+  usual `theme::LINE` border (the Next half keeps its green outline).
 
 **v0.4.12, unreleased** (Linux-checked only: gates, fmt, core and CLI tests, clippy for
 Windows with the default and all features). From the owner's v0.4.11 test runs (both
