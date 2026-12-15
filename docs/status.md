@@ -160,6 +160,10 @@ check; not seen in `--demo` yet). Since v0.4.14:
   room, the rest widening Queue and Apply alike (`over_inspector`).
 - With previews off a disconnected monitor's header and resolution sit inside its
   outline, as every tile's then.
+- See-through widget: the white rectangle from its top-left corner was the window's GDI
+  redirection surface under the DirectComposition visual. The patched winit now makes a
+  transparent window with `WS_EX_NOREDIRECTIONBITMAP` and no blur-behind region
+  (`vendor/winit/SERAPHIM.md`). Not yet seen on Windows.
 - The Inspector's header matches the Show panel's: a `HEADER_BADGE` (`BUTTON_H`) number
   square in `header_badge_font`, the same `BADGE_GAP` and `MARK_GAP`, the Show square
   and eye centred on it.

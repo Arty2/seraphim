@@ -15,6 +15,9 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - The widget keeps the monitors' shape when resized and shows its frame only while hovered; Find My Mouse hides the real pointer under its arrow
 - Discard keeps its label more often, and Queue keeps room for its count
 
+### Fixed
+- With Widget Transparent Until Hovered on, the widget no longer shows a white rectangle behind its tiles
+
 ## v0.4.15 · 2026-12-15
 
 ### New
