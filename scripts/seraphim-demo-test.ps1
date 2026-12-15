@@ -509,7 +509,7 @@ try {
             if ($r.Code -in 0, 5) { $true } else { "exit $($r.Code): $($r.Error)" }
         }
     } else {
-        Skip 'queue and validate a profile' 'no profiles saved; save one in Manage Profiles to run them'
+        Skip 'queue and validate a profile' 'no groups saved; save one in Manage Groups to run them'
     }
     Check 'queue of an unknown profile is not found (exit 3)' {
         $r = Invoke-Cli @('queue', 'no such profile here')
@@ -1220,7 +1220,7 @@ foreach ($item in @(
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
     'Find My Mouse, the volume keys, and global shortcuts while another app is in front. The defaults: Ctrl+Shift+Alt+W widget, Ctrl+Shift+Alt+I identify, Ctrl+Shift+Alt+B panic, Ctrl+Shift+Alt+K blackout here; Find My Mouse is Ctrl twice.',
-    'Settings: the sections read About, Application, Appearance, Previews, Canvas, Interactive, Show, Safety, Profiles, Shortcuts, Mouse, Debug. Each heading''s Reset resets only what''s under it.',
+    'Settings: the sections read About, Application, Appearance, Previews, Canvas, Interactive, Show, Safety, Groups, Shortcuts, Mouse, Debug. Each heading''s Reset resets only what''s under it.',
     'Settings > Shortcuts: + adds a second and a third key to an action; click a key and press new ones to change it; x (on hover) removes one; the reset arrow puts the defaults back. The keys are in seraphim.keys.toml beside seraphim.conf.toml.',
     'Settings > Shortcuts: give an action keys another action has (say Ctrl+Shift+Alt+I). The reason shows in yellow under the action''s name, and the key box stays open with a yellow border; another key or Esc ends it. Switching section also ends it.',
     'Settings > Shortcuts: a global key another app holds has a yellow border and a warning sign, and the reason in yellow under the action''s name (no tooltip).',
@@ -1229,7 +1229,7 @@ foreach ($item in @(
     'Snap Layouts: rest the pointer on Seraphim''s Maximize button. The layouts flyout opens, the button looks hovered, and a click still maximizes and restores. Try at 100 %, 150 % and 200 % scaling.',
     'Ctrl+K: the action search opens with the cursor in it; typing narrows the list, up and down pick, Enter runs the action, Esc closes. Try "bo 2", "grid" and a profile''s name.',
     'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',
-    'Profiles (real mode): save a profile, change a monitor''s brightness in the Inspector, then load the profile. The brightness and contrast go back to what was saved.',
+    'Groups (real mode): save a group, change a monitor''s brightness in the Inspector, then load the group. The brightness and contrast go back to what was saved.',
     'Tab moves through the controls in a sensible order with an accent ring round the focused one; Space and Enter press it. Write down the order if it jumps around.',
     'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.',
     'Floating Show panel (Pin it off the Inspector): no Windows title bar; drag it by its header (not by the screen menu or the buttons); its top and bottom edges resize it; x closes it; the taskbar shows its title. Docked, it has no Pin button.',
@@ -1252,7 +1252,7 @@ foreach ($item in @(
     'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
     'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
     'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',
-    'Patterns: Checkerboard, Grid, Color Bars, Sync, White, Black, Gray, Noise, in that order, and no None tile.',
+    'Patterns: Grid, Checkerboard, Color Bars, Sync, Black, White, Gray, Noise, in that order, and no None tile.',
     'Noise on a screen moves like a television''s static and hisses quietly; a blackout over it (or the panic button) silences it, and it hisses again when lifted.',
     'Patterns: Sync and Noise have a small speaker before their names; the Noise tile moves, its dots as fine as the screen''s.',
     'Timer with nothing set: Start runs a 15-minute countdown at once (its tip says so); Page Up does the same.',
@@ -1267,18 +1267,26 @@ foreach ($item in @(
     'Show panel: click FTB and its fill turns to the Live colour over the Fade Time as the screen goes black, and back as it comes back; a double-click switches at once.',
     'A disconnected monitor has a dashed square where its number would be. Plug in or unplug a monitor: the Inspector and the Show panel stay on the monitor they showed, even if its number changes.',
     'The FPS button reads 05 FPS, not 5 FPS, and keeps its width as the measured rate changes; the widget''s too.',
-    'Settings > About: Application Folder ("Where this instance is.") and Configuration Folder ("Settings and profiles.") sit above Update Channel; the changelog, unfolded, is about three times as tall as before.',
+    'Settings > About: Application Folder ("Where this instance is.") and Configuration Folder ("Settings and groups.") sit above Update Channel; the changelog, unfolded, is about three times as tall as before.',
     'Ctrl+K: Restart Seraphim saves and comes back (the show as it was); Check for Updates and Update and Restart are there in a release with update checks on. seraphim-cli restart does the same; seraphim-cli update check answers with current, latest and newer.',
     'Widget Transparent Until Hovered sits under Settings > Application, its tip "Requires a restart."; on (then restart): the widget shows the desktop through it, and the log has no "Transparent window was requested" warning.',
     'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.',
     'Media popups: the header row is the same height for a cue, a playlist and the waiting music (switch between buttons with the popup open).',
     'Settings tips are short, one line in most rows.',
     'Inspector: the nickname pencil and the search icon after the model sit level with the middle of their text.',
-    'Manage Profiles, a profile with many monitors in a narrow window: the horizontal scroll bar sits under the last monitor row, not over it.',
-    'A disconnected monitor''s dashed number square holds the unlink icon, as Manage Profiles shows for it; the status bar reads the missing monitor in yellow with a warning sign.',
+    'Manage Groups, a group with many monitors in a narrow window: the horizontal scroll bar sits under the last monitor row, not over it.',
+    'Every text says group, never profile: the bottom bar''s menu (Manage Groups...), Save''s and +''s tips, Settings > Groups, the Ctrl+K actions (Load Group: ...).',
+    'Layout: the soundboard is on the left with the panic button at its top; the Show panel opens docked beside it; its toggle is the canvas''s top-left corner; Identify (icon only) sits under the soundboard; History is left of Undo; the logo is centred over the soundboard.',
+    'Disconnected monitors: a click on the outline selects it (accent outline) and the Inspector shows its saved details, nickname editable, with the take-out button where the number goes; the table lists it after the others, dimmed.',
+    'DDC/CI (real mode, a monitor that answers): Inspector > Monitor hardware has Input and Power dropdowns; Off or another input asks first; On wakes it from Standby.',
+    'A disconnected monitor''s dashed number square is empty; the status bar reads the missing monitor in yellow with a warning sign.',
     'Waiting music: pieces are at 90, 110, 120 or 124 BPM (the popup''s four words end with it).',
     'Settings > Shortcuts: each key cap is as tall as the + button, its keys and × (on hover) in its middle; the label, + and caps are level in their rows.',
-    'A beta build''s fresh install shows the CPU and memory lines in the toolbar.'
+    'A beta build''s fresh install shows the CPU and memory lines in the toolbar.',
+    'Find My Mouse with Seraphim minimized: the big arrow covers the real pointer (no small arrow shows inside it); when it fades the pointer is back as it was, your own cursor scheme included.',
+    'Widget: CPU and memory sit right after the frame-rate button; the take-out-of-profile button over a disconnected monitor has no background, hovered or not.',
+    'A disconnected monitor: its eye and Show square sit at the right of its header, as a tile''s. Set a picture or blackout there, plug the monitor in: the screen shows it. Unplug a monitor showing something and plug it back: it shows it again. Under the outline only its resolution; the take-out-of-profile button sits in its dashed number square. Double-click the outline: the square and outline turn red (audience), dashed still.',
+    'Widget: no border or shadow until the pointer is over it. Drag any edge or corner: it keeps the monitors'' shape, tight round them; after a monitor is plugged in or out it fits again once the mouse is up.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## For review')

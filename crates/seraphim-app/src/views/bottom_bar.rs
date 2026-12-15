@@ -1,6 +1,6 @@
-//! The bottom bar (mockup `.ab`): Identify · profile · Save · + on the left, status in
-//! the middle, Undo · Redo · Queue · Discard · Apply on the right, and History under the
-//! soundboard. With the Inspector closed: only Identify and the status.
+//! The bottom bar (mockup `.ab`): Identify under the soundboard, then profile · Save · +,
+//! status in the middle, History · Undo · Redo · Queue · Discard · Apply on the right.
+//! With the Inspector closed: only Identify and the status.
 
 use crate::dialogs::settings::tip_with_keys;
 use egui::{Align, Frame, Layout, Margin, Panel, Ui};
@@ -31,8 +31,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 app.staging.changes(app.monitors())
             };
             // Queue · Discard · Apply over the Inspector, as wide as it and level with its
-            // edges (as drawn last frame); Undo · Redo just left of it; History under the
-            // soundboard, centred on its column.
+            // edges (as drawn last frame); History · Undo · Redo just left of it; Identify
+            // under the soundboard, centred on its column.
             let over = app.settings.ui.inspector
                 && app.settings.ui.view == seraphim_core::settings::View::Graphical
                 && !app.read_only();
@@ -42,15 +42,18 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .filter(|r| r.left() > ui.max_rect().left());
             let labels = Labels::new(app);
             let fit = Fit::choose(ui, app, &labels, &changes, inspector);
-            // The soundboard's column, at the window's right edge (past the bar's margin).
-            let window_right = ui.max_rect().right() + MARGIN_X;
-            let column = egui::Rect::from_x_y_ranges(
-                (window_right - crate::views::soundboard::WIDTH)..=window_right,
-                ui.max_rect().y_range(),
-            );
+            let column = soundboard_column(ui);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let on = app.identifying();
-                let identify = Btn::new(Icon::DataReference, &labels.identify)
+                // Centred under the soundboard, as a child of its own: placed there
+                // without moving the row's cursor, which then starts past the column.
+                let mut at = ui.new_child(egui::UiBuilder::new().max_rect(
+                    egui::Rect::from_center_size(
+                        column.center(),
+                        egui::Vec2::splat(theme::BUTTON_H),
+                    ),
+                ));
+                let identify = Btn::icon(Icon::DataReference)
                     .on(on)
                     .tip(&tip_with_keys(
                         app,
@@ -61,12 +64,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         }),
                         Action::Identify,
                     ))
-                    .icon_only(fit.identify_icon())
                     .enabled(!app.monitors().is_empty())
-                    .show(ui);
+                    .show(&mut at);
                 if identify.clicked() {
                     out.push(Command::Identify);
                 }
+                ui.add_space((column.right() + MARGIN_X - ui.cursor().left()).max(0.0));
                 // The status takes the room left between the left and right groups (cut
                 // off with … when short), so it's drawn after the right group.
                 let status_here = |ui: &mut Ui| {
@@ -85,36 +88,17 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 }
                 profile_controls(ui, app, &labels, fit, out);
 
-                // History, centred under the soundboard.
-                let history_rect = egui::Rect::from_center_size(
-                    column.center(),
-                    egui::Vec2::splat(theme::BUTTON_H),
-                );
-                // A child of its own: placed there without moving the row's cursor, so
-                // the right-hand group and the status keep their room.
-                let mut at = ui.new_child(egui::UiBuilder::new().max_rect(history_rect));
-                // Off with nothing in the history (but closable while open).
-                let history = Btn::icon(Icon::RecentlyViewed)
-                    .tip(&t("history"))
-                    .on(app.history_open)
-                    .enabled(!app.history.is_empty() || app.history_open)
-                    .show(&mut at);
-                if history.clicked() {
-                    out.push(Command::OpenHistory(!app.history_open));
-                }
-                history_list(ui, app, &history, out);
-
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    // Clear of the soundboard's column, then level with the Inspector's
-                    // right edge when over it (no item spacing comes between a space and
-                    // the next button).
-                    let edge = inspector.map_or(column.left() - SOUNDBOARD_GAP, |r| r.right());
-                    ui.add_space((ui.max_rect().right() - edge).max(0.0));
+                    // Level with the Inspector's right edge when over it (no item spacing
+                    // comes between a space and the next button).
+                    if let Some(r) = inspector {
+                        ui.add_space((ui.max_rect().right() - r.right()).max(0.0));
+                    }
                     let over = inspector.map(|r| over_inspector(ui, app, &labels, &changes, r));
-                    let share = over.map(|o| o.share);
+                    let (queue_w, apply_w) = (over.map(|o| o.queue), over.map(|o| o.apply));
                     let discard_icon = fit.discard_icon() || over.is_some_and(|o| o.discard_icon);
                     // Laid out right to left: Apply, Discard, Queue.
-                    if apply_button(&labels, &changes, share).show(ui).clicked() {
+                    if apply_button(&labels, &changes, apply_w).show(ui).clicked() {
                         out.push(Command::Apply);
                     }
                     if discard_button(&labels, &changes, discard_icon)
@@ -123,7 +107,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     {
                         out.push(Command::DiscardStaged);
                     }
-                    let staged = queue_button(&labels, app, &changes, share, fit).show(ui);
+                    let staged = queue_button(ui, &labels, app, &changes, queue_w, fit).show(ui);
                     if staged.clicked() {
                         out.push(Command::OpenStaged(!app.staged_open));
                     }
@@ -131,7 +115,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     if inspector.is_some() {
                         ui.add_space(INSPECTOR_GAP);
                     }
-                    // Undo · Redo, left to right. Staged edits first, then applied changes.
+                    // History · Undo · Redo, left to right. Staged edits first, then applied
+                    // changes.
                     if Btn::icon(Icon::Redo)
                         .tip(&tip_with_keys(app, &t("redo-step-tip"), Action::Redo))
                         .enabled(app.staging.can_redo())
@@ -149,6 +134,16 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     {
                         out.push(Command::Undo);
                     }
+                    // Off with nothing in the history (but closable while open).
+                    let history = Btn::icon(Icon::RecentlyViewed)
+                        .tip(&t("history"))
+                        .on(app.history_open)
+                        .enabled(!app.history.is_empty() || app.history_open)
+                        .show(ui);
+                    if history.clicked() {
+                        out.push(Command::OpenHistory(!app.history_open));
+                    }
+                    history_list(ui, app, &history, out);
                     status_here(ui);
                 });
             });
@@ -158,13 +153,17 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// Queue · Discard · Apply over the Inspector.
 #[derive(Debug, Clone, Copy)]
 struct OverInspector {
-    /// Queue's and Apply's width: each half of what Discard and the gaps leave.
-    share: f32,
-    /// Discard without its label: only when Queue or Apply wouldn't fit their half
-    /// beside the labelled one.
+    /// Queue's width: room for a two-digit count always, and half of what's left over.
+    queue: f32,
+    /// Apply's width: its own, and the other half of what's left over.
+    apply: f32,
+    /// Discard without its label: only when the three wouldn't fit with it.
     discard_icon: bool,
 }
 
+/// Discard keeps its label when Queue (with room for its count) and Apply leave room
+/// for it; what's left over widens Queue and Apply alike, so the three span the
+/// Inspector's width.
 fn over_inspector(
     ui: &Ui,
     app: &SeraphimApp,
@@ -173,55 +172,65 @@ fn over_inspector(
     inspector: egui::Rect,
 ) -> OverInspector {
     let sp = ui.spacing().item_spacing.x;
-    let share = |discard: f32| (inspector.width() - discard - 2.0 * sp) / 2.0;
-    let widest = queue_button(l, app, changes, None, Fit(0))
-        .width(ui)
-        .max(apply_button(l, changes, None).width(ui));
-    let labelled = share(discard_button(l, changes, false).width(ui));
-    if labelled >= widest {
-        OverInspector {
-            share: labelled,
-            discard_icon: false,
-        }
+    let room = inspector.width() - 2.0 * sp;
+    let queue = queue_room(ui, l, app, Fit(0));
+    let apply = apply_button(l, changes, None).width(ui);
+    let labelled = discard_button(l, changes, false).width(ui);
+    let discard_icon = queue + apply + labelled > room;
+    let discard = if discard_icon {
+        theme::BUTTON_H
     } else {
-        OverInspector {
-            share: share(theme::BUTTON_H),
-            discard_icon: true,
-        }
+        labelled
+    };
+    let extra = (room - queue - apply - discard) / 2.0;
+    OverInspector {
+        queue: queue + extra,
+        apply: apply + extra,
+        discard_icon,
     }
 }
 
-/// How far the bar is cut down to fit the window, one step at a time: Identify's label
-/// goes first, then Save's, then the profile menu narrows, then Discard's and Queue's
+/// Queue's width with a two-digit count, so the count coming or growing doesn't move
+/// the bar.
+fn queue_room(ui: &Ui, l: &Labels, app: &SeraphimApp, fit: Fit) -> f32 {
+    Btn::new(Icon::ListChecked, &l.staged)
+        .count(QUEUE_COUNT_ROOM)
+        .icon_only(fit.queue_icon())
+        .on(app.staged_open)
+        .width(ui)
+}
+
+/// The count [`queue_room`] keeps room for: two digits.
+const QUEUE_COUNT_ROOM: usize = 88;
+
+/// How far the bar is cut down to fit the window, one step at a time: Save's label goes
+/// first, then the profile menu narrows, then Discard's and Queue's
 /// labels go, and last the status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Fit(u8);
 
 impl Fit {
     /// The most cut down it gets.
-    const LAST: u8 = 6;
+    const LAST: u8 = 5;
 
-    fn identify_icon(self) -> bool {
+    fn save_icon(self) -> bool {
         self.0 >= 1
     }
-    fn save_icon(self) -> bool {
-        self.0 >= 2
-    }
     fn profile_w(self) -> f32 {
-        if self.0 >= 3 {
+        if self.0 >= 2 {
             PROFILE_NARROW_W
         } else {
             PROFILE_W
         }
     }
     fn discard_icon(self) -> bool {
-        self.0 >= 4
+        self.0 >= 3
     }
     fn queue_icon(self) -> bool {
-        self.0 >= 5
+        self.0 >= 4
     }
     fn status(self) -> bool {
-        self.0 < 6
+        self.0 < 5
     }
 
     /// The least cut-down step at which everything fits the bar's width, with room for
@@ -235,12 +244,11 @@ impl Fit {
     ) -> Fit {
         let sp = ui.spacing().item_spacing.x;
         let room = ui.max_rect().width();
+        // Identify, under the soundboard's column, and the margin past it.
+        let identify = soundboard_column(ui).right() + MARGIN_X - ui.max_rect().left();
         (0..=Self::LAST)
             .map(Fit)
             .find(|&fit| {
-                let identify = Btn::new(Icon::DataReference, &l.identify)
-                    .icon_only(fit.identify_icon())
-                    .width(ui);
                 let profile = Btn::new(Icon::Template, &l.profile)
                     .min_width(fit.profile_w())
                     .max_width(PROFILE_W)
@@ -257,27 +265,25 @@ impl Fit {
                 let left = if app.read_only() {
                     identify
                 } else {
-                    identify + sp + profile + sp + save + add
+                    identify + profile + sp + save + add
                 };
                 let right = if app.read_only() {
                     0.0
                 } else {
-                    // From the Inspector's left edge (or Queue's) to the window's right:
-                    // Queue · Discard · Apply, then the soundboard's column for History.
+                    // From the Inspector's left edge (or Queue's) to the bar's right end:
+                    // Queue · Discard · Apply.
                     let ends = match inspector {
                         Some(r) => ui.max_rect().right() - r.left() + INSPECTOR_GAP,
                         None => {
-                            queue_button(l, app, changes, None, fit).width(ui)
+                            queue_button(ui, l, app, changes, None, fit).width(ui)
                                 + sp
                                 + discard_button(l, changes, fit.discard_icon()).width(ui)
                                 + sp
                                 + apply_button(l, changes, None).width(ui)
-                                + SOUNDBOARD_GAP
-                                + crate::views::soundboard::WIDTH
-                                - MARGIN_X
                         }
                     };
-                    ends + sp + 2.0 * (theme::BUTTON_H + sp)
+                    // History · Undo · Redo.
+                    ends + sp + 3.0 * (theme::BUTTON_H + sp)
                 };
                 let status = if fit.status() {
                     sp + STATUS_PAD + STATUS_MIN
@@ -292,7 +298,6 @@ impl Fit {
 
 /// The bar's words, made once a frame, for measuring and then drawing its buttons.
 struct Labels {
-    identify: String,
     save: String,
     profile: String,
     apply: String,
@@ -307,7 +312,6 @@ impl Labels {
     fn new(app: &SeraphimApp) -> Self {
         let t = |id: &str| app.i18n.t(id);
         Self {
-            identify: t("identify"),
             save: t("save"),
             profile: profile_label(app),
             apply: t("apply"),
@@ -324,8 +328,8 @@ impl Labels {
     }
 }
 
-/// Apply: its share of the Inspector's width when over it ([`over_inspector`]). Applying stays switched off until
-/// it has been tested on real hardware (built without the `apply` feature).
+/// Apply: its width over the Inspector ([`over_inspector`]). Off in builds without the
+/// `apply` feature.
 fn apply_button<'a>(l: &'a Labels, changes: &[Change], share: Option<f32>) -> Btn<'a> {
     let mut apply = Btn::new(Icon::Checkmark, &l.apply).tip(&l.apply_tip);
     if let Some(w) = share {
@@ -340,18 +344,21 @@ fn apply_button<'a>(l: &'a Labels, changes: &[Change], share: Option<f32>) -> Bt
     }
 }
 
-/// Queue, with the number of changes: its share of the Inspector's width when over it.
+/// Queue, with the number of changes: its width over the Inspector ([`over_inspector`]),
+/// else room for a two-digit count ([`queue_room`]).
 fn queue_button<'a>(
+    ui: &Ui,
     l: &'a Labels,
     app: &SeraphimApp,
     changes: &[Change],
     share: Option<f32>,
     fit: Fit,
 ) -> Btn<'a> {
+    let fit = if share.is_some() { Fit(0) } else { fit };
     Btn::new(Icon::ListChecked, &l.staged)
         .count(changes.len())
-        .icon_only(fit.queue_icon() && share.is_none())
-        .min_width(share.unwrap_or(0.0))
+        .icon_only(fit.queue_icon())
+        .min_width(share.unwrap_or_else(|| queue_room(ui, l, app, fit)))
         .on(app.staged_open)
         .tip(&l.staged_tip)
         .enabled(!changes.is_empty() || app.staged_open)
@@ -388,8 +395,16 @@ const STATUS_PAD: f32 = 8.0;
 const MARGIN_X: f32 = 12.0;
 /// Between Undo · Redo and Queue · Discard · Apply over the Inspector.
 const INSPECTOR_GAP: f32 = 16.0;
-/// Between Apply and the soundboard's column, without the Inspector.
-const SOUNDBOARD_GAP: f32 = 12.0;
+
+/// The soundboard's column, at the window's left edge (past the bar's margin): Identify
+/// is centred under it.
+fn soundboard_column(ui: &Ui) -> egui::Rect {
+    let window_left = ui.max_rect().left() - MARGIN_X;
+    egui::Rect::from_x_y_ranges(
+        window_left..=window_left + crate::views::soundboard::WIDTH,
+        ui.max_rect().y_range(),
+    )
+}
 
 /// Profile button (dropdown of profiles + Manage Profiles…), Save, and + (Save As).
 /// The button always has its arrow and opens the menu, so Manage Profiles… is always one

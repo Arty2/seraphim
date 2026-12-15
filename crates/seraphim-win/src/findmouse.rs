@@ -78,6 +78,8 @@ impl FindMouse {
         on_screen: bool,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
+        // Seraphim stopped while the big arrow had the real pointer hidden.
+        crate::pattern::restore_cursor_if_left_hidden();
         let shared = Arc::new(Shared {
             showing: AtomicBool::new(false),
             app_hidden: AtomicBool::new(false),
@@ -159,6 +161,8 @@ impl Drop for FindMouse {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        // Closing while the big arrow is up: the arrow's thread may not get to it.
+        crate::pattern::restore_cursor_if_left_hidden();
     }
 }
 

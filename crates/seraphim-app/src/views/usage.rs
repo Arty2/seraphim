@@ -1,6 +1,6 @@
 //! The small readout of Seraphim's own use, two stacked lines ("CPU 3%" over
 //! "RAM 330 MB"), off by default (Settings → Debug): in the toolbar right after the gear,
-//! in both views, and in the widget beside Pin. The frame rate is the toolbar's own button.
+//! in both views, and in the widget after its frame rate. The frame rate is the toolbar's own button.
 
 use egui::{Align, Align2, Id, Pos2, Rect, Sense, Ui, pos2, vec2};
 

@@ -89,6 +89,53 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
+/// Room round the tiles: their badge rows above, a margin all round. As large as the
+/// widget is made: it keeps the monitors' shape ([`aspect`]), so they fill it.
+const BANDS: Bands = Bands {
+    header: (BADGE + 4.0) as f64,
+    footer: 0.0,
+    margin: 12.0,
+    max_scale: 1.0,
+};
+
+/// The monitors the widget shows, on the desktop.
+fn world(app: &SeraphimApp) -> Vec<RectF> {
+    app.monitors()
+        .iter()
+        .filter(|m| m.mirror_of.is_none())
+        .map(|m| RectF::from(m.rect))
+        .collect()
+}
+
+/// The widget's size, `width` points wide, that fits its monitors tightly.
+pub fn tight(app: &SeraphimApp, width: f32) -> Option<egui::Vec2> {
+    layout::tight_size(
+        &world(app),
+        BANDS,
+        f64::from(CONTROLS_H),
+        Some(f64::from(width)),
+        0.0,
+    )
+    .map(|(w, h)| vec2(w as f32, h as f32))
+}
+
+/// The widget's shape for resizing, in physical pixels (`ppp` a point): the monitors'
+/// width over height, and what goes round them.
+pub fn aspect(app: &SeraphimApp, ppp: f32) -> Option<seraphim_win::snap::Aspect> {
+    let world = world(app);
+    let w = world.iter().map(|r| r.right()).reduce(f64::max)?
+        - world.iter().map(|r| r.x).reduce(f64::min)?;
+    let h = world.iter().map(|r| r.bottom()).reduce(f64::max)?
+        - world.iter().map(|r| r.y).reduce(f64::min)?;
+    let ratio = w / h.max(1e-6);
+    let ppp = f64::from(ppp);
+    Some(seraphim_win::snap::Aspect {
+        ratio,
+        extra_w: 2.0 * BANDS.margin * ppp,
+        extra_h: (f64::from(CONTROLS_H) + 2.0 * BANDS.margin + BANDS.header + BANDS.footer) * ppp,
+    })
+}
+
 fn tiles(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -106,13 +153,7 @@ fn tiles(
         f64::from(rect.width()),
         f64::from((rect.height() - CONTROLS_H).max(1.0)),
     );
-    let bands = Bands {
-        header: f64::from(BADGE + 4.0),
-        footer: 0.0,
-        margin: 12.0,
-        max_scale: 0.3,
-    };
-    let fitted = layout::fit(&world, area, bands);
+    let fitted = layout::fit(&world, area, BANDS);
     let ppp = ui.pixels_per_point();
     let mut tile_px: HashMap<String, u32> = HashMap::new();
     let rects: Vec<Rect> = fitted
@@ -213,8 +254,8 @@ fn tiles(
         .collect()
 }
 
-/// Hover controls over a dark gradient: Interactive and the frame rate (left), the
-/// readout, Pin and exit (right). No visible grip: the widget resizes from its edges and
+/// Hover controls over a dark gradient: Interactive, the frame rate and the readout
+/// (left), Pin, Show and exit (right). No visible grip: the widget resizes from its edges and
 /// corners, as the full window does.
 fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
@@ -256,55 +297,59 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
     let fps = app.settings.preview.widget_fps;
     let adaptive = app.settings.preview.widget_fps_adaptive;
     let fps_label = crate::chrome::fps_label(app, fps, adaptive);
-    ui.scope_builder(
-        egui::UiBuilder::new().max_rect(Rect::from_min_size(
-            rect.min + vec2(12.0 + s, 6.0),
-            vec2(90.0, s),
-        )),
-        |ui| {
-            // Its rates are set ones, two digits at most.
-            let widest = crate::chrome::fps_label(app, 88, adaptive);
-            let w = Btn::text(&widest).chevron().width(ui);
-            let r = Btn::text(&fps_label)
-                .chevron()
-                .min_width(w)
-                .tip(&t("widget-fps-tip"))
-                .show(ui);
-            egui::Popup::menu(&r)
-                .frame(crate::widgets::popup_frame())
-                .align(egui::RectAlign::BOTTOM_START)
-                .gap(4.0)
-                .width(r.rect.width())
-                .show(|ui| {
-                    ui.set_width(r.rect.width());
-                    // Adaptive (the default), a line, then the fixed rates, as the toolbar.
-                    let choices = std::iter::once((seraphim_core::settings::ADAPTIVE_FPS, true))
-                        .chain(
-                            seraphim_core::settings::WIDGET_FPS
-                                .iter()
-                                .map(|&f| (f, false)),
-                        );
-                    for (f, adapts) in choices {
-                        if !adapts && f == seraphim_core::settings::WIDGET_FPS[0] {
-                            ui.separator();
+    let fps_right = ui
+        .scope_builder(
+            egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                rect.min + vec2(12.0 + s, 6.0),
+                vec2(90.0, s),
+            )),
+            |ui| {
+                // Its rates are set ones, two digits at most.
+                let widest = crate::chrome::fps_label(app, 88, adaptive);
+                let w = Btn::text(&widest).chevron().width(ui);
+                let r = Btn::text(&fps_label)
+                    .chevron()
+                    .min_width(w)
+                    .tip(&t("widget-fps-tip"))
+                    .show(ui);
+                egui::Popup::menu(&r)
+                    .frame(crate::widgets::popup_frame())
+                    .align(egui::RectAlign::BOTTOM_START)
+                    .gap(4.0)
+                    .width(r.rect.width())
+                    .show(|ui| {
+                        ui.set_width(r.rect.width());
+                        // Adaptive (the default), a line, then the fixed rates, as the toolbar.
+                        let choices =
+                            std::iter::once((seraphim_core::settings::ADAPTIVE_FPS, true)).chain(
+                                seraphim_core::settings::WIDGET_FPS
+                                    .iter()
+                                    .map(|&f| (f, false)),
+                            );
+                        for (f, adapts) in choices {
+                            if !adapts && f == seraphim_core::settings::WIDGET_FPS[0] {
+                                ui.separator();
+                            }
+                            let label = crate::chrome::fps_label(app, f, adapts);
+                            let chosen = f == fps && adapts == adaptive;
+                            if crate::widgets::menu_item(ui, &label, chosen).clicked() {
+                                out.push(Command::SetWidgetFps(f, adapts));
+                                ui.close();
+                            }
                         }
-                        let label = crate::chrome::fps_label(app, f, adapts);
-                        let chosen = f == fps && adapts == adaptive;
-                        if crate::widgets::menu_item(ui, &label, chosen).clicked() {
-                            out.push(Command::SetWidgetFps(f, adapts));
-                            ui.close();
-                        }
-                    }
-                });
-        },
-    );
-    // Right to left: exit, Show, Pin, then Debug's readout (as on the canvas).
+                    });
+                r.rect.right()
+            },
+        )
+        .inner;
+    // Debug's readout right after the frame rate, its lines lined up on the left.
     super::usage::readout(
         ui,
         app,
-        pos2(rect.right() - 3.0 * s - 26.0, rect.top() + 6.0 + s / 2.0),
-        Align2::RIGHT_CENTER,
+        pos2(fps_right + 8.0, rect.top() + 6.0 + s / 2.0),
+        Align2::LEFT_CENTER,
     );
+    // Right to left: exit, Show, Pin.
     let pin_tip = t("sc-pin");
     place(
         ui,

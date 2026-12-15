@@ -14,9 +14,9 @@ talks, events, classrooms and anywhere a computer drives a projector or a second
 
 <p align="center"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Layout view: five monitors arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected monitor's settings in the Inspector on the right"></p>
 
-| Table | Profiles | Widget |
+| Table | Groups | Widget |
 | --- | --- | --- |
-| <img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view: one row per monitor with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Profiles: saved setups, what each one stores, and its displays"> | <img src="./docs/screenshots/23-widget.png" width="200" alt="The widget: small live previews of every monitor, always on top"> |
+| <img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view: one row per monitor with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Groups: saved setups, what each one stores, and its displays"> | <img src="./docs/screenshots/23-widget.png" width="200" alt="The widget: small live previews of every monitor, always on top"> |
 
 The pictures are from demo mode.
 
@@ -80,9 +80,10 @@ that put it full screen. Right-click a preview to move the pointer straight to t
 Drag monitors into place and change resolution,
 refresh rate, orientation, scale, HDR and duplicates. Changes are queued to look at first,
 with <kbd>Undo</kbd> and <kbd>Redo</kbd>, then applied with <kbd>Apply</kbd>. Each applied change is undone after a short
-countdown unless you choose to keep it. Profiles save a whole setup, and find each monitor by its serial
+countdown unless you choose to keep it. Groups save a whole setup of monitors, and find each one by its serial
 number whichever port it's on. Two monitors or projectors can be joined into one screen,
-with an overlap for projectors that blend their edges.
+with an overlap for projectors that blend their edges. Monitors that answer DDC/CI
+can be put in standby, woken, or switched to another input from the Inspector.
 
 ### Stay out of the way
 
@@ -94,14 +95,14 @@ changed, and each action can have up to three. They are saved in their own file,
 
 ### Script it
 
-`seraphim-cli.exe` lists monitors, profiles and EDIDs as JSON, and drives
-a running Seraphim (blackouts, timers, media, patterns, sounds, profiles) from a script
+`seraphim-cli.exe` lists monitors, groups and EDIDs as JSON, and drives
+a running Seraphim (blackouts, timers, media, patterns, sounds, groups) from a script
 or a Stream Deck. `seraphim-cli help` lists the commands.
 
 ## Limitations
 
 - **Changing display settings is new and has not been tested on many monitors.** <kbd>Apply</kbd>
-  sets the arrangement, scale, profiles, brightness and contrast. See
+  sets the arrangement, scale, groups, brightness and contrast. See
   [what works](docs/status.md).
 - Windows only, 11 24H2 or later, x64.
 - Videos play best with mpv installed; without it, Windows' own player plays fewer

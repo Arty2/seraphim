@@ -99,15 +99,15 @@ identify-tip = Show each display's number on its screen. Click again or press Es
 identify-off-tip = Hide the display numbers (Esc)
 # Under the name on a duplicate queued to extend, over a map of where it goes.
 identify-extends = Extends here after Apply
-profile-placeholder = Profile
-profile-tip = Profiles
+profile-placeholder = Group
+profile-tip = Groups
 save = Save
-save-tip = Save profile
+save-tip = Save group
 history = History
 history-empty = Changes you apply and keep are listed here. Each one can be undone.
 history-not-applied = Not applied yet
 history-applied-at = Applied { $when }
-history-profile = Loaded profile “{ $name }”
+history-profile = Loaded group “{ $name }”
 history-more = { $first } · +{ $count } more
 undo = Undo
 undo-tip = Queue the settings from before this change
@@ -123,7 +123,7 @@ exit-body-changes = { $count ->
     [one] 1 change to “{ $name }” isn't saved.
    *[other] { $count } changes to “{ $name }” aren't saved.
 }
-exit-body-setup = This setup isn't saved in a profile yet.
+exit-body-setup = This setup isn't saved in a group yet.
 exit-discard = Quit without saving
 keep-body = Going back to the old settings in { $seconds } s.
 keep = Keep Changes
@@ -223,6 +223,13 @@ ddc-none-tip = This monitor doesn't answer DDC/CI, the way Seraphim talks to a m
 ddc-readonly-tip = Read from the monitor over DDC/CI. Changing it from Seraphim will come later.
 ddc-write-tip = Drag to change it on the monitor (over DDC/CI)
 inputs-tip = Inputs: { $list }
+input-tip = Switch the monitor to another input (over DDC/CI). With no signal there the screen goes black until something is connected. Afterwards the monitor may stop answering until you change the input back with its own buttons, and not every monitor lists all its inputs.
+k-power = Power
+power-on = On
+power-standby = Standby
+power-suspend = Suspend
+power-off = Off
+power-tip = Put the monitor in standby or wake it (over DDC/CI). On wakes a monitor from Standby, Suspend or Off; some don't wake from software, and then need their power button or the cable plugged in again, and some don't come back as they were.
 input-vga = VGA
 input-dvi = DVI
 input-composite = Composite
@@ -326,7 +333,7 @@ nav-safety = History
 nav-general = Application
 nav-appearance = Appearance
 nav-app-windows = Interactive
-nav-profiles = Profiles
+nav-profiles = Groups
 nav-shortcuts = Shortcuts
 nav-about = About
 nav-mouse = Mouse
@@ -364,7 +371,7 @@ set-countdown-sub = At least 15 seconds.
 seconds-value = { $s } s
 set-confirm-scale = Confirm Before Changing Scale
 set-confirm-scale-sub = Scale changes use an undocumented Windows feature.
-set-confirm-disable = Confirm Before Disabling a Display
+set-confirm-disable = Confirm Before Turning a Monitor Off or Switching Its Input
 set-history = Keep Applied Changes for Undo
 history-last = Last { $n }
 history-off = Off
@@ -382,6 +389,12 @@ set-video-preview-sub = The Media picture plays the video, muted. Uses some proc
 confirm-send-title = Onto an audience screen?
 confirm-send-body = The audience will see this window.
 confirm-send = Move It There
+confirm-power-title = Turn the monitor off?
+confirm-power-body = Some monitors don't wake from software: you may need their power button, or to plug the cable in again.
+confirm-power = Turn Off
+confirm-input-title = Switch the monitor's input?
+confirm-input-body = With no signal there the screen goes black. The monitor may not answer again until you switch back with its own buttons.
+confirm-input = Switch
 confirm-apply-title = Change an audience screen?
 confirm-apply-body = This changes a screen the audience sees. It may go blank for a moment, or move.
 set-autostart = Start with Windows
@@ -413,8 +426,8 @@ set-preview-color-sub = What waits in Next. Green, as on a vision mixer.
 set-live-color = Live Color
 set-live-color-sub = What's on screen. Red, as on a vision mixer.
 color-reset-tip = Back to the default color
-set-folder = Profiles Folder
-set-folder-sub = Where your saved profiles are kept.
+set-folder = Groups Folder
+set-folder-sub = Where your saved groups are kept.
 open-folder = Open Folder
 import = Import…
 export-all = Export All…
@@ -432,7 +445,7 @@ update-channel-development = Development (no updates)
 set-app-folder = Application Folder
 set-app-folder-sub = Where this instance is.
 set-config-folder = Configuration Folder
-set-config-folder-sub = Settings and profiles.
+set-config-folder-sub = Settings and groups.
 sc-toggle-widget = Toggle Widget Mode
 sc-identify = Identify Displays
 sc-find-mouse = Find My Mouse
@@ -522,10 +535,10 @@ usage-ram = RAM { $mb } MB
 
 ## Profiles
 
-save-as-tip = Save as a new profile
-no-profiles-menu = No saved profiles yet
-manage-profiles = Manage Profiles…
-status-matches-profile = Current layout matches profile
+save-as-tip = Save as a new group
+no-profiles-menu = No saved groups yet
+manage-profiles = Manage Groups…
+status-matches-profile = Current layout matches group
 status-unsaved-changes = { $count ->
     [one] 1 unsaved change
    *[other] { $count } unsaved changes
@@ -534,26 +547,26 @@ status-profile-missing = { $count ->
     [one] 1 monitor of “{ $name }” isn't connected
    *[other] { $count } monitors of “{ $name }” aren't connected
 }
-save-profile-as = Save Profile As
+save-profile-as = Save Group As
 profile-name = Name
-profile-save-failed = Couldn't save the profile “{ $name }”
-profile-delete-failed = Couldn't delete the profile “{ $name }”
+profile-save-failed = Couldn't save the group “{ $name }”
+profile-delete-failed = Couldn't delete the group “{ $name }”
 cancel = Cancel
-manage-profiles-title = Manage Profiles
+manage-profiles-title = Manage Groups
 duplicate = Duplicate
 delete = Delete
 delete-again = Click again to delete
-save-as-new = Save as New Profile
-profile-save-tip = Save the current setup into this profile
-load-profile = Load Profile
+save-as-new = Save as New Group
+profile-save-tip = Save the current setup into this group
+load-profile = Load Group
 load-profile-current = Already the current setup
 profile-all-connected = { $count ->
-    [one] The monitor in this profile is connected
-   *[other] All { $count } monitors in this profile are connected
+    [one] The monitor in this group is connected
+   *[other] All { $count } monitors in this group are connected
 }
 profile-n-missing = { $count ->
-    [one] 1 monitor in this profile isn't connected
-   *[other] { $count } monitors in this profile aren't connected
+    [one] 1 monitor in this group isn't connected
+   *[other] { $count } monitors in this group aren't connected
 }
 profile-desc = { $count ->
     [one] 1 display
@@ -569,9 +582,10 @@ profile-duplicate = Duplicate
 not-connected = not connected
 # A dashed placeholder on the canvas: the current profile's monitor that isn't connected.
 canvas-disconnected = DISCONNECTED
-canvas-disconnected-move-tip = Drag to move it in the profile: Apply puts it there for when it's connected again
-canvas-forget-tip = Take it out of this profile (in the Queue until you Apply)
-no-profiles-yet = No saved profiles yet. To save the current setup, click Save in the bottom bar.
+canvas-disconnected-move-tip = Drag to move it in the group: Apply puts it there for when it's connected again
+canvas-forget-tip = Take it out of this group (in the Queue until you Apply)
+inspector-disconnected = Not connected: its settings wait until it's back
+no-profiles-yet = No saved groups yet. To save the current setup, click Save in the bottom bar.
 
 ## Nicknames and physical size
 
@@ -893,10 +907,10 @@ video-failed = This video can't play
 video-failed-detail = Neither mpv nor Windows could play it. Windows plays MP4 (H.264) by itself. It plays HEVC, VP9 or AV1 after you install their free video extensions from the Microsoft Store. For anything else, install mpv (mpv.io) and put mpv.exe beside seraphim.exe or in a folder on PATH.
 err-no-data-folder = Seraphim couldn't find your application data folder.
 err-no-window = Seraphim couldn't open its window.
-filter-profiles = Seraphim profiles
-err-profile-json = This isn't a Seraphim profile ({ $detail }).
-err-profile-newer = A newer version of Seraphim made this profile. Update Seraphim to open it.
-err-profile-in-the-way = A file with this profile name is already there, and Seraphim can't read it (it may be from a newer version). Move it away, or choose another name.
+filter-profiles = Seraphim groups
+err-profile-json = This isn't a Seraphim group ({ $detail }).
+err-profile-newer = A newer version of Seraphim made this group. Update Seraphim to open it.
+err-profile-in-the-way = A file with this group name is already there, and Seraphim can't read it (it may be from a newer version). Move it away, or choose another name.
 err-apply-query = Couldn't read the display setup ({ $detail }).
 err-apply-invalid = Windows can't use this setup (error { $code }).
 err-apply-failed = Windows couldn't apply the setup (error { $code }).
@@ -906,11 +920,11 @@ err-apply-cross-adapter = Windows can't duplicate a display across two graphics 
 bits-value = { $n }-bit
 
 # Ctrl+K action search
-palette-hint = Search actions: a monitor, a pattern, a profile, a setting…
+palette-hint = Search actions: a monitor, a pattern, a group, a setting…
 palette-none = Nothing matches
 palette-forget-tip = Forget this one
 palette-more = { $n } more: type to narrow them down
-palette-profile = Load Profile: { $name }
+palette-profile = Load Group: { $name }
 palette-restart = Restart Seraphim
 palette-update-restart = Update and Restart
 palette-select = Select { $screen }
@@ -930,5 +944,5 @@ diff-mode = { $screen }: resolution or refresh rate
 diff-orientation = { $screen }: orientation
 diff-scale = { $screen }: scale
 diff-hdr = { $screen }: HDR
-diff-not-in-profile = { $screen }: not in the profile
+diff-not-in-profile = { $screen }: not in the group
 diff-join = { $a } and { $b }: joined differently

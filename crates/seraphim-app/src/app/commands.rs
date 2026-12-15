@@ -200,6 +200,10 @@ impl SeraphimApp {
                         );
                     }
                     #[cfg(feature = "apply")]
+                    Some(Confirm::DdcChoice { key, code, value }) if go => {
+                        self.set_ddc_choice(&key, code, value);
+                    }
+                    #[cfg(feature = "apply")]
                     Some(Confirm::Apply) if go => {
                         self.forget_staged();
                         self.apply_staged(true);
@@ -300,6 +304,14 @@ impl SeraphimApp {
                 }
             }
             Command::Select(key) => {
+                // The panel on a screen that isn't connected follows the selection again.
+                if let Some(w) = &mut self.pattern_window
+                    && w.last.as_ref().is_some_and(|l| {
+                        !matches!(&self.displays, Displays::Ready(m) if m.iter().any(|m| &m.key == l))
+                    })
+                {
+                    w.last = Some(key.clone());
+                }
                 self.selected = Some(key);
             }
             Command::Deselect => {
@@ -618,9 +630,24 @@ impl SeraphimApp {
             Command::PanicScreens(fade) => self.panic_screens(ctx, fade, false),
             #[cfg(feature = "apply")]
             Command::SetDdc(key, code, pct) => self.set_ddc(&key, code, pct),
+            // Turning it off or away, asked first (Settings → Safety).
+            #[cfg(feature = "apply")]
+            Command::SetDdcChoice(key, code, value)
+                if self.settings.safety.confirm_disable
+                    && (code == seraphim_core::ddc::INPUT_VCP
+                        || value != seraphim_core::ddc::POWER_ON) =>
+            {
+                self.confirm = Some(Confirm::DdcChoice { key, code, value });
+            }
+            #[cfg(feature = "apply")]
+            Command::SetDdcChoice(key, code, value) => self.set_ddc_choice(&key, code, value),
+            #[cfg(not(feature = "apply"))]
+            Command::SetDdcChoice(..) => {}
             Command::OpenPatternWindow(target) => {
                 // The panel follows the selection: opened for a monitor, that monitor is
                 // selected, so it shows that one whichever was selected before.
+                // A screen that isn't connected is selected too: the Inspector shows
+                // what's known of it.
                 if let Some(k) = &target
                     && self.selected.as_ref() != Some(k)
                 {
@@ -851,7 +878,13 @@ impl SeraphimApp {
                 };
                 self.staging.edit(|s| s.revert(&change, monitors));
             }
-            Command::ForgetDisplay(k) => self.staging.edit(|s| s.forget(&k)),
+            Command::ForgetDisplay(k) => {
+                // Taken out, it has no outline or row left to show as selected.
+                if self.selected.as_ref() == Some(&k) {
+                    self.selected = None;
+                }
+                self.staging.edit(|s| s.forget(&k));
+            }
             Command::RelocateDisconnected(moves) => self.staging.edit(|s| {
                 for (k, dx, dy) in &moves {
                     s.relocate(k, *dx, *dy);

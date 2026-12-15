@@ -102,7 +102,7 @@ check; not seen in `--demo` yet). Since v0.4.14:
   and Replace centred in it. Settings tips cut down to a line each where they could be.
 - Inspector: the nickname button and the spec-search icon centred on their text's
   capitals. Manage Profiles: room under the displays table for the floating scroll bar.
-- Disconnected monitors: `Icon::Unlink` in the dashed number square. The status bar's
+- Disconnected monitors: the dashed number square stays empty. The status bar's
   "monitor not connected" is a warning (yellow, ⚠).
 - No drawn resize grip; the bottom-right corner still resizes.
 - Waiting music: `COMMON_BPM` is 90, 100, 110, 120, 124 (pop and swing 120 or 124, lounge
@@ -110,9 +110,63 @@ check; not seen in `--demo` yet). Since v0.4.14:
 - Logo: 28 points (`chrome::LOGO`, the largest on a tile's preview); the gaps between
   the rings are filled by triangles through their edge midpoints (no antialiasing seam;
   `seraphim.ico` and `seraphim-256.png` rendered again from `seraphim-app.svg`). Live
-  paints only the centre eye red (`seraphim-eye.svg` over `seraphim-rest.svg`).
+  paints the centre eye red (`build.rs` makes each eye and gap an icon of its own from
+  `seraphim-eye.svg` and `seraphim.svg`).
 - Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
 - `show_usage` defaults on in pre-release builds.
+
+**v0.4.16, released as the pre-release `v0.4.16-beta`** (Linux-checked only):
+- Find My Mouse hides the real pointer while the big arrow stands in for it
+  (`pattern::hide_real_cursor`: every `OCR_` shape blank through `SetSystemCursor`;
+  `SPI_SETCURSORS` puts the user's own back). A marker file in the temp folder brings it
+  back at the next start, or when Find My Mouse stops, if Seraphim stopped while hidden.
+- Widget: the readout after the frame rate; Windows' border and shadow only while
+  hovered (`shell::set_frame_shown`); its shape kept to the monitors' while resized
+  (`snap::Aspect` on `WM_SIZING`) and set tight once the mouse is up
+  (`layout::tight_size`, `views::widget::tight`). Its tiles may now scale past 0.3.
+- Disconnected monitors: the take-out button in the dashed number square (a double-click
+  on the outline: audience, red and still dashed); no background on the button,
+  as the eye. The resolution is under the outline. Their eye and Show square work
+  through a stand-in (`ProfileDisplay::stand_in`, display name `profiles::STAND_IN` +
+  show id): `screen_id` gives its id, so the Show panel's edits and the eye
+  (`flip_disconnected_blackout`) change its saved show; nothing opens on the desktop. The
+  panel stays on a stand-in (`pattern_target`) until another monitor is selected.
+  `relayer_screens` opens a returning screen's blackout; its outputs and masks already
+  came back from the saved show.
+- Layout: the soundboard is on the left with the Show panel docked beside it (the show's
+  things left, the Inspector's right). The panic button tops the soundboard; the Show
+  panel's toggle is the canvas's top-left corner, across from the Inspector's (in
+  Tabular, under the panic button). The sound popups open to the right. The logo is
+  centred over the soundboard (`chrome::LOGO_INSET`). Bottom bar: Identify, icon only,
+  centred under the soundboard; History left of Undo.
+- Disconnected monitors can be selected (a click on the outline, or their row): the
+  Inspector shows the stand-in (`selected_stand_in`), its nickname editable, the rest
+  read-only, with the take-out button in a dashed square for the number and no eye or
+  Show square. The selection outlines it in the accent and stays through a display
+  change while the active profile has the monitor. The table lists them after the
+  connected ones, dimmed (`table::cells` with a stand-in).
+- DDC/CI power mode (VCP 0xD6) and input (0x60) in the Inspector's Monitor hardware:
+  dropdowns (`choice_row`), sent through `Ddc::set` (`Command::SetDdcChoice`). Off,
+  Standby or Suspend, or another input, asks first while Settings → Safety → Confirm
+  Before Turning a Monitor Off or Switching Its Input is on (the old, unused
+  `confirm_disable`). `ddc::power_choices` never offers 5 (the power button's off).
+  A monitor in standby that answered before is asked its power mode alone.
+- Profiles are called groups in every text the user reads (Manage Groups, Load Group,
+  Save Group As; a new one's default name is Group), so they aren't taken for Windows'
+  color or monitor profiles. The code, files, settings keys and `seraphim-cli`'s words
+  (`profiles`, `profile load`) keep `profile`.
+- Bottom bar over the Inspector: Queue always has room for a two-digit count
+  (`queue_room`); Discard keeps its label when Queue and Apply at their own widths leave
+  room, the rest widening Queue and Apply alike (`over_inspector`).
+- With previews off a disconnected monitor's header and resolution sit inside its
+  outline, as every tile's then.
+- See-through widget: the white rectangle from its top-left corner was the window's GDI
+  redirection surface under the DirectComposition visual. The patched winit now makes a
+  transparent window with `WS_EX_NOREDIRECTIONBITMAP` and no blur-behind region
+  (`vendor/winit/SERAPHIM.md`). Not yet seen on Windows.
+- The Inspector's header matches the Show panel's: a `HEADER_BADGE` (`BUTTON_H`) number
+  square in `header_badge_font`, the same `BADGE_GAP` and `MARK_GAP`, the Show square
+  and eye centred on it.
 
 **v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs
@@ -202,7 +256,7 @@ a screenshot never replaces a file):
   many screens hold it; the output window holds it while it shows Noise and isn't covered
   (`PatternWindow::hush`, set each frame from the blackouts; covered, no frames either).
   Not heard or seen on Windows yet.
-  Display order is `Pattern::ALL` (Checkerboard, Grid, Color Bars, Sync, White, Black,
+  Display order is `Pattern::ALL` (Grid, Checkerboard, Color Bars, Sync, Black, White,
   Gray, Noise); `number()` stays each pattern's file and IPC id. The Show panel has no
   None tile.
 - Media places: `test_pattern.recent` holds `MEDIA_SLOTS` (4) places in order, empty

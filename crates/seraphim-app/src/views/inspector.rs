@@ -31,7 +31,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .frame(Frame::new().fill(theme::BG2))
         .show(ui, |ui| {
             // Laid out in a child that can't widen the panel: a right panel wider than
-            // its size keeps its right edge and moves left over the soundboard (egui), so
+            // its size keeps its right edge and moves left over the canvas (egui), so
             // anything too wide is cut off here instead.
             let area = ui.max_rect();
             let mut inner = ui.new_child(
@@ -50,7 +50,11 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
 /// The Inspector's header, tabs and sections.
 fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let Some(m) = app.selected_monitor() else {
+    // A profile's monitor that isn't connected: what's known of it, its settings not
+    // to be changed until it's back.
+    let stand_in = app.selected_stand_in();
+    let gone = stand_in.is_some();
+    let Some(m) = app.selected_monitor().or(stand_in.as_ref()) else {
         let rect = ui.max_rect();
         ui.painter().text(
             pos2(rect.center().x, rect.top() + 60.0),
@@ -61,7 +65,7 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         );
         return;
     };
-    header(ui, app, m, out);
+    header(ui, app, m, gone, out);
     tabs(ui, app, m, out);
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         Frame::new()
@@ -72,6 +76,22 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 bottom: 14,
             })
             .show(ui, |ui| {
+                if gone {
+                    let sections = match app.settings.ui.inspector_tab {
+                        InspectorTab::Settings => {
+                            specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
+                        }
+                        InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
+                    };
+                    for s in &sections {
+                        caps_heading(ui, &s.title);
+                        for (k, v) in &s.rows {
+                            kv_row(ui, k, v);
+                        }
+                        ui.add_space(8.0);
+                    }
+                    return;
+                }
                 let sections = match app.settings.ui.inspector_tab {
                     InspectorTab::Settings => {
                         specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
@@ -118,71 +138,34 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     });
 }
 
-/// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`).
-fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+/// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`). A monitor
+/// that isn't connected (`gone`) has no number, eye or Show square: a dashed square with
+/// the button that takes it out of the profile.
+fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
-    let badge_side = crate::views::canvas::BADGE;
+    let badge_side = HEADER_BADGE;
     let badge = Rect::from_min_size(
         pos2(rect.left(), rect.top() + 14.0),
         vec2(badge_side, badge_side),
     );
-    let link = m.link();
-    crate::widgets::number_badge(
-        ui,
-        badge,
-        m.number,
-        egui::FontId::new(crate::views::canvas::BADGE_FONT, theme::semibold()),
-        theme::accent(),
-        theme::accent(),
-        link.is_dock_or_adapter(),
-    );
-    if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
-        ui.interact(
-            badge,
-            egui::Id::unique(("inspector_badge", &m.key)),
-            Sense::hover(),
-        )
-        .on_hover_text(t);
-    }
-
-    // Test-pattern swatch at the right (mockups 06i, 06j).
-    let swatch = Rect::from_min_size(
-        pos2(
-            rect.right() - crate::views::patterns::SWATCH,
-            badge.top() + 1.0,
-        ),
-        vec2(
-            crate::views::patterns::SWATCH,
-            crate::views::patterns::SWATCH,
-        ),
-    );
-    crate::views::patterns::swatch(
-        ui,
-        app,
-        m,
-        swatch,
-        crate::views::patterns::SwatchAt::Inspector,
-        out,
-    );
-    // Blackout eye, left of the swatch (mockup 06j).
-    // As big as the swatch beside it.
-    let side = crate::views::patterns::SWATCH;
-    let eye = Rect::from_center_size(
-        pos2(swatch.left() - 6.0 - side / 2.0, swatch.center().y),
-        vec2(side, side),
-    );
-    crate::widgets::blackout_eye(
-        ui,
-        app,
-        &m.gdi_name,
-        eye,
-        Id::unique(("inspector_eye", &m.key)),
-        out,
-    );
-
-    let left = badge.right() + 10.0;
-    let width = eye.left() - 8.0 - left;
+    let controls_left = if gone {
+        crate::views::canvas::dashed_rect(
+            ui,
+            badge.shrink(0.75),
+            if app.is_audience(&m.key) {
+                theme::DANGER
+            } else {
+                theme::TEXT3
+            },
+        );
+        crate::views::canvas::forget_button(ui, app, badge, &m.key, out);
+        rect.right()
+    } else {
+        header_controls(ui, app, m, rect, badge, out)
+    };
+    let left = badge.right() + BADGE_GAP;
+    let width = controls_left - 8.0 - left;
     // As the tile's header: the ☐ / ★ just below the badge's top, the title's capitals
     // centred on it, in the same font.
     let title_font = theme::title();
@@ -194,7 +177,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
     crate::widgets::monitor_marker(ui, marker, m.primary, app.is_audience(&m.key), color);
     let title = specs::title(m);
-    let title_left = marker.right() + 6.0;
+    let title_left = marker.right() + MARK_GAP;
     let edit_id = egui::Id::unique(("nickname_edit", &m.key));
     let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
     let probe = ui
@@ -321,7 +304,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 
     // Under the badge: the port, then the graphics card (they can't be changed here),
     // cut with … when the panel is narrow, in full on hover.
-    let conn = specs::connection_line(&app.i18n, m);
+    let conn = if gone {
+        app.i18n.t("inspector-disconnected")
+    } else {
+        specs::connection_line(&app.i18n, m)
+    };
     let conn_w = rect.right() - badge.left();
     let font = sub_font();
     let full_w = ui
@@ -341,6 +328,85 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     if cut {
         hover.on_hover_text(conn);
     }
+}
+
+/// A connected monitor's header pieces: its number badge (with the link's tip), and the
+/// Show square and blackout eye at the right. Where the eye starts.
+fn header_controls(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    rect: Rect,
+    badge: Rect,
+    out: &mut Vec<Command>,
+) -> f32 {
+    let link = m.link();
+    crate::widgets::number_badge(
+        ui,
+        badge,
+        m.number,
+        header_badge_font(),
+        theme::accent(),
+        theme::accent(),
+        link.is_dock_or_adapter(),
+    );
+    if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
+        ui.interact(
+            badge,
+            egui::Id::unique(("inspector_badge", &m.key)),
+            Sense::hover(),
+        )
+        .on_hover_text(t);
+    }
+
+    // Test-pattern swatch at the right (mockups 06i, 06j).
+    // Centred on the number square.
+    let swatch = Rect::from_min_size(
+        pos2(
+            rect.right() - crate::views::patterns::SWATCH,
+            badge.center().y - crate::views::patterns::SWATCH / 2.0,
+        ),
+        vec2(
+            crate::views::patterns::SWATCH,
+            crate::views::patterns::SWATCH,
+        ),
+    );
+    crate::views::patterns::swatch(
+        ui,
+        app,
+        m,
+        swatch,
+        crate::views::patterns::SwatchAt::Inspector,
+        out,
+    );
+    // Blackout eye, left of the swatch (mockup 06j).
+    // As big as the swatch beside it.
+    let side = crate::views::patterns::SWATCH;
+    let eye = Rect::from_center_size(
+        pos2(swatch.left() - 6.0 - side / 2.0, swatch.center().y),
+        vec2(side, side),
+    );
+    crate::widgets::blackout_eye(
+        ui,
+        app,
+        &m.gdi_name,
+        eye,
+        Id::unique(("inspector_eye", &m.key)),
+        out,
+    );
+    eye.left()
+}
+
+/// The number square in the Inspector's and the Show panel's headers: as big as a
+/// button, so the name and what it is have room between them.
+pub(crate) const HEADER_BADGE: f32 = theme::BUTTON_H;
+
+/// The number's font in a [`HEADER_BADGE`]: the tiles' badge font, scaled to its side.
+pub(crate) fn header_badge_font() -> egui::FontId {
+    egui::FontId::new(
+        crate::views::canvas::BADGE_FONT * HEADER_BADGE / crate::views::canvas::BADGE,
+        theme::semibold(),
+    )
 }
 
 /// The header's small lines, as the tile's subtitle.
@@ -456,6 +522,10 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 
 /// The header's space from the panel's sides (the badge's left edge).
 const HEADER_INSET: f32 = 14.0;
+/// From the number square to the mark and what it is, and from the mark to the name:
+/// the Show panel's header uses the same.
+pub(crate) const BADGE_GAP: f32 = 10.0;
+pub(crate) const MARK_GAP: f32 = 6.0;
 /// A tab's padding either side of its label.
 const TAB_PAD: f32 = 10.0;
 
@@ -984,16 +1054,105 @@ fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<C
             }
         }
     }
+    // The input: a choice of those the monitor lists (switched over DDC/CI), else what
+    // it says it's on.
     let input = d
         .input
         .map_or_else(|| "—".to_owned(), |v| input_label(i18n, v));
-    let resp = kv_row(ui, &i18n.t("k-input"), &input);
-    if !d.inputs.is_empty() {
-        let list: Vec<String> = d.inputs.iter().map(|&v| input_label(i18n, v)).collect();
-        resp.on_hover_text(i18n.t_args("inputs-tip", &[("list", list.join(", ").into())]));
+    match d.input.filter(|_| writable && d.inputs.len() > 1) {
+        Some(current) => {
+            let mut options: Vec<(u16, String)> = d
+                .inputs
+                .iter()
+                .map(|&v| (v, input_label(i18n, v)))
+                .collect();
+            if !d.inputs.contains(&current) {
+                options.insert(0, (current, input));
+            }
+            if let Some(v) = choice_row(
+                ui,
+                &i18n.t("k-input"),
+                current,
+                &options,
+                &i18n.t("input-tip"),
+            ) {
+                out.push(Command::SetDdcChoice(
+                    m.key.clone(),
+                    seraphim_core::ddc::INPUT_VCP,
+                    v,
+                ));
+            }
+        }
+        None => {
+            let resp = kv_row(ui, &i18n.t("k-input"), &input);
+            if !d.inputs.is_empty() {
+                let list: Vec<String> = d.inputs.iter().map(|&v| input_label(i18n, v)).collect();
+                resp.on_hover_text(i18n.t_args("inputs-tip", &[("list", list.join(", ").into())]));
+            }
+        }
+    }
+    // The power mode: On, Standby, Suspend, Off (those the monitor lists).
+    if let Some(current) = d.power {
+        let label = |v: u16| {
+            seraphim_core::ddc::power_name(v).map_or_else(|| format!("0x{v:02X}"), |id| i18n.t(id))
+        };
+        if writable {
+            let mut options: Vec<(u16, String)> = seraphim_core::ddc::power_choices(&d.power_modes)
+                .into_iter()
+                .map(|v| (v, label(v)))
+                .collect();
+            if !options.iter().any(|(v, _)| *v == current) {
+                options.push((current, label(current)));
+            }
+            if let Some(v) = choice_row(
+                ui,
+                &i18n.t("k-power"),
+                current,
+                &options,
+                &i18n.t("power-tip"),
+            ) {
+                out.push(Command::SetDdcChoice(
+                    m.key.clone(),
+                    seraphim_core::ddc::POWER_VCP,
+                    v,
+                ));
+            }
+        } else {
+            kv_row(ui, &i18n.t("k-power"), &label(current));
+        }
     }
     ui.add_space(8.0);
 }
+
+/// A row with a label and a dropdown of `options` at its right, as the display editor's;
+/// returns the value newly picked.
+fn choice_row(
+    ui: &mut Ui,
+    key: &str,
+    current: u16,
+    options: &[(u16, String)],
+    tip: &str,
+) -> Option<u16> {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+    ui.painter().text(
+        pos2(rect.left(), rect.center().y),
+        Align2::LEFT_CENTER,
+        key,
+        theme::body(),
+        theme::TEXT2,
+    );
+    resp.on_hover_text(tip);
+    let at = Rect::from_min_max(pos2(rect.left() + CHOICE_X, rect.top()), rect.max);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(at)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    crate::widgets::dropdown(&mut child, current, options, at.width())
+}
+
+/// Where a [`choice_row`]'s dropdown starts, from the row's left: as the meters' bars.
+const CHOICE_X: f32 = 110.0;
 
 /// "DisplayPort 1", or the raw value for unknown inputs.
 pub fn input_label(i18n: &crate::i18n::I18n, v: u16) -> String {

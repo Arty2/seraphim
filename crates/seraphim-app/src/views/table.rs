@@ -1,5 +1,8 @@
 //! The Tabular view (mockups 03, 13e, 13h): one row per monitor, one column per spec,
-//! with the Audio bar above the bottom bar. Rows show the staged setup; resolution,
+//! with the Audio bar above the bottom bar. The current profile's monitors that aren't
+//! connected follow, dimmed, with what's known of them: a dashed square with the button
+//! that takes them out of the profile where the number goes, and their screen's eye and
+//! Show square, set up for when they're back. Rows show the staged setup; resolution,
 //! refresh, orientation, HDR, mirror and primary cells stage edits. Thumbnails are live at
 //! 1 fps; brightness and
 //! contrast fill in with DDC/CI in M4; the blackout column arrives with blackout in M6.
@@ -91,6 +94,8 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         })
         .collect();
     let widths = column_widths(ui, app, &staged, &fields);
+    // The profile's monitors that aren't connected, after the others.
+    let gone = app.stand_ins();
     // Rows in the clicked column's order (ID order until one is clicked; not saved).
     let sort_id = egui::Id::unique("table_sort");
     let sort: Option<(usize, bool)> = ui.data(|d| d.get_temp(sort_id)).flatten();
@@ -165,7 +170,19 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             }
         })
         .body(|body| {
-            body.rows(ROW_H, monitors.len(), |mut row| {
+            body.rows(ROW_H, monitors.len() + gone.len(), |mut row| {
+                if let Some(m) = row.index().checked_sub(monitors.len()).map(|i| &gone[i]) {
+                    row.set_selected(app.selected.as_ref() == Some(&m.key));
+                    let edit = RowEdit {
+                        fields: None,
+                        widths: &widths,
+                    };
+                    cells(&mut row, app, m, m, edit, time, out);
+                    if row.response().clicked() {
+                        out.push(Command::Select(m.key.clone()));
+                    }
+                    return;
+                }
                 let i = order[row.index()];
                 let now = &monitors[i];
                 let m = &staged[i];
@@ -470,6 +487,8 @@ fn cells(
 ) {
     let RowEdit { fields, widths } = edit;
     use crate::widgets::cell_dropdown;
+    // A stand-in for a profile's monitor that isn't connected.
+    let gone = seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some();
     let target = app.staging.target(&m.key);
     let fields = fields.filter(|_| target.is_some());
     let i18n = &app.i18n;
@@ -498,10 +517,28 @@ fn cells(
     let dim = theme::TEXT3;
     let normal = theme::TEXT;
 
-    // The number, in its box, as on the canvas (the accent when selected).
+    // The number, in its box, as on the canvas (the accent when selected). Not connected:
+    // a dashed square with the button that takes it out of the profile.
     row.col(|ui| {
         let (r, resp) = ui.allocate_exact_size(vec2(40.0, ui.available_height()), Sense::click());
         let badge = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
+        if gone {
+            let color = if app.is_audience(&m.key) {
+                theme::DANGER
+            } else if selected {
+                theme::accent()
+            } else {
+                dim
+            };
+            super::canvas::dashed_rect(ui, badge.shrink(0.75), color);
+            if !app.read_only() {
+                super::canvas::forget_button(ui, app, badge, &m.key, out);
+            }
+            if resp.clicked() {
+                out.push(Command::Select(m.key.clone()));
+            }
+            return;
+        }
         let (fill, stroke) = if selected {
             (theme::accent(), theme::accent())
         } else {
@@ -531,7 +568,7 @@ fn cells(
             ui.allocate_exact_size(vec2(30.0, ui.available_height()), Sense::click_and_drag());
         let marker = Rect::from_center_size(r.center(), egui::Vec2::splat(theme::ICON_SMALL));
         let audience = app.is_audience(&m.key);
-        let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
+        let can_stage = !gone && !m.primary && m.mirror_of.is_none() && !app.read_only();
         let changed = m.primary != now.primary;
         let color = if m.primary && changed {
             theme::accent()
@@ -564,7 +601,7 @@ fn cells(
             out.push(Command::ToggleAudience(m.key.clone()));
         }
     });
-    row.col(|ui| thumbnail(ui, app, m));
+    row.col(|ui| thumbnail(ui, app, m, gone));
     // The blackout eye, then the square showing what the screen shows (click: the Show
     // panel), as on the canvas.
     row.col(|ui| {
@@ -765,7 +802,13 @@ fn cells(
             None => text(ui, dash, dim),
         });
     }
-    row.col(|ui| text(ui, &specs::output_label(i18n, m.output), dim));
+    row.col(|ui| {
+        if gone {
+            text(ui, &i18n.t("canvas-disconnected"), dim);
+        } else {
+            text(ui, &specs::output_label(i18n, m.output), dim);
+        }
+    });
     row.col(|ui| {
         text(
             ui,
@@ -777,14 +820,17 @@ fn cells(
         )
     });
     row.col(|ui| {
-        if let Some(state) = &app.audio_state {
+        if let Some(state) = &app.audio_state
+            && !gone
+        {
             views::audio::sound_cell(ui, app, state, m, time);
         }
     });
 }
 
-/// The monitor's live thumbnail (1 fps), or an empty box in its shape.
-fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
+/// The monitor's live thumbnail (1 fps), or an empty box in its shape; not connected
+/// (`gone`), a dashed outline in its shape.
+fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool) {
     let (cell, _) = ui.allocate_exact_size(vec2(THUMB_COL, ui.available_height()), Sense::hover());
     let max = THUMB_MAX;
     let aspect = m.mode.width.max(1) as f32 / m.mode.height.max(1) as f32;
@@ -794,6 +840,10 @@ fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor) {
         vec2(max.y * aspect, max.y)
     };
     let r = Rect::from_center_size(cell.center(), size);
+    if gone {
+        super::canvas::dashed_rect(ui, r, theme::TEXT3);
+        return;
+    }
     ui.painter()
         .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
     if let Some(tex) = app

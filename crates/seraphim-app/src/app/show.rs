@@ -53,6 +53,9 @@ impl SeraphimApp {
 
     /// The `seraphim.show.toml` id of the monitor with this display name.
     pub fn screen_id(&self, gdi: &str) -> Option<String> {
+        if let Some(id) = seraphim_core::profiles::stand_in_id(gdi) {
+            return Some(id.to_owned());
+        }
         self.monitors()
             .iter()
             .find(|m| m.gdi_name == gdi)
@@ -211,9 +214,52 @@ impl SeraphimApp {
     }
 
     /// The monitor the pattern window works on ([`super::PatternWindowState::target`]).
-    pub fn pattern_target(&self) -> Option<&Monitor> {
+    pub fn pattern_target(&self) -> Option<Monitor> {
         let w = self.pattern_window.as_ref()?;
-        let key = w.target(self.selected.as_ref())?;
-        self.monitors().iter().find(|m| &m.key == key)
+        // Opened on a screen that isn't connected: that one, whatever is selected.
+        let connected = |k: &MonitorKey| self.monitors().iter().any(|m| &m.key == k);
+        let key = match &w.last {
+            Some(l) if !connected(l) => l,
+            _ => w.target(self.selected.as_ref())?,
+        };
+        self.monitors()
+            .iter()
+            .find(|m| &m.key == key)
+            .cloned()
+            .or_else(|| self.stand_ins().into_iter().find(|m| &m.key == key))
+    }
+
+    /// Stand-ins for the current profile's monitors that aren't connected (but for those
+    /// staged to leave it), where the canvas shows them: their screens can be set up for
+    /// when they're back.
+    pub fn stand_ins(&self) -> Vec<Monitor> {
+        let Some(p) = self.active_profile() else {
+            return Vec::new();
+        };
+        p.disconnected(self.monitors(), self.settings.profiles.match_by)
+            .into_iter()
+            .filter(|(d, _)| !self.staging.is_forgotten(&d.key))
+            .map(|(d, r)| {
+                let mut m = d.stand_in(r);
+                // Its own nickname only (the Inspector's): its title is the saved name
+                // otherwise, not said again under it.
+                m.nickname = self
+                    .settings
+                    .monitors
+                    .get(&d.key.id())
+                    .and_then(|p| p.nickname.clone());
+                m
+            })
+            .collect()
+    }
+
+    /// The selected monitor when it isn't connected: its stand-in ([`Self::stand_ins`]),
+    /// for the Inspector to show what's known of it.
+    pub fn selected_stand_in(&self) -> Option<Monitor> {
+        let k = self.selected.as_ref()?;
+        if self.monitors().iter().any(|m| &m.key == k) {
+            return None;
+        }
+        self.stand_ins().into_iter().find(|m| &m.key == k)
     }
 }
