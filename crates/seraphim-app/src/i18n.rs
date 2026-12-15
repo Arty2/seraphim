@@ -72,6 +72,7 @@ mod tests {
         let i = I18n::english();
         assert_eq!(i.t("preview"), "Preview");
         assert_eq!(i.t_args("fps-value", &[("fps", 30.into())]), "30 FPS");
+        assert_eq!(i.t_args("fps-value", &[("fps", "05".into())]), "05 FPS");
         assert_eq!(i.t("no-such-id"), "no-such-id");
     }
 }

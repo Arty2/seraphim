@@ -1260,6 +1260,9 @@ foreach ($item in @(
     'Identify on a primary audience monitor: the star sits inside the red ring, as above its tile on the canvas.',
     'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
     'Hide from Screen Captures is on in a fresh install. Show panel pictures: Next outlines Seraphim''s window (with its logo) and the floating panel, as the canvas does; Live fills their places and outlines them in white.',
+    'A disconnected monitor of the profile: its nickname and model above its outline (no number); drag it in Pixels and it snaps beside the others; the Queue lists it as moved, and after Apply it is there when plugged back in. With one monitor left, dragging that one moves the disconnected ones. A monitor staged to move leaves an outline reading MOVED.',
+    'The FPS button reads 05 FPS, not 5 FPS, and keeps its width as the measured rate changes; the widget''s too.',
+    'Settings > About: Application Folder ("Where this instance is.") and Configuration Folder ("Settings and profiles.") sit above Update Channel; the changelog, unfolded, is about three times as tall as before.',
     'Ctrl+K: Restart Seraphim saves and comes back (the show as it was); Check for Updates and Update and Restart are there in a release with update checks on. seraphim-cli restart does the same; seraphim-cli update check answers with current, latest and newer.',
     'Widget Transparent Until Hovered sits under Settings > Application, its tip "Requires a restart."; on (then restart): the widget shows the desktop through it, and the log has no "Transparent window was requested" warning.',
     'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.'

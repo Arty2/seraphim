@@ -144,7 +144,8 @@ staged-hdr-off = { $n } → HDR off
 staged-mirror = { $n } → duplicate of { $of }
 staged-extend = { $n } → extend
 staged-forget = { $n } → out of “{ $profile }”
-before = PREVIOUS
+staged-relocate = { $n } → moved in “{ $profile }”
+before = MOVED
     POSITION
 scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.
 
@@ -429,9 +430,9 @@ update-channel-stable = Stable
 update-channel-prerelease = Pre-release
 update-channel-development = Development (no updates)
 set-app-folder = Application Folder
-set-app-folder-sub = Where Seraphim runs from.
+set-app-folder-sub = Where this instance is.
 set-config-folder = Configuration Folder
-set-config-folder-sub = Where your settings and profiles are kept.
+set-config-folder-sub = Settings and profiles.
 sc-toggle-widget = Toggle Widget Mode
 sc-identify = Identify Displays
 sc-find-mouse = Find My Mouse
@@ -568,6 +569,7 @@ profile-duplicate = Duplicate
 not-connected = not connected
 # A dashed placeholder on the canvas: the current profile's monitor that isn't connected.
 canvas-disconnected = DISCONNECTED
+canvas-disconnected-move-tip = Drag to move it in the profile: Apply puts it there for when it's connected again
 canvas-forget-tip = Take it out of this profile (in the Queue until you Apply)
 no-profiles-yet = No saved profiles yet. To save the current setup, click Save in the bottom bar.
 

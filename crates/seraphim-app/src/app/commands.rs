@@ -850,6 +850,11 @@ impl SeraphimApp {
                 self.staging.edit(|s| s.revert(&change, monitors));
             }
             Command::ForgetDisplay(k) => self.staging.edit(|s| s.forget(&k)),
+            Command::RelocateDisconnected(moves) => self.staging.edit(|s| {
+                for (k, dx, dy) in &moves {
+                    s.relocate(k, *dx, *dy);
+                }
+            }),
             Command::DiscardStaged => {
                 let monitors = match &self.displays {
                     Displays::Ready(m) => m.as_slice(),

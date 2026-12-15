@@ -350,6 +350,9 @@ pub enum Command {
     DiscardStaged,
     /// Stages taking a monitor that isn't connected out of the current profile.
     ForgetDisplay(MonitorKey),
+    /// Disconnected monitors of the current profile moved on the canvas, by so much
+    /// each (one Undo step): moved in the profile on Apply.
+    RelocateDisconnected(Vec<(MonitorKey, i32, i32)>),
     OpenStaged(bool),
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,

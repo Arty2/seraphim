@@ -721,6 +721,15 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
         Change::Hdr { on: false, .. } => arg("staged-hdr-off", &[]),
         Change::Mirror { of: Some(of), .. } => arg("staged-mirror", &[("of", name(of))]),
         Change::Mirror { of: None, .. } => arg("staged-extend", &[]),
+        Change::Relocate { .. } => arg(
+            "staged-relocate",
+            &[(
+                "profile",
+                app.active_profile()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default(),
+            )],
+        ),
         Change::Forget { .. } => arg(
             "staged-forget",
             &[(

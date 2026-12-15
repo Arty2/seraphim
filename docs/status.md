@@ -132,6 +132,19 @@ a screenshot never replaces a file):
   Preview outlines Seraphim's windows (`canvas::self_marker`); Live fills their places
   (when hidden from capture) and outlines them in white (`header::own_windows_live`).
   Not tried on Windows.
+- Disconnected monitors of the current profile: their outlines drag in Pixels (snapped
+  to the monitors and each other), staging `Change::Relocate` (`Staging::relocate`, an
+  offset from the profile's place); Apply moves them in the profile (`forget_staged`), so
+  they're there when connected again. With one monitor left, dragging it moves the
+  disconnected ones the other way. A header over each outline as a tile's, without a
+  number: nickname (from Settings) or the profile's name, then model and brand. The
+  outline where a moved monitor is now reads MOVED, drawn as DISCONNECTED
+  (`dashed_outline_word`). Not tried on Windows.
+- FPS labels have two digits at least ("05 FPS"); the toolbar's button is as wide as a
+  three-digit one, the widget's as a two-digit one, so the measured rate never moves them.
+- About: Application Folder and Configuration Folder above the update rows; the
+  changelog box keeps its `CHANGELOG_H` inside the scrolling page (`min_scrolled_height`;
+  egui shrank it to what was left of the view).
 - Restart (action search, `seraphim-cli restart`): saves as a handover does, starts a
   new copy with the same arguments (less `--tray`) and quits (`updater::restart`; the
   CLI's is done a frame after its answer). Check for Updates and Update and Restart in

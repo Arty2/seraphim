@@ -170,15 +170,18 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             } else {
                 s.fps
             };
-            let fps_label = fps_label(app, shown, s.fps_adaptive);
+            let label = fps_label(app, shown, s.fps_adaptive);
             let fps_tip = t("fps-tip");
-            let mut fps_btn = Btn::new(Icon::Video, &fps_label)
+            let mut fps_btn = Btn::new(Icon::Video, &label)
                 .enabled(s.preview)
                 .tip(&fps_tip);
             fps_btn = if narrow {
                 fps_btn.icon_only(true)
             } else {
-                fps_btn.chevron()
+                // As wide as its widest label: the measured rate doesn't move the row.
+                let widest = fps_label(app, FPS_WIDEST, s.fps_adaptive);
+                let w = Btn::new(Icon::Video, &widest).chevron().width(ui);
+                fps_btn.chevron().min_width(w)
             };
             let r = fps_btn.show(ui);
             fps_menu(app, &r, out);
@@ -320,14 +323,20 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
+/// "05 FPS", "30 FPS ~": at least two digits, so the label keeps its width as the rate
+/// changes.
 pub fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
     let id = if adaptive {
         "fps-adaptive-value"
     } else {
         "fps-value"
     };
-    app.i18n.t_args(id, &[("fps", fps.into())])
+    app.i18n.t_args(id, &[("fps", format!("{fps:02}").into())])
 }
+
+/// The widest an FPS label gets (three digits), for a button that keeps one width
+/// whatever the rate.
+pub const FPS_WIDEST: u32 = 888;
 
 /// More room before the gear than between the other buttons, as it ends the group.
 const GEAR_SPACE: f32 = 6.0;

@@ -835,6 +835,9 @@ impl ChangeOut {
             // Display numbers: the one it mirrors now, and after; null is extended.
             // Never in a profile's own changes (only the app's Queue has it).
             Change::Forget { .. } => ("forget", json!(null), json!(null)),
+            Change::Relocate { by, .. } => {
+                ("relocate", json!(null), json!({ "x": by.0, "y": by.1 }))
+            }
             Change::Mirror { key, of } => (
                 "mirror",
                 json!(
