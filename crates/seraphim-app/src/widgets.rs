@@ -1604,7 +1604,8 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
 const BADGE_NOTCH: f32 = 0.3;
 
 /// A monitor's number in a square box (`.num`). `through` (surely a dock or adapter in
-/// between, `Link::is_dock_or_adapter`) cuts the box's top-right corner, like a plug.
+/// between, `Link::is_dock_or_adapter`) cuts the box's bottom-right corner, like a plug
+/// (the top-right keeps the canvas's Preview dot).
 pub fn number_badge(
     ui: &Ui,
     rect: Rect,
@@ -1619,12 +1620,12 @@ pub fn number_badge(
         let cut = (rect.width() * BADGE_NOTCH).round();
         // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
         let r = rect.shrink(0.5);
-        // The top right corner cut off.
+        // The bottom right corner cut off.
         let points = vec![
             r.left_top(),
-            pos2(r.right() - cut, r.top()),
-            pos2(r.right(), r.top() + cut),
-            r.right_bottom(),
+            r.right_top(),
+            pos2(r.right(), r.bottom() - cut),
+            pos2(r.right() - cut, r.bottom()),
             r.left_bottom(),
         ];
         p.add(egui::Shape::convex_polygon(
@@ -1805,4 +1806,82 @@ pub fn percent_field<'a>(
             let digits: String = s.trim().chars().take_while(char::is_ascii_digit).collect();
             digits.parse::<f64>().ok()
         })
+}
+
+/// One screen in a [`mini_layout`]: where it is on the desktop, whether it's outlined in
+/// the accent, and whether it's missing (not connected: dashed, no fill).
+#[derive(Debug, Clone, Copy)]
+pub struct MiniScreen {
+    pub rect: seraphim_core::model::IRect,
+    pub lit: bool,
+    pub missing: bool,
+}
+
+/// A missing screen's dashes in the small layout, points: short enough that a laptop
+/// panel's few points of edge still show a break.
+const MINI_DASH: f32 = 3.0;
+const MINI_GAP: f32 = 2.0;
+
+/// Screens laid out as on the desktop, scaled to fit `rect` and centred in it (Manage
+/// Profiles' `.mini-lay`, the Tabular view's overview). Returns where each was drawn.
+pub fn mini_layout(ui: &Ui, screens: &[MiniScreen], rect: Rect) -> Vec<Rect> {
+    let Some((x0, y0, x1, y1)) = screens.iter().fold(None::<(i32, i32, i32, i32)>, |b, s| {
+        let r = s.rect;
+        Some(match b {
+            None => (r.x, r.y, r.x + r.w, r.y + r.h),
+            Some((a, b, c, d)) => (a.min(r.x), b.min(r.y), c.max(r.x + r.w), d.max(r.y + r.h)),
+        })
+    }) else {
+        return Vec::new();
+    };
+    let (w, h) = ((x1 - x0).max(1) as f32, (y1 - y0).max(1) as f32);
+    let s = (rect.width() / w).min(rect.height() / h);
+    let off = rect.center() - vec2(w * s, h * s) / 2.0;
+    let painter = ui.painter();
+    screens
+        .iter()
+        .map(|d| {
+            let r = Rect::from_min_size(
+                pos2(
+                    off.x + (d.rect.x - x0) as f32 * s,
+                    off.y + (d.rect.y - y0) as f32 * s,
+                ),
+                vec2(d.rect.w as f32 * s, d.rect.h as f32 * s),
+            )
+            .shrink(0.5);
+            let stroke = if d.lit {
+                theme::accent()
+            } else {
+                Color32::from_rgb(0x66, 0x66, 0x66)
+            };
+            if d.missing {
+                let c = [
+                    r.left_top(),
+                    r.right_top(),
+                    r.right_bottom(),
+                    r.left_bottom(),
+                    r.left_top(),
+                ];
+                painter.extend(egui::Shape::dashed_line(
+                    &c,
+                    Stroke::new(1.0, stroke),
+                    MINI_DASH,
+                    MINI_GAP,
+                ));
+            } else {
+                painter.rect_filled(
+                    r,
+                    CornerRadius::same(2),
+                    Color32::from_rgb(0x33, 0x33, 0x33),
+                );
+                painter.rect_stroke(
+                    r,
+                    CornerRadius::same(2),
+                    Stroke::new(1.0, stroke),
+                    StrokeKind::Inside,
+                );
+            }
+            r
+        })
+        .collect()
 }

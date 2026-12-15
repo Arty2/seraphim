@@ -37,9 +37,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .audio_state
         .as_ref()
         .filter(|s| s.default_output().is_some());
-    if let Some(state) = audio {
-        views::audio::bar(ui, app, state, out);
-    }
+    views::audio::bar(ui, app, audio, out);
     CentralPanel::no_frame()
         .frame(Frame::new().fill(theme::BG))
         .show(ui, |ui| {

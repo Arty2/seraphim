@@ -111,6 +111,13 @@ a screenshot never replaces a file):
   Windows waits on them for every pointer move, and a starved or EcoQoS-throttled one made
   the pointer slow and choppy (Find My Mouse's shake hook is on by default). The edges
   hook skips `GetCursorPos` for moves that stay on a monitor. Not measured on Windows.
+- Number badges cut their bottom-right corner for a dock or adapter (the top-right is the
+  Preview dot's). The widget: borders inside the tiles (neighbours no longer overlap),
+  the badge lit on the screen the pointer is on (`shell::cursor_pos`, checked every
+  `POINTER_CHECK`), red for the audience's, then the ★ / ○ / audience mark and the
+  nickname shortened with … (`name_row`). The Show panel's badge is lit while its monitor
+  is selected. The Tabular view's Audio bar always shows, the monitors' layout at its left
+  (`widgets::mini_layout`, shared with Manage Profiles).
 - Undo ignores a whole-desktop shift (`staging::normalized` compared in `edit`): a lone
   monitor dragged and snapped back is no step.
 
@@ -390,6 +397,10 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
   SetDisplayConfig. No MCP server (dropped; PLAN.md, M9).
 
 ## Next action
+
+The next time a person sends the test script's screenshots (`views\` PNGs), copy them all
+into `docs/screenshots/` unrenamed: every README picture is replaced, the Manage Profiles
+one included (it shows an older look).
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
 `seraphim.exe --demo`, then the real monitors, and record the results here. Then the

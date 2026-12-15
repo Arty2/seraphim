@@ -2,6 +2,13 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.14 · unreleased
+
+### New
+- Widget: each screen's nickname (shortened when long), its ★ or audience mark, its number lit where the mouse is (red on an audience screen), and no more doubled edges between screens
+- Tabular view: how the monitors are laid out, at the left of the Audio bar
+- The Show panel's number is lit while its monitor is selected; a dock or adapter cuts the number's bottom-right corner
+
 ## v0.4.13 · 2026-12-15
 
 ### New

@@ -558,8 +558,10 @@ pub fn to_speakerless(app: &SeraphimApp, state: &AudioState) -> bool {
         .is_some_and(seraphim_core::audio::takes_no_audio)
 }
 
-/// The Tabular view's Audio bar, above the bottom bar.
-pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Command>) {
+/// The Tabular view's Audio bar, above the bottom bar: at its left how the monitors are
+/// laid out (as in Manage Profiles), at its right the sound's controls when Windows has
+/// an output.
+pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: Option<&AudioState>, out: &mut Vec<Command>) {
     Panel::bottom("audio_bar")
         .exact_size(52.0)
         .resizable(false)
@@ -570,10 +572,36 @@ pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Com
         )
         .show(ui, |ui| {
             let rect = ui.max_rect();
-            let placed = controls(ui, app, state, rect, out);
-            label(ui, app, placed.left, rect.left(), rect.center().y);
+            let overview = Rect::from_min_size(
+                pos2(rect.left(), rect.center().y - OVERVIEW.y / 2.0),
+                OVERVIEW,
+            );
+            let screens: Vec<crate::widgets::MiniScreen> = app
+                .monitors()
+                .iter()
+                .filter(|m| m.mirror_of.is_none())
+                .map(|m| crate::widgets::MiniScreen {
+                    rect: m.rect,
+                    lit: m.primary,
+                    missing: false,
+                })
+                .collect();
+            if !screens.is_empty() {
+                crate::widgets::mini_layout(ui, &screens, overview);
+                let _ = ui
+                    .interact(overview, egui::Id::unique("table_overview"), Sense::hover())
+                    .on_hover_text(app.i18n.t("table-overview-tip"));
+            }
+            if let Some(state) = state {
+                let placed = controls(ui, app, state, rect, out);
+                label(ui, app, placed.left, overview.right(), rect.center().y);
+            }
         });
 }
+
+/// The Tabular view's monitor overview, points: as tall as a button row with room
+/// round it, wide enough for three screens side by side.
+const OVERVIEW: Vec2 = vec2(96.0, 36.0);
 
 /// The Sound cell for one monitor in the Table view.
 pub fn sound_cell(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, m: &Monitor, time: f64) {

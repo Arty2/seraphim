@@ -49,6 +49,15 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         let (r, _) =
             ui.allocate_exact_size(vec2(side + BADGE_GAP + name_w, side), egui::Sense::hover());
         let badge = Rect::from_min_size(r.min, vec2(side, side));
+        // Lit while its monitor is the one selected, as the Inspector's.
+        let (fill, stroke) = if app.selected.as_ref() == Some(&m.key) {
+            (theme::accent(), theme::accent())
+        } else {
+            (
+                egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
+                egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            )
+        };
         crate::widgets::number_badge(
             ui,
             badge,
@@ -57,8 +66,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                 crate::views::canvas::BADGE_FONT * side / crate::views::canvas::BADGE,
                 theme::semibold(),
             ),
-            egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
-            egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            fill,
+            stroke,
             false,
         );
         let left = badge.right() + BADGE_GAP;

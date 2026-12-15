@@ -186,6 +186,7 @@ sort-tip = Sort by this column (click again to reverse)
 col-name = Name
 col-mirror = Duplicate
 col-model = Model
+table-overview-tip = How the monitors are laid out (the primary outlined)
 col-sound = Sound
 copy-all-tip = Copy all monitors' specs
 copy-as-text = Copy as Text

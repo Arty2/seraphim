@@ -125,6 +125,10 @@ fn tiles(
         .collect();
     // Interactive mode, as on the canvas: each preview and the desktop area it shows.
     let interactive = app.interactive_active() && app.widget.is_some();
+    // The monitor the pointer is on: its number lit, as the selected one's on the canvas.
+    let pointer = seraphim_win::shell::cursor_pos();
+    // Kept up to date while the pointer moves between screens, previews still or not.
+    ui.ctx().request_repaint_after(POINTER_CHECK);
     let map: Vec<(Rect, seraphim_core::model::IRect)> = monitors
         .iter()
         .zip(&rects)
@@ -154,18 +158,32 @@ fn tiles(
         } else {
             Stroke::new(1.0, theme::LINE2)
         };
+        // Inside the tile, so neighbours' borders sit side by side, not over each other.
         ui.painter()
-            .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Outside);
-        // Number badge above the tile's left edge.
+            .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
+        // Number badge above the tile's left edge: lit (red for the audience's) on the
+        // screen the pointer is on; an audience screen's outlined in red otherwise.
         let badge = Rect::from_min_size(pos2(r.left(), r.top() - BADGE - 4.0), vec2(BADGE, BADGE));
         let link = m.link();
+        let active = pointer.is_some_and(|(x, y)| m.rect.contains(x, y));
+        let blacked = app.is_blacked_out(&m.gdi_name);
+        let (fill, stroke) = match (active, audience) {
+            (true, true) => (theme::DANGER, theme::DANGER),
+            (true, false) => (theme::accent(), theme::accent()),
+            (false, _) if blacked => (Color32::BLACK, Color32::BLACK),
+            (false, true) => (Color32::from_rgb(0x33, 0x33, 0x33), theme::DANGER),
+            (false, false) => (
+                Color32::from_rgb(0x33, 0x33, 0x33),
+                Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            ),
+        };
         crate::widgets::number_badge(
             ui,
             badge,
             m.number,
             egui::FontId::new(11.0, theme::semibold()),
-            Color32::from_rgb(0x33, 0x33, 0x33),
-            Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            fill,
+            stroke,
             link.is_dock_or_adapter(),
         );
         let tip = match crate::specs::link_label(&app.i18n, &link) {
@@ -174,7 +192,6 @@ fn tiles(
         };
         ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
             .on_hover_text(tip);
-        let blacked = app.is_blacked_out(&m.gdi_name);
         if blacked {
             ui.painter()
                 .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(170));
@@ -188,8 +205,9 @@ fn tiles(
             super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
             right = square.left() - SQUARE_GAP;
         }
+        // The eye's place is kept while it's hidden, so the name doesn't shift on hover.
+        let eye = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
         if hovered || blacked {
-            let eye = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
             crate::widgets::blackout_eye(
                 ui,
                 app,
@@ -199,6 +217,7 @@ fn tiles(
                 out,
             );
         }
+        name_row(ui, m, badge, eye.left() - SQUARE_GAP, audience);
     }
     if interactive {
         super::canvas::window_drag_ghost(ui, &map);
@@ -211,6 +230,45 @@ fn tiles(
         .iter()
         .map(|r| Rect::from_min_max(pos2(r.left(), r.top() - BADGE - 4.0), r.max))
         .collect()
+}
+
+/// How often the widget looks which screen the pointer is on, while nothing else
+/// redraws it: soon enough to follow a move, rarely enough to cost nothing.
+const POINTER_CHECK: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Between the badge, the mark and the name.
+const NAME_GAP: f32 = 5.0;
+
+/// After the number, as on the canvas: the ★ (primary) or ○ mark, the audience's in
+/// red, then the nickname (or the model), shortened with … to end before `right`.
+fn name_row(ui: &Ui, m: &Monitor, badge: Rect, right: f32, audience: bool) {
+    let marker = Rect::from_center_size(
+        pos2(
+            badge.right() + NAME_GAP + theme::ICON_SMALL / 2.0,
+            badge.center().y,
+        ),
+        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+    );
+    if marker.right() > right {
+        return;
+    }
+    let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
+    crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
+    let left = marker.right() + NAME_GAP;
+    if right - left < theme::ICON_SMALL {
+        return;
+    }
+    let name = crate::specs::title(m);
+    let g = crate::widgets::truncated(ui, &name, theme::small(), theme::TEXT2, right - left);
+    let elided = g.elided;
+    let top = crate::widgets::cap_centred_top(&g, theme::small().size, badge.center().y);
+    let at = Rect::from_min_size(pos2(left, top), g.size());
+    ui.painter().galley(at.min, g, theme::TEXT2);
+    if elided {
+        let _ = ui
+            .interact(at, Id::unique(("widget_name", &m.key)), Sense::hover())
+            .on_hover_text(name);
+    }
 }
 
 /// Hover controls over a dark gradient: Interactive and the frame rate (left), the

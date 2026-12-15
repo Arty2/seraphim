@@ -8,7 +8,7 @@
 
 use egui::{
     Align, Align2, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Rect, RichText,
-    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, pos2, vec2,
+    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::model::format_hz;
 use seraphim_core::profiles::{Profile, match_monitors};
@@ -296,65 +296,27 @@ fn description(app: &SeraphimApp, p: &Profile, missing: usize) -> String {
     s
 }
 
-/// A missing display's dashes in the small layout, points: short enough that a laptop
-/// panel's few points of edge still show a break.
-const MINI_DASH: f32 = 3.0;
-const MINI_GAP: f32 = 2.0;
-
-/// The profile's layout in a small box (`.mini-lay`); the primary outlined in accent.
-/// The displays in `missing` (indices in `p.displays`, not connected) are dashed
-/// outlines with no fill, as their placeholders on the canvas.
+/// The profile's layout in a small box (`.mini-lay`, [`crate::widgets::mini_layout`]);
+/// the primary outlined in accent when `selected`. The displays in `missing` (indices in
+/// `p.displays`, not connected) are dashed, as their placeholders on the canvas.
 fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool, missing: &[usize]) {
-    let Some((x0, y0, x1, y1)) = p.bounds() else {
-        return;
-    };
-    let (w, h) = ((x1 - x0).max(1) as f32, (y1 - y0).max(1) as f32);
-    let s = (rect.width() / w).min(rect.height() / h);
-    let off = rect.center() - vec2(w * s, h * s) / 2.0;
-    for (i, d) in p
+    let shown: Vec<crate::widgets::MiniScreen> = p
         .displays
         .iter()
         .enumerate()
         .filter(|(_, d)| d.mirror_of.is_none())
-    {
-        let r = Rect::from_min_size(
-            pos2(off.x + (d.x - x0) as f32 * s, off.y + (d.y - y0) as f32 * s),
-            vec2(d.mode.width as f32 * s, d.mode.height as f32 * s),
-        )
-        .shrink(0.5);
-        let stroke = if d.primary && selected {
-            theme::accent()
-        } else {
-            Color32::from_rgb(0x66, 0x66, 0x66)
-        };
-        if missing.contains(&i) {
-            let c = [
-                r.left_top(),
-                r.right_top(),
-                r.right_bottom(),
-                r.left_bottom(),
-                r.left_top(),
-            ];
-            ui.painter().extend(egui::Shape::dashed_line(
-                &c,
-                Stroke::new(1.0, stroke),
-                MINI_DASH,
-                MINI_GAP,
-            ));
-            continue;
-        }
-        ui.painter().rect_filled(
-            r,
-            CornerRadius::same(2),
-            Color32::from_rgb(0x33, 0x33, 0x33),
-        );
-        ui.painter().rect_stroke(
-            r,
-            CornerRadius::same(2),
-            Stroke::new(1.0, stroke),
-            StrokeKind::Inside,
-        );
-    }
+        .map(|(i, d)| crate::widgets::MiniScreen {
+            rect: seraphim_core::model::IRect::new(
+                d.x,
+                d.y,
+                d.mode.width as i32,
+                d.mode.height as i32,
+            ),
+            lit: d.primary && selected,
+            missing: missing.contains(&i),
+        })
+        .collect();
+    crate::widgets::mini_layout(ui, &shown, rect);
 }
 
 fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) {
