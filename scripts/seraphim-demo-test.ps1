@@ -124,6 +124,9 @@ function Invoke-Cli {
     $psi.Arguments = ($all | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    # seraphim-cli writes UTF-8; read as the console's code page, … and non-ASCII names break.
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi)
@@ -134,7 +137,7 @@ function Invoke-Cli {
     if ($stdout.Trim()) {
         try { $json = $stdout | ConvertFrom-Json } catch { $json = $null }
     }
-    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  exit {1}`n  {2}{3}" -f $psi.Arguments, $p.ExitCode, $stdout.Trim(), $stderr.Trim())
+    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  exit {1}`n  {2}{3}" -f $psi.Arguments, $p.ExitCode, $stdout.Trim(), $stderr.Trim()) -Encoding UTF8
     return [pscustomobject]@{ Code = $p.ExitCode; Json = $json; Error = $stderr.Trim(); Out = $stdout }
 }
 
@@ -150,6 +153,7 @@ function Invoke-CliFirstLine {
     $psi.FileName = $Cli
     $psi.Arguments = $all -join ' '
     $psi.RedirectStandardOutput = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi)
@@ -159,7 +163,7 @@ function Invoke-CliFirstLine {
     } finally {
         if (-not $p.HasExited) { $p.Kill() }
     }
-    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  first line: {1}" -f $psi.Arguments, $line)
+    Add-Content -Path $Log -Value ("> seraphim-cli {0}`n  first line: {1}" -f $psi.Arguments, $line) -Encoding UTF8
     return $line
 }
 
@@ -1250,7 +1254,8 @@ foreach ($item in @(
     'Show panel: each section''s Next half holds its label inside its border, a line divides it from Live, and the titles fit before Clear. The Live button under the pictures has a grey border, only its label red when Live.',
     'Identify on a primary audience monitor: the star sits inside the red ring, as above its tile on the canvas.',
     'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
-    'With Settings > Hide from Screen Captures on, the floating Show panel is left out of the Next pictures and its place is shown on Live.',
+    'Hide from Screen Captures is on in a fresh install. Show panel pictures: Next outlines Seraphim''s window (with its logo) and the floating panel, as the canvas does; Live fills their places and outlines them in white.',
+    'Widget Transparent Until Hovered on (then restart): the widget shows the desktop through it, and the log has no "Transparent window was requested" warning.',
     'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')
