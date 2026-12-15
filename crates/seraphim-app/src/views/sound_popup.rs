@@ -44,6 +44,9 @@ const SMALL: f32 = 28.0;
 const SMALL_ICON: f32 = 16.0;
 /// The transport's buttons, and their icons.
 const TRANSPORT: egui::Vec2 = egui::Vec2::new(36.0, 32.0);
+/// Every popup's header row is this tall (a cue's, a playlist's, the music's), so the
+/// popups line up when one replaces another.
+const HEADER_H: f32 = TRANSPORT.y;
 const TRANSPORT_ICON: f32 = 18.0;
 /// The progress bar under the track playing: its height, points.
 const PROGRESS_H: f32 = 2.0;
@@ -211,10 +214,13 @@ pub fn show(ctx: &Context, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// The waiting music's popup: its pieces, four words each; Back, Play/Pause, Stop,
 /// Next; Loop always on its one piece.
 fn music(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let row = title_row(ui, &app.i18n.t("music-name"), SMALL, SEED_W + 4.0);
+    let row = title_row(ui, &app.i18n.t("music-name"), HEADER_H, SEED_W + 4.0);
     seed_field(
         ui,
-        Rect::from_min_size(pos2(row.right() - SEED_W, row.top()), vec2(SEED_W, SMALL)),
+        Rect::from_center_size(
+            pos2(row.right() - SEED_W / 2.0, row.center().y),
+            vec2(SEED_W, SMALL),
+        ),
         app,
         out,
     );
@@ -368,7 +374,7 @@ fn cue(
 ) {
     let gap = 4.0;
     let right = 2.0 * TRANSPORT.x + gap + if own { SMALL + gap } else { 0.0 };
-    let r = title_row(ui, name, TRANSPORT.y, right);
+    let r = title_row(ui, name, HEADER_H, right);
     let stop = Rect::from_min_size(pos2(r.right() - TRANSPORT.x, r.top()), TRANSPORT);
     let play = stop.translate(vec2(-(TRANSPORT.x + gap), 0.0));
     let t = |k: &str| app.i18n.t(k);
@@ -490,9 +496,12 @@ fn piece_words(app: &SeraphimApp, seed: u64) -> String {
 
 /// The header: the name, cut in the middle so its end shows; Replace (your own sounds).
 fn header(ui: &mut Ui, name: &str, replace: bool, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let row = title_row(ui, name, SMALL, if replace { SMALL * 2.0 } else { 0.0 });
+    let row = title_row(ui, name, HEADER_H, if replace { SMALL * 2.0 } else { 0.0 });
     if replace {
-        let at = Rect::from_min_size(pos2(row.right() - SMALL, row.top()), vec2(SMALL, SMALL));
+        let at = Rect::from_center_size(
+            pos2(row.right() - SMALL / 2.0, row.center().y),
+            vec2(SMALL, SMALL),
+        );
         replace_button(ui, at, app, out);
     }
 }
