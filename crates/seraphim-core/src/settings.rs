@@ -312,7 +312,7 @@ pub const HISTORY_SIZE: RangeInclusive<u32> = 0..=500;
 pub const SNAP_THRESHOLD_PX: RangeInclusive<u32> = 2..=32;
 /// Find My Mouse shake sensitivity: back-and-forth travel (screen pixels) within about a
 /// second. Lower is more sensitive; too low and fast moves set it off.
-pub const SHAKE_DISTANCES: &[u32] = &[600, 900, 1200, 1800, 2400, 3600];
+pub const SHAKE_DISTANCES: &[u32] = &[1200, 1800, 2400, 3600, 4800];
 /// Smallest and largest remembered window size, in logical pixels.
 pub const WINDOW_SIZE: RangeInclusive<u32> = 320..=32768;
 
@@ -915,7 +915,7 @@ impl Default for FindMouseSettings {
             enabled: true,
             double_ctrl: FindMouseCtrl::default(),
             shake: true,
-            shake_distance_px: 1200,
+            shake_distance_px: 2400,
             on_screen: FindMouseScreen::default(),
         }
     }
@@ -2581,7 +2581,7 @@ mod tests {
             enabled: false,
             double_ctrl: FindMouseCtrl::Right,
             shake: false,
-            shake_distance_px: 600,
+            shake_distance_px: 1200,
             on_screen: FindMouseScreen::Never,
         };
         s.mouse_edges = MouseEdges::Wrap;

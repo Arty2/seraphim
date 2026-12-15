@@ -116,7 +116,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ audio       COM MTA; sleeps until Windows' volume/device callbacks or a command;
    │              polls playback every 200 ms only while the equalizer could show
    ├─ volume-keys LL keyboard hook, only while the window has focus
-   ├─ overlays    Identify, blackout, test patterns, Find My Mouse's on-screen ring
+   ├─ overlays    Identify, blackout, test patterns, Find My Mouse's on-screen arrow
    ├─ update      one request at start, then daily
    ├─ update-download  only when the user clicks Update: the zip, then its attestation
    ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake, while the ring is up, or

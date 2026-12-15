@@ -742,43 +742,73 @@ pub fn compose_image_placed(
     out
 }
 
-/// Find My Mouse's on-screen ring in a `size`×`size` square: an accent circle with a
-/// crosshair in its middle, on clear. Premultiplied BGRA.
-pub fn find_mouse_ring(size: u32, rgb: [u8; 3]) -> Vec<u8> {
-    let n = size.max(1) as usize;
-    let mut out = vec![0u8; n * n * 4];
-    let c = (n as f32 - 1.0) / 2.0;
-    let thickness = (n as f32 * 0.04).max(2.5);
-    let radius = c - thickness;
-    // The crosshair: thinner lines through the middle, 45 % of the radius each way.
-    let arm = radius * 0.45;
-    let line = (thickness * 0.6).max(1.5);
-    for y in 0..n {
-        for x in 0..n {
-            let (dx, dy) = (x as f32 - c, y as f32 - c);
-            let d = (dx * dx + dy * dy).sqrt();
-            let ring = (thickness / 2.0 + 0.5 - (d - radius).abs()).clamp(0.0, 1.0);
-            let bar = |along: f32, across: f32| {
-                let inside = (arm + 0.5 - along.abs()).clamp(0.0, 1.0);
-                inside * (line / 2.0 + 0.5 - across.abs()).clamp(0.0, 1.0)
-            };
-            let cross = bar(dx, dy).max(bar(dy, dx));
-            let a = ring.max(cross);
-            if a <= 0.0 {
+/// Windows' arrow pointer, in its own 12 × 19 grid, its tip at (0, 0). Shared by the
+/// on-screen Find My Mouse arrow and the previews' drawn pointers.
+pub const ARROW: [(f32, f32); 7] = [
+    (0.0, 0.0),
+    (0.0, 16.0),
+    (4.0, 12.5),
+    (7.0, 19.0),
+    (9.5, 18.0),
+    (6.5, 11.5),
+    (11.5, 11.5),
+];
+
+/// Find My Mouse's on-screen pointer: Windows' arrow, inverted, `height` pixels tall.
+///
+/// Black, outlined in white. Returns its picture's width and height and the
+/// premultiplied BGRA pixels; the arrow's tip is at (`ARROW_PAD`, `ARROW_PAD`).
+pub fn find_mouse_arrow(height: u32) -> (u32, u32, Vec<u8>) {
+    let unit = height.max(19) as f32 / 19.0;
+    let pad = ARROW_PAD as f32;
+    let pts: Vec<(f32, f32)> = ARROW
+        .iter()
+        .map(|&(x, y)| (pad + x * unit, pad + y * unit))
+        .collect();
+    let w = (pad * 2.0 + 11.5 * unit).ceil() as u32;
+    let h = (pad * 2.0 + 19.0 * unit).ceil() as u32;
+    // The white edge: about Windows' own, in proportion; half outside, half inside.
+    let edge = (unit * 1.1).max(1.5);
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let q = (x as f32 + 0.5, y as f32 + 0.5);
+            let d = signed_distance(&pts, q);
+            let shape = (0.5 - (d - edge / 2.0)).clamp(0.0, 1.0);
+            if shape <= 0.0 {
                 continue;
             }
-            let i = (y * n + x) * 4;
-            // Premultiplied.
-            let pm = |v: u8| (f32::from(v) * a).round() as u8;
-            out[i..i + 4].copy_from_slice(&[
-                pm(rgb[2]),
-                pm(rgb[1]),
-                pm(rgb[0]),
-                (a * 255.0).round() as u8,
-            ]);
+            let black = (0.5 - (d + edge / 2.0)).clamp(0.0, 1.0);
+            // White where it's edge, black inside; premultiplied by the shape's cover.
+            let white = ((shape - black) * 255.0).round() as u8;
+            let i = ((y * w + x) * 4) as usize;
+            out[i..i + 4].copy_from_slice(&[white, white, white, (shape * 255.0).round() as u8]);
         }
     }
-    out
+    (w, h, out)
+}
+
+/// Clear pixels round the on-screen arrow, so its white edge isn't cut off.
+pub const ARROW_PAD: u32 = 4;
+
+/// The distance from `q` to the polygon's edge: negative inside, positive outside.
+fn signed_distance(poly: &[(f32, f32)], q: (f32, f32)) -> f32 {
+    let mut best = f32::MAX;
+    let mut inside = false;
+    let n = poly.len();
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let (px, py) = (q.0 - a.0, q.1 - a.1);
+        let len2 = (ex * ex + ey * ey).max(f32::EPSILON);
+        let t = ((px * ex + py * ey) / len2).clamp(0.0, 1.0);
+        let (dx, dy) = (px - ex * t, py - ey * t);
+        best = best.min((dx * dx + dy * dy).sqrt());
+        if (a.1 > q.1) != (b.1 > q.1) && q.0 < a.0 + (q.1 - a.1) / (b.1 - a.1) * ex {
+            inside = !inside;
+        }
+    }
+    if inside { -best } else { best }
 }
 
 /// The Grid's white line round the screen's edge, pixels thick: as the Sync pattern's.
@@ -1487,24 +1517,26 @@ mod tests {
     }
 
     #[test]
-    fn find_mouse_ring_is_premultiplied_and_hollow() {
-        let size = 120;
-        let buf = find_mouse_ring(size, [0x45, 0x89, 0xff]);
-        assert_eq!(buf.len(), (size * size * 4) as usize);
+    fn find_mouse_arrow_is_black_edged_white_and_premultiplied() {
+        let (w, h, buf) = find_mouse_arrow(95);
+        assert_eq!(buf.len(), (w * h * 4) as usize);
+        assert!(h >= 95 && w < h);
         let at = |x: u32, y: u32| {
-            let i = ((y * size + x) * 4) as usize;
+            let i = ((y * w + x) * 4) as usize;
             [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
         };
-        assert!(at(60, 60)[3] > 200, "the crosshair marks the middle");
-        assert_eq!(at(85, 85)[3], 0, "between crosshair and circle is clear");
-        assert_eq!(at(0, 0)[3], 0, "the corner is clear");
-        // Every pixel's colour is at most its alpha (premultiplied).
+        let (pad, unit) = (ARROW_PAD, 5);
+        // Inside the arrow's body: opaque black.
+        assert_eq!(at(pad + 2 * unit, pad + 9 * unit), [0, 0, 0, 255]);
+        // On its left edge: white.
+        assert!(at(pad, pad + 8 * unit)[0] > 200);
+        // Beyond its right side and the corners: clear.
+        assert_eq!(at(w - 1, 0)[3], 0);
+        assert_eq!(at(0, h - 1)[3], 0);
         assert!(
             buf.chunks(4)
                 .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3])
         );
-        // Somewhere on the ring it's the accent, opaque.
-        assert!(buf.chunks(4).any(|p| p[3] == 255 && p[0] > 200));
     }
 
     fn px(buf: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
