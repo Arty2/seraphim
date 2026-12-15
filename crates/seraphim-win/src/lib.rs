@@ -18,6 +18,7 @@ mod hook_thread;
 pub mod instance;
 pub mod media;
 pub mod music_stream;
+pub mod noise_audio;
 pub mod os;
 pub mod overlap;
 pub mod overlay;

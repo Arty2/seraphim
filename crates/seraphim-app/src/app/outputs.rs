@@ -632,6 +632,9 @@ pub(super) fn render_screen(
     }
 }
 
+/// Noise's frames drawn so far, on every screen: each draw takes the next.
+static NOISE_FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// A screen's whole picture at `w`×`h`: the pattern `p` the window shows (it can change
 /// it with ← →), else the media, clock and mask, with the clock's message.
 pub(super) fn render_whole(
@@ -641,6 +644,19 @@ pub(super) fn render_whole(
     h: u32,
 ) -> seraphim_win::pattern::Frame {
     use seraphim_core::patterns::{Pattern, compose_image_placed};
+    // Noise moves: a new frame each time, drawn again after NOISE_FRAME.
+    if p == Some(Pattern::Noise) {
+        let (w, h) = (w.max(1), h.max(1));
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        let n = NOISE_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        seraphim_core::patterns::noise(&mut pixels, seraphim_core::patterns::noise_seed(n));
+        return seraphim_win::pattern::Frame {
+            pixels,
+            text: None,
+            clock: Vec::new(),
+            next_in: Some(seraphim_core::patterns::NOISE_FRAME),
+        };
+    }
     let mut screen = st.screen.clone();
     screen.pattern = p;
     screen.blackout = false;

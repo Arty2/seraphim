@@ -236,6 +236,10 @@ const FADE_STEP_MS: u32 = 16;
 /// The shortest delay Windows' timers keep, ms.
 const MIN_TIMER_MS: u32 = 10;
 
+/// How often a covered window's moving picture looks whether it's uncovered, ms: soon
+/// enough that it moves again as the blackout lifts (which fades over longer).
+const HUSHED_CHECK_MS: u32 = 100;
+
 /// Handle to one monitor's pattern window. Dropping it closes the window.
 pub struct PatternWindow {
     hwnd: isize,
@@ -247,6 +251,8 @@ pub struct PatternWindow {
     /// Where its video plays, seconds (an `f64`'s bits; below zero: none, or paused at
     /// a still), a few times a second.
     video_at: Arc<AtomicU64>,
+    /// Covered (blacked out): no hiss, and a moving picture waits ([`PatternWindow::hush`]).
+    hushed: Arc<AtomicBool>,
 }
 
 struct State {
@@ -273,6 +279,7 @@ struct State {
     wake: Arc<dyn Fn() + Send + Sync>,
     quiet: Arc<AtomicBool>,
     video_at: Arc<AtomicU64>,
+    hushed: Arc<AtomicBool>,
     video_rx: Receiver<VideoMsg>,
     video_spec: Option<VideoSpec>,
     video_as_media: bool,
@@ -325,6 +332,8 @@ impl PatternWindow {
         let quiet_here = Arc::clone(&quiet);
         let video_at = Arc::new(AtomicU64::new(NO_POSITION));
         let video_at_here = Arc::clone(&video_at);
+        let hushed = Arc::new(AtomicBool::new(false));
+        let hushed_here = Arc::clone(&hushed);
         let thread = std::thread::Builder::new()
             .name("test-pattern".into())
             .spawn(move || {
@@ -349,6 +358,7 @@ impl PatternWindow {
                         wake,
                         quiet: quiet_here,
                         video_at: video_at_here,
+                        hushed: hushed_here,
                         video_rx,
                         video_spec: None,
                         video_as_media: false,
@@ -383,7 +393,14 @@ impl PatternWindow {
             video,
             quiet,
             video_at,
+            hushed,
         })
+    }
+
+    /// Covered (`true`: a blackout over it) or not: covered, Noise's hiss stops and a
+    /// moving picture stops drawing new frames, as nobody sees them; uncovered, both go on.
+    pub fn hush(&self, covered: bool) {
+        self.hushed.store(covered, Ordering::Relaxed);
     }
 
     /// Its window, to keep it just below Seraphim ([`crate::shell::place_below`]).
@@ -557,9 +574,12 @@ fn create_pattern_window(rect: IRect, faded_in: bool) -> Option<HWND> {
 
 /// The window's message loop. While the Sync pattern shows it also animates, once per
 /// refresh of its monitor ([`SyncLoop`]); otherwise it sleeps until a message comes.
+/// While Noise shows, it holds the hiss ([`crate::noise_audio`]).
 fn pump(hwnd: HWND) {
     let mut msg = MSG::default();
     let mut sync_loop: Option<SyncLoop> = None;
+    // Held while this screen shows Noise: its hiss plays.
+    let mut hiss: Option<crate::noise_audio::Hiss> = None;
     loop {
         // SAFETY: standard message handling for this thread's window.
         unsafe {
@@ -584,6 +604,17 @@ fn pump(hwnd: HWND) {
                 )
             })
         });
+        let hushed = STATE.with(|s| {
+            s.borrow().as_ref().is_none_or(|st| {
+                st.hushed.load(Ordering::Relaxed) || st.quiet.load(Ordering::SeqCst)
+            })
+        });
+        let noise = !hushed && matches!(shown, Some((Some(Pattern::Noise), ..)));
+        if noise && hiss.is_none() {
+            hiss = Some(crate::noise_audio::Hiss::hold());
+        } else if !noise {
+            hiss = None;
+        }
         match shown {
             Some((Some(Pattern::Sync), w, h, gdi, repainted, ghost)) => {
                 let m = sync_loop.get_or_insert_with(|| SyncLoop::new(&gdi));
@@ -1594,9 +1625,19 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == ANIM_TIMER => {
+            let (p, hushed) = STATE.with(|s| {
+                s.borrow().as_ref().map_or((None, false), |st| {
+                    (st.pattern, st.hushed.load(Ordering::Relaxed))
+                })
+            });
+            // Covered: no new frame nobody would see; the timer looks again later.
+            if hushed {
+                // SAFETY: our own window's timer, set again.
+                unsafe { SetTimer(Some(hwnd), ANIM_TIMER, HUSHED_CHECK_MS, None) };
+                return LRESULT(0);
+            }
             // SAFETY: our own window's timer; show_pattern sets it again if needed.
             let _ = unsafe { KillTimer(Some(hwnd), ANIM_TIMER) };
-            let p = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.pattern));
             show_pattern(hwnd, p, false);
             LRESULT(0)
         }

@@ -23,7 +23,8 @@ pub enum Pattern {
     /// how far the sound lags the picture, and the measured refresh rate and missed
     /// frames ([`sync`]).
     Sync,
-    /// Black and white pixels at random ([`noise`]): still, drawn once for the screen.
+    /// Moving: black and white pixels at random, new every [`NOISE_FRAME`] ([`noise`],
+    /// [`noise_seed`]), like a television's static, with a hiss.
     Noise,
     /// One of your own: an SVG numbered 07 to 99 in the patterns folder
     /// ([`crate::pattern_files`]), after the built-in ones in ← → order.
@@ -389,7 +390,7 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
     let (w, h) = (w.max(1) as usize, h.max(1) as usize);
     let mut buf = vec![0u8; w * h * 4];
     if p == Pattern::Noise {
-        noise(&mut buf, NOISE_SEED);
+        noise(&mut buf, noise_seed(0));
     }
     let mut put = |x: usize, y: usize, [r, g, b]: [u8; 3]| {
         let i = (y * w + x) * 4;
@@ -455,9 +456,22 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
     buf
 }
 
-/// Noise's seed: the same screen gets the same noise each time it's drawn, so switching
-/// back to it doesn't flicker into another pattern of dots.
+/// Noise's seed for its first frame; the frames after it are its numbered neighbours,
+/// spread by [`noise_seed`].
 const NOISE_SEED: u64 = 0x5EED_5E4A_F1A0_0001;
+
+/// How long each of Noise's frames shows: 25 a second, as a television's static, smooth
+/// to the eye at a quarter or less of what drawing a new frame per refresh would cost.
+pub const NOISE_FRAME: std::time::Duration = std::time::Duration::from_millis(40);
+
+/// The seed for Noise's frame `n`: SplitMix64's mixing of the frame's number, so frames
+/// next to each other share no dots.
+pub fn noise_seed(n: u64) -> u64 {
+    let mut z = NOISE_SEED.wrapping_add(n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
 
 /// Fills BGRA pixels with black and white at random, half of each, opaque. One 64-bit
 /// draw of xorshift64* decides 64 pixels, and each pixel is one 32-bit write: about a
@@ -1618,6 +1632,28 @@ mod tests {
         assert_eq!(Pattern::Grid.number(), 1);
         assert_eq!(Pattern::Gray50.number(), 5);
         assert_eq!(Pattern::Checkerboard.number(), 6);
+    }
+
+    #[test]
+    fn noise_frames_differ_and_repeat_exactly() {
+        let (w, h) = (64u32, 32u32);
+        let frame = |n| {
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            noise(&mut buf, noise_seed(n));
+            buf
+        };
+        let (a, b) = (frame(1), frame(2));
+        let differ = a
+            .chunks_exact(4)
+            .zip(b.chunks_exact(4))
+            .filter(|(x, y)| x != y)
+            .count();
+        let px = (w * h) as usize;
+        assert!(
+            differ > px / 3 && differ < px * 2 / 3,
+            "next frames share about half their dots by chance, not all: {differ} of {px}"
+        );
+        assert_eq!(frame(1), a, "a frame is the same each time it's drawn");
     }
 
     #[test]
