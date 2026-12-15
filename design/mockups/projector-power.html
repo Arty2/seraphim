@@ -75,6 +75,18 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
 .pwr.busy{color:var(--tx3)}
 .spin{width:14px;height:14px;border:2px solid #555;border-top-color:var(--warn);border-radius:50%}
 .bar{width:120px;height:3px;background:#333;border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:38%;background:var(--warn)}
+
+.dd{height:32px;border:1px solid var(--ln2);border-radius:6px;background:var(--bg);display:flex;align-items:center;justify-content:space-between;padding:0 9px;color:var(--tx);font-size:12.5px}
+.prow{height:32px;display:flex;align-items:center;gap:8px;margin:2px 0}
+.prow .k{color:var(--tx2);width:102px;flex:none}
+.prow .st{color:var(--warn);font-size:12px;flex:none}
+.prow .dd{flex:1}
+.dlg{position:absolute;left:18px;right:18px;top:70px;background:#2a2a2a;border:1px solid var(--ln2);border-radius:8px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:3}
+.dlg b{display:block;font-size:13.5px;margin-bottom:6px}.dlg p{color:var(--tx2);font-size:12px;line-height:1.45}
+.sq{position:absolute;width:30px;height:30px;border:1.5px dashed var(--tx3);border-radius:5px;display:flex;align-items:center;justify-content:center;color:var(--tx2)}
+.sq.warm{border-color:var(--warn);color:var(--warn)}
+.hd{position:absolute;color:var(--tx3);font-size:13px;line-height:1.2}.hd small{display:block;font-size:11px}
+.eye{position:absolute;color:var(--tx3)}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute">
 <symbol id="i-power" viewBox="0 0 32 32"><path d="M22.5,5.74l-1,1.73a11,11,0,1,1-11,0l-1-1.73a13,13,0,1,0,13,0Z"/><path d="M15 2H17V16H15z"/></symbol>
@@ -92,7 +104,7 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
 </svg>
 
 <h1>Projector power over the network
-<small>Sketch for <code>docs/proposals/projector-power.md</code>. The Inspector gets a third tab, <b>Authentication</b>, only for a projector Seraphim can drive (an Epson by its EDID, first). Once the projector has answered with the password, its features appear: Standby in the Settings tab, Power On on the canvas outline when it's off. Dashed yellow marks what's new.</small></h1>
+<small>Sketch for <code>docs/proposals/projector-power.md</code>. The Inspector gets a third tab, <b>Authentication</b>, only for a projector Seraphim can drive (an Epson by its EDID, first). Once the projector has answered with the password, its features appear: PR #37's Power row in the Settings tab, Power On in the outline's dashed number square when it's off. Dashed yellow marks what's new.</small></h1>
 
 <!-- 1. Tabs -->
 <div>
@@ -184,94 +196,80 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
   </div>
 </div>
 
-<!-- 3. Settings tab: Standby -->
+<!-- 3. Inspector: the Power row of PR #37 -->
 <div>
-  <div class="cap">3 · Standby, in the Settings tab <small>— a Projector section, after Monitor, once authenticated</small></div>
+  <div class="cap">3 · Power in the Inspector <small>— the Power row PR #37 added under Monitor, fed by PJLink once authenticated (decided)</small></div>
   <div class="row">
     <div class="item">
       <div class="insp">
         <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
         <div class="body">
-          <div class="h fade">MONITOR</div>
-          <div class="kv fade"><span>DDC/CI</span><span class="dim">Not supported</span></div>
-          <div class="mark" style="margin-top:8px">
-          <div class="h">PROJECTOR</div>
-          <div class="powrow"><span class="k">Power</span><span class="pill"><i></i>On</span><div class="btn" style="margin-left:8px"><svg class="ic s"><use href="#i-power"/></svg>Standby</div></div>
+          <div class="h">MONITOR</div>
+          <div class="prow mark"><span class="k">Power</span><div class="dd"><span>On</span><span style="color:var(--tx3)">▾</span></div></div>
           <div class="kv"><span>Light source</span><span>1,284 h</span></div>
-          <div class="chk"><span class="box"></span>Switch on with this profile</div>
-          </div>
         </div>
       </div>
-      <div class="note"><b>a · On.</b> Power reads the projector's state, asked every few seconds while this Inspector is open. "Switch on with this profile" is the one part saved in a profile (a staged change, like the rest of this tab).</div>
+      <div class="note"><b>a · On.</b> The same row and dropdown as a DDC/CI monitor's (On, Standby). For a projector the choices come from PJLink, not DDC/CI; lamp hours follow in a plain row.</div>
     </div>
     <div class="item">
       <div class="insp" style="overflow:visible">
         <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
-        <div class="body">
-          <div class="h fade">MONITOR</div>
-          <div class="kv fade"><span>DDC/CI</span><span class="dim">Not supported</span></div>
-          <div style="margin-top:8px">
-          <div class="h">PROJECTOR</div>
-          <div class="powrow" style="position:relative"><span class="k">Power</span><span class="pill"><i></i>On</span><div class="btn danger mark" style="margin-left:8px"><svg class="ic s"><use href="#i-power"/></svg>Standby?</div>
-            <div class="tip" style="right:-4px;top:42px">Click again to put it in standby. Its screen leaves the desktop, and Windows moves its windows to the others.</div></div>
-          
-          <div class="kv"><span>Light source</span><span>1,284 h</span></div>
-          <div class="chk"><span class="box"></span>Switch on with this profile</div>
-          </div>
+        <div class="body" style="height:210px">
+          <div class="h">MONITOR</div>
+          <div class="prow"><span class="k">Power</span><div class="dd"><span>Standby</span><span style="color:var(--tx3)">▾</span></div></div>
         </div>
+        <div class="dlg"><b>Turn the monitor off?</b><p>Some monitors don't wake from software: you may need their power button, or to plug the cable in again.</p><div class="btns"><div class="btn danger grow">Turn Off</div><div class="btn grow">Cancel</div></div></div>
       </div>
-      <div class="note"><b>b · Armed.</b> The first click turns the button red, "Standby?", with its tooltip open; it falls back after 3 s or a click elsewhere (as Delete in Profiles). The second click sends it. No undo: Power On is on the canvas.</div>
+      <div class="note"><b>b · Standby asks first,</b> with #37's dialog and its setting (Settings → Safety → Confirm Before Turning a Monitor Off), as for monitors. No two-click button.</div>
     </div>
     <div class="item">
       <div class="insp">
         <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
         <div class="body">
-          <div class="h fade">MONITOR</div>
-          <div class="kv fade"><span>DDC/CI</span><span class="dim">Not supported</span></div>
-          <div style="margin-top:8px">
-          <div class="h">PROJECTOR</div>
-          <div class="powrow"><span class="k">Power</span><span class="pill warm"><i></i>Cooling down…</span><div class="btn dis" style="margin-left:8px"><svg class="ic s"><use href="#i-power"/></svg>Standby</div></div>
+          <div class="h">MONITOR</div>
+          <div class="prow mark"><span class="k">Power</span><span class="st">Cooling down…</span><div class="dd" style="opacity:.45"><span>Standby</span><span style="color:var(--tx3)">▾</span></div></div>
           <div class="kv"><span>Light source</span><span>1,284 h</span></div>
-          <div class="chk"><span class="box on"><svg class="ic s" style="width:12px;height:12px"><use href="#i-checkmark"/></svg></span><span class="staged">Switch on with this profile</span></div>
-          </div>
         </div>
       </div>
-      <div class="note"><b>c · Sent.</b> "Cooling down…" until the display drops off; the tile then becomes the dashed outline (4). The checkbox shown staged (blue). If the projector is the main display or the only one, Standby is greyed out instead, the reason in its tooltip.</div>
+      <div class="note"><b>c · Changing.</b> "Cooling down…" or "Warming up…" sits left of the dropdown, which narrows for it and waits (greyed) until the projector gets there.</div>
     </div>
   </div>
 </div>
 
-<!-- 4. Canvas: Power On -->
+<!-- 4. Canvas: Power On in the number square -->
 <div>
-  <div class="cap">4 · Power On, on the canvas <small>— the disconnected outline of an authenticated projector</small></div>
+  <div class="cap">4 · Power On, on the canvas <small>— the dashed number square of a disconnected, authenticated projector (decided)</small></div>
   <div class="row">
     <div class="item">
       <div class="cv">
-        <div class="tile" style="left:40px;top:90px;width:180px;height:102px"><span class="n">1 · U27 4K</span></div>
-        <div class="forget" style="left:404px;top:56px"><svg class="ic"><use href="#i-screenoff"/></svg></div>
-        <div class="ghost" style="left:226px;top:86px;width:204px;height:116px"><span class="n">EPSON PROJ</span>
-          <div class="mid"><span class="w">DISCONNECTED</span><div class="pwr mark"><svg class="ic s"><use href="#i-power"/></svg>Power On</div></div></div>
+        <div class="tile" style="left:30px;top:96px;width:170px;height:96px"><span class="n">1 · U27 4K</span></div>
+        <div class="sq mark" style="left:226px;top:50px"><svg class="ic s"><use href="#i-power"/></svg></div>
+        <div class="hd" style="left:266px;top:50px">EPSON PROJ<small>Epson</small></div>
+        <div class="eye" style="left:402px;top:56px"><svg class="ic"><use href="#i-view"/></svg></div>
+        <div class="ghost" style="left:226px;top:96px;width:204px;height:116px"><div class="mid"><span class="w">DISCONNECTED</span></div></div>
       </div>
-      <div class="note"><b>a · Off.</b> Under DISCONNECTED, a Power On button: one click, no confirmation (switching on loses nothing). Only on an outline whose projector is authenticated; any other outline is as today. The screen-off button above (take it out of the profile) stays.</div>
+      <div class="note"><b>a · Off.</b> The power icon takes the dashed number square, where other disconnected monitors have their take-out button; one click switches it on (nothing lost, nothing to confirm). Taking this one out of the group is in its Inspector.</div>
     </div>
     <div class="item">
       <div class="cv">
-        <div class="tile" style="left:40px;top:90px;width:180px;height:102px"><span class="n">1 · U27 4K</span></div>
-        <div class="forget" style="left:404px;top:56px"><svg class="ic"><use href="#i-screenoff"/></svg></div>
-        <div class="ghost" style="left:226px;top:86px;width:204px;height:116px;border-color:var(--warn)"><span class="n">EPSON PROJ</span>
-          <div class="mid"><span class="w warm">WARMING UP</span><div class="bar"><i></i></div><span style="font-size:11px;color:var(--tx3)">0:23</span></div></div>
+        <div class="tile" style="left:30px;top:96px;width:170px;height:96px"><span class="n">1 · U27 4K</span></div>
+        <div class="sq warm" style="left:226px;top:50px"><svg class="ic s"><use href="#i-power"/></svg></div>
+        <div class="hd" style="left:266px;top:50px">EPSON PROJ<small>Epson</small></div>
+        <div class="eye" style="left:402px;top:56px"><svg class="ic"><use href="#i-view"/></svg></div>
+        <div class="ghost" style="left:226px;top:96px;width:204px;height:116px;border-color:var(--warn)"><div class="mid"><span class="w warm">WARMING UP</span><div class="bar"><i></i></div><span style="font-size:11px;color:var(--tx3)">0:23</span></div></div>
       </div>
-      <div class="note"><b>b · Warming up.</b> The outline's dashes turn yellow, the time since the click under a bar that only says "busy" (projectors don't report progress). When Windows sees the display again, the tile comes back in the profile's place, as for any reconnect.</div>
+      <div class="note"><b>b · Warming up.</b> The square and the outline turn yellow; inside it, the bar (it only says "busy": projectors don't report progress) and the time since the click. The tile comes back when Windows sees the display.</div>
     </div>
     <div class="item">
       <div class="cv">
-        <div class="tile" style="left:40px;top:90px;width:180px;height:102px"><span class="n">1 · U27 4K</span></div>
-        <div class="forget" style="left:404px;top:56px"><svg class="ic"><use href="#i-screenoff"/></svg></div>
-        <div class="ghost" style="left:226px;top:86px;width:204px;height:116px"><span class="n">EPSON PROJ</span>
-          <div class="mid"><span class="w">DISCONNECTED</span><div class="pwr"><svg class="ic s" style="color:var(--warn)"><use href="#i-warn"/></svg>Power On</div></div></div>
-        <div class="tip" style="left:222px;top:208px;width:220px">No answer from the projector. Is it plugged in, with Standby Mode set to Communication On?</div>
+        <div class="tile" style="left:30px;top:96px;width:170px;height:96px"><span class="n">1 · U27 4K</span></div>
+        <div class="sq" style="left:226px;top:50px;color:var(--warn)"><svg class="ic s"><use href="#i-warn"/></svg></div>
+        <div class="hd" style="left:266px;top:50px">EPSON PROJ<small>Epson</small></div>
+        <div class="eye" style="left:402px;top:56px"><svg class="ic"><use href="#i-view"/></svg></div>
+        <div class="ghost" style="left:226px;top:96px;width:204px;height:116px"><div class="mid"><span class="w">DISCONNECTED</span></div></div>
+        <div class="tip" style="left:200px;top:206px;width:240px">No answer from the projector: is Standby Mode set to Communication On? Click to try again.</div>
       </div>
-      <div class="note"><b>c · No answer.</b> A warning sign in the button, the reason when hovered; clicking tries again. Also for "on, but no picture after 90 s" (the cable or input): "It's on, but Windows doesn't see it. Check its input and cable."</div>
+      <div class="note"><b>c · No answer.</b> A warning sign in the square, the reason when hovered; a click tries again. Also "It's on, but Windows doesn't see it" after 90 s with no display.</div>
     </div>
   </div>
 </div>
