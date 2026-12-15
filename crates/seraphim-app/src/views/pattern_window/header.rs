@@ -7,7 +7,7 @@ use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, Kind};
-use egui::{Align, Layout, Rect, RichText, Ui, vec2};
+use egui::{Align, Layout, Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::show::{Screen, Section, Staged};
 
@@ -39,59 +39,76 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         }
     }
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
-        // As big as the tile's and the Inspector's; the line centres the name on it.
-        let side = crate::views::canvas::BADGE;
-        let (badge, _) = ui.allocate_exact_size(vec2(side, side), egui::Sense::hover());
+        // As big as the panic button under it; the mark, the name and what it is laid
+        // out round it as the Inspector lays them round its badge.
+        let side = theme::BUTTON_H;
+        // ▾, Pin and Dock; Close when floating, after the name.
+        let buttons = 3.0 + f32::from(u8::from(close));
+        let name_w =
+            (ui.available_width() - side - BADGE_GAP - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
+        let (r, _) =
+            ui.allocate_exact_size(vec2(side + BADGE_GAP + name_w, side), egui::Sense::hover());
+        let badge = Rect::from_min_size(r.min, vec2(side, side));
         crate::widgets::number_badge(
             ui,
             badge,
             m.number,
-            egui::FontId::new(crate::views::canvas::BADGE_FONT, theme::semibold()),
+            egui::FontId::new(
+                crate::views::canvas::BADGE_FONT * side / crate::views::canvas::BADGE,
+                theme::semibold(),
+            ),
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
             egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
             false,
         );
-        let (mark, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, side), egui::Sense::hover());
+        let left = badge.right() + BADGE_GAP;
+        // The ☐ / ★ just below the badge's top, the name's capitals centred on it.
+        let marker = Rect::from_min_size(
+            egui::pos2(left, badge.top() + crate::views::canvas::MARKER_DROP),
+            egui::Vec2::splat(theme::ICON_SMALL),
+        );
         crate::widgets::monitor_marker(
             ui,
-            Rect::from_center_size(mark.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
+            marker,
             m.primary,
             app.is_audience(&m.key),
             if m.primary { theme::TEXT } else { theme::TEXT3 },
         );
-        // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
-        // buttons on the right.
-        // ▾, Pin and Dock; Close when floating.
-        let buttons = 3.0 + f32::from(u8::from(close));
-        let room = (ui.available_width() - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
-        // The name over what it is (`brand · size`), as in the Inspector; the two
-        // lines centred on the badge.
-        let title_font = egui::FontId::new(13.5, theme::semibold());
-        let sub_font = crate::views::inspector::sub_font();
-        let height = ui.fonts_mut(|f| f.row_height(&title_font) + f.row_height(&sub_font));
-        ui.allocate_ui_with_layout(vec2(room, height), Layout::top_down(Align::Min), |ui| {
-            ui.set_max_width(room);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            // Not selectable: a drag on them moves the floating window.
-            ui.add(
-                egui::Label::new(
-                    RichText::new(crate::specs::title(m))
-                        .font(title_font)
-                        .color(theme::TEXT),
-                )
-                .selectable(false)
-                .truncate(),
-            );
-            ui.add(
-                egui::Label::new(
-                    RichText::new(crate::specs::identity(m))
-                        .font(sub_font)
-                        .color(theme::TEXT3),
-                )
-                .selectable(false)
-                .truncate(),
-            );
-        });
+        let title_font = theme::title();
+        let cap = title_font.size * crate::widgets::CAP_HEIGHT;
+        let probe = ui
+            .painter()
+            .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
+        let title_top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
+        let title_left = marker.right() + 6.0;
+        let title = crate::specs::title(m);
+        let tg =
+            crate::widgets::truncated(ui, &title, title_font, theme::TEXT, r.right() - title_left);
+        let title_rect = Rect::from_min_size(egui::pos2(title_left, title_top), tg.size());
+        let elided = tg.elided;
+        ui.painter().galley(title_rect.min, tg, theme::TEXT);
+        // Cut short: the whole name on hover.
+        if elided {
+            ui.interact(
+                title_rect,
+                egui::Id::unique(("show_panel_title", &m.key)),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(&title);
+        }
+        // What it is (`brand · size`), ending level with the badge's bottom.
+        let sg = crate::widgets::truncated(
+            ui,
+            &crate::specs::identity(m),
+            crate::views::inspector::sub_font(),
+            theme::TEXT3,
+            r.right() - left,
+        );
+        ui.painter().galley(
+            egui::pos2(left, badge.bottom() - sg.size().y),
+            sg,
+            theme::TEXT3,
+        );
         // ▾: another monitor (it's selected, and the panel follows).
         let pick = Btn::icon(Icon::ChevronDown)
             .kind(Kind::Quiet)
@@ -160,6 +177,9 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         });
     });
 }
+
+/// Between the badge and the mark, name and what it is, as in the Inspector.
+const BADGE_GAP: f32 = 10.0;
 
 /// The header's switch labels, at most.
 const HEADER_TEXT: f32 = 12.5;
@@ -446,7 +466,7 @@ pub(super) fn section_head(
     // The Preview half: what's left beside the widest title, the same in every section.
     let widest_title = SECTION_TITLES
         .iter()
-        .map(|id| crate::widgets::caps_galley(ui, &t(id)).size().x)
+        .map(|id| section_title(ui, &t(id)).size().x)
         .fold(0.0, f32::max);
     let preview_w = (WIDTH - live_w - theme::BUTTON_H - 2.0 * sp - widest_title - TITLE_ROOM)
         .min(beside_button(ui) / 2.0)
@@ -459,11 +479,11 @@ pub(super) fn section_head(
     };
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(title_w, theme::BUTTON_H), egui::Sense::hover());
-        let g = crate::widgets::caps_galley(ui, title);
-        ui.painter().galley_with_override_text_color(
+        let g = section_title(ui, title);
+        ui.painter().galley(
             egui::pos2(r.left(), r.center().y - g.size().y / 2.0),
             g,
-            theme::TEXT,
+            theme::TEXT3,
         );
         let enabled = set || s.on_screen(section) || (show_preview && !staged);
         // Clear: an icon, in the Preview colour while there's something to clear.
@@ -733,3 +753,24 @@ pub(super) const SWITCH_STROKE: f32 = 1.5;
 
 /// How strongly a half shows when it can't be clicked.
 pub(super) const DISABLED_ALPHA: f32 = 0.5;
+
+/// A section's title: in capitals, as big as the SERAPHIM wordmark, so it stands out
+/// from the controls under it.
+fn section_title(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
+    let font = egui::FontId::new(theme::wordmark().size, theme::semibold());
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        &text.to_uppercase(),
+        0.0,
+        egui::TextFormat {
+            font_id: font.clone(),
+            color: theme::TEXT3,
+            extra_letter_spacing: font.size * SECTION_TITLE_SPACING,
+            ..Default::default()
+        },
+    );
+    ui.painter().layout_job(job)
+}
+
+/// A section title's letters apart, as a share of its size (as the small capitals').
+const SECTION_TITLE_SPACING: f32 = 0.07;
