@@ -41,7 +41,7 @@ Rules:
 | Proposal | Status | Size | In short |
 |---|---|---|---|
 | [remote-control.md](remote-control.md) | Designed | Large | The Show panel and soundboard from a phone or tablet, served by Seraphim on the local network |
-| [screen-reset.md](screen-reset.md) | Designed | Small | Clear All in the Show panel: every section of one screen cleared in a click, on a top row after Blackout (the panic button) and FTB; Black stays |
+| [screen-reset.md](screen-reset.md) | Built | Small | Clear All in the Show panel: every section of one screen cleared in a click, on a top row after Blackout (the panic button) and FTB; Black stays |
 | [virtual-screens.md](virtual-screens.md) | Designed | Large | Screens with no monitor behind them, shown on the remote's Watch devices: a speaker's timer first, then an overflow room; NDI later |
 
 ## Template

@@ -103,13 +103,26 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
     }
 }
 
-/// The panic eye, top left of the canvas: blacks out the audience screens, or every
-/// screen when none is marked, in one click; again to bring them back. Held for a
-/// second, they fade instead.
+/// The panic button, top left of the canvas: blacks out the audience screens, or every
+/// screen when none is marked; again to bring them back.
 fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     if app.monitors().is_empty() {
         return;
     }
+    let at = Rect::from_min_size(
+        rect.min + vec2(CORNER, CORNER_TOP),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+        panic_button(ui, app, out);
+    });
+}
+
+/// The panic button where `ui` places it (the canvas's corner, the Show panel's top
+/// row): the warning hexagon, solid red while on. A click fades the audience screens
+/// (or every screen) to black and mutes the sound; a double-click switches at once; with
+/// Shift, the screens only.
+pub(crate) fn panic_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let any_audience = app.monitors().iter().any(|m| app.is_audience(&m.key));
     let on = app.panic_on();
     let tip = crate::dialogs::settings::tip_with_keys(
@@ -121,27 +134,16 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
         }),
         seraphim_core::keymap::Action::Panic,
     );
-    let at = Rect::from_min_size(
-        rect.min + vec2(CORNER, CORNER_TOP),
-        vec2(theme::BUTTON_H, theme::BUTTON_H),
-    );
-    let resp = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            // The warning hexagon, filled: unlike the tiles' eyes, this one is for all
-            // the screens. Its red fill says when it's on.
-            let icon = Icon::WarningHexFilled;
-            // On: solid red, as the audio row's Mute when muted.
-            let kind = if on {
-                crate::widgets::Kind::Danger
-            } else {
-                crate::widgets::Kind::Normal
-            };
-            crate::widgets::Btn::icon(icon)
-                .kind(kind)
-                .tip(&tip)
-                .show(ui)
-        })
-        .inner;
+    // On: solid red, as the audio row's Mute when muted.
+    let kind = if on {
+        crate::widgets::Kind::Danger
+    } else {
+        crate::widgets::Kind::Normal
+    };
+    let resp = crate::widgets::Btn::icon(Icon::WarningHexFilled)
+        .kind(kind)
+        .tip(&tip)
+        .show(ui);
     // A click fades; a double-click switches at once. With Shift, the screens only:
     // the sound stays as it is (Shift as it was at the click, as the single click is
     // told later).

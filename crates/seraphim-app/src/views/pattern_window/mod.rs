@@ -22,7 +22,7 @@ mod media;
 mod patterns;
 pub mod timer;
 
-use header::{composite, title_bar, top_row};
+use header::{action_row, composite, title_bar, top_row};
 use masks::mask_section;
 use media::media_section;
 use patterns::pattern_section;
@@ -386,6 +386,8 @@ fn panel_contents(
         .scope(|ui| {
             ui.set_max_width(WIDTH);
             title_bar(ui, app, m, out);
+            ui.add_space(8.0);
+            action_row(ui, app, m, &screen, out);
             ui.add_space(8.0);
             composite(ui, app, m, &screen, out);
             ui.add_space(8.0);

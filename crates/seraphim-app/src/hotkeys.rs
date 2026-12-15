@@ -22,6 +22,8 @@ pub enum HotkeyAction {
     BlackoutHere,
     ClockStart,
     ClockReset,
+    /// Clear All on the Show panel's screen.
+    ClearScreen,
 }
 
 pub struct Hotkeys {
@@ -101,6 +103,7 @@ impl Hotkeys {
                 Action::BlackoutHere => HotkeyAction::BlackoutHere,
                 Action::ClockStart => HotkeyAction::ClockStart,
                 Action::ClockReset => HotkeyAction::ClockReset,
+                Action::ClearScreen => HotkeyAction::ClearScreen,
                 // In-app: egui's, while Seraphim has the keyboard.
                 _ => return None,
             };

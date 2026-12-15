@@ -241,7 +241,7 @@ Tick what works; note what doesn't.
 - [ ] **Apps kept behind Seraphim**: a browser on Seraphim's monitor (Seraphim not
       maximized); its window menu → F11, and Maximize: it fills the screen behind Seraphim,
       and its keys still work. Seraphim maximized on that monitor: the browser comes in front.
-- [ ] **Blackouts over patterns**: a pattern Live, then the eye (and the panic eye): the
+- [ ] **Blackouts over patterns**: a pattern Live, then the eye (and the panic button): the
       black stays over the pattern; change the pattern with ← → or the panel: still black.
 - [ ] **Stop, then Play**: a video Live, Stop: the screen fades to black; Play (or Space):
       the black fades away and the video plays. A blackout set with the eye stays.
@@ -363,9 +363,9 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **A sound by contents**: a sound file renamed to the wrong extension plays (no
       0xC00D36C4 warning in the debug report).
 - [ ] **Layout**: the Inspector opens on the right from the canvas's top-left button; the
-      panic eye top right; Show tops the soundboard; the soundboard's volume level with the
+      panic button top right; Show tops the soundboard; the soundboard's volume level with the
       canvas's Mute. Tabular: the docked Show panel has no ×; the soundboard's Show closes it.
-- [ ] **Panic with Shift**: Shift+click the panic eye: the screens fade to black, the
+- [ ] **Panic with Shift**: Shift+click the panic button: the screens fade to black, the
       sound plays on; Shift+double-click: at once, sound untouched. Again with Shift:
       back, the sound as it was.
 - [ ] **Selection**: select a monitor, close the Inspector: unselected; clicks on tiles
@@ -414,9 +414,25 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Shortcuts**: Settings → Shortcuts: + adds a key (up to 3), a click on a key records a new one, × on hover takes one away, ↺ puts the defaults back; a key another action has is refused with its name. Change Undo to Ctrl+Alt+Z: it works, Ctrl+Z doesn't; the Undo button's tip shows the new key. `seraphim.keys.toml` appears beside `seraphim.conf.toml`; copy it to another PC: the same keys. Add `foo = ["Ctrl+Alt+F"]` to it and restart: ignored, gone after the next change. An older `seraphim.conf.toml` with Ctrl+Shift+I: Identify becomes Ctrl+Alt+Shift+I; Ctrl+Shift+I opens a browser's developer tools again.
 - [ ] **Settings groups and updates**: the list reads About, Application, Appearance, Previews, Canvas, Interactive, Show, History, Profiles, Mouse, Shortcuts, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border, ⚠, and the reason in yellow under the action's name (no tooltip). A key that's refused (taken, fixed, no Ctrl or Alt): the reason in yellow under the name, and the input stays open with a yellow border until another key, Esc, or another section.
 - [ ] **Volume width**: the canvas's, the soundboard's and the Show panel's volume keep their width going 99 % ↔ 100 %.
-- [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
-      beside Preview turns it on; Preview green, Live red; each section's Preview | Live
+- [ ] **Show panel**: Preview off by default (Preview picture crossed out); the
+      split-screen button left of Preview turns it on (accent while on); Preview green, Live red; each section's Preview | Live
       on its title row; no empty strip on the panel's right side.
+- [ ] **Show panel's top row**: over the pictures, Blackout (the hexagon, icon only),
+      FTB filling the rest of the left column, Clear All exactly as wide as the Live
+      picture. Blackout does what the canvas's panic button does (red on both while on).
+      FTB: a click fades this screen, a double-click switches at once, a right-click offers
+      Black Out All Other Screens; red while black. Under the pictures Live fills its
+      column.
+- [ ] **Clear All**: a pattern Live, a mask Live with another waiting in Preview, a
+      timer waiting, the mask's bars white, the screen black: Clear All empties every
+      section, puts each in Preview, the bars back to black; the screen stays black.
+      Dimmed with nothing to clear (tip says so). With Preview off it does the same, the
+      sections staying Live and empty. A video stops.
+- [ ] **Clear the Screen shortcut**: Settings → Shortcuts → Show Panel lists Clear the
+      Screen with no keys; give it Ctrl+Alt+Shift+X: from another app it clears the Show
+      panel's screen; Clear All's tip shows the keys.
+- [ ] **Section Clear**: each section's button is the reset-alt icon with Preview on,
+      "Clear" labelled with Preview off; tips say Clear.
 - [ ] **Cameras from the CLI**: `seraphim-cli --format table cameras` lists this PC's
       cameras; `seraphim-cli media 1 camera <part of a name>` puts that camera Live on
       screen 1, and `cameras` then marks it (in use); a name two cameras share is refused
@@ -425,14 +441,14 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **CLI reset**: with a change in the Queue, a pattern waiting in Preview and a
       screen blacked out, `seraphim-cli reset` empties the Queue (`state` shows
       `queued: 0`), throws the pattern away and lifts the blackout; `reset blackouts`
-      lifts only blackouts (the panic eye's too, its sound back). With Seraphim closed,
+      lifts only blackouts (the panic button's too, its sound back). With Seraphim closed,
       `reset` says it isn't running and starts nothing.
 - [ ] **CLI starts Seraphim**: with Seraphim closed, `seraphim-cli panic on` starts it in
       the tray (no window, no widget, no Show panel) and the screens go black; with it
       already running, the command doesn't start a second one or bring its window forward.
       With it closed, `seraphim-cli panic off` says it isn't running and starts nothing;
       `seraphim-cli --start panic off` starts it.
-- [ ] **Panic eye**: solid eye; a click blacks out and mutes (fading), again brings both
+- [ ] **Panic button**: the filled warning hexagon; a click blacks out and mutes (fading), again brings both
       back; muted before, it stays muted. On: solid red, as Mute.
 - [ ] **Interactive**: a click on a preview brings the window forward and leaves the
       pointer where it is; right-click → Move Pointer Here moves it to that spot (scaled
@@ -459,7 +475,7 @@ screens, Identify side by side) need a second extended screen.
       Show panel. Overlays see-through (Settings → Previews → Overlays on Previews:
       Opaque makes them solid); Pointer in Previews: Larger draws the arrow over the
       tile at its real size.
-- [ ] **Eyes**: a click fades, a double-click switches at once; the panic eye too.
+- [ ] **Eyes**: a click fades, a double-click switches at once; the panic button too.
 - [ ] **Windows on previews**: a window across two monitors is outlined on both; its
       menu has Always on Top (and one Maximize or Restore); a double-click maximizes it
       without bringing it forward; dragged onto Seraphim's monitor it lands behind
@@ -927,7 +943,7 @@ where in the rest of the checklist its details are.
       screen leaves bars, click through them. Patterns: click again to take one away;
       ← → still cycle on the screen; Esc closes and clears the screen.
 - [ ] **Audience**: double-click a number: red border and a people mark; the Table
-      column agrees. The panic eye (top right of the canvas) blacks out only the audience
+      column agrees. The panic button (top right of the canvas) blacks out only the audience
       screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
       screen under the pointer. Settings → History → Ask Before Moving a Window onto an
       Audience Screen asks when a window is dropped there.

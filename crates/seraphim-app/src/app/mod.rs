@@ -1890,11 +1890,12 @@ impl eframe::App for SeraphimApp {
                         }
                     }
                     crate::hotkeys::HotkeyAction::ClockStart
-                    | crate::hotkeys::HotkeyAction::ClockReset => {
-                        let edit = if action == crate::hotkeys::HotkeyAction::ClockStart {
-                            ScreenEdit::StartPause
-                        } else {
-                            ScreenEdit::Reset
+                    | crate::hotkeys::HotkeyAction::ClockReset
+                    | crate::hotkeys::HotkeyAction::ClearScreen => {
+                        let edit = match action {
+                            crate::hotkeys::HotkeyAction::ClockStart => ScreenEdit::StartPause,
+                            crate::hotkeys::HotkeyAction::ClockReset => ScreenEdit::Reset,
+                            _ => ScreenEdit::ClearAll,
                         };
                         // The pattern window's monitor, else the selected one.
                         let target = self
@@ -2340,6 +2341,9 @@ pub enum ScreenEdit {
     Clear(seraphim_core::show::Section),
     /// Everything waiting in Preview gone; the Live sections stay.
     ClearPreview,
+    /// Clear All: every section emptied and in Preview, what waits in Preview too, the
+    /// whites back to black; Black stays.
+    ClearAll,
 }
 
 impl ScreenEdit {
@@ -2385,6 +2389,7 @@ impl ScreenEdit {
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::ClearPreview => s.clear_preview(),
+            ScreenEdit::ClearAll => s.keep_only_blackout(),
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {
                     path: String::new(),

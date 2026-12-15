@@ -41,6 +41,8 @@ pub enum Action {
     ClockStart,
     /// Reset that countdown.
     ClockReset,
+    /// Clear the Show panel's screen: every section emptied and in Preview (Clear All).
+    ClearScreen,
     /// In-app: the action search.
     Palette,
     /// In-app: the picture view or the table.
@@ -68,7 +70,7 @@ pub enum Action {
 impl Action {
     /// Every action, in the order Settings lists them and in which a key two of them
     /// share is kept by the first: the global ones (which every app loses) first.
-    pub const ALL: [Action; 19] = [
+    pub const ALL: [Action; 20] = [
         Action::ToggleWidget,
         Action::Identify,
         Action::FindMouse,
@@ -76,6 +78,7 @@ impl Action {
         Action::BlackoutHere,
         Action::ClockStart,
         Action::ClockReset,
+        Action::ClearScreen,
         Action::Palette,
         Action::SwitchView,
         Action::Previews,
@@ -116,6 +119,7 @@ impl Action {
             Action::BlackoutHere => "blackout_here".into(),
             Action::ClockStart => "clock_start".into(),
             Action::ClockReset => "clock_reset".into(),
+            Action::ClearScreen => "clear_screen".into(),
             Action::Palette => "search_actions".into(),
             Action::SwitchView => "switch_view".into(),
             Action::Previews => "previews".into(),
@@ -141,7 +145,7 @@ impl Action {
     /// Its keys out of the box.
     ///
     /// The global ones are Ctrl+Alt+Shift with a letter: browsers, Office, Teams, Zoom
-    /// and OBS don't use those. The countdown's have none, and neither has Find My
+    /// and OBS don't use those. The Show panel's have none, and neither has Find My
     /// Mouse (double Ctrl finds it). Ctrl+Alt alone is AltGr on
     /// many layouts, where a global Ctrl+Alt+key would take a character from every app.
     pub fn defaults(self) -> Vec<Shortcut> {
@@ -164,7 +168,9 @@ impl Action {
             Action::Identify => vec![hyper('I')],
             Action::Panic => vec![hyper('B')],
             Action::BlackoutHere => vec![hyper('K')],
-            Action::FindMouse | Action::ClockStart | Action::ClockReset => Vec::new(),
+            Action::FindMouse | Action::ClockStart | Action::ClockReset | Action::ClearScreen => {
+                Vec::new()
+            }
             Action::Palette => vec![
                 ctrl(Key::Letter('K')),
                 Shortcut::ctrl_shift(Key::Letter('P')),
@@ -564,9 +570,12 @@ mod tests {
             Action::Inspector,
             vec![k("Ctrl+Shift+J"), k("Ctrl+Alt+F11")],
         );
+        m.set(Action::ClearScreen, vec![k("Ctrl+Alt+Shift+X")]);
         let (back, fixes) = read(&m.to_toml());
         assert!(fixes.is_empty(), "{fixes:?}");
         assert_eq!(back, m);
+        assert!(m.to_toml().contains("clear_screen"));
+        assert!(Action::ClearScreen.is_global() && Action::ClearScreen.defaults().is_empty());
         // F12 alone has no modifier: left out, so the defaults.
         let (back, fixes) = read("[in_app]\ninspector = [\"F12\"]\n");
         assert_eq!(back.keys(Action::Inspector), Action::Inspector.defaults());

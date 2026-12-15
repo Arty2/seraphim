@@ -1,6 +1,7 @@
-//! The panel's header: its title bar, then a grid of two equal columns: the Preview
-//! picture over Preview and the Preview on / off checkbox, the Live picture over Live
-//! and Black. Each section's title row uses the same columns.
+//! The panel's header: its title bar, then a grid of two equal columns: Blackout (the
+//! panic button) and FTB over the Preview picture, over the Preview toggle and Preview;
+//! Clear All over the Live picture, over Live. Each section's title row uses the same
+//! columns.
 
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
@@ -175,14 +176,83 @@ fn beside_button(ui: &Ui) -> f32 {
     column(ui) - theme::BUTTON_H - ui.spacing().item_spacing.x
 }
 
-/// Under the pictures, in their columns: Preview and the checkbox that turns Preview on
-/// or off; Live and Black (a square button).
+/// Over the pictures, in their columns: Blackout (the panic button, as the canvas's) and
+/// FTB, this screen's fade to black; Clear All, as wide as the Live picture.
+///
+/// FTB fades the screen to black; a double-click switches at once; a right-click blacks
+/// out every other screen. Clear All empties every section, puts it in Preview and
+/// throws away whatever waits there; Black stays. Dimmed when there's nothing to clear.
+pub(super) fn action_row(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    s: &Screen,
+    out: &mut Vec<Command>,
+) {
+    let t = |id: &str| app.i18n.t(id);
+    let black = app.is_blacked_out(&m.gdi_name);
+    let clear = {
+        let mut c = s.clone();
+        c.blackout = false;
+        c.is_clear() && !c.mask_white && !c.media_white && !c.timer_white
+    };
+    ui.horizontal(|ui| {
+        crate::views::canvas::panic_button(ui, app, out);
+        let w = beside_button(ui);
+        // On: solid red, as the audio row's Mute when muted.
+        let resp = Btn::new(Icon::ViewOff, &t("show-ftb"))
+            .kind(if black { Kind::Danger } else { Kind::Normal })
+            .min_width(w)
+            .max_width(w)
+            .tip(&t(if black {
+                "show-black-on-tip"
+            } else {
+                "show-black-tip"
+            }))
+            .show(ui);
+        // A click fades; a double-click switches at once, as on the canvas's tiles.
+        match crate::widgets::single_or_double(ui, &resp) {
+            Some(crate::widgets::Clicks::Single) => {
+                out.push(Command::FadeBlackout(m.gdi_name.clone()));
+            }
+            Some(crate::widgets::Clicks::Double) => {
+                out.push(Command::ToggleBlackout(m.gdi_name.clone()));
+            }
+            None => {}
+        }
+        // Right-click: every other screen to black, as the eye's.
+        let held_open = app.demo_focus == Some(crate::demo::Focus::BlackMenu);
+        crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, held_open, out);
+        let tip = crate::dialogs::settings::tip_with_keys(
+            app,
+            &t(if clear {
+                "show-clear-all-none-tip"
+            } else {
+                "show-clear-all-tip"
+            }),
+            seraphim_core::keymap::Action::ClearScreen,
+        );
+        let w = column(ui);
+        if Btn::new(Icon::ResetAlt, &t("show-clear-all"))
+            .enabled(!clear)
+            .min_width(w)
+            .max_width(w)
+            .tip(&tip)
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::ClearAll);
+        }
+    });
+}
+
+/// Under the pictures, in their columns: the Preview toggle (split screen) and Preview;
+/// Live, the whole column.
 ///
 /// Preview puts every section in Preview; Live puts them all Live, and clicked again puts
 /// them all back in Preview. With Preview off, Preview is dimmed and does nothing, Live
-/// is lit and does nothing: everything is Live. The checkbox can't turn Preview off
-/// while something set waits in Preview (anywhere). Black fades the screen to black, as
-/// the panic eye does for the audience's screens.
+/// is lit and does nothing: everything is Live. The toggle can't turn Preview off while
+/// something set waits in Preview (anywhere).
 pub(super) fn top_row(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -192,7 +262,6 @@ pub(super) fn top_row(
 ) {
     let t = |id: &str| app.i18n.t(id);
     let live = any_live(s);
-    let black = app.is_blacked_out(&m.gdi_name);
     let preview = app.settings.ui.show_preview;
     let held = app.show.holds_in_preview();
     let set = Section::ALL.iter().any(|x| s.has(*x));
@@ -203,6 +272,19 @@ pub(super) fn top_row(
     let header_fit = fit(ui, app, w, section_size.min(HEADER_TEXT));
     let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
     ui.horizontal(|ui| {
+        let tip = match (preview, held) {
+            (false, _) => "show-preview-on-tip",
+            (true, true) => "show-preview-held-tip",
+            (true, false) => "show-preview-off-tip",
+        };
+        if Btn::icon(Icon::SplitScreen)
+            .on(preview)
+            .tip(&t(tip))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::SetShowPreview(!preview));
+        }
         let tip = t(if preview {
             "show-stage-all-tip"
         } else {
@@ -225,21 +307,13 @@ pub(super) fn top_row(
         ) {
             edit(out, m, ScreenEdit::StageAll(true));
         }
-        let (icon, tip) = match (preview, held) {
-            (false, _) => (Icon::Checkbox, "show-preview-on-tip"),
-            (true, true) => (Icon::CheckboxChecked, "show-preview-held-tip"),
-            (true, false) => (Icon::CheckboxChecked, "show-preview-off-tip"),
-        };
-        if Btn::icon(icon).on(preview).tip(&t(tip)).show(ui).clicked() {
-            out.push(Command::SetShowPreview(!preview));
-        }
         let tip = t(match (preview, live) {
             (false, _) => "show-live-direct-tip",
             (true, true) => "show-live-off-tip",
             (true, false) => "show-live-all-tip",
         });
         let r = ui
-            .allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover())
+            .allocate_exact_size(vec2(column(ui), theme::BUTTON_H), egui::Sense::hover())
             .0;
         if switch_half(
             ui,
@@ -255,28 +329,6 @@ pub(super) fn top_row(
         ) {
             edit(out, m, ScreenEdit::StageAll(live));
         }
-        // On: solid red, as the audio row's Mute when muted.
-        let resp = Btn::icon(Icon::ViewOff)
-            .kind(if black { Kind::Danger } else { Kind::Normal })
-            .tip(&t(if black {
-                "show-black-on-tip"
-            } else {
-                "show-black-tip"
-            }))
-            .show(ui);
-        // A click fades; a double-click switches at once, as on the canvas's tiles.
-        match crate::widgets::single_or_double(ui, &resp) {
-            Some(crate::widgets::Clicks::Single) => {
-                out.push(Command::FadeBlackout(m.gdi_name.clone()));
-            }
-            Some(crate::widgets::Clicks::Double) => {
-                out.push(Command::ToggleBlackout(m.gdi_name.clone()));
-            }
-            None => {}
-        }
-        // Right-click: every other screen to black, as the eye's.
-        let held_open = app.demo_focus == Some(crate::demo::Focus::BlackMenu);
-        crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, held_open, out);
     });
 }
 
@@ -362,9 +414,9 @@ pub(super) fn composite(
 pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
 /// A section's title row, on the header's columns: the title on the left; on the right
-/// its Preview | Live switch (one element, two halves) and Reset (the section back as it
+/// its Preview | Live switch (one element, two halves) and Clear (the section back as it
 /// started, in Preview). Editing a section never changes the switch; with nothing set,
-/// it can't go Live. With Preview off, the title and Reset only, Reset then labelled
+/// it can't go Live. With Preview off, the title and Clear only, Clear then labelled
 /// (alone on the row, an icon is easy to miss).
 pub(super) fn section_head(
     ui: &mut Ui,
@@ -391,13 +443,13 @@ pub(super) fn section_head(
             theme::TEXT3,
         );
         let enabled = set || s.on_screen(section) || (show_preview && !staged);
-        // Preview off: Reset alone, labelled.
+        // Preview off: Clear alone, labelled.
         if !show_preview {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Btn::new(Icon::Reset, &t("show-reset-section"))
+                if Btn::new(Icon::ResetAlt, &t("show-clear-section"))
                     .kind(Kind::Quiet)
                     .enabled(enabled)
-                    .tip(&t("show-reset-section-tip"))
+                    .tip(&t("show-clear-section-tip"))
                     .show(ui)
                     .clicked()
                 {
@@ -454,10 +506,10 @@ pub(super) fn section_head(
         {
             edit(out, m, ScreenEdit::Stage(section, false));
         }
-        if Btn::icon(Icon::Reset)
+        if Btn::icon(Icon::ResetAlt)
             .kind(Kind::Quiet)
             .enabled(enabled)
-            .tip(&t("show-reset-section-tip"))
+            .tip(&t("show-clear-section-tip"))
             .show(ui)
             .clicked()
         {

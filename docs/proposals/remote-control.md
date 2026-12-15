@@ -106,8 +106,8 @@ the PC.
 | Screen picker ▾ | Same on a Control device (all screens, real and virtual; it switches by itself and keeps its own choice, not following the PC's). A Watch device has none |
 | Pin, Dock / Float, Close | — (these are the PC window's own controls) |
 | Preview and Live pictures | Drawn on the device (see "Pictures") |
-| Preview \| Live for the screen; Black | Same. A long press on Black covers every other screen (the eye's right-click) |
-| Each section's Preview \| Live, Reset | Same |
+| Blackout, FTB, Clear All; Preview \| Live for the screen | Same. A long press on FTB covers every other screen (its right-click) |
+| Each section's Preview \| Live, Clear | Same |
 | Timer: typed length or time, Set (Enter twice), Clear | Same; Enter on the device's keyboard works as on the PC |
 | Reset, Timer / Clock / Stopwatch, Start / Pause, Lap | Same |
 | −1 +1 −5 +10; Heads Up, Time's Up, Overtime | Same |

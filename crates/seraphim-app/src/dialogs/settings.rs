@@ -786,14 +786,17 @@ fn page(
                 });
                 heading(ui, Section::Shortcuts, "nav-shortcuts");
                 caps(ui, &t("shortcuts-global"));
-                for a in Action::globals()
-                    .filter(|a| !matches!(a, Action::ClockStart | Action::ClockReset))
-                {
+                for a in Action::globals().filter(|a| {
+                    !matches!(
+                        a,
+                        Action::ClockStart | Action::ClockReset | Action::ClearScreen
+                    )
+                }) {
                     keys_row(ui, app, &mut s.shortcuts, a, None);
                 }
                 caps(ui, &t("shortcuts-show"));
                 // The Show panel's: global, none by default.
-                for a in [Action::ClockStart, Action::ClockReset] {
+                for a in [Action::ClockStart, Action::ClockReset, Action::ClearScreen] {
                     keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
                 }
                 caps(ui, &t("shortcuts-app"));
@@ -1235,6 +1238,7 @@ pub fn action_label(app: &SeraphimApp, a: Action) -> String {
         Action::BlackoutHere => "sc-blackout-here",
         Action::ClockStart => "sc-clock-start",
         Action::ClockReset => "sc-clock-reset",
+        Action::ClearScreen => "sc-clear-screen",
         Action::Palette => "sc-palette",
         Action::SwitchView => "sc-view",
         Action::Previews => "sc-preview",

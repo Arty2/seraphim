@@ -2498,6 +2498,34 @@ mod tests {
     }
 
     #[test]
+    fn clear_all_empties_the_screen_and_keeps_black() {
+        // A pattern Live, a mask Live with another waiting in Preview, a clock waiting,
+        // whites set, Black on.
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            mask_white: true,
+            timer_white: true,
+            blackout: true,
+            ..Default::default()
+        };
+        s.to_preview(Section::Mask);
+        s.mask = Some(Mask::Aspect { w: 4, h: 3 });
+        s.to_preview(Section::Timer);
+        s.clock = Some(Clock::new(ClockMode::Clock));
+        s.keep_only_blackout();
+        assert!(s.blackout, "Black stays");
+        s.blackout = false;
+        assert!(s.is_clear(), "nothing set, nothing on the screen: {s:?}");
+        assert!(!s.mask_white && !s.timer_white, "the whites back to black");
+        assert!(
+            Section::ALL
+                .iter()
+                .all(|x| !s.has(*x) && s.live().is_clear())
+        );
+    }
+
+    #[test]
     fn a_white_ground_turns_white_ink_black() {
         let now = at(0, 9 * 3600);
         let clock = Some(Clock::new(ClockMode::Clock));

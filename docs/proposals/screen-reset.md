@@ -1,6 +1,6 @@
 # Screen reset: clear a whole screen in the Show panel
 
-| Status | Designed |
+| Status | Built (phases 1 and 2; not yet tried on Windows) |
 |---|---|
 | Size | Small: a row of three buttons in the Show panel, the switch row rearranged, and a shortcut; core already has the reset |
 | Depends on | nothing |
