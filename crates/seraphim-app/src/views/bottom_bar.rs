@@ -468,8 +468,8 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, l: &Labels, fit: Fit, out: &
     }
 }
 
-/// Muted status: how the current setup relates to the active profile. Unsaved changes
-/// (or nothing saved at all) show as a warning.
+/// Muted status: how the current setup relates to the active profile. Unsaved changes,
+/// a profile's monitor not connected, or nothing saved at all show as a warning.
 fn status(ui: &mut Ui, app: &SeraphimApp) {
     use seraphim_core::profiles::match_monitors;
     let by = app.settings.profiles.match_by;
@@ -492,7 +492,7 @@ fn status(ui: &mut Ui, app: &SeraphimApp) {
                 (Icon::Checkmark, app.i18n.t("status-matches-profile"))
             } else if missing > 0 {
                 (
-                    Icon::Information,
+                    Icon::WarningAlt,
                     app.i18n.t_args(
                         "status-profile-missing",
                         &[("count", missing.into()), ("name", p.name.clone().into())],

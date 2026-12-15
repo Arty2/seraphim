@@ -2063,6 +2063,12 @@ fn disconnected_header(
         vec2(30.0, 30.0),
     );
     dashed_rect(ui, badge.shrink(0.75), theme::TEXT3);
+    // The disconnected mark, as in Manage Profiles, where the number would be.
+    Icon::Unlink.paint(
+        ui,
+        Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON_SMALL)),
+        theme::TEXT3,
+    );
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
     if w < 30.0 {

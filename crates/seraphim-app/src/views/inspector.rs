@@ -252,9 +252,10 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             )
             .on_hover_text(&title);
         }
-        // Nickname button (Carbon text--wrap) right after the title.
-        let nb = Rect::from_min_size(
-            pos2(title_rect.right() + 6.0, title_rect.center().y - 7.0),
+        // Nickname button (Carbon text--wrap) right after the title, centred on its
+        // capitals (as the marker is).
+        let nb = Rect::from_center_size(
+            pos2(title_rect.right() + 13.0, marker.center().y),
             vec2(14.0, 14.0),
         );
         let resp = ui.interact(
@@ -286,14 +287,20 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let sg = truncated(ui, &sub, sub_font(), theme::TEXT3, width - 20.0);
     // Ends level with the badge's bottom, never below it.
     let sub_rect = Rect::from_min_size(pos2(left, badge.bottom() - sg.size().y), sg.size());
-    // The icon's bottom sits on the subtitle's baseline.
     let baseline = sg
         .rows
         .first()
         .and_then(|r| r.row.glyphs.first().map(|g| r.pos.y + g.pos.y))
         .map_or(sub_rect.bottom() - 3.0, |y| sub_rect.top() + y);
     ui.painter().galley(sub_rect.min, sg, theme::TEXT3);
-    let link = Icon::on_baseline(pos2(sub_rect.right() + 5.0, baseline), 12.0);
+    // Centred on the subtitle's capitals.
+    let link = Rect::from_center_size(
+        pos2(
+            sub_rect.right() + 11.0,
+            baseline - sub_font().size * crate::widgets::CAP_HEIGHT / 2.0,
+        ),
+        vec2(12.0, 12.0),
+    );
     let resp = ui.interact(link.expand(2.0), Id::unique("spec_search"), Sense::click());
     Icon::Launch.paint(
         ui,

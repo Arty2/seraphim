@@ -445,7 +445,13 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
             // Eight columns can be wider than the pane: they scroll across, not clipped.
             ScrollArea::horizontal()
                 .id_salt("profile_displays_scroll")
-                .show(ui, |ui| displays_table(ui, app, p, &m));
+                .show(ui, |ui| {
+                    displays_table(ui, app, p, &m);
+                    // Room under the last row for the scroll bar, which floats over
+                    // what's at the bottom.
+                    let bar = ui.spacing().scroll;
+                    ui.add_space(bar.bar_width + bar.bar_inner_margin + bar.bar_outer_margin);
+                });
         });
 }
 
