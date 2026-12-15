@@ -1,8 +1,40 @@
-//! DDC/CI values (PLAN.md §5 "Monitor brightness / contrast / input"): what a monitor
-//! reports for VCP 0x10 (brightness), 0x12 (contrast) and 0x60 (input source), and its
-//! capabilities string.
+//! DDC/CI values (PLAN.md §5 "Monitor brightness / contrast / input").
 //!
-//! Reading only for now; writing comes with M4.
+//! What a monitor reports for VCP 0x10 (brightness), 0x12 (contrast), 0x60 (input
+//! source) and 0xD6 (power mode), and its capabilities string.
+
+/// VCP code of the input source.
+pub const INPUT_VCP: u8 = 0x60;
+/// VCP code of the power mode (MCCS 2.2): [`POWER_ON`], 2 standby, 3 suspend, 4 off
+/// (DPM, which the monitor wakes from), 5 off as by its power button (it doesn't).
+pub const POWER_VCP: u8 = 0xD6;
+/// The power mode that's on.
+pub const POWER_ON: u16 = 1;
+/// The power modes Seraphim offers, in order: on, standby, suspend, off (DPM). Off as
+/// by the power button (5) isn't: software can't bring the monitor back from it.
+pub const POWER_MODES: [u16; 4] = [1, 2, 3, 4];
+
+/// Fluent id for a power mode (VCP 0xD6 value).
+pub fn power_name(v: u16) -> Option<&'static str> {
+    Some(match v & 0xFF {
+        1 => "power-on",
+        2 => "power-standby",
+        3 => "power-suspend",
+        4 | 5 => "power-off",
+        _ => return None,
+    })
+}
+
+/// The power modes to offer a monitor.
+///
+/// `listed` is VCP 0xD6's values in its capabilities (empty when it listed none): those
+/// of [`POWER_MODES`] it lists, On always; all of them when it listed none.
+pub fn power_choices(listed: &[u16]) -> Vec<u16> {
+    POWER_MODES
+        .into_iter()
+        .filter(|&v| listed.is_empty() || v == POWER_ON || listed.contains(&v))
+        .collect()
+}
 
 /// A continuous VCP value and its maximum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -31,6 +63,10 @@ pub struct DdcState {
     pub input: Option<u16>,
     /// Inputs listed in the capabilities string.
     pub inputs: Vec<u16>,
+    /// Current power mode (VCP 0xD6 value, low byte).
+    pub power: Option<u16>,
+    /// Power modes listed in the capabilities string.
+    pub power_modes: Vec<u16>,
     /// MCCS version, "2.2".
     pub mccs: Option<String>,
     /// Model name from the capabilities string.
@@ -40,7 +76,10 @@ pub struct DdcState {
 impl DdcState {
     /// Whether the monitor answered anything at all.
     pub fn responds(&self) -> bool {
-        self.brightness.is_some() || self.contrast.is_some() || self.input.is_some()
+        self.brightness.is_some()
+            || self.contrast.is_some()
+            || self.input.is_some()
+            || self.power.is_some()
     }
 }
 
@@ -54,6 +93,8 @@ pub struct Capabilities {
     pub vcp: Vec<u8>,
     /// Values listed for VCP 0x60 (input sources).
     pub inputs: Vec<u16>,
+    /// Values listed for VCP 0xD6 (power modes).
+    pub power_modes: Vec<u16>,
 }
 
 /// Reads a monitor's MCCS capabilities string; unknown parts are skipped.
@@ -87,11 +128,16 @@ pub fn parse_capabilities(s: &str) -> Capabilities {
             }
         } else if c == b'(' {
             let close = matching(bytes, i).unwrap_or(bytes.len());
-            if last == Some(0x60) {
-                caps.inputs = vcp[i + 1..close.min(vcp.len())]
+            let values = || -> Vec<u16> {
+                vcp[i + 1..close.min(vcp.len())]
                     .split_ascii_whitespace()
                     .filter_map(|v| u16::from_str_radix(v, 16).ok())
-                    .collect();
+                    .collect()
+            };
+            match last {
+                Some(INPUT_VCP) => caps.inputs = values(),
+                Some(POWER_VCP) => caps.power_modes = values(),
+                _ => {}
             }
             i = close + 1;
         } else {
@@ -180,9 +226,19 @@ mod tests {
         assert_eq!(c.model.as_deref(), Some("U2723QE"));
         assert_eq!(c.mccs.as_deref(), Some("2.1"));
         assert_eq!(c.inputs, vec![0x1B, 0x0F, 0x11]);
+        assert_eq!(c.power_modes, vec![1, 4, 5]);
         assert!(c.vcp.contains(&0x10) && c.vcp.contains(&0x12) && c.vcp.contains(&0x60));
         // Values in parentheses aren't codes.
         assert!(!c.vcp.contains(&0x0B));
+    }
+
+    #[test]
+    fn power_choices_keep_on_and_never_the_hard_off() {
+        assert_eq!(power_choices(&[]), vec![1, 2, 3, 4]);
+        assert_eq!(power_choices(&[1, 4, 5]), vec![1, 4]);
+        assert_eq!(power_choices(&[4]), vec![1, 4]);
+        assert_eq!(power_name(5), Some("power-off"));
+        assert_eq!(power_name(9), None);
     }
 
     #[test]

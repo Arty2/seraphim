@@ -239,7 +239,29 @@ impl SeraphimApp {
         p.disconnected(self.monitors(), self.settings.profiles.match_by)
             .into_iter()
             .filter(|(d, _)| !self.staging.is_forgotten(&d.key))
-            .map(|(d, r)| d.stand_in(r))
+            .map(|(d, r)| {
+                let mut m = d.stand_in(r);
+                // A nickname given since the profile was saved (the Inspector's).
+                if let Some(n) = self
+                    .settings
+                    .monitors
+                    .get(&d.key.id())
+                    .and_then(|p| p.nickname.clone())
+                {
+                    m.nickname = Some(n);
+                }
+                m
+            })
             .collect()
+    }
+
+    /// The selected monitor when it isn't connected: its stand-in ([`Self::stand_ins`]),
+    /// for the Inspector to show what's known of it.
+    pub fn selected_stand_in(&self) -> Option<Monitor> {
+        let k = self.selected.as_ref()?;
+        if self.monitors().iter().any(|m| &m.key == k) {
+            return None;
+        }
+        self.stand_ins().into_iter().find(|m| &m.key == k)
     }
 }

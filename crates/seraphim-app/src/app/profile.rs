@@ -287,6 +287,30 @@ impl SeraphimApp {
         }
     }
 
+    /// Sets a monitor's input (VCP 0x60) or power mode (0xD6) over DDC/CI, shown at once
+    /// (the next reading confirms it).
+    #[cfg(feature = "apply")]
+    pub(super) fn set_ddc_choice(
+        &mut self,
+        key: &seraphim_core::model::MonitorKey,
+        code: u8,
+        value: u16,
+    ) {
+        let id = key.id();
+        let Some(state) = self.ddc_state.get_mut(&id) else {
+            return;
+        };
+        if code == seraphim_core::ddc::INPUT_VCP {
+            state.input = Some(value);
+        } else {
+            state.power = Some(value);
+        }
+        tracing::info!(code, value, "DDC/CI: switching a monitor's input or power");
+        if let Some(d) = &self.ddc {
+            d.set(&id, code, u32::from(value));
+        }
+    }
+
     /// Asks for a profiles file, then reads and checks it on a worker (a network drive
     /// can take a while): [`Self::profiles_imported`] stores what it finds.
     pub(super) fn import_profiles(&mut self, ctx: &Context) {

@@ -15,13 +15,13 @@ use super::{WIDTH, any_live, edit};
 
 /// The monitor it works on (number, mark, name) with ▾ to pick another, then Pin (the
 /// floating panel stays on top), Dock / Float and Close at the far right while
-/// floating (docked, the soundboard's Show button and Esc close it). Floating, the rest of the line moves the window (it has no title
+/// floating (docked, the canvas's Show button and Esc close it). Floating, the rest of the line moves the window (it has no title
 /// bar).
 pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let docked = app.patterns_docked();
     let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
-    // Docked, the soundboard's Show button closes it.
+    // Docked, the canvas's Show button closes it.
     let close = !docked;
     let line = vec2(ui.available_width(), theme::BUTTON_H);
     // Floating in a window of its own: the line moves it, except where its buttons and

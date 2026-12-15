@@ -200,6 +200,10 @@ impl SeraphimApp {
                         );
                     }
                     #[cfg(feature = "apply")]
+                    Some(Confirm::DdcChoice { key, code, value }) if go => {
+                        self.set_ddc_choice(&key, code, value);
+                    }
+                    #[cfg(feature = "apply")]
                     Some(Confirm::Apply) if go => {
                         self.forget_staged();
                         self.apply_staged(true);
@@ -626,14 +630,26 @@ impl SeraphimApp {
             Command::PanicScreens(fade) => self.panic_screens(ctx, fade, false),
             #[cfg(feature = "apply")]
             Command::SetDdc(key, code, pct) => self.set_ddc(&key, code, pct),
+            // Turning it off or away, asked first (Settings → Safety).
+            #[cfg(feature = "apply")]
+            Command::SetDdcChoice(key, code, value)
+                if self.settings.safety.confirm_disable
+                    && (code == seraphim_core::ddc::INPUT_VCP
+                        || value != seraphim_core::ddc::POWER_ON) =>
+            {
+                self.confirm = Some(Confirm::DdcChoice { key, code, value });
+            }
+            #[cfg(feature = "apply")]
+            Command::SetDdcChoice(key, code, value) => self.set_ddc_choice(&key, code, value),
+            #[cfg(not(feature = "apply"))]
+            Command::SetDdcChoice(..) => {}
             Command::OpenPatternWindow(target) => {
                 // The panel follows the selection: opened for a monitor, that monitor is
                 // selected, so it shows that one whichever was selected before.
-                // A screen that isn't connected isn't selected (the Inspector has nothing
-                // to show for it): the panel takes it all the same.
+                // A screen that isn't connected is selected too: the Inspector shows
+                // what's known of it.
                 if let Some(k) = &target
                     && self.selected.as_ref() != Some(k)
-                    && self.monitors().iter().any(|m| &m.key == k)
                 {
                     self.dispatch(ctx, Command::Select(k.clone()));
                 }

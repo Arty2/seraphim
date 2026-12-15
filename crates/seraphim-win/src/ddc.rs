@@ -1,11 +1,11 @@
 //! DDC/CI reads on a worker thread (PLAN.md §5): brightness (VCP 0x10), contrast (0x12),
-//! input (0x60) and the capabilities string, through `dxva2`.
+//! input (0x60), power mode (0xD6) and the capabilities string, through `dxva2`.
 //!
 //! Monitors answer slowly (tens of milliseconds per value, a second or more for
 //! capabilities), so nothing here runs on the UI thread. Values are re-read every few
 //! seconds, since they can change from the monitor's own buttons.
 //!
-//! Brightness and contrast can also be set ([`Ddc::set`]): writes are collected and sent
+//! Brightness, contrast, the input and the power mode can also be set ([`Ddc::set`]): writes are collected and sent
 //! at most ten times a second per value, so dragging a slider doesn't flood the monitor.
 //! The app only sets them in builds with its `apply` feature.
 
@@ -74,8 +74,9 @@ impl Ddc {
         let _ = self.targets.send(Msg::Targets(targets));
     }
 
-    /// Sets VCP `code` (0x10 brightness, 0x12 contrast) of monitor `id` to `value`, raw
-    /// (0 to the maximum the monitor reported). Sent soon, at most ten times a second.
+    /// Sets VCP `code` (0x10 brightness, 0x12 contrast, 0x60 input, 0xD6 power mode) of
+    /// monitor `id` to `value`, raw (0 to the maximum the monitor reported, or the input's
+    /// or mode's value). Sent soon, at most ten times a second.
     pub fn set(&self, id: &str, code: u8, value: u32) {
         let _ = self.targets.send(Msg::Set {
             id: id.to_owned(),
@@ -231,9 +232,11 @@ fn read(
     };
     // A monitor that doesn't answer brightness rarely answers anything: don't spend
     // seconds of timeouts on the rest.
+    let low = |v: Vcp| (v.current & 0xFF) as u16;
     if s.brightness.is_some() {
         s.contrast = vcp(handle, 0x12);
-        s.input = vcp(handle, 0x60).map(|v| (v.current & 0xFF) as u16);
+        s.input = vcp(handle, seraphim_core::ddc::INPUT_VCP).map(low);
+        s.power = vcp(handle, seraphim_core::ddc::POWER_VCP).map(low);
         // Kept only once read: monitors often miss the first capabilities request, and an
         // empty result cached here would hide the inputs until the monitor reconnects.
         if !caps.contains_key(&t.id)
@@ -243,9 +246,16 @@ fn read(
         }
         if let Some(c) = caps.get(&t.id) {
             s.inputs.clone_from(&c.inputs);
+            s.power_modes.clone_from(&c.power_modes);
             s.mccs.clone_from(&c.mccs);
             s.model.clone_from(&c.model);
         }
+    } else if let Some(c) = caps.get(&t.id) {
+        // In standby a monitor that answered before may answer only its power mode:
+        // asked only of those (their capabilities were read), so others cost no more
+        // timeouts.
+        s.power = vcp(handle, seraphim_core::ddc::POWER_VCP).map(low);
+        s.power_modes.clone_from(&c.power_modes);
     }
     // SAFETY: the handles came from GetPhysicalMonitorsFromHMONITOR.
     let _ = unsafe { DestroyPhysicalMonitors(&list) };

@@ -229,6 +229,9 @@ pub enum Command {
     /// Sets a monitor's brightness (VCP 0x10) or contrast (0x12), percent, over DDC/CI.
     #[cfg(feature = "apply")]
     SetDdc(MonitorKey, u8, u8),
+    /// Switches a monitor's input (VCP 0x60) or power mode (0xD6) to a value, over
+    /// DDC/CI; asked first when Settings → Safety says so. Only in builds with Apply.
+    SetDdcChoice(MonitorKey, u8, u16),
     /// The answer to the audience confirmation (go ahead, or not).
     Confirmed(bool),
     /// The panic button: black out the audience screens (or all), or bring them back.
@@ -1471,10 +1474,14 @@ impl SeraphimApp {
                 {
                     w.last = Some(k);
                 }
-                let still_there = self
-                    .selected
-                    .as_ref()
-                    .is_some_and(|k| monitors.iter().any(|m| &m.key == k));
+                // A profile's monitor that went away stays selected: the Inspector shows
+                // what's known of it until it's back.
+                let still_there = self.selected.as_ref().is_some_and(|k| {
+                    monitors.iter().any(|m| &m.key == k)
+                        || self
+                            .active_profile()
+                            .is_some_and(|p| p.displays.iter().any(|d| &d.key == k))
+                });
                 if !still_there {
                     self.selected = monitors
                         .iter()
@@ -2007,6 +2014,7 @@ impl eframe::App for SeraphimApp {
                                 let k = self.selected.as_ref()?;
                                 self.monitors().iter().find(|m| &m.key == k).cloned()
                             })
+                            .or_else(|| self.selected_stand_in())
                             .map(|m| m.gdi_name.clone());
                         if let Some(g) = target {
                             self.dispatch(ctx, Command::Screen(g, edit));
@@ -2342,13 +2350,21 @@ pub struct WidgetRestore {
 }
 
 /// What's waiting for a second confirmation because an audience screen would see it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirm {
     /// A window dropped on an audience screen's preview.
     Send { hwnd: isize, rect: IRect },
     /// Apply, with a staged change that would flash or move an audience screen.
     #[cfg(feature = "apply")]
     Apply,
+    /// A monitor turned off (or to standby), or switched to another input, over DDC/CI:
+    /// it may not come back by itself.
+    #[cfg(feature = "apply")]
+    DdcChoice {
+        key: MonitorKey,
+        code: u8,
+        value: u16,
+    },
 }
 
 /// The movable pattern window (Clock / Timer, Media, Masks, Patterns).

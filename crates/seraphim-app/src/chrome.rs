@@ -54,7 +54,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // so the labels come back once there's room again.
     let full_w_id = Id::unique(("toolbar_full_width", table));
     let full_w: Option<f32> = ui.ctx().data(|d| d.get_temp(full_w_id));
-    let room = left_rect.width() - 14.0;
+    let room = left_rect.width() - LOGO_INSET;
     let narrow = rect.width() < theme::NARROW_W || full_w.is_some_and(|w| w > room);
     let (view_icon, view_label) = if table {
         (Icon::TableSplit, t("view-tabular"))
@@ -78,7 +78,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
     let left = ui.scope_builder(
         UiBuilder::new()
-            .max_rect(left_rect.with_min_x(left_rect.min.x + 14.0))
+            .max_rect(left_rect.with_min_x(left_rect.min.x + LOGO_INSET))
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
             brand(ui, app, out);
@@ -312,8 +312,21 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         theme::live()
     };
-    Icon::SeraphimRest.paint(ui, r, theme::TEXT);
-    Icon::SeraphimEye.paint(ui, r, color);
+    // One eye for each screen that's live, from the centre out.
+    for (gap, last_eye) in GAPS {
+        gap.paint(
+            ui,
+            r,
+            if last_eye < live.len() {
+                color
+            } else {
+                theme::TEXT
+            },
+        );
+    }
+    for (i, eye) in EYES.iter().enumerate() {
+        eye.paint(ui, r, if i < live.len() { color } else { theme::TEXT });
+    }
     let resp = resp
         .on_hover_text(
             app.i18n
@@ -325,8 +338,32 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
+/// The ꙮ's eyes, the centre first.
+const EYES: [Icon; 7] = [
+    Icon::SeraphimEye0,
+    Icon::SeraphimEye1,
+    Icon::SeraphimEye2,
+    Icon::SeraphimEye3,
+    Icon::SeraphimEye4,
+    Icon::SeraphimEye5,
+    Icon::SeraphimEye6,
+];
+
+/// The gaps between the ꙮ's rings, each with the last of [`EYES`] round it: red once
+/// that eye is (`seraphim.svg`'s gaps, in order).
+const GAPS: [(Icon, usize); 6] = [
+    (Icon::SeraphimGap0, 2),
+    (Icon::SeraphimGap1, 6),
+    (Icon::SeraphimGap2, 3),
+    (Icon::SeraphimGap3, 6),
+    (Icon::SeraphimGap4, 4),
+    (Icon::SeraphimGap5, 5),
+];
+
 /// The logo's side: the largest the ꙮ is drawn on a tile's preview.
 const LOGO: f32 = 28.0;
+/// From the window's left edge to the logo: centred over the soundboard's column below.
+const LOGO_INSET: f32 = (crate::views::soundboard::WIDTH - LOGO) / 2.0;
 
 /// "05 FPS", "30 FPS ~": at least two digits, so the label keeps its width as the rate
 /// changes.

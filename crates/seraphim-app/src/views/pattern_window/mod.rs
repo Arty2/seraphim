@@ -1,11 +1,11 @@
 //! The Show panel: what a screen shows, in four sections (Timer, Media, Masks,
 //! Patterns), each in Preview or Live, under a header that stays put. Opened from the
-//! full window it's docked, a pane right of the canvas beside the Inspector; from the
+//! full window it's docked, a pane left of the canvas beside the soundboard; from the
 //! widget it floats, a window of its own beside it; Dock / Float switches while it's
 //! open. It works on the selected monitor (its title bar picks another); pinned, it
 //! stays on top.
 //! Floating, it has no title bar: its header's title row moves it, and its × closes it.
-//! It closes with Esc, the soundboard's Show button or, floating, its own ×; it stays
+//! It closes with Esc, the canvas's Show button or, floating, its own ×; it stays
 //! open while you work elsewhere.
 
 use egui::{Rect, Ui, vec2};
@@ -92,7 +92,7 @@ fn title_id() -> egui::Id {
     egui::Id::unique("pattern window title")
 }
 
-/// Docked: the pane right of the canvas. Call before the canvas, after the Inspector.
+/// Docked: the pane left of the canvas, beside the soundboard. Call before the canvas.
 pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if !app.patterns_docked() {
         return;
@@ -101,7 +101,7 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(None));
         return;
     };
-    egui::Panel::right("patterns_dock")
+    egui::Panel::left("patterns_dock")
         .exact_size(DOCKED_W)
         .resizable(false)
         .frame(panel_frame())
@@ -325,7 +325,7 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 /// the section under the pointer between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
     // Tooltips here wrap at the content's width, so they stay inside the panel (a window
-    // of its own, or the main window's right edge) with its padding clear on each side,
+    // of its own, or the main window's left side) with its padding clear on each side,
     // and get more room inside. egui reads both from the global style while it shows a
     // tooltip, so they're set for the panel and put back after.
     let ctx = ui.ctx().clone();

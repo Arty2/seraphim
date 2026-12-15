@@ -110,7 +110,8 @@ check; not seen in `--demo` yet). Since v0.4.14:
 - Logo: 28 points (`chrome::LOGO`, the largest on a tile's preview); the gaps between
   the rings are filled by triangles through their edge midpoints (no antialiasing seam;
   `seraphim.ico` and `seraphim-256.png` rendered again from `seraphim-app.svg`). Live
-  paints only the centre eye red (`seraphim-eye.svg` over `seraphim-rest.svg`).
+  paints the centre eye red (`build.rs` makes each eye and gap an icon of its own from
+  `seraphim-eye.svg` and `seraphim.svg`).
 - Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
 - `show_usage` defaults on in pre-release builds.
 
@@ -132,6 +133,24 @@ check; not seen in `--demo` yet). Since v0.4.14:
   panel stays on a stand-in (`pattern_target`) until another monitor is selected.
   `relayer_screens` opens a returning screen's blackout; its outputs and masks already
   came back from the saved show.
+- Layout: the soundboard is on the left with the Show panel docked beside it (the show's
+  things left, the Inspector's right). The panic button tops the soundboard; the Show
+  panel's toggle is the canvas's top-left corner, across from the Inspector's (in
+  Tabular, under the panic button). The sound popups open to the right. The logo is
+  centred over the soundboard (`chrome::LOGO_INSET`). Bottom bar: Identify, icon only,
+  centred under the soundboard; History left of Undo.
+- Disconnected monitors can be selected (a click on the outline, or their row): the
+  Inspector shows the stand-in (`selected_stand_in`), its nickname editable, the rest
+  read-only, with the take-out button in a dashed square for the number and no eye or
+  Show square. The selection outlines it in the accent and stays through a display
+  change while the active profile has the monitor. The table lists them after the
+  connected ones, dimmed (`table::cells` with a stand-in).
+- DDC/CI power mode (VCP 0xD6) and input (0x60) in the Inspector's Monitor hardware:
+  dropdowns (`choice_row`), sent through `Ddc::set` (`Command::SetDdcChoice`). Off,
+  Standby or Suspend, or another input, asks first while Settings → Safety → Confirm
+  Before Turning a Monitor Off or Switching Its Input is on (the old, unused
+  `confirm_disable`). `ddc::power_choices` never offers 5 (the power button's off).
+  A monitor in standby that answered before is asked its power mode alone.
 
 **v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs

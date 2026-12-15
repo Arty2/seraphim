@@ -1,6 +1,7 @@
 //! Second confirmations for changes that would show on an audience screen: a window
 //! dropped onto one (Settings → History, off by default), and a staged change that would
-//! flash or move one (in builds with Apply).
+//! flash or move one (in builds with Apply); and before a monitor is turned off or
+//! switched to another input over DDC/CI (Settings → Safety).
 
 use egui::{Color32, CornerRadius, Frame, Id, Margin, Modal, RichText, Stroke, Ui};
 
@@ -21,6 +22,18 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             t("confirm-send-title"),
             t("confirm-send-body"),
             t("confirm-send"),
+        ),
+        #[cfg(feature = "apply")]
+        Confirm::DdcChoice { code, .. } if *code == seraphim_core::ddc::INPUT_VCP => (
+            t("confirm-input-title"),
+            t("confirm-input-body"),
+            t("confirm-input"),
+        ),
+        #[cfg(feature = "apply")]
+        Confirm::DdcChoice { .. } => (
+            t("confirm-power-title"),
+            t("confirm-power-body"),
+            t("confirm-power"),
         ),
         #[cfg(feature = "apply")]
         Confirm::Apply => (

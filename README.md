@@ -82,7 +82,8 @@ refresh rate, orientation, scale, HDR and duplicates. Changes are queued to look
 with <kbd>Undo</kbd> and <kbd>Redo</kbd>, then applied with <kbd>Apply</kbd>. Each applied change is undone after a short
 countdown unless you choose to keep it. Profiles save a whole setup, and find each monitor by its serial
 number whichever port it's on. Two monitors or projectors can be joined into one screen,
-with an overlap for projectors that blend their edges.
+with an overlap for projectors that blend their edges. Monitors that answer DDC/CI
+can be put in standby, woken, or switched to another input from the Inspector.
 
 ### Stay out of the way
 

@@ -167,8 +167,8 @@ pub fn show(ctx: &Context, app: &SeraphimApp, out: &mut Vec<Command>) {
     };
     let area = Area::new(key().with("area"))
         .order(Order::Foreground)
-        .pivot(Align2::RIGHT_TOP)
-        .fixed_pos(pos2(o.anchor.left() - GAP, o.anchor.top()))
+        .pivot(Align2::LEFT_TOP)
+        .fixed_pos(pos2(o.anchor.right() + GAP, o.anchor.top()))
         .constrain(true)
         .show(ctx, |ui| {
             popup_frame().show(ui, |ui| {
@@ -190,8 +190,8 @@ pub fn show(ctx: &Context, app: &SeraphimApp, out: &mut Vec<Command>) {
     });
     // The button, the popup and the gap between them: crossed on the way in.
     let bridge = Rect::from_min_max(
-        pos2(popup.right(), o.anchor.top().max(popup.top())),
-        pos2(o.anchor.left(), o.anchor.bottom().min(popup.bottom())),
+        pos2(o.anchor.right(), o.anchor.top().max(popup.top())),
+        pos2(popup.left(), o.anchor.bottom().min(popup.bottom())),
     );
     let over = pointer.is_some_and(|p| {
         popup.contains(p) || o.anchor.contains(p) || (bridge.is_positive() && bridge.contains(p))

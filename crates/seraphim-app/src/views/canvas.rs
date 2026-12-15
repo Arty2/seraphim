@@ -2,7 +2,8 @@
 //! touching as they do on the desktop, each with a header (number, primary marker, title,
 //! subtitle) and spec lines above, below or inside the tile, wherever its neighbours
 //! leave room (inside when previews are off). Pixels / Physical sits in the
-//! bottom-left corner, the panic button top left, the Inspector's toggle top right. Each box
+//! bottom-left corner, the Show panel's toggle top left (by the Show panel), the Inspector's
+//! toggle top right (by the Inspector). Each box
 //! shows the monitor's live preview while Preview is on.
 
 use std::collections::HashMap;
@@ -62,7 +63,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             interactive_hints(ui, app, rect);
             units_button(ui, app, rect, out);
             inspector_toggle(ui, app, rect, out);
-            panic_eye(ui, app, rect, out);
+            show_corner(ui, app, rect, out);
         });
 }
 
@@ -108,22 +109,33 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
     }
 }
 
-/// The panic button, top left of the canvas: blacks out the audience screens, or every
-/// screen when none is marked; again to bring them back.
-fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
-    if app.monitors().is_empty() {
-        return;
-    }
+/// The Show panel's toggle, top left of the canvas (by the Show panel), across from the
+/// Inspector's.
+fn show_corner(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let at = Rect::from_min_size(
         rect.min + vec2(CORNER, CORNER_TOP),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-        panic_button(ui, app, out);
+        show_button(ui, app, out);
     });
 }
 
-/// The panic button where `ui` places it (the canvas's corner, the Show panel's top
+/// The Show panel's toggle where `ui` places it (the canvas's corner; the soundboard's top
+/// in the Tabular view): opens the panel for the selected monitor (or the primary when
+/// none is selected); lit while it's open.
+pub(crate) fn show_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let open = app.pattern_window.is_some();
+    let r = Btn::icon(Icon::FitToScreen)
+        .on(open)
+        .tip(&app.i18n.t("show-button-tip"))
+        .show(ui);
+    if r.clicked() {
+        out.push(Command::OpenPatternWindow(show_toggle(app)));
+    }
+}
+
+/// The panic button where `ui` places it (the soundboard's top, the Show panel's top
 /// row): the warning hexagon, solid red while on. A click fades the audience screens
 /// (or every screen) to black and mutes the sound; a double-click switches at once; with
 /// Shift, the screens only.
@@ -909,7 +921,7 @@ fn seam(ui: &Ui, line: [egui::Pos2; 2]) {
 }
 
 /// A rectangle outlined in dashes.
-fn dashed_rect(ui: &Ui, r: Rect, color: Color32) {
+pub(crate) fn dashed_rect(ui: &Ui, r: Rect, color: Color32) {
     let stroke = Stroke::new(1.5, color);
     let corners = [
         r.left_top(),
@@ -1998,8 +2010,9 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
 /// A monitor of the current profile that isn't connected, where the profile has it: a
 /// dashed outline with "DISCONNECTED" in its middle, under the tiles, and above it a
 /// header as a tile's, without a number: its nickname (or model), then the model (when
-/// nicknamed) and brand. It can't be selected and its settings can't be changed; in
-/// Pixels, it can be dragged (`movable`), to stage moving it in the profile. Above its
+/// nicknamed) and brand. A click selects it (the Inspector shows what's known of it), but
+/// its settings can't be changed; in Pixels, it can be dragged (`movable`), to stage
+/// moving it in the profile. Above its
 /// right corner, where a tile has its Show square, a button stages taking it out of the
 /// profile. Neither while the Queue is hidden (the Inspector closed). The drag's
 /// response, when it can be dragged.
@@ -2036,6 +2049,8 @@ fn disconnected_outline(
     );
     if whole.double_clicked() {
         out.push(Command::ToggleAudience(d.key.clone()));
+    } else if whole.clicked() || whole.drag_started() {
+        out.push(Command::Select(d.key.clone()));
     }
     let whole = whole.on_hover_text(tip);
     let resp = drags.then(|| whole.on_hover_cursor(egui::CursorIcon::Grab));
@@ -2063,9 +2078,12 @@ fn disconnected_outline(
         right = eye.left();
     }
     let word = app.i18n.t("canvas-disconnected");
-    // A screen the audience sees: red (tally), dashed all the same.
+    // A screen the audience sees: red (tally), dashed all the same; selected, the
+    // accent (as a tile's border).
     let color = if app.is_audience(&d.key) {
         theme::DANGER
+    } else if app.selected.as_ref() == Some(&d.key) {
+        theme::accent()
     } else {
         theme::TEXT3
     };
@@ -2149,7 +2167,7 @@ fn disconnected_header(
 
 /// The screen-off button in a disconnected monitor's dashed number square (`badge`):
 /// stages taking it out of the current profile. No background, as the eye over a tile.
-fn forget_button(
+pub(crate) fn forget_button(
     ui: &mut Ui,
     app: &SeraphimApp,
     badge: Rect,
