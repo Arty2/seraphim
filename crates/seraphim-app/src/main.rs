@@ -282,7 +282,7 @@ fn run(
         viewport,
         // eframe's centring overrides any position, so only centre when none was restored.
         centered: !restored_position,
-        wgpu_options: gpu_options(),
+        wgpu_options: gpu_options(startup.transparent),
         ..Default::default()
     };
     eframe::run_native(
@@ -308,12 +308,22 @@ fn run(
 /// DirectX 12. It also asks for the high-performance GPU, which on a laptop wakes the
 /// discrete GPU and its power draw for a few rectangles. wgpu's own environment variables
 /// (`WGPU_BACKEND`, `WGPU_POWER_PREF`) still override both, for troubleshooting.
-fn gpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+///
+/// A see-through window (`transparent`) presents through a DirectComposition visual: a
+/// swapchain made straight from the window has no alpha on DirectX 12, so the background
+/// would stay opaque (and egui warns for each window). `WGPU_DX12_PRESENTATION_SYSTEM`
+/// still overrides it.
+fn gpu_options(transparent: bool) -> eframe::egui_wgpu::WgpuConfiguration {
     use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12);
     setup.power_preference =
         wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
+    if transparent {
+        let dx12 = &mut setup.instance_descriptor.backend_options.dx12;
+        dx12.presentation_system =
+            wgpu::Dx12SwapchainKind::from_env().unwrap_or(wgpu::Dx12SwapchainKind::DxgiFromVisual);
+    }
     WgpuConfiguration {
         wgpu_setup: WgpuSetup::CreateNew(setup),
         ..Default::default()

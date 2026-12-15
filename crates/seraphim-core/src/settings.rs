@@ -824,7 +824,7 @@ pub struct WindowSettings {
     pub live_color: Rgb,
     pub geometry: Option<WindowGeometry>,
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
-    /// its own previews.
+    /// its own previews. On by default.
     pub hide_from_capture: bool,
     /// The widget's background see-through until the pointer is over it. Off by default:
     /// the window is created see-through for it, which a restart applies.
@@ -1027,7 +1027,7 @@ impl Default for Settings {
                 preview_color: Rgb::PREVIEW_GREEN,
                 live_color: Rgb::LIVE_RED,
                 geometry: None,
-                hide_from_capture: false,
+                hide_from_capture: true,
                 widget_transparent: false,
             },
             profiles: ProfileSettings {
@@ -2555,7 +2555,7 @@ mod tests {
         s.window.live_color = Rgb([0xee, 0, 0x10]);
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
-        s.window.hide_from_capture = true;
+        s.window.hide_from_capture = false;
         s.window.widget_transparent = true;
         s.window.update_channel = UpdateChannel::PreRelease;
         s.window.update_channel_picked = true;

@@ -128,8 +128,13 @@ a screenshot never replaces a file):
   the dot-in-circle icon when it fits; Preview has none. Dividers stop at the right edge
   and leave the left margin.
 - Floating Show panel: hidden from capture with Seraphim's window (Settings → Hide from
-  Screen Captures; `panel_capture`); the Live picture fills its place
-  (`header::panel_cover`). Not tried on Windows.
+  Screen Captures, on by default; `panel_capture`). In the panel's header pictures,
+  Preview outlines Seraphim's windows (`canvas::self_marker`); Live fills their places
+  (when hidden from capture) and outlines them in white (`header::own_windows_live`).
+  Not tried on Windows.
+- Widget Transparent Until Hovered: the windows present through a DirectComposition
+  visual (`gpu_options`), as DirectX 12's HWND swapchain has no alpha (egui warned
+  "Transparent window was requested…" for each window). Not tried on Windows.
 - Test script (`seraphim-demo-test.ps1`): noise among the patterns and checked to be
   black and white pixels about half each; media 0 and 5 refused; in the demo, places 1-4
   go Live or are not found; checks by eye for this batch's UI. Parsed in PowerShell 7
