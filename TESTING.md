@@ -743,6 +743,12 @@ Apply for these (see "Apply" below for that).
       Timer field), type 5, Enter (sets and starts), Page Up (pauses), Home (Clock,
       again: Timer), End and Page Down (Time's Up and Heads Up flip in the panel), Delete
       (fades to black; again: back).
+- [ ] **Timer keys on the screen**: click the screen showing a countdown (its window takes
+      the keyboard): Space / Enter / Page Up start and pause it, Ctrl+Enter resets, ← −1 min,
+      → +1, ↑ +10, ↓ −5, Home, End, Page Down and Delete as over the tile. With a pattern
+      over it, ← → still step the patterns.
+- [ ] **Timer fades**: Clear the timer, or Hide the message, when nothing else is on the
+      screen: it fades out over the Fade Time instead of vanishing.
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
       unpinned, other windows can cover it; docked, there's no Pin. The content has the

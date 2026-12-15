@@ -33,7 +33,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP,
+    GetKeyState, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT,
+    VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
@@ -137,6 +138,46 @@ pub enum PatternEvent {
     /// A window of its own opened above an output window (the clock over a video): what
     /// covers the screen goes back above it.
     Restack,
+    /// A timer key pressed while this window, showing the timer, has the keyboard: the
+    /// app does what the key does over the screen's tile.
+    TimerKey(String, TimerKey),
+}
+
+/// The timer's keys, as the window passes them on ([`PatternEvent::TimerKey`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimerKey {
+    /// Space, Enter or Page Up.
+    StartPause,
+    /// Ctrl+Enter.
+    Reset,
+    /// Home: Timer, Clock, Stopwatch.
+    Mode,
+    /// End: the bells at zero on or off.
+    Bells,
+    /// Page Down: the bell at the warning on or off.
+    Chime,
+    /// Delete: the screen fades to black, or back.
+    Black,
+    /// The arrows: so many seconds more (← −1 min, → +1, ↑ +10, ↓ −5).
+    Adjust(i64),
+}
+
+/// The timer key `key` is (with Ctrl held or not), if any.
+fn timer_key(key: u16, ctrl: bool) -> Option<TimerKey> {
+    Some(match key {
+        k if k == VK_RETURN.0 && ctrl => TimerKey::Reset,
+        k if ctrl && k != VK_RETURN.0 => return None,
+        k if k == VK_SPACE.0 || k == VK_RETURN.0 || k == VK_PRIOR.0 => TimerKey::StartPause,
+        k if k == VK_HOME.0 => TimerKey::Mode,
+        k if k == VK_END.0 => TimerKey::Bells,
+        k if k == VK_NEXT.0 => TimerKey::Chime,
+        k if k == VK_DELETE.0 => TimerKey::Black,
+        k if k == VK_LEFT.0 => TimerKey::Adjust(-60),
+        k if k == VK_RIGHT.0 => TimerKey::Adjust(60),
+        k if k == VK_UP.0 => TimerKey::Adjust(600),
+        k if k == VK_DOWN.0 => TimerKey::Adjust(-300),
+        _ => return None,
+    })
 }
 
 /// What the app tells a window about its video.
@@ -1396,7 +1437,26 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     .as_ref()
                     .is_some_and(|st| st.pattern == Some(Pattern::Sync))
             });
-            if key == VK_ESCAPE.0 {
+            // The timer on the screen (no pattern over it): its keys go to the app, as
+            // over its tile; they win over the video's Space and ← →.
+            let timer = STATE.with(|s| {
+                s.borrow()
+                    .as_ref()
+                    .is_some_and(|st| st.pattern.is_none() && !st.clock.is_empty())
+            });
+            // SAFETY: plain Win32 call.
+            let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
+            let timer_key = timer.then(|| timer_key(key, ctrl)).flatten();
+            if let Some(k) = timer_key {
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow().as_ref() {
+                        let _ = st
+                            .events
+                            .send(PatternEvent::TimerKey(st.gdi_name.clone(), k));
+                        (st.wake)();
+                    }
+                });
+            } else if key == VK_ESCAPE.0 {
                 // SAFETY: destroying our own window.
                 let _ = unsafe { DestroyWindow(hwnd) };
             } else if sync && (key == VK_UP.0 || key == VK_DOWN.0) {

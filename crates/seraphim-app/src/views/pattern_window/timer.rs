@@ -322,7 +322,7 @@ pub(super) fn clock_section(
 }
 
 /// Where the last countdown on a screen is kept (Timer after Clock comes back to it).
-pub(super) fn last_countdown_id(gdi: &str) -> egui::Id {
+pub(crate) fn last_countdown_id(gdi: &str) -> egui::Id {
     egui::Id::unique(("last countdown", gdi))
 }
 
@@ -349,7 +349,7 @@ fn with_global(app: &SeraphimApp, own: &str, a: Action) -> String {
 
 /// The timer's next mode, for its mode button and Home: the last countdown here (none
 /// yet), then the clock, then the stopwatch, then the countdown again.
-pub(super) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
+pub(crate) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
     match now {
         Some(m) if m.counts_down() => ClockMode::Clock,
         Some(ClockMode::Clock) => ClockMode::Stopwatch,
