@@ -10,7 +10,8 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
-use audio::SoundPut;
+pub use audio::Transport;
+use audio::{SoundLengths, SoundPut};
 
 /// A profiles file read by Import…: where from, and what it held.
 type ImportedProfiles = (
@@ -217,6 +218,9 @@ pub enum Command {
     Confirmed(bool),
     /// The panic eye: black out the audience screens (or all), or bring them back.
     Panic,
+    /// The panic eye with Shift: its screens only, the sound left as it is; faded
+    /// (`true`) or at once.
+    PanicScreens(bool),
     /// The pattern window: open (for a monitor), or closed.
     OpenPatternWindow(Option<MonitorKey>),
     /// The pattern window's pin: keep its monitor, or follow the selection.
@@ -269,6 +273,14 @@ pub enum Command {
     StopSound(usize),
     /// A soundboard button's Loop, on or off: it plays again from the start when it ends.
     SetLooping(usize, bool),
+    /// A soundboard button's Loop, from its popup: off, its one track, or all of it.
+    SetLoopMode(usize, seraphim_core::settings::LoopMode),
+    /// A soundboard button's popup: Back, Play/Pause or Next.
+    SoundTransport(usize, Transport),
+    /// The waiting music's popup: Back, to the piece before.
+    MusicBack,
+    /// The waiting music's popup: a piece's row clicked (by its place in the list).
+    MusicPick(usize),
     /// Choose a sound file for an empty soundboard slot (copied in under its number).
     ChooseSound(usize),
     /// The soundboard's volume, percent.
@@ -581,6 +593,10 @@ pub struct SeraphimApp {
     recent_gone: Option<Receiver<Vec<String>>>,
     /// The second the countdowns were last checked for their warning and zero.
     bells_checked: Option<i64>,
+    /// What the soundboard's player was last told: a sound is likely soon.
+    sound_expected: bool,
+    /// A running countdown has a bell to come (checked once a second).
+    bells_ahead: bool,
     /// A Stop under way: when its fade to black ends, and the screens to take the media
     /// off.
     video_stopping: Option<(std::time::Instant, Vec<String>)>,
@@ -607,15 +623,26 @@ pub struct SeraphimApp {
     pub sounds_copying: std::collections::HashSet<usize>,
     sound_puts_tx: std::sync::mpsc::Sender<SoundPut>,
     sound_puts_rx: Receiver<SoundPut>,
+    /// The user's sound files' lengths, by path, read off the UI thread; none for one
+    /// that can't be read ([`Self::sound_length`]).
+    sound_lengths: std::collections::HashMap<String, Option<std::time::Duration>>,
+    /// Paths whose lengths are being read.
+    sound_lengths_asked: std::collections::HashSet<String>,
+    /// The sounds' revision the lengths were last looked at for
+    /// ([`crate::folders::Folders::sounds_revision`]).
+    sound_lengths_for: Option<u64>,
+    sound_lengths_tx: std::sync::mpsc::Sender<SoundLengths>,
+    sound_lengths_rx: Receiver<SoundLengths>,
     /// Whether sounds play at all (not while the demo walks the views for screenshots).
     plays_sounds: bool,
     /// The waiting music (button 0), while it plays.
     music: Option<seraphim_win::music_stream::MusicStream>,
     /// The piece before, while it fades out under the next (or into silence).
     music_leaving: Option<seraphim_win::music_stream::MusicStream>,
-    /// Button 0's piece (its seed), kept until it's shuffled; shown in Settings → Debug
-    /// and the button's tip. `None` before the first.
-    pub music_seed: Option<u64>,
+    /// Button 0's pieces: the ones played, the one playing (its seed, shown in Settings
+    /// → Debug and the button's tip) and the ones picked ahead, so what shows as next is
+    /// what plays.
+    pub music_pieces: seraphim_core::music::queue::Pieces,
     /// Why the music last couldn't play, on its button; cleared when it plays.
     pub music_note: Option<String>,
     /// The main window's title as last set: the app's name, with the longest overtime
@@ -655,7 +682,7 @@ pub struct SeraphimApp {
     was_focused: bool,
     /// When Esc was last pressed, for Esc twice (widget ↔ full window).
     last_escape: Option<std::time::Instant>,
-    /// The capture exclusion last set on the window (Settings → General).
+    /// The capture exclusion last set on the window (Settings → Application).
     capture_excluded: Option<bool>,
     /// The accent the style was last built with.
     accent_applied: Option<(
@@ -680,6 +707,9 @@ pub struct SeraphimApp {
     /// Started in the tray (`--tray`): the window is hidden once eframe has shown it
     /// after the first frame.
     hide_after_first_frame: bool,
+    /// The Show panel is still to open at start, with the first monitors read (once:
+    /// a reading after a failed one doesn't reopen a panel the user closed).
+    show_at_start: bool,
     /// Seraphim's main window in desktop pixels, for the marker in previews.
     pub self_rect: Option<IRect>,
     /// The floating Show panel's window in desktop pixels, outlined in previews too.
@@ -817,6 +847,7 @@ impl SeraphimApp {
         let (imports_tx, imports_rx) = channel();
         let (picked_tx, picked_rx) = channel();
         let (sound_puts_tx, sound_puts_rx) = channel();
+        let (sound_lengths_tx, sound_lengths_rx) = channel();
         // seraphim-cli's requests: answered on the UI thread, where the state is. Demo
         // mode answers on a pipe of its own (`seraphim-cli --demo`), for test runs.
         let control_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -943,6 +974,7 @@ impl SeraphimApp {
             mute_fading_step: false,
             unmuting: None,
             hide_after_first_frame: in_tray,
+            show_at_start: true,
             self_rect: None,
             panel_rect: None,
             widget_hovered: false,
@@ -1092,10 +1124,18 @@ impl SeraphimApp {
             sounds_copying: std::collections::HashSet::new(),
             sound_puts_tx,
             sound_puts_rx,
+            sound_lengths: std::collections::HashMap::new(),
+            sound_lengths_asked: std::collections::HashSet::new(),
+            sound_lengths_for: None,
+            sound_lengths_tx,
+            sound_lengths_rx,
             plays_sounds,
             music: None,
             music_leaving: None,
-            music_seed,
+            music_pieces: seraphim_core::music::queue::Pieces::new(
+                music_seed,
+                audio::other_music_seed,
+            ),
             music_note: None,
             profile_import: None,
             main_title: String::new(),
@@ -1114,6 +1154,8 @@ impl SeraphimApp {
             video_stopping: None,
             stop_blackouts: Vec::new(),
             bells_checked: None,
+            sound_expected: false,
+            bells_ahead: false,
             recent_checked: false,
             recent_gone: None,
             demo_restore: std::collections::HashMap::new(),
@@ -1256,7 +1298,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Applies Settings → General → Hide from screen captures when it changed.
+    /// Applies Settings → Application → Hide from screen captures when it changed.
     fn capture_setting(&mut self) {
         let want = self.settings.window.hide_from_capture;
         if self.capture_excluded == Some(want) {
@@ -1444,6 +1486,9 @@ impl SeraphimApp {
                         .map(|p| p.joins_for(self.monitors(), by))
                         .unwrap_or_default();
                     self.set_joins(joins);
+                    if self.show_at_start {
+                        self.open_show_at_start();
+                    }
                 }
                 self.restore_active_profile(&arrived);
                 // A reverted Apply: what was applied goes back into Staged.
@@ -1456,6 +1501,17 @@ impl SeraphimApp {
                 tracing::error!("reading displays: {e}");
                 self.displays = Displays::Failed(e);
             }
+        }
+    }
+
+    /// The Show panel starts open, docked, on the primary screen (not in the widget).
+    pub(crate) fn open_show_at_start(&mut self) {
+        self.show_at_start = false;
+        if self.pattern_window.is_none()
+            && self.widget.is_none()
+            && let Some(k) = crate::views::canvas::show_toggle(self)
+        {
+            self.pattern_window = Some(PatternWindowState::opened(None, k, false));
         }
     }
 
@@ -1939,6 +1995,7 @@ impl eframe::App for SeraphimApp {
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
         self.sound_events();
+        self.sound_lengths_step(&ctx);
         self.music_step(&ctx);
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
         // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (the waiting music, on or off),
@@ -2011,6 +2068,15 @@ impl eframe::App for SeraphimApp {
             self.persist(Some(&ctx));
             seraphim_win::freeze::doing("drawing or showing a frame");
             return;
+        }
+        // With the Inspector closed nothing is selected (closed, or the Graphical view
+        // came back with it closed).
+        // The Show panel stays on the monitor it showed.
+        if self.read_only()
+            && let Some(k) = self.selected.take()
+            && let Some(w) = &mut self.pattern_window
+        {
+            w.last = Some(k);
         }
         chrome::toolbar(ui, self, &mut cmds);
         views::bottom_bar::show(ui, self, &mut cmds);

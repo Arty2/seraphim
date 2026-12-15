@@ -27,12 +27,36 @@ const SYNC_PREVIEW_FPS: f64 = 20.0;
 /// Rows of squares on the Checkerboard's swatch.
 const CHECKER_SWATCH_ROWS: f32 = 4.0;
 
+/// Where a swatch is drawn: each its own widget, as two sharing an id would leave the
+/// canvas's under its tile.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub enum SwatchAt {
+    Canvas,
+    Inspector,
+    Table,
+    Widget,
+}
+
+impl SwatchAt {
+    /// Over a tile's preview: no fill of its own, so the preview shows through.
+    fn on_preview(self) -> bool {
+        matches!(self, Self::Canvas | Self::Widget)
+    }
+}
+
 /// The swatch button; opens the picker.
-pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut Vec<Command>) {
+pub fn swatch(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    rect: Rect,
+    place: SwatchAt,
+    out: &mut Vec<Command>,
+) {
     let active = app.pattern_on(&m.gdi_name);
     let resp = ui.interact(
         rect,
-        egui::Id::unique(("pattern_swatch", &m.key)),
+        egui::Id::unique(("pattern_swatch", place, &m.key)),
         Sense::click(),
     );
     // What the screen shows: its pattern; else its picture (or a video's icon), or the
@@ -46,8 +70,10 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         paint_preview(ui, inner, active);
         true
     } else if live.media.is_some() {
-        ui.painter()
-            .rect_filled(inner, CornerRadius::ZERO, Color32::BLACK);
+        if !place.on_preview() {
+            ui.painter()
+                .rect_filled(inner, CornerRadius::ZERO, Color32::BLACK);
+        }
         match &app.pattern_image {
             Some(img) => {
                 let [w, h] = img.texture.size();
@@ -64,8 +90,10 @@ pub fn swatch(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, rect: Rect, out: &mut
         }
         true
     } else if live.clock.is_some() || !live.message.is_empty() {
-        ui.painter()
-            .rect_filled(inner, CornerRadius::ZERO, Color32::BLACK);
+        if !place.on_preview() {
+            ui.painter()
+                .rect_filled(inner, CornerRadius::ZERO, Color32::BLACK);
+        }
         let icon = match live.clock.map(|c| c.mode) {
             Some(seraphim_core::show::ClockMode::Clock) => crate::icons::Icon::Time,
             Some(seraphim_core::show::ClockMode::Stopwatch) => crate::icons::Icon::AlarmAdd,

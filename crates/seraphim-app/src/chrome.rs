@@ -3,7 +3,7 @@
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, CursorIcon, Frame, Id, Layout, Panel, Rect, ResizeDirection, Sense, Stroke, Ui,
+    Align, Color32, CursorIcon, Frame, Id, Layout, Panel, Rect, ResizeDirection, Sense, Ui,
     UiBuilder, Vec2, pos2, vec2,
 };
 use seraphim_core::settings::{PREVIEW_FPS, View};
@@ -567,126 +567,119 @@ pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
     }
 }
 
-/// A newer release: its tag and notes, Update (download and check it, then Install and
-/// Restart), its GitHub page, and what the updater is doing or why it refused.
-pub(crate) fn update_notice(
+/// A newer release's button, in Check for Updates' place: Update (download and check
+/// it), its progress, then Install and Restart. False, drawing nothing, when it can't be
+/// installed from here (a development build, or no zip for this PC).
+pub(crate) fn update_button(
     ui: &mut Ui,
     app: &SeraphimApp,
     u: &seraphim_core::update::Release,
+    min_width: f32,
     out: &mut Vec<Command>,
-) {
+) -> bool {
     use crate::app::updater::Updater;
     let t = |id: &str| app.i18n.t(id);
-    // Installable from here: a release build, the zip for this PC with its hash.
-    let installable = app.can_self_update() && u.zip.is_some();
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(
-                app.i18n
-                    .t_args("update-available", &[("tag", u.tag.clone().into())]),
-            )
-            .font(egui::FontId::new(13.5, theme::semibold()))
-            .color(theme::accent()),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let page_tip = t("update-page-tip");
-            if Btn::icon(Icon::Launch).tip(&page_tip).show(ui).clicked() {
-                out.push(Command::Open(u.url.clone()));
-            }
-            if !installable {
-                return;
-            }
-            let (icon, label, kind, command) = match &app.updater {
-                Updater::Idle => (
-                    Icon::Download,
-                    t("update-download"),
-                    Kind::Primary,
-                    Some(Command::DownloadUpdate),
-                ),
-                Updater::Downloading { done, total, .. } => {
-                    let label = if *total > 0 {
-                        app.i18n.t_args(
-                            "update-downloading-pct",
-                            &[("pct", (done * 100 / total).to_string().into())],
-                        )
-                    } else {
-                        t("update-downloading")
-                    };
-                    (Icon::Download, label, Kind::Normal, None)
-                }
-                Updater::Ready(tag) if *tag == u.tag => (
-                    Icon::Renew,
-                    t("update-install"),
-                    Kind::Primary,
-                    Some(Command::InstallUpdate),
-                ),
-                Updater::Ready(_) | Updater::Failed(..) => (
-                    Icon::Download,
-                    t("update-retry"),
-                    Kind::Normal,
-                    Some(Command::DownloadUpdate),
-                ),
-                Updater::HandingOver { .. } => {
-                    (Icon::Renew, t("update-restarting"), Kind::Normal, None)
-                }
+    if !(app.can_self_update() && u.zip.is_some()) {
+        return false;
+    }
+    let (icon, label, kind, command) = match &app.updater {
+        Updater::Idle => (
+            Icon::Download,
+            t("update-download"),
+            Kind::Primary,
+            Some(Command::DownloadUpdate),
+        ),
+        Updater::Downloading { done, total, .. } => {
+            let label = if *total > 0 {
+                app.i18n.t_args(
+                    "update-downloading-pct",
+                    &[("pct", (done * 100 / total).to_string().into())],
+                )
+            } else {
+                t("update-downloading")
             };
-            let enabled = command.is_some();
-            if Btn::new(icon, &label)
-                .kind(kind)
-                .enabled(enabled)
-                .show(ui)
-                .clicked()
-                && let Some(c) = command
-            {
-                out.push(c);
-            }
-        });
-    });
-    let said = match &app.updater {
+            (Icon::Download, label, Kind::Normal, None)
+        }
+        Updater::Ready(tag) if *tag == u.tag => (
+            Icon::Renew,
+            t("update-install"),
+            Kind::Primary,
+            Some(Command::InstallUpdate),
+        ),
+        Updater::Ready(_) | Updater::Failed(..) => (
+            Icon::Download,
+            t("update-retry"),
+            Kind::Normal,
+            Some(Command::DownloadUpdate),
+        ),
+        Updater::HandingOver { .. } => (Icon::Renew, t("update-restarting"), Kind::Normal, None),
+    };
+    let enabled = command.is_some();
+    if Btn::new(icon, &label)
+        .kind(kind)
+        .min_width(min_width)
+        .enabled(enabled)
+        .show(ui)
+        .clicked()
+        && let Some(c) = command
+    {
+        out.push(c);
+    }
+    true
+}
+
+/// What the updater has to say about a newer release, and in which colour: that it can't
+/// be installed from here, that it's ready to install, or why it was refused.
+pub(crate) fn update_said(
+    app: &SeraphimApp,
+    u: &seraphim_core::update::Release,
+) -> Option<(String, Color32)> {
+    use crate::app::updater::Updater;
+    let t = |id: &str| app.i18n.t(id);
+    match &app.updater {
         _ if !app.can_self_update() => None,
         _ if u.zip.is_none() => Some((t("update-manual"), theme::TEXT3)),
         Updater::Ready(tag) if *tag == u.tag => Some((t("update-ready"), theme::TEXT2)),
         Updater::Failed(id) => Some((t(id), theme::WARNING)),
         _ => None,
-    };
-    if let Some((text, color)) = said {
-        ui.label(egui::RichText::new(text).font(theme::small()).color(color));
-        ui.add_space(4.0);
     }
-    let notes: String = u.notes.lines().take(12).collect::<Vec<_>>().join("\n");
-    if !notes.trim().is_empty() {
-        ui.label(
-            egui::RichText::new(notes)
-                .font(theme::small())
-                .color(theme::TEXT2),
-        );
-    }
-    ui.add_space(6.0);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter()
-        .hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::LINE));
-    ui.add_space(6.0);
 }
 
 /// Draws the changelog: each `## ` release heading, its `### ` tags and its bullets, the
 /// bullets hanging in the margin so wrapped lines line up with the first.
 pub(crate) fn render_changelog(ui: &mut Ui) {
-    for line in CHANGELOG.lines() {
+    render_changelog_text(ui, CHANGELOG);
+}
+
+/// A release's heading as the changelog draws it: its version, then `· ` and its date in
+/// small type; both in `color` when there's one, else the text's and the third text's.
+pub(crate) fn changelog_heading(ui: &mut Ui, version: &str, date: &str, color: Option<Color32>) {
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let mut name =
+            egui::RichText::new(version).font(egui::FontId::new(13.5, theme::semibold()));
+        if let Some(c) = color {
+            name = name.color(c);
+        }
+        ui.label(name);
+        if !date.is_empty() {
+            ui.label(
+                egui::RichText::new(format!("· {date}"))
+                    .font(theme::small())
+                    .color(color.unwrap_or(theme::TEXT3)),
+            );
+        }
+    });
+}
+
+/// Draws changelog text in `CHANGELOG.md`'s form (`## ` headings, `### ` tags, `- `
+/// bullets); other lines are left out.
+pub(crate) fn render_changelog_text(ui: &mut Ui, text: &str) {
+    for line in text.lines() {
+        let line = line.trim_end();
         if let Some(h) = line.strip_prefix("## ") {
             let (version, rest) = h.split_once(" · ").unwrap_or((h, ""));
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(version).font(egui::FontId::new(13.5, theme::semibold())),
-                );
-                if !rest.is_empty() {
-                    ui.label(
-                        egui::RichText::new(format!("· {rest}"))
-                            .font(theme::small())
-                            .color(theme::TEXT3),
-                    );
-                }
-            });
+            changelog_heading(ui, version, rest, None);
         } else if let Some(tag) = line.strip_prefix("### ") {
             ui.add_space(4.0);
             ui.label(

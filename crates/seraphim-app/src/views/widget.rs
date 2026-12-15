@@ -31,7 +31,7 @@ pub const CONTROLS_H: f32 = 44.0;
 const SQUARE_GAP: f32 = 4.0;
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    // See-through until hovered, where the setting asks (Settings → App Windows).
+    // See-through until hovered, where the setting asks (Settings → Interactive).
     let fill = if app.widget_see_through() {
         Color32::TRANSPARENT
     } else {
@@ -70,7 +70,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 let hovered = ui.rect_contains_pointer(rect);
                 taken = tiles(ui, app, &monitors, rect, hovered, out);
             }
-            if ui.rect_contains_pointer(rect) {
+            // Kept while one of their menus is open (the frame rate's): the pointer on
+            // its way into the menu is over the menu's own layer, not the widget's, and
+            // without its button the menu would close.
+            if ui.rect_contains_pointer(rect) || egui::Popup::is_any_open(ui.ctx()) {
                 controls(ui, app, rect, out);
                 taken.push(Rect::from_min_size(
                     rect.min,
@@ -182,7 +185,7 @@ fn tiles(
         let mut right = r.right();
         if r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
             let square = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
-            super::patterns::swatch(ui, app, m, square, out);
+            super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
             right = square.left() - SQUARE_GAP;
         }
         if hovered || blacked {

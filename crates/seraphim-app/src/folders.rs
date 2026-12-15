@@ -69,6 +69,9 @@ pub struct Folders {
     /// Its playlists, read by the worker (never on the UI thread: one may be on a slow
     /// share).
     pub playlists: Playlists,
+    /// Counts up each time the sounds or playlists are listed again, so what's worked
+    /// out from them is redone only then.
+    pub sounds_revision: u64,
     /// The patterns drawn from files.
     pub svgs: Svgs,
     /// Pattern files whose contents aren't an SVG (they show black), for the Show panel.
@@ -135,6 +138,7 @@ impl Folders {
             svgs: Arc::new(HashMap::new()),
             pattern_notes: HashMap::new(),
             pattern_files: HashMap::new(),
+            sounds_revision: 0,
             scans: None,
             sounds_dir,
             patterns_dir,
@@ -192,6 +196,7 @@ impl Folders {
                 .collect();
             self.sound_files = sounds.into_iter().map(|(n, _)| n).collect();
             self.playlists = playlists;
+            self.sounds_revision += 1;
             if let Some((svgs, p, notes, files)) = patterns {
                 self.svgs = svgs;
                 self.pattern_notes = notes;
@@ -220,6 +225,7 @@ impl Folders {
             .map(|(n, _)| n.clone())
             .collect();
         self.sound_files = merged.into_iter().map(|(n, _)| n).collect();
+        self.sounds_revision += 1;
     }
 }
 

@@ -150,6 +150,10 @@ impl SeraphimApp {
     /// While the new copy starts: quit once it confirms; undo if it exits or takes too
     /// long.
     fn watch_handover(&mut self, ctx: &Context) {
+        // Handed over already: quitting, once.
+        if self.handed_over {
+            return;
+        }
         let Updater::HandingOver { child, since } = &mut self.updater else {
             return;
         };

@@ -1,7 +1,13 @@
-//! The soundboard and the volume: playing, stopping and replacing sounds, mute fades and
+//! The soundboard and the volume: playing, stopping and replacing sounds, its popups'
+//! transport (Back, Play/Pause, Next) and loops, the sound files' lengths, mute fades and
 //! the volume keys.
 
+use std::borrow::Cow;
+use std::time::Duration;
+
 use egui::Context;
+use seraphim_core::playlist::Entry;
+use seraphim_core::settings::LoopMode;
 
 use super::media::file_name_of;
 use super::{Command, SeraphimApp};
@@ -16,10 +22,17 @@ impl SeraphimApp {
 
     /// A soundboard button pressed, by a key or a click ([`seraphim_core::playlist::How`]).
     /// A sound plays from its start (Ctrl+Shift: stops); a playlist starts, goes on or
-    /// back, and a click stops it ([`seraphim_core::playlist::press_by`]). A playlist that
-    /// can't be read is noted on its button; nothing else stops.
+    /// back, and a click stops it ([`seraphim_core::playlist::press_by`]); a paused one
+    /// plays on. A playlist that can't be read is noted on its button; nothing else stops.
     pub(super) fn press_sound(&mut self, i: usize, how: seraphim_core::playlist::How) {
-        use seraphim_core::playlist::{self, Entry, Press};
+        use seraphim_core::playlist::{self, How, Press};
+        // Paused: a press plays on from there.
+        if how != How::KeyBack && self.sound_paused() == Some(i) {
+            if let Some(s) = &self.sounds {
+                s.resume();
+            }
+            return;
+        }
         let Some(Some(file)) = seraphim_core::sounds::slots(&self.folders.sound_files)
             .into_iter()
             .nth(i)
@@ -59,6 +72,7 @@ impl SeraphimApp {
             vec![Entry {
                 location: path.to_string_lossy().into_owned(),
                 title: None,
+                seconds: None,
             }]
         };
         let at = self
@@ -87,11 +101,13 @@ impl SeraphimApp {
             return;
         };
         self.sound_notes.remove(&slot);
+        let fade_in = seraphim_core::sounds::fades_in(slot, self.sound_length(entry));
         let Some(id) = self.sounds.as_ref().map(|s| {
             s.play(
                 slot,
                 entry.location.clone(),
                 self.settings.sounds.volume_pct as f32 / 100.0,
+                fade_in,
             )
         }) else {
             return;
@@ -105,6 +121,194 @@ impl SeraphimApp {
             at: k,
             playlist,
         });
+    }
+
+    /// The soundboard button whose sound is paused now, if any.
+    pub fn sound_paused(&self) -> Option<usize> {
+        self.sounds
+            .as_ref()
+            .and_then(seraphim_win::sound::Sounds::progress)
+            .filter(|p| p.paused)
+            .map(|p| p.slot)
+    }
+
+    /// Button `slot`'s tracks and where it is in them, for its popup; none for an empty
+    /// button or a playlist that can't be read (yet).
+    pub fn slot_list(&self, slot: usize) -> Option<SlotList<'_>> {
+        let file = seraphim_core::sounds::slots(&self.folders.sound_files)
+            .into_iter()
+            .nth(slot)??;
+        let (entries, playlist) = self.entries_of(&file)?;
+        let now = self.sound_now.as_ref().filter(|n| n.slot == slot);
+        let at = match now {
+            Some(n) => n.at,
+            None => self
+                .sound_at
+                .get(&slot)
+                .filter(|(f, _)| *f == file)
+                .map_or(0, |(_, a)| *a),
+        }
+        .min(entries.len().saturating_sub(1));
+        let progress = self
+            .sounds
+            .as_ref()
+            .and_then(seraphim_win::sound::Sounds::progress)
+            .filter(|p| p.slot == slot && now.is_some_and(|n| n.id == p.id));
+        Some(SlotList {
+            file,
+            entries,
+            playlist,
+            at,
+            playing: self.sound_playing() == Some(slot),
+            paused: progress.is_some_and(|p| p.paused),
+            position: progress.map(|p| p.position),
+            length: progress.and_then(|p| p.length),
+        })
+    }
+
+    /// The tracks of a button's file: a playlist's entries (none while unread, or when it
+    /// can't be read), or the sound itself. Whether it's a playlist.
+    fn entries_of(&self, file: &str) -> Option<(Cow<'_, [Entry]>, bool)> {
+        if seraphim_core::playlist::is_playlist(file) {
+            let entries = self.folders.playlists.get(file)?.as_ref().ok()?;
+            Some((Cow::Borrowed(entries.as_slice()), true))
+        } else {
+            let entry = Entry {
+                location: self.folders.sound_path(file).to_string_lossy().into_owned(),
+                title: None,
+                seconds: None,
+            };
+            Some((Cow::Owned(vec![entry]), false))
+        }
+    }
+
+    /// How long a track is, when known: from its playlist (`#EXTINF`), else read from the
+    /// file ([`Self::sound_lengths_step`]). A stream has none.
+    pub fn sound_length(&self, entry: &Entry) -> Option<Duration> {
+        if entry.is_stream() {
+            return None;
+        }
+        entry
+            .seconds
+            .map(|s| Duration::from_secs(u64::from(s)))
+            .or_else(|| self.sound_lengths.get(&entry.location).copied().flatten())
+    }
+
+    /// Each frame: lengths read come in. When the sounds were listed again, the user's
+    /// files are read afresh (one replaced under the same name may differ), off the UI
+    /// thread: single files and playlists' entries without `#EXTINF` lengths.
+    pub(super) fn sound_lengths_step(&mut self, ctx: &Context) {
+        for found in self.sound_lengths_rx.try_iter().collect::<Vec<_>>() {
+            for (path, length) in found {
+                self.sound_lengths_asked.remove(&path);
+                self.sound_lengths.insert(path, length);
+            }
+        }
+        let revision = self.folders.sounds_revision;
+        if self.sound_lengths_for == Some(revision) {
+            return;
+        }
+        self.sound_lengths_for = Some(revision);
+        self.sound_lengths.clear();
+        let slots = seraphim_core::sounds::slots(&self.folders.sound_files);
+        let mut want: Vec<String> = Vec::new();
+        for file in slots.iter().skip(seraphim_core::sounds::BUILT_IN).flatten() {
+            let Some((entries, _)) = self.entries_of(file) else {
+                continue;
+            };
+            want.extend(
+                entries
+                    .iter()
+                    .filter(|e| !e.is_stream() && e.seconds.is_none())
+                    .map(|e| &e.location)
+                    .filter(|l| {
+                        !self.sound_lengths.contains_key(*l)
+                            && !self.sound_lengths_asked.contains(*l)
+                    })
+                    .cloned(),
+            );
+        }
+        want.sort_unstable();
+        want.dedup();
+        if want.is_empty() {
+            return;
+        }
+        self.sound_lengths_asked.extend(want.iter().cloned());
+        let tx = self.sound_lengths_tx.clone();
+        let wake = ctx.clone();
+        let paths = want.clone();
+        let read = seraphim_win::sound::lengths(want.clone(), move |found| {
+            let _ = tx.send(paths.into_iter().zip(found).collect());
+            wake.request_repaint();
+        });
+        if let Err(e) = read {
+            // Not read: unknown, so shown as long; not asked again.
+            tracing::warn!(error = %e, "soundboard: sound lengths not read");
+            for path in want {
+                self.sound_lengths_asked.remove(&path);
+                self.sound_lengths.insert(path, None);
+            }
+        }
+    }
+
+    /// A button's popup's Back, Play/Pause or Next. Back goes to the track before (on
+    /// the first, or a single file: its start again); Next to the one after, if there's
+    /// one; Play/Pause pauses, plays on, or starts where the button was.
+    pub(super) fn sound_transport(&mut self, slot: usize, t: Transport) {
+        let Some(list) = self.slot_list(slot) else {
+            return;
+        };
+        let wrap = self.settings.sounds.loop_mode(slot) == LoopMode::All;
+        let (before, after) =
+            seraphim_core::playlist::neighbours(list.entries.len(), list.at, wrap && list.playlist);
+        let (file, entries, at, playlist) =
+            (list.file, list.entries.into_owned(), list.at, list.playlist);
+        let (playing, paused) = (list.playing, list.paused);
+        let t = match t {
+            Transport::Pick(k) if k == at => Transport::PlayPause,
+            t => t,
+        };
+        match t {
+            Transport::Pick(k) => {
+                if k < entries.len() {
+                    self.play_entry(slot, file, entries, k, playlist);
+                }
+            }
+            Transport::PlayPause => match &self.sounds {
+                Some(s) if paused => s.resume(),
+                Some(s) if playing => s.pause(),
+                _ => self.play_entry(slot, file, entries, at, playlist),
+            },
+            Transport::Back => {
+                self.play_entry(slot, file, entries, before.unwrap_or(at), playlist);
+            }
+            Transport::Next => {
+                if let Some(k) = after {
+                    self.play_entry(slot, file, entries, k, playlist);
+                }
+            }
+        }
+    }
+
+    /// The waiting music's popup's Back: the piece before plays again, fading across;
+    /// at the first piece, nothing.
+    pub(super) fn music_back(&mut self) {
+        if self.plays_sounds && self.music_pieces.back() {
+            self.start_music();
+        }
+    }
+
+    /// A piece clicked in the waiting music's popup: the one playing stops or plays
+    /// again; another plays, fading across.
+    pub(super) fn music_pick(&mut self, k: usize) {
+        if !self.plays_sounds {
+            return;
+        }
+        if k == self.music_pieces.all().1 {
+            self.toggle_music();
+        } else if self.music_pieces.pick(k, other_music_seed) {
+            self.start_music();
+        }
     }
 
     /// Fades out whatever the soundboard plays, over a second (the waiting music over
@@ -138,33 +342,28 @@ impl SeraphimApp {
         if self.music_playing() || !self.plays_sounds {
             return;
         }
-        let seed = self.music_seed.unwrap_or_else(new_music_seed);
-        self.start_music(seed);
+        self.start_music();
     }
 
-    /// The waiting music changes to a new piece, fading across from the one playing
-    /// (long press or Shift+click on button 0); played if it wasn't.
+    /// The waiting music goes on to the next piece ([`Self::music_pieces`]), fading
+    /// across from the one playing (long press or Shift+click on button 0); played if it
+    /// wasn't.
     pub(super) fn shuffle_music(&mut self) {
         if !self.plays_sounds {
             return;
         }
-        let seed = loop {
-            let seed = new_music_seed();
-            if Some(seed) != self.music_seed {
-                break seed;
-            }
-        };
-        self.start_music(seed);
+        self.music_pieces.forward(other_music_seed);
+        self.start_music();
     }
 
-    /// Piece `seed` fades in; one playing fades out under it, and is kept as the piece.
-    fn start_music(&mut self, seed: u64) {
+    /// The current piece fades in; one playing fades out under it. Kept in the settings.
+    fn start_music(&mut self) {
+        let seed = self.music_pieces.now();
         let volume = self.settings.sounds.volume_pct as f32 / 100.0;
         if let Some(old) = self.music.take() {
             old.fade_out();
             self.music_leaving = Some(old);
         }
-        self.music_seed = Some(seed);
         if let Ok(kept) = u32::try_from(seed) {
             self.settings.sounds.music_seed = kept;
         }
@@ -181,6 +380,18 @@ impl SeraphimApp {
         }
     }
 
+    /// Tells the soundboard's player, when it changed, whether a sound is likely soon (a
+    /// countdown's bell to come, the waiting music playing): it keeps the output awake.
+    pub(super) fn sync_sound_expected(&mut self) {
+        let likely = self.bells_ahead || self.music_playing();
+        if self.sound_expected != likely
+            && let Some(sounds) = &self.sounds
+        {
+            sounds.expect(likely);
+            self.sound_expected = likely;
+        }
+    }
+
     /// Ctrl+0: the waiting music on, or off.
     pub(super) fn toggle_music(&mut self) {
         if self.music_playing() {
@@ -193,7 +404,9 @@ impl SeraphimApp {
     /// Each frame: the music ducks while a cue plays on the soundboard; a piece that
     /// faded out, or whose stream ended (its device went), is let go.
     pub(super) fn music_step(&mut self, ctx: &Context) {
-        let cue = self.sound_playing().is_some();
+        self.sync_sound_expected();
+        // Paused, a cue lets the music back up.
+        let cue = self.sound_playing().is_some() && self.sound_paused().is_none();
         for m in [&self.music, &self.music_leaving].into_iter().flatten() {
             m.set_ducked(cue);
         }
@@ -262,30 +475,31 @@ impl SeraphimApp {
                         .t_args("sound-stream-stopped", &[("name", label.into())]);
                     self.sound_notes.insert(slot, note);
                 }
-                None => match next.filter(|_| now.playlist) {
-                    Some(k) => self.play_entry(slot, now.file, now.entries, k, true),
-                    // Looping: from the top again (a playlist from its first entry).
-                    None if slot >= seraphim_core::sounds::BUILT_IN
-                        && self.settings.sounds.looping(slot) =>
-                    {
-                        self.play_entry(slot, now.file, now.entries, 0, now.playlist);
+                None => {
+                    let mode = if slot >= seraphim_core::sounds::BUILT_IN {
+                        self.settings.sounds.loop_mode(slot)
+                    } else {
+                        LoopMode::Off
+                    };
+                    match (mode, next.filter(|_| now.playlist)) {
+                        // Looping its one track: that track again.
+                        (LoopMode::One, _) => {
+                            self.play_entry(slot, now.file, now.entries, now.at, now.playlist);
+                        }
+                        (_, Some(k)) => self.play_entry(slot, now.file, now.entries, k, true),
+                        // Looping all: from the top again (a playlist from its first entry).
+                        (LoopMode::All, None) => {
+                            self.play_entry(slot, now.file, now.entries, 0, now.playlist);
+                        }
+                        // Played to its end: the next press starts it again from the top.
+                        (LoopMode::Off, None) if now.playlist => {
+                            self.sound_at.insert(slot, (now.file, 0));
+                        }
+                        (LoopMode::Off, None) => {}
                     }
-                    // Played to its end: the next press starts it again from the top.
-                    None if now.playlist => {
-                        self.sound_at.insert(slot, (now.file, 0));
-                    }
-                    None => {}
-                },
+                }
             }
         }
-    }
-
-    /// The label of what button `slot` plays now from its playlist, if it does.
-    pub fn sound_entry(&self, slot: usize) -> Option<&str> {
-        self.sound_now
-            .as_ref()
-            .filter(|n| n.slot == slot && n.playlist)
-            .map(|n| n.entries[n.at].label())
     }
 
     /// A sound file dropped on the soundboard: put on the user button it was dropped on
@@ -533,6 +747,38 @@ pub(super) struct NowPlaying {
     playlist: bool,
 }
 
+/// A button's tracks and where it is in them ([`SeraphimApp::slot_list`]).
+#[derive(Debug)]
+pub struct SlotList<'a> {
+    /// The button's file (a playlist, or the sound itself).
+    pub file: String,
+    /// Its tracks: a playlist's entries, or the one sound.
+    pub entries: Cow<'a, [Entry]>,
+    pub playlist: bool,
+    /// The track playing, or last played (else the first).
+    pub at: usize,
+    /// Whether the button's sound plays now (paused too).
+    pub playing: bool,
+    pub paused: bool,
+    /// How far the track playing has got.
+    pub position: Option<Duration>,
+    /// How long the track playing is, as its player tells.
+    pub length: Option<Duration>,
+}
+
+/// A button's popup's transport buttons (its Stop is [`Command::StopSound`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transport {
+    Back,
+    PlayPause,
+    Next,
+    /// A track's row clicked: that track plays (the one it's on: Play/Pause).
+    Pick(usize),
+}
+
+/// Sound files' lengths read on a worker, by path ([`SeraphimApp::sound_lengths_step`]).
+pub(super) type SoundLengths = Vec<(String, Option<Duration>)>;
+
 /// A sound copied onto a soundboard button on a worker: the button, the file, and how
 /// it went ([`SeraphimApp::put_sound`]).
 pub(super) type SoundPut = (
@@ -540,6 +786,16 @@ pub(super) type SoundPut = (
     std::path::PathBuf,
     Result<(), crate::folders::PutError>,
 );
+
+/// A new piece's seed that isn't `not` (the one playing, or about to).
+pub(super) fn other_music_seed(not: u64) -> u64 {
+    loop {
+        let seed = new_music_seed();
+        if seed != not {
+            return seed;
+        }
+    }
+}
 
 /// A new piece's seed: up to six digits, easy to read out and type back
 /// (`--music-seed`), never 0 (the settings' "none yet").

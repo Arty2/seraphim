@@ -13,16 +13,15 @@ use seraphim_core::show::{Screen, Section};
 use super::{WIDTH, any_live, edit};
 
 /// The monitor it works on (number, mark, name) with ▾ to pick another, then Pin (the
-/// floating panel stays on top), Dock / Float and Close at the far right: floating,
-/// or docked in the Tabular view (docked in the Graphical view, the canvas's Show button
-/// and Esc close it). Floating, the rest of the line moves the window (it has no title
+/// floating panel stays on top), Dock / Float and Close at the far right while
+/// floating (docked, the soundboard's Show button and Esc close it). Floating, the rest of the line moves the window (it has no title
 /// bar).
 pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let docked = app.patterns_docked();
     let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
-    // Only the Tabular view lacks the canvas's Show button to close a docked panel with.
-    let close = !docked || app.settings.ui.view == seraphim_core::settings::View::Tabular;
+    // Docked, the soundboard's Show button closes it.
+    let close = !docked;
     let line = vec2(ui.available_width(), theme::BUTTON_H);
     // Floating in a window of its own: the line moves it, except where its buttons and
     // ▾ are (they're added after, so they take the pointer first).
@@ -39,17 +38,19 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         }
     }
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
-        let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+        // As big as the tile's and the Inspector's; the line centres the name on it.
+        let side = crate::views::canvas::BADGE;
+        let (badge, _) = ui.allocate_exact_size(vec2(side, side), egui::Sense::hover());
         crate::widgets::number_badge(
             ui,
             badge,
             m.number,
-            egui::FontId::new(13.0, theme::semibold()),
+            egui::FontId::new(crate::views::canvas::BADGE_FONT, theme::semibold()),
             egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
             egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
             false,
         );
-        let (mark, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, 24.0), egui::Sense::hover());
+        let (mark, _) = ui.allocate_exact_size(vec2(theme::ICON_SMALL, side), egui::Sense::hover());
         crate::widgets::monitor_marker(
             ui,
             Rect::from_center_size(mark.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
@@ -59,18 +60,33 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         );
         // A long name is cut with "…" (whole on hover), leaving room for ▾ and the
         // buttons on the right.
-        // ▾, Pin and Dock; Close when floating or in the Tabular view.
+        // ▾, Pin and Dock; Close when floating.
         let buttons = 3.0 + f32::from(u8::from(close));
         let room = (ui.available_width() - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
-        ui.scope(|ui| {
+        // The name over what it is (`brand · size`), as in the Inspector; the two
+        // lines centred on the badge.
+        let title_font = egui::FontId::new(13.5, theme::semibold());
+        let sub_font = crate::views::inspector::sub_font();
+        let height = ui.fonts_mut(|f| f.row_height(&title_font) + f.row_height(&sub_font));
+        ui.allocate_ui_with_layout(vec2(room, height), Layout::top_down(Align::Min), |ui| {
             ui.set_max_width(room);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // Not selectable: a drag on them moves the floating window.
             ui.add(
                 egui::Label::new(
                     RichText::new(crate::specs::title(m))
-                        .font(egui::FontId::new(13.5, theme::semibold()))
+                        .font(title_font)
                         .color(theme::TEXT),
                 )
-                // Not selectable: a drag on it moves the floating window.
+                .selectable(false)
+                .truncate(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::specs::identity(m))
+                        .font(sub_font)
+                        .color(theme::TEXT3),
+                )
                 .selectable(false)
                 .truncate(),
             );
@@ -389,7 +405,7 @@ pub(super) fn section_head(
         }
         if Btn::icon(Icon::Reset)
             .kind(Kind::Quiet)
-            .enabled(set || (show_preview && !staged))
+            .enabled(set || s.on_screen(section) || (show_preview && !staged))
             .tip(&t("show-reset-section-tip"))
             .show(ui)
             .clicked()
@@ -398,6 +414,11 @@ pub(super) fn section_head(
         }
     });
     ui.add_space(6.0);
+}
+
+/// A switch half's label, in capitals: PREVIEW, LIVE.
+fn switch_label(app: &SeraphimApp, id: &str) -> String {
+    app.i18n.t(id).to_uppercase()
 }
 
 /// Which half of a Preview | Live switch.
@@ -492,7 +513,7 @@ fn switch_half(
         );
     }
     let text = p.layout_no_wrap(
-        app.i18n.t(label),
+        switch_label(app, label),
         egui::FontId::new(fit.size, theme::semibold()),
         color,
     );
@@ -543,7 +564,10 @@ struct Fit {
 /// the longer label; else of the label alone; else the label smaller, down to SMALLEST.
 /// Kept between frames: it changes only with the width, the size or the language.
 fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
-    let labels = [app.i18n.t("show-stage"), app.i18n.t("show-live")];
+    let labels = [
+        switch_label(app, "show-stage"),
+        switch_label(app, "show-live"),
+    ];
     let key = egui::Id::unique(("switch fit", w.to_bits(), size.to_bits(), &labels));
     if let Some(fit) = ui.ctx().data(|d| d.get_temp::<Fit>(key)) {
         return fit;

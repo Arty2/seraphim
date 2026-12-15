@@ -1,6 +1,6 @@
 //! The composer: a phrase at a time, from a seed, as notes in beats.
 //!
-//! A piece is a run of 8-bar phrases in one bright, straight tempo: the uplifting
+//! A piece is a run of 8-bar phrases in one tempo: the uplifting
 //! music played as people walk into an event, before the lights go down. A short motif
 //! is stated, repeated with a small change, stated again over new chords and answered
 //! by a cadence; it carries on from phrase to phrase, varied. Every few phrases comes a
@@ -14,11 +14,157 @@
 //! a pop beat, a clap on 2 and 4, off-beat hats). The first phrase builds in. Who
 //! plays, and how much, is picked per piece ([`Ensemble`]).
 //!
+//! That is the pop style; the seed picks one of four ([`Style`]). The jazz styles keep
+//! the form and the melody's rules but swing, play jazz's chords (turnarounds and
+//! ii–V's, or minor ones around vi) in rootless voicings, comp in the Charleston, walk
+//! the bass on an upright and keep time on a ride: lounge lightly, at pop's pace;
+//! electro swing hard, over a four-on-the-floor kick with horn stabs; noir slowly, in
+//! a minor key, with brushes.
+//!
 //! The rules' numbers are the constants at the top of this file.
 
 use std::ops::RangeInclusive;
 
 use super::Rng;
+use super::voices::Bell;
+
+// ── Style ───────────────────────────────────────────────────────────────────────────
+
+/// The music's style: what the band plays and how.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    /// Bright, straight-time pop: the walk-in music as it was.
+    Pop,
+    /// Pop's lift with a jazz lean: a light swing, jazz chords on a Rhodes or vibes,
+    /// a walking bass and a ride cymbal.
+    Lounge,
+    /// Electro swing: a full swing over a four-on-the-floor kick, a walking upright,
+    /// horn stabs and a muted trumpet.
+    Swing,
+    /// Late-night noir jazz: slow, minor, brushes and a ride, a Rhodes and an upright,
+    /// a muted trumpet in a big dark room.
+    Noir,
+}
+
+/// Mixed into a seed to pick its style: any fixed odd number keeps the style apart
+/// from the piece's own numbers.
+const STYLE_SALT: u64 = 0x5EED_57C1_E000_0001;
+
+/// A style's rules.
+#[derive(Debug)]
+struct Spec {
+    tempo: RangeInclusive<f64>,
+    swing: RangeInclusive<f64>,
+    chromatic: f64,
+    loops: &'static [[Bar; 4]],
+    bridges: &'static [[Bar; 8]],
+    /// Rootless jazz voicings (third, seventh, ninth, thirteenth) over pop's.
+    jazz: bool,
+    comps: &'static [(Comp, u32)],
+    kits: &'static [(Kit, u32)],
+    /// What plays the melody, with weights (pop keeps its own pick: see
+    /// [`Style::pick_lead`]).
+    leads: &'static [(Bell, u32)],
+    /// How often a phrase's bass walks (else it pulses, or plays two to the bar).
+    walk: f64,
+    pluck_in_piece: f64,
+    whistle_in_piece: f64,
+}
+
+impl Style {
+    /// Every style.
+    pub const ALL: [Style; 4] = [Style::Pop, Style::Lounge, Style::Swing, Style::Noir];
+
+    /// The style a seed plays in: each as likely. From its own generator (the seed
+    /// mixed with [`STYLE_SALT`]), so the piece's own random numbers are left as they
+    /// are.
+    pub fn of_seed(seed: u64) -> Style {
+        let mut rng = Rng::new(seed ^ STYLE_SALT);
+        Style::ALL[rng.below(Style::ALL.len() as u32) as usize]
+    }
+
+    fn spec(self) -> &'static Spec {
+        match self {
+            Style::Pop => &POP,
+            Style::Lounge => &LOUNGE,
+            Style::Swing => &SWING_SPEC,
+            Style::Noir => &NOIR,
+        }
+    }
+
+    /// What plays the melody, picked for a piece.
+    pub fn pick_lead(self, rng: &mut Rng) -> Bell {
+        if self == Style::Pop {
+            // As the pop style always has.
+            return match rng.below(3) {
+                0 => Bell::Marimba,
+                1 => Bell::Vibes,
+                _ => Bell::Flute,
+            };
+        }
+        rng.weighted(self.spec().leads)
+    }
+}
+
+static POP: Spec = Spec {
+    tempo: TEMPO_BPM,
+    swing: SWING,
+    chromatic: CHROMATIC_CHANCE,
+    loops: LOOPS,
+    bridges: BRIDGE,
+    jazz: false,
+    comps: COMPS,
+    kits: KITS,
+    leads: &[(Bell::Marimba, 1), (Bell::Vibes, 1), (Bell::Flute, 1)],
+    walk: 0.0,
+    pluck_in_piece: PLUCK_IN_PIECE,
+    whistle_in_piece: WHISTLE_IN_PIECE,
+};
+
+static LOUNGE: Spec = Spec {
+    tempo: 108.0..=118.0,
+    swing: 0.56..=0.6,
+    chromatic: 0.18,
+    loops: JAZZ_LOOPS,
+    bridges: JAZZ_BRIDGE,
+    jazz: true,
+    comps: &[(Comp::Rhodes, 7), (Comp::Organ, 2)],
+    kits: &[(Kit::Ride, 1)],
+    leads: &[(Bell::Vibes, 4), (Bell::Flute, 2), (Bell::Trumpet, 2)],
+    walk: 0.75,
+    pluck_in_piece: 0.0,
+    whistle_in_piece: 0.0,
+};
+
+static SWING_SPEC: Spec = Spec {
+    tempo: 118.0..=126.0,
+    swing: 0.62..=0.65,
+    chromatic: 0.22,
+    loops: SWING_LOOPS,
+    bridges: JAZZ_BRIDGE,
+    jazz: true,
+    comps: &[(Comp::Horns, 5), (Comp::Rhodes, 4)],
+    kits: &[(Kit::Swing, 1)],
+    leads: &[(Bell::Trumpet, 5), (Bell::Vibes, 2)],
+    walk: 0.85,
+    pluck_in_piece: 0.0,
+    whistle_in_piece: 0.0,
+};
+
+static NOIR: Spec = Spec {
+    tempo: 84.0..=94.0,
+    swing: 0.62..=0.66,
+    chromatic: 0.2,
+    loops: NOIR_LOOPS,
+    bridges: NOIR_BRIDGE,
+    jazz: true,
+    comps: &[(Comp::Rhodes, 1)],
+    kits: &[(Kit::Brushes, 1)],
+    leads: &[(Bell::Trumpet, 3), (Bell::Vibes, 2)],
+    walk: 0.45,
+    pluck_in_piece: 0.0,
+    whistle_in_piece: 0.0,
+};
 
 // ── Form ────────────────────────────────────────────────────────────────────────────
 
@@ -98,6 +244,14 @@ const IV_MIN: Sym = (5, Quality::Min7);
 const FLAT_VII: Sym = (10, Quality::Add9);
 const FLAT_VI: Sym = (8, Quality::Maj7);
 
+/// Jazz's: the tonic as a major seventh, the secondary dominants, the backdoor ♭VII7.
+const IMAJ: Sym = (0, Quality::Maj7);
+const II7: Sym = (2, Quality::Dom7);
+const III7: Sym = (4, Quality::Dom7);
+const VI7: Sym = (9, Quality::Dom7);
+const VII_HALF: Sym = (11, Quality::HalfDim);
+const FLAT_VII7: Sym = (10, Quality::Dom7);
+
 /// A bar's chords: one, or two of two beats each.
 type Bar = &'static [Sym];
 
@@ -112,6 +266,58 @@ const LOOPS: &[[Bar; 4]] = &[
     [&[IV], &[V], &[III], &[VI]],
     [&[VI], &[V], &[IV], &[V]],
 ];
+/// The jazz styles' loops: turnarounds and ii–V's.
+const JAZZ_LOOPS: &[[Bar; 4]] = &[
+    [&[IMAJ], &[VI7], &[II], &[V7]],
+    [&[IMAJ, VI], &[II, V7], &[IMAJ, VI], &[II, V7]],
+    [&[II], &[V7], &[IMAJ], &[IMAJ, VI7]],
+    [&[IV], &[IV_MIN, FLAT_VII7], &[IMAJ], &[II, V7]],
+    [&[III], &[VI7], &[II], &[V7]],
+    [&[IMAJ], &[IV], &[III, VI7], &[II, V7]],
+];
+/// Electro swing's: the jazz loops, and minor gypsy-jazz ones around vi (i–iv–V7).
+const SWING_LOOPS: &[[Bar; 4]] = &[
+    [&[VI], &[VI], &[II], &[III7]],
+    [&[VI], &[II], &[VII_HALF, III7], &[VI]],
+    [&[IMAJ], &[VI7], &[II], &[V7]],
+    [&[II], &[V7], &[IMAJ], &[IMAJ, VI7]],
+    [&[VI], &[IV], &[VII_HALF], &[III7]],
+];
+/// Noir's: minor, around vi, slow and dark.
+const NOIR_LOOPS: &[[Bar; 4]] = &[
+    [&[VI], &[VI], &[II], &[III7]],
+    [&[VI], &[IV], &[VII_HALF], &[III7]],
+    [&[VI], &[II], &[IV], &[III7]],
+    [&[IV], &[III7], &[VI], &[VI]],
+    [&[VI], &[FLAT_VII7], &[IV], &[III7]],
+];
+const JAZZ_BRIDGE: &[[Bar; 8]] = &[
+    [&[IV], &[IV], &[III], &[VI7], &[II], &[II], &[II7], &[V7]],
+    [&[III], &[VI7], &[II], &[V7], &[IMAJ], &[IV], &[II], &[V7]],
+];
+const NOIR_BRIDGE: &[[Bar; 8]] = &[
+    [
+        &[IV],
+        &[IV],
+        &[II],
+        &[II],
+        &[VI],
+        &[VI],
+        &[VII_HALF],
+        &[III7],
+    ],
+    [
+        &[II],
+        &[III7],
+        &[VI],
+        &[VI7],
+        &[II],
+        &[FLAT_VII7],
+        &[VII_HALF],
+        &[III7],
+    ],
+];
+
 /// How often the phrase's second half is another loop (else the first again).
 const NEW_LOOP_CHANCE: f64 = 0.35;
 /// A bridge's eight bars: away from I, back through V.
@@ -212,6 +418,10 @@ pub enum Comp {
     /// The voice organ: each chord sung as babbled syllables ("doo", "wah"), a
     /// vocoder-like choir of formants, pushed like the stabs.
     Voice,
+    /// A Rhodes with its tremolo: Charleston stabs, or held chords in a slow piece.
+    Rhodes,
+    /// A horn section's stabs, pushed (electro swing).
+    Horns,
 }
 
 /// The kit.
@@ -221,6 +431,12 @@ pub enum Kit {
     Four,
     /// The kick on 1, the "and" of 2, and 3.
     Pop,
+    /// A ride's swing pattern over the kick on every beat, a clap on 2 and 4.
+    Swing,
+    /// A ride's swing pattern, a soft kick, a hat's chick on 2 and 4.
+    Ride,
+    /// Brushes sweeping the snare, slapping it on 2 and 4, a ride, a feathered kick.
+    Brushes,
 }
 
 /// Who's in the band for one piece, and how they play: so two pieces differ in sound,
@@ -237,11 +453,13 @@ pub struct Ensemble {
     pub octaves: f64,
     /// Where an off-beat eighth falls (see [`SWING`]).
     pub swing: f64,
+    pub style: Style,
 }
 
 impl Ensemble {
     /// A band for a piece, at random.
-    fn pick(rng: &mut Rng) -> Self {
+    fn pick(rng: &mut Rng, style: Style) -> Self {
+        let spec = style.spec();
         let mut chance_or_never = |in_piece: f64, range: &RangeInclusive<f64>| {
             if rng.chance(in_piece) {
                 rng.range_f64(*range.start(), *range.end())
@@ -249,15 +467,16 @@ impl Ensemble {
                 0.0
             }
         };
-        let pluck = chance_or_never(PLUCK_IN_PIECE, &PLUCK_CHANCE);
-        let whistle = chance_or_never(WHISTLE_IN_PIECE, &DOUBLING_CHANCE);
+        let pluck = chance_or_never(spec.pluck_in_piece, &PLUCK_CHANCE);
+        let whistle = chance_or_never(spec.whistle_in_piece, &DOUBLING_CHANCE);
         Self {
-            comp: rng.weighted(COMPS),
-            kit: rng.weighted(KITS),
+            comp: rng.weighted(spec.comps),
+            kit: rng.weighted(spec.kits),
             pluck,
             whistle,
             octaves: rng.range_f64(*OCTAVES_CHANCE.start(), *OCTAVES_CHANCE.end()),
-            swing: rng.range_f64(*SWING.start(), *SWING.end()),
+            swing: rng.range_f64(*spec.swing.start(), *spec.swing.end()),
+            style,
         }
     }
 }
@@ -287,6 +506,12 @@ pub enum Part {
     Clap,
     /// Closed hi-hats on the off-beats.
     Hat,
+    /// A horn section's stab (a brassy saw that opens as it's blown).
+    Brass,
+    /// A ride cymbal.
+    Ride,
+    /// A brush on the snare: a slap (pitch 0) or a sweep (pitch 1).
+    Brush,
 }
 
 /// A note, in beats from its phrase's start.
@@ -391,14 +616,19 @@ pub struct Composer {
     last_voicing: Vec<i32>,
     /// Whether the bass plays octaves (else it pulses on the root).
     octaves: bool,
+    /// Whether the bass walks this phrase.
+    walk: bool,
     band: Ensemble,
 }
 
 impl Composer {
-    /// A new piece from `rng`.
-    pub fn new(mut rng: Rng) -> Self {
-        let band = Ensemble::pick(&mut rng);
-        let bpm = rng.range_f64(*TEMPO_BPM.start(), *TEMPO_BPM.end()).round();
+    /// A new piece from `rng`, in `style`.
+    pub fn new(mut rng: Rng, style: Style) -> Self {
+        let band = Ensemble::pick(&mut rng, style);
+        let spec = style.spec();
+        let bpm = rng
+            .range_f64(*spec.tempo.start(), *spec.tempo.end())
+            .round();
         let tonic = rng.range_i32(*TONICS.start(), *TONICS.end());
         let motif = make_motif(&mut rng);
         let until_turn =
@@ -414,6 +644,7 @@ impl Composer {
             last_pitch: None,
             last_voicing: Vec::new(),
             octaves: false,
+            walk: false,
             band,
         }
     }
@@ -451,6 +682,7 @@ impl Composer {
             Kind::Main
         };
         self.octaves = self.rng.chance(self.band.octaves);
+        self.walk = self.rng.chance(self.band.style.spec().walk);
         let first = self.phrases == 0;
         self.phrases += 1;
         let key = self.tonic + if kind == Kind::Lift { LIFT } else { 0 };
@@ -488,9 +720,17 @@ impl Composer {
             self.arp(&chords, kind, from, &mut notes);
         }
         if kind != Kind::Breakdown {
-            self.bass(&chords, first, &mut notes);
+            if self.band.style == Style::Pop {
+                self.bass(&chords, first, &mut notes);
+            } else {
+                self.upright(&chords, first, &mut notes);
+            }
         }
-        self.drums(kind, first, &mut notes);
+        if matches!(self.band.kit, Kit::Four | Kit::Pop) {
+            self.drums(kind, first, &mut notes);
+        } else {
+            self.jazz_drums(kind, first, &mut notes);
+        }
         for n in &mut notes {
             n.start = (n.start + self.rng.range_f64(-HUMANIZE_BEATS, HUMANIZE_BEATS)).max(0.0);
         }
@@ -507,12 +747,17 @@ impl Composer {
     /// The phrase's chords: a loop played twice (or two loops), or a bridge; maybe one
     /// borrowed.
     fn chords(&mut self, kind: Kind, key: i32) -> Vec<ChordSpan> {
+        let spec = self.band.style.spec();
         let mut bars: Vec<Vec<Sym>> = if kind == Kind::Bridge {
-            self.rng.pick(BRIDGE).iter().map(|b| b.to_vec()).collect()
+            self.rng
+                .pick(spec.bridges)
+                .iter()
+                .map(|b| b.to_vec())
+                .collect()
         } else {
-            let first = self.rng.pick(LOOPS);
+            let first = self.rng.pick(spec.loops);
             let second = if self.rng.chance(NEW_LOOP_CHANCE) {
-                self.rng.pick(LOOPS)
+                self.rng.pick(spec.loops)
             } else {
                 first
             };
@@ -522,7 +767,7 @@ impl Composer {
                 .map(|b| b.to_vec())
                 .collect()
         };
-        if kind != Kind::Bridge && self.rng.chance(BORROW_CHANCE) {
+        if !spec.jazz && kind != Kind::Bridge && self.rng.chance(BORROW_CHANCE) {
             borrow(&mut bars, &mut self.rng);
         }
         let mut spans = Vec::with_capacity(12);
@@ -641,7 +886,7 @@ impl Composer {
                 && next.at % 4 == 0
                 && before_ok
                 && pitches[i + 1] > low
-                && self.rng.chance(CHROMATIC_CHANCE)
+                && self.rng.chance(self.band.style.spec().chromatic)
             {
                 pitches[i] = pitches[i + 1] - 1;
             }
@@ -652,7 +897,19 @@ impl Composer {
             .zip(&pitches)
             .map(|(n, &pitch)| {
                 let strong = n.at % 4 == 0;
-                let vel = if strong { 0.85 } else { 0.68 } + self.rng.range_f64(-0.06, 0.06);
+                let vel = match (self.band.style, strong) {
+                    (Style::Pop, true) => 0.85,
+                    (Style::Pop, false) => 0.68,
+                    // Jazz leans on the off-beats.
+                    (_, true) => 0.74,
+                    (_, false) => {
+                        if n.at % 2 == 1 {
+                            0.82
+                        } else {
+                            0.7
+                        }
+                    }
+                } + self.rng.range_f64(-0.06, 0.06);
                 let start = swung(n.at, self.band.swing);
                 Note {
                     part: Part::Melody,
@@ -673,12 +930,16 @@ impl Composer {
         let (part, short) = match self.band.comp {
             Comp::Organ => (Part::Organ, 0.0),
             Comp::Voice => (Part::Voice, VOICE_STAB_BEATS),
-            Comp::Piano | Comp::Both => (Part::Keys, PIANO_STAB_BEATS),
+            Comp::Piano | Comp::Both | Comp::Rhodes => (Part::Keys, PIANO_STAB_BEATS),
+            Comp::Horns => (Part::Brass, HORN_STAB_BEATS),
         };
+        let jazz = self.band.style != Style::Pop;
+        // A slow piece's Rhodes holds its chords, as the organ does.
+        let held = self.band.comp == Comp::Rhodes && self.band.style == Style::Noir;
         let pad = matches!(self.band.comp, Comp::Organ | Comp::Both);
-        let offbeats = self.rng.chance(0.3);
+        let offbeats = !jazz && self.rng.chance(0.3);
         for c in chords {
-            let voicing = self.voice(c);
+            let voicing = self.voice(c, jazz);
             let beats = c.len.round() as u32;
             if pad {
                 // The pad holds the chord, a little short of its end.
@@ -695,8 +956,20 @@ impl Composer {
             if part == Part::Organ {
                 continue;
             }
-            let hits: Vec<(f64, f64)> = if kind == Kind::Breakdown {
+            let hits: Vec<(f64, f64)> = if kind == Kind::Breakdown || held {
                 vec![(0.0, c.len * 0.95)]
+            } else if jazz {
+                // The Charleston (1, the "and" of 2), now and then pushed to the "and"
+                // of 4 before; a two-beat chord gets its first beat.
+                if beats == 4 {
+                    match self.rng.below(3) {
+                        0 => vec![(0.0, short), (1.0 + swing, short)],
+                        1 => vec![(0.0, short * 2.0), (2.0 + swing, short)],
+                        _ => vec![(1.0 + swing, short), (3.0 + swing, short * 1.5)],
+                    }
+                } else {
+                    vec![(0.0, short)]
+                }
             } else if offbeats {
                 (0..beats).map(|b| (f64::from(b) + swing, short)).collect()
             } else if beats == 4 {
@@ -705,6 +978,8 @@ impl Composer {
             } else {
                 vec![(0.0, short), (1.0, short)]
             };
+            // Horns play their stabs an octave over the keys.
+            let up = if part == Part::Brass { 12 } else { 0 };
             for (at, len) in hits {
                 for (k, &pitch) in voicing.iter().enumerate() {
                     notes.push(Note {
@@ -712,8 +987,8 @@ impl Composer {
                         // A slight roll, low to high.
                         start: c.start + at + k as f64 * 0.004,
                         len,
-                        pitch,
-                        vel: 0.55 + self.rng.range_f64(0.0, 0.1) as f32,
+                        pitch: pitch + up,
+                        vel: if held { 0.4 } else { 0.55 } + self.rng.range_f64(0.0, 0.1) as f32,
                     });
                 }
             }
@@ -749,9 +1024,20 @@ impl Composer {
 
     /// A close voicing of `c` near the last one: third, fifth, seventh and the
     /// tension (the root is the bass's), in one octave and a bit, inverted to move least.
-    fn voice(&mut self, c: &ChordSpan) -> Vec<i32> {
+    fn voice(&mut self, c: &ChordSpan, jazz: bool) -> Vec<i32> {
         let [_, third, fifth, seventh] = c.quality.tones();
-        let pcs = [third, fifth, seventh, c.quality.tension()].map(|t| (c.root + t).rem_euclid(12));
+        let tones = if jazz {
+            // Rootless, as a jazz pianist voices them: the dominant with its 13th, the
+            // half-diminished with its 11th, the rest with their fifth.
+            match c.quality {
+                Quality::Dom7 => [third, seventh, 14, 21],
+                Quality::HalfDim => [third, fifth, seventh, 17],
+                _ => [third, fifth, seventh, 14],
+            }
+        } else {
+            [third, fifth, seventh, c.quality.tension()]
+        };
+        let pcs = tones.map(|t| (c.root + t).rem_euclid(12));
         let mut best: Option<(i32, Vec<i32>)> = None;
         for rot in 0..pcs.len() {
             for low in KEYS_LOW..KEYS_LOW + 12 {
@@ -826,6 +1112,196 @@ impl Composer {
         }
     }
 
+    /// The upright bass: walking quarter notes (chord tones, then a half step or a
+    /// fifth into the next chord's root), or two to the bar (root and fifth, a swung
+    /// pickup now and then). In the first phrase it comes in halfway.
+    fn upright(&mut self, chords: &[ChordSpan], first: bool, notes: &mut Vec<Note>) {
+        let swing = self.band.swing;
+        let from = if first {
+            (BARS_PER_PHRASE * BEATS_PER_BAR / 2) as f64
+        } else {
+            0.0
+        };
+        let place = |pc: i32, near: i32| {
+            let mut p = near + (pc - near).rem_euclid(12);
+            if p - near > 6 {
+                p -= 12;
+            }
+            // Folded by octaves into the upright's range.
+            while p < UPRIGHT_LOW {
+                p += 12;
+            }
+            while p > UPRIGHT_LOW + UPRIGHT_SPAN {
+                p -= 12;
+            }
+            p
+        };
+        let mut last = BASS_LOW + 5;
+        for (i, c) in chords.iter().enumerate().filter(|(_, c)| c.start >= from) {
+            let root = place(c.root, last);
+            let next = chords.get(i + 1).map_or(c.root, |n| n.root);
+            let beats = c.len.round() as usize;
+            let [_, third, fifth, _] = c.quality.tones();
+            let line: Vec<i32> = if self.walk {
+                let target = place(next, root);
+                let approach = match self.rng.below(3) {
+                    0 => target + 1,
+                    1 => target - 1,
+                    _ => place(next + 7, target),
+                };
+                let mut l = vec![root];
+                if beats == 4 {
+                    // Up through the chord, up by step, or down from the octave:
+                    // (interval, and the note it's placed near, over the root).
+                    let [(a, na), (b, nb)] = match self.rng.below(3) {
+                        0 => [(third, 3), (fifth, 7)],
+                        1 => [(2, 2), (third, 4)],
+                        _ => [(12, 11), (fifth, 7)],
+                    };
+                    l.push(place(c.root + a, root + na));
+                    l.push(place(c.root + b, root + nb));
+                }
+                if beats >= 2 {
+                    l.push(approach);
+                }
+                l
+            } else {
+                // Two to the bar: root on 1, the fifth on 3.
+                let mut l = vec![root];
+                if beats == 4 {
+                    l.push(place(c.root + fifth, root));
+                }
+                l
+            };
+            let each = c.len / line.len() as f64;
+            for (k, &pitch) in line.iter().enumerate() {
+                notes.push(Note {
+                    part: Part::Bass,
+                    start: c.start + k as f64 * each,
+                    len: each * 0.92,
+                    pitch,
+                    vel: if k == 0 { 0.92 } else { 0.8 },
+                });
+                // A swung pickup into the next note, now and then, in two.
+                if !self.walk && k + 1 == line.len() && self.rng.chance(0.4) {
+                    notes.push(Note {
+                        part: Part::Bass,
+                        start: c.start + c.len - 1.0 + swing,
+                        len: 1.0 - swing,
+                        pitch: place(next, pitch) + if self.rng.chance(0.5) { 1 } else { -1 },
+                        vel: 0.6,
+                    });
+                }
+            }
+            last = *line.last().unwrap_or(&root);
+        }
+    }
+
+    /// The jazz kits: a ride's swing pattern (1, 2 and its swung "and", 3, 4 and its
+    /// "and"), with the kick on every beat and a clap on 2 and 4 (electro swing), a soft
+    /// kick and the hat's chick on 2 and 4, or brushes. The first phrase builds in; a
+    /// breakdown keeps the ride for its last two bars.
+    fn jazz_drums(&mut self, kind: Kind, first: bool, notes: &mut Vec<Note>) {
+        let swing = self.band.swing;
+        let half = BARS_PER_PHRASE / 2;
+        let kit = self.band.kit;
+        for bar in 0..BARS_PER_PHRASE {
+            let at = (bar * BEATS_PER_BAR) as f64;
+            let ride = kind != Kind::Breakdown || bar + 2 >= BARS_PER_PHRASE;
+            let kick = !(kind == Kind::Breakdown || (first && bar < half));
+            let back = !(kind == Kind::Breakdown || (first && bar + 2 < BARS_PER_PHRASE));
+            if ride {
+                for (r, v) in [
+                    (0.0, 0.8),
+                    (1.0, 0.9),
+                    (1.0 + swing, 0.55),
+                    (2.0, 0.8),
+                    (3.0, 0.9),
+                    (3.0 + swing, 0.55),
+                ] {
+                    notes.push(Note {
+                        part: Part::Ride,
+                        start: at + r,
+                        len: 0.1,
+                        pitch: 0,
+                        vel: v + self.rng.range_f64(-0.06, 0.06) as f32,
+                    });
+                }
+            }
+            if kit == Kit::Brushes && ride {
+                // A sweep through every beat, the slap on 2 and 4.
+                for b in 0..BEATS_PER_BAR {
+                    notes.push(Note {
+                        part: Part::Brush,
+                        start: at + b as f64,
+                        len: 0.9,
+                        pitch: 1,
+                        vel: 0.5,
+                    });
+                }
+            }
+            if kick {
+                let kicks: &[(f64, f32)] = match kit {
+                    Kit::Swing => &[(0.0, 0.85), (1.0, 0.85), (2.0, 0.85), (3.0, 0.85)],
+                    // Feathered: barely there.
+                    Kit::Brushes => &[(0.0, 0.5), (2.0, 0.4)],
+                    _ => &[(0.0, 0.6), (2.5, 0.4)],
+                };
+                for &(k, v) in kicks {
+                    notes.push(Note {
+                        part: Part::Kick,
+                        start: at + k,
+                        len: 0.2,
+                        pitch: 0,
+                        vel: v,
+                    });
+                }
+            }
+            if back {
+                let last = bar + 1 == BARS_PER_PHRASE;
+                for r in [1.0, 3.0] {
+                    match kit {
+                        Kit::Swing => {
+                            notes.push(Note {
+                                part: Part::Clap,
+                                start: at + r,
+                                len: 0.1,
+                                pitch: 0,
+                                vel: 0.75,
+                            });
+                        }
+                        Kit::Brushes => notes.push(Note {
+                            part: Part::Brush,
+                            start: at + r,
+                            len: 0.2,
+                            pitch: 0,
+                            vel: 0.8,
+                        }),
+                        _ => notes.push(Note {
+                            part: Part::Hat,
+                            start: at + r,
+                            len: 0.05,
+                            pitch: 0,
+                            vel: 0.55,
+                        }),
+                    }
+                }
+                // A fill into the next phrase: swung snare/clap on the last beat.
+                if last && kit == Kit::Swing {
+                    for (r, v) in [(3.0 + swing, 0.5), (2.0 + swing, 0.45)] {
+                        notes.push(Note {
+                            part: Part::Clap,
+                            start: at + r,
+                            len: 0.1,
+                            pitch: 0,
+                            vel: v,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     /// The kit: closed hats on the off-beats (sixteenths in a lift), the kick on every
     /// beat or a pop beat, a clap on 2 and 4 with a roll into the next phrase. The first
     /// phrase builds: hats, then the kick halfway, the clap in its last bars; a
@@ -866,6 +1342,8 @@ impl Composer {
                 let kicks: &[f64] = match self.band.kit {
                     Kit::Four => &[0.0, 1.0, 2.0, 3.0],
                     Kit::Pop => &[0.0, 1.5, 2.0],
+                    // The jazz kits play `jazz_drums`; four on the floor, if ever here.
+                    Kit::Swing | Kit::Ride | Kit::Brushes => &[0.0, 1.0, 2.0, 3.0],
                 };
                 for &k in kicks {
                     notes.push(Note {
@@ -911,6 +1389,8 @@ fn borrow(bars: &mut [Vec<Sym>], rng: &mut Rng) {
 
 /// How long a stab is held, beats (a pushed one twice as long).
 const PIANO_STAB_BEATS: f64 = 0.3;
+/// A horn stab: short and punchy.
+const HORN_STAB_BEATS: f64 = 0.28;
 /// The voice organ's syllable: long enough for its vowel to be heard moving.
 const VOICE_STAB_BEATS: f64 = 0.45;
 /// The organ's pad, soft.
@@ -920,6 +1400,9 @@ const ORGAN_HELD_VEL: f32 = 0.5;
 const KEYS_LOW: i32 = 52;
 /// The bass's roots sit from E2 up an octave; its lines reach a little higher.
 const BASS_LOW: i32 = 40;
+/// The upright's lowest note (E1): its lines walk from here up an octave and a half.
+const UPRIGHT_LOW: i32 = 28;
+const UPRIGHT_SPAN: i32 = 24;
 /// The pluck's roots sit from C5 up an octave, its run reaching two over.
 const ARP_LOW: i32 = 60;
 
@@ -1048,14 +1531,32 @@ mod tests {
     use super::*;
 
     fn phrases(seed: u64, n: usize) -> Vec<Phrase> {
-        let mut c = Composer::new(Rng::new(seed));
+        phrases_in(Style::Pop, seed, n)
+    }
+
+    fn phrases_in(style: Style, seed: u64, n: usize) -> Vec<Phrase> {
+        let mut c = Composer::new(Rng::new(seed), style);
         (0..n).map(|_| c.next_phrase()).collect()
+    }
+
+    /// Every style's phrases, for a range of seeds.
+    fn every_style(seeds: std::ops::Range<u64>, n: usize) -> Vec<(Style, u64, Phrase)> {
+        Style::ALL
+            .iter()
+            .flat_map(|&style| {
+                seeds.clone().flat_map(move |seed| {
+                    phrases_in(style, seed, n)
+                        .into_iter()
+                        .map(move |p| (style, seed, p))
+                })
+            })
+            .collect()
     }
 
     #[test]
     fn phrases_are_eight_bars_and_notes_start_inside_them() {
-        for seed in 0..20 {
-            for p in phrases(seed, 12) {
+        for (_, _, p) in every_style(0..20, 12) {
+            {
                 assert_eq!(p.bars, 8);
                 let covered: f64 = p.chords.iter().map(|c| c.len).sum();
                 assert!(
@@ -1073,8 +1574,8 @@ mod tests {
 
     #[test]
     fn melody_notes_are_chord_tones_or_step_to_one_within_a_beat() {
-        for seed in 0..40 {
-            for p in phrases(seed, 12) {
+        for (style, seed, p) in every_style(0..40, 12) {
+            {
                 let melody: Vec<&Note> =
                     p.notes.iter().filter(|n| n.part == Part::Melody).collect();
                 assert!(!melody.is_empty());
@@ -1093,7 +1594,7 @@ mod tests {
                         next.start - n.start <= 1.0 + 2.0 * HUMANIZE_BEATS
                             && (next.pitch - n.pitch).abs() <= 2
                             && next_chord.has(next.pitch),
-                        "seed {seed}: {n:?} doesn't resolve to {next:?}"
+                        "{style:?} seed {seed}: {n:?} doesn't resolve to {next:?}"
                     );
                 }
             }
@@ -1102,8 +1603,8 @@ mod tests {
 
     #[test]
     fn melody_stays_within_an_octave_and_a_half() {
-        for seed in 0..20 {
-            for p in phrases(seed, 12) {
+        for (style, seed, p) in every_style(0..20, 12) {
+            {
                 let (lo, hi) = p
                     .notes
                     .iter()
@@ -1111,7 +1612,7 @@ mod tests {
                     .fold((i32::MAX, i32::MIN), |(lo, hi), n| {
                         (lo.min(n.pitch), hi.max(n.pitch))
                     });
-                assert!(hi - lo <= MELODY_SPAN, "seed {seed}: {lo}..{hi}");
+                assert!(hi - lo <= MELODY_SPAN, "{style:?} seed {seed}: {lo}..{hi}");
             }
         }
     }
@@ -1146,7 +1647,7 @@ mod tests {
     #[test]
     fn pieces_differ_in_their_band() {
         let bands: Vec<Ensemble> = (0..40)
-            .map(|seed| Composer::new(Rng::new(seed)).ensemble())
+            .map(|seed| Composer::new(Rng::new(seed), Style::Pop).ensemble())
             .collect();
         for comp in [Comp::Piano, Comp::Organ, Comp::Both, Comp::Voice] {
             assert!(bands.iter().any(|b| b.comp == comp), "no {comp:?}");
@@ -1160,7 +1661,7 @@ mod tests {
     #[test]
     fn who_is_left_out_stays_out() {
         for seed in 0..40 {
-            let mut c = Composer::new(Rng::new(seed));
+            let mut c = Composer::new(Rng::new(seed), Style::Pop);
             let band = c.ensemble();
             let parts: Vec<Part> = (0..16)
                 .flat_map(|_| c.next_phrase().notes)
@@ -1192,6 +1693,91 @@ mod tests {
                 band.comp == Comp::Voice,
                 "seed {seed}"
             );
+        }
+    }
+
+    #[test]
+    fn seeds_pick_every_style_about_as_often() {
+        let mut counts = [0u32; Style::ALL.len()];
+        for seed in 0..400 {
+            let style = Style::of_seed(seed);
+            let i = Style::ALL
+                .iter()
+                .position(|s| *s == style)
+                .expect("a style");
+            counts[i] += 1;
+        }
+        // A quarter each is 100; well inside chance's reach of it.
+        assert!(
+            counts.iter().all(|&n| (60..=140).contains(&n)),
+            "{counts:?}"
+        );
+    }
+
+    #[test]
+    fn each_style_has_its_own_band() {
+        for seed in 0..20 {
+            for style in Style::ALL {
+                let mut c = Composer::new(Rng::new(seed), style);
+                let band = c.ensemble();
+                assert_eq!(band.style, style);
+                assert!(
+                    style.spec().tempo.contains(&c.bpm()),
+                    "{style:?} {}",
+                    c.bpm()
+                );
+                let parts: Vec<Part> = (0..12)
+                    .flat_map(|_| c.next_phrase().notes)
+                    .map(|n| n.part)
+                    .collect();
+                let has = |p: Part| parts.contains(&p);
+                assert!(has(Part::Melody) && has(Part::Bass) && has(Part::Kick));
+                match style {
+                    Style::Pop => {
+                        assert!(has(Part::Hat) && has(Part::Clap));
+                        assert!(!has(Part::Ride) && !has(Part::Brush) && !has(Part::Brass));
+                    }
+                    Style::Lounge => assert!(has(Part::Ride) && !has(Part::Clap)),
+                    Style::Swing => assert!(has(Part::Ride) && has(Part::Clap)),
+                    Style::Noir => {
+                        assert!(has(Part::Ride) && has(Part::Brush) && !has(Part::Clap));
+                    }
+                }
+                if style != Style::Pop {
+                    assert!(!has(Part::Pluck) && !has(Part::Whistle) && !has(Part::Voice));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_walking_bass_plays_every_beat_and_stays_on_the_upright() {
+        for seed in 0..20 {
+            for style in [Style::Lounge, Style::Swing, Style::Noir] {
+                let mut c = Composer::new(Rng::new(seed), style);
+                for _ in 0..12 {
+                    let p = c.next_phrase();
+                    let bass: Vec<&Note> =
+                        p.notes.iter().filter(|n| n.part == Part::Bass).collect();
+                    for n in &bass {
+                        assert!(
+                            (UPRIGHT_LOW - 1..=UPRIGHT_LOW + UPRIGHT_SPAN + 1).contains(&n.pitch),
+                            "{style:?} seed {seed}: {n:?}"
+                        );
+                    }
+                    if c.walk && p.kind != Kind::Breakdown {
+                        // A bass note on every beat (from halfway: the first phrase's
+                        // bass comes in there).
+                        let beats = (p.beats() / 2.0) as usize..p.beats() as usize;
+                        for b in beats {
+                            assert!(
+                                bass.iter().any(|n| (n.start - b as f64).abs() < 0.05),
+                                "{style:?} seed {seed}: no bass on beat {b}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 

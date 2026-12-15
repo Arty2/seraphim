@@ -249,7 +249,7 @@ Tick what works; note what doesn't.
       Pattern section to Preview: the screen doesn't change, the section is empty; pick
       another pattern: only the Preview picture shows it; Live: the screen changes. Live
       with nothing picked: the screen keeps its pattern. Reset in Preview: only what waits
-      goes. Preview off with something waiting: it's dropped, the screens as they were.
+      goes; again, with nothing waiting: the screen's pattern goes. Preview off with something waiting: it's dropped, the screens as they were.
       A video waiting in Preview plays in the Media picture.
 - [ ] **Soundboard volume**: hover and click into it: its outline shows whole.
 
@@ -333,12 +333,82 @@ screens, Identify side by side) need a second extended screen.
 
 ### New in v0.3.0 (test these first)
 
-#### This branch: Preview, Panic, colours, deleted files (built, not yet tried on Windows)
+#### v0.4.10: whole sounds, the update row, the layout (built, not yet tried on Windows)
+
+- [ ] **Whole sounds**: with sound on a monitor's speakers (HDMI or DisplayPort) or a USB or
+      Bluetooth output, wait a minute in silence, then press the ding: heard from its first
+      strike (it may start a moment late). Again at once: at once, whole. The bells at a
+      countdown's zero after minutes of quiet: whole.
+- [ ] **Recorded**: `cargo test -p seraphim-win -- --ignored the_shipped_sounds_play_whole`
+      plays the three shipped sounds and passes.
+- [ ] **After an update**: `seraphim-cli state` answers from the updated copy, and its log
+      has no "control pipe: not created".
+- [ ] **Update row**: Settings → About with an update: one "vX is available" left of
+      Update, the release page's button right of it, the changelog open with the update's
+      notes first (its version and date in the accent), and the changelog scrolls in a box
+      shorter than the page.
+- [ ] **Music popup**: hover Generative Chiptune Jazz: up to six pieces, a scroll bar past
+      that; a click on another piece plays it, on the playing one pauses and plays on. Back
+      repeatedly: stops (dimmed) at the oldest piece, never swinging between the last two.
+- [ ] **Cue popups**: hover the ding, the bells, the announcement, a short sound of yours:
+      a popup with its name, Play and Stop (Stop dimmed while silent), and its keys
+      (Ctrl+1 plays · Ctrl+Shift+1 stops). A playlist's popup reads next / back keys; the
+      music's Ctrl+0 and Ctrl+Shift+0, and its pieces end in BPM.
+- [ ] **Fades**: your own long sound fades in and, stopped, out; the ding, the bells, the
+      announcement and a sound under 10 s start at once.
+- [ ] **A sound by contents**: a sound file renamed to the wrong extension plays (no
+      0xC00D36C4 warning in the debug report).
+- [ ] **Layout**: the Inspector opens on the right from the canvas's top-left button; the
+      panic eye top right; Show tops the soundboard; the soundboard's volume level with the
+      canvas's Mute. Tabular: the docked Show panel has no ×; the soundboard's Show closes it.
+- [ ] **Panic with Shift**: Shift+click the panic eye: the screens fade to black, the
+      sound plays on; Shift+double-click: at once, sound untouched. Again with Shift:
+      back, the sound as it was.
+- [ ] **Selection**: select a monitor, close the Inspector: unselected; clicks on tiles
+      select nothing. Its border over its neighbours'; its Show square opens the panel.
+- [ ] **At start**: with fresh settings (or Inspector closed in the last run): the Show
+      panel open docked on the primary monitor; the Inspector closed. Its header: the number
+      as big as the tile's, the model and size under the name, both lines centred on it.
+- [ ] **Rename**: Inspector → rename a monitor: while typing, the tabs and the rest stay put.
+- [ ] **Show panel grid**: Start, the video's Mute and the bars' black / white end on the
+      same right edge as the rows above; black / white flip their icon, no accent.
+- [ ] **Settings**: the pages read Application and Interactive.
+- [ ] **Off the screen**: Timer Live at 15:00, then Preview, then set 10:00: Reset clears
+      the 10:00; Reset again takes the 15:00 off the screen. Switches read PREVIEW, LIVE.
+- [ ] **Camera in Preview**: Media in Preview, pick a camera: its picture shows in Media
+      and the Preview picture at once, no Play; Live puts it on the screen.
+
+#### This branch: the soundboard's popup (built, not yet tried on Windows)
+
+- [ ] **Opening**: hover button 0 or one of your own sounds: after a moment a popup opens to
+      its left; move into it across the gap: it stays; move away: it closes. Sweep down the
+      bar: no popups flash. Right-click: it stays until a click elsewhere or Esc (one Esc,
+      not counted towards Esc twice). An empty slot shows a tip.
+- [ ] **A playlist** of long files on button 5: the track before, the one playing (bold,
+      the bars, elapsed / length and a moving bar) and the one after, each with its length;
+      none before the first track; the list's total bottom right. Back, Next: the track
+      before and after; Next dimmed on the last track (but with Loop on All it goes round).
+      Play/Pause: pauses where it is (the button's bars stand still, the music comes back
+      up), then plays on; a click on the button while paused plays on too. Stop: fades out.
+- [ ] **Loop** bottom left: Off (grey) → this track (the repeat with a dot, accent) →
+      the whole list (accent) → Off; a single file skips the whole list. On this track, the
+      track plays again when it ends; on the whole list, the playlist starts again. Restart
+      Seraphim: kept.
+- [ ] **A long single file**: no rows before or after; Back starts it again; Next dimmed;
+      no total. **A short one** (under 10 s): only its name and Replace. A stream: no
+      length.
+- [ ] **Header**: a long name is cut in the middle (`applause-long-versi…sounds.mp3`),
+      the whole name on hover; Replace (circled +) at the right opens the file picker.
+- [ ] **Waiting music**: three rows of four words (style · lead · chords · tempo), no
+      lengths; Loop shown on and dimmed; Back plays the piece before (dimmed before a second
+      piece); Next plays the piece that was shown as next.
+
+#### Earlier on this branch: Preview, Panic, colours, deleted files (built, not yet tried on Windows)
 
 - [ ] **Camera without mpv**: move mpv.exe away, restart; Show panel → Media → the camera menu lists the cameras; pick one: it shows on the screen (its own size; the size menu is off and says why). Camera off in Windows' privacy settings: a note, no crash.
 - [ ] **Video in the Show panel**: play a video on a screen with the panel open: the Media picture plays along, close to in step (a few frames off at most); pause: it stops on the same frame; seek (← →): it follows. Settings → Show → Play Videos and Cameras in the Show Panel off: one still frame. Watch the processor in Task Manager with a 1080p and a 4K video; scroll the Media section out of view or close the panel: the load drops. A camera as the media: live in the Media picture, with and without mpv, in Preview and on a screen; the camera's light goes off when the media changes. The size menu marks the camera's own size with *; without mpv it reads Native, off.
 - [ ] **Shortcuts**: Settings → Shortcuts: + adds a key (up to 3), a click on a key records a new one, × on hover takes one away, ↺ puts the defaults back; a key another action has is refused with its name. Change Undo to Ctrl+Alt+Z: it works, Ctrl+Z doesn't; the Undo button's tip shows the new key. `seraphim.keys.toml` appears beside `seraphim.conf.toml`; copy it to another PC: the same keys. Add `foo = ["Ctrl+Alt+F"]` to it and restart: ignored, gone after the next change. An older `seraphim.conf.toml` with Ctrl+Shift+I: Identify becomes Ctrl+Alt+Shift+I; Ctrl+Shift+I opens a browser's developer tools again.
-- [ ] **Settings groups and updates**: the list reads About, General, Appearance, Previews, Canvas, App Windows, Show, History, Profiles, Mouse, Shortcuts, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border, ⚠, and the reason in yellow under the action's name (no tooltip). A key that's refused (taken, fixed, no Ctrl or Alt): the reason in yellow under the name, and the input stays open with a yellow border until another key, Esc, or another section.
+- [ ] **Settings groups and updates**: the list reads About, Application, Appearance, Previews, Canvas, Interactive, Show, History, Profiles, Mouse, Shortcuts, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border, ⚠, and the reason in yellow under the action's name (no tooltip). A key that's refused (taken, fixed, no Ctrl or Alt): the reason in yellow under the name, and the input stays open with a yellow border until another key, Esc, or another section.
 - [ ] **Volume width**: the canvas's, the soundboard's and the Show panel's volume keep their width going 99 % ↔ 100 %.
 - [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
       beside Preview turns it on; Preview green, Live red; each section's Preview | Live
@@ -390,7 +460,7 @@ screens, Identify side by side) need a second extended screen.
       menu has Always on Top (and one Maximize or Restore); a double-click maximizes it
       without bringing it forward; dragged onto Seraphim's monitor it lands behind
       Seraphim (Seraphim maximized there: in front, not maximized).
-- [ ] **Show button** top right of the canvas opens the Show panel.
+- [ ] **Show button** at the top of the soundboard opens the Show panel, in both views.
 - [ ] **Bottom bar**: Queue + Apply as wide as the Inspector, above it; with no profile:
       Manage Profiles. Keep-or-revert: Revert first, Enter reverts.
 - [ ] **Audio**: the volume is a field (drag, type, ▾ presets, double-click 100 %), on
@@ -500,12 +570,11 @@ screens, Identify side by side) need a second extended screen.
       changes); `sound 0 loop` exits 2.
 - [ ] **Waiting music (button 0)**: the top button, the `partition--auto` icon (no loop
       circle), "0" by it while Ctrl is held. Click it (or Ctrl+0): music fades in over about
-      2 s, the button shows the moving bars; its tip names the piece's seed. Ctrl+1 (the
+      2 s, the button shows the moving bars; its popup's current row names the seed on hover. Ctrl+1 (the
       ding) while it plays: the music drops quickly and comes back over a second, never
       stops. Ctrl+0 again: it fades out over 2 s. Start it again: the same piece (also after a
       restart of Seraphim). Hold the button half a second, or Shift+click it: a new piece
-      fades across, its seed in the tip changes, and letting go doesn't stop it. Right-
-      click: no menu.
+      fades across, the popup's rows move up one, and letting go doesn't stop it.
 - [ ] **Loop by hand**: hold one of your own sound buttons half a second, or Shift+click
       it: the loop circle appears and it doesn't play; again: the circle goes. A quick
       click still plays. The built-in three only play. Ctrl+Shift+0
@@ -514,8 +583,7 @@ screens, Identify side by side) need a second extended screen.
       Unplug the speakers while it plays: the button gets an orange outline, nothing else
       stops. Listen for a minute or two: no clicks, crackles or dropouts, and no peak
       louder than the ding.
-- [ ] **Loop**: right-click button 2 (the bells): no menu. Right-click button 5: only
-      Replace…, in a menu just wide enough for it. Hold button 5 (or Shift+click): a
+- [ ] **Loop**: right-click button 2 (the bells): no menu or popup. Hold button 5 (or Shift+click): a
       dimmed circle round its icon. Play it: the bars move in
       the accent color inside an accent circle, and it starts again when it ends;
       Ctrl+Shift+5 (or Ctrl+Shift+0) fades it out. Restart Seraphim: still looping. A looping
@@ -523,7 +591,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Playlists**: make `walk-in.m3u` listing three sound files (one by a relative path,
       one with `#EXTINF:-1,Title`) and drop it on button 5: a music icon; Ctrl+5 plays the
       first, Ctrl+5 again the second, Ctrl+Shift+5 back to the first; left alone, each
-      plays on into the next and stops after the last; the tip shows what plays. Ctrl+Shift+0
+      plays on into the next and stops after the last; the popup shows what plays. Ctrl+Shift+0
       fades it out over a second. A playlist with an internet radio address: Ctrl+N
       plays it (or the next stream), Ctrl+Shift+N stops it; pull the network: the button
       gets an orange outline and its tip says the stream stopped, nothing else stops.
@@ -849,7 +917,7 @@ where in the rest of the checklist its details are.
       screen leaves bars, click through them. Patterns: click again to take one away;
       ← → still cycle on the screen; Esc closes and clears the screen.
 - [ ] **Audience**: double-click a number: red border and a people mark; the Table
-      column agrees. The panic eye (top left of the canvas) blacks out only the audience
+      column agrees. The panic eye (top right of the canvas) blacks out only the audience
       screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
       screen under the pointer. Settings → History → Ask Before Moving a Window onto an
       Audience Screen asks when a window is dropped there.
@@ -936,7 +1004,7 @@ request #3, in rough order of risk.
 - [ ] Tray icon is there; left-click restores; right-click → Open Seraphim / Exit.
 - [ ] Far-right button (widget icon) hides the window to the tray (stand-in until widget
       mode); the tray brings it back. Exit from the tray quits while hidden.
-- [ ] Settings → General → Close Button = Quit: the toolbar shows widget │ – ☐ ×,
+- [ ] Settings → Application → Close Button = Quit: the toolbar shows widget │ – ☐ ×,
       and × quits.
 
 ### Displays (M1)

@@ -63,6 +63,7 @@ impl SeraphimApp {
             || self.history_open
             || self.confirm.is_some()
             || self.patterns_docked()
+            || crate::views::sound_popup::is_sticky_open(ctx)
             || ctx.egui_wants_keyboard_input();
         if busy {
             self.last_escape = None;

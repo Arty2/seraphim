@@ -863,7 +863,8 @@ try {
             Invoke-Cli @('timer', "$A", '7m30') | Out-Null
             $c = (Get-Screen (Get-State) $A).clock
             if ($c.mode.kind -ne 'minutes') { return "mode $($c.mode.kind)" }
-            if ($c.digits -match '^0?7:30$') { $true } else { "shows $($c.digits)" }
+            # It starts at once, so the digits may already read 7:29: the length is what was typed.
+            if ($c.mode.secs -eq 450) { $true } else { "a length of $($c.mode.secs) s, showing $($c.digits)" }
         }
         Check 'start 2m runs at once; pause and start again' {
             Invoke-Cli @('timer', "$A", 'start', '2m') | Out-Null
@@ -1170,16 +1171,17 @@ foreach ($item in @(
     'Crossfades between patterns and pictures look smooth over the Fade Time.',
     'Video plays (mpv and Windows), loops, pauses with Space; a clock shows over it.',
     'The soundboard: each sound plays once, crossfades, at the chosen volume.',
-    'Waiting music (button 0, real mode): a click starts it (fading in), another fades it out; it plays the same piece again; hold it half a second, or Shift+click, for a new piece (the seed in its tip changes). It goes quieter while another sound plays.',
+    'Generative Chiptune Jazz (button 0, real mode): a click starts it (fading in), another fades it out; it plays the same piece again; hold it half a second, or Shift+click, for a new piece (the seed in its tip changes). It goes quieter while another sound plays.',
     'Loop by hand: hold one of your own sound buttons half a second, or Shift+click it: the loop circle appears and it does not play; again, the circle goes. A quick click still plays.',
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',
     'Find My Mouse, the volume keys, and global shortcuts while another app is in front. The defaults: Ctrl+Shift+Alt+W widget, Ctrl+Shift+Alt+I identify, Ctrl+Shift+Alt+B panic, Ctrl+Shift+Alt+K blackout here; Find My Mouse is Ctrl twice.',
-    'Settings: the sections read About, General, Appearance, Previews, Canvas, App Windows, Show, Safety, Profiles, Shortcuts, Mouse, Debug. Each heading''s Reset resets only what''s under it.',
+    'Settings: the sections read About, Application, Appearance, Previews, Canvas, Interactive, Show, Safety, Profiles, Shortcuts, Mouse, Debug. Each heading''s Reset resets only what''s under it.',
     'Settings > Shortcuts: + adds a second and a third key to an action; click a key and press new ones to change it; x (on hover) removes one; the reset arrow puts the defaults back. The keys are in seraphim.keys.toml beside seraphim.conf.toml.',
     'Settings > Shortcuts: give an action keys another action has (say Ctrl+Shift+Alt+I). The reason shows in yellow under the action''s name, and the key box stays open with a yellow border; another key or Esc ends it. Switching section also ends it.',
     'Settings > Shortcuts: a global key another app holds has a yellow border and a warning sign, and the reason in yellow under the action''s name (no tooltip).',
-    'Settings > About: Check for Updates Automatically and Update Channel (Stable, Pre-release) sit above Check for Updates. With Pre-release, a test build on GitHub is offered.',
+    'Settings > About: Check for Updates Automatically and Update Channel (Stable, Pre-release) sit above Check for Updates. With Pre-release, a test build on GitHub is offered: Check for Updates becomes Update, with one "is available" left of it and the release page right of it, and the changelog opens with the new version first (its version and date in the accent), scrolling in a short box.',
+    'Sounds play whole: after a quiet minute, the ding on a monitor''s speakers (or a USB or Bluetooth output) is heard from its first strike; at once again, whole.',
     'Snap Layouts: rest the pointer on Seraphim''s Maximize button. The layouts flyout opens, the button looks hovered, and a click still maximizes and restores. Try at 100 %, 150 % and 200 % scaling.',
     'Ctrl+K: the action search opens with the cursor in it; typing narrows the list, up and down pick, Enter runs the action, Esc closes. Try "bo 2", "grid" and a profile''s name.',
     'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',

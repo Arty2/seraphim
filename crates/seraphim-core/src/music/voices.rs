@@ -12,12 +12,19 @@
 //! band-limited (polyBLEP). A small room reverb (Freeverb's combs and all-passes, fewer
 //! of them) sits behind it all.
 //!
+//! The jazz styles add a trumpet in a Harmon mute (a saw opening as it's blown, through
+//! the mute's resonances, scooping into each note), a Rhodes (the FM piano warmer, with
+//! its stereo tremolo), an upright bass (a quick-closing filtered saw, a sine and the
+//! finger's thump), a horn section's stabs (three saws a hair apart), a ride cymbal (FM
+//! sines over a short burst of noise) and brushes; their pad doesn't pump, but electro
+//! swing's does, and noir's room is bigger and darker.
+//!
 //! Each instrument's settings are the constants at the top of this file.
 
 use std::f32::consts::TAU;
 
 use super::SAMPLE_RATE;
-use super::composer::Part;
+use super::composer::{Part, Style};
 
 // ── Levels and places ───────────────────────────────────────────────────────────────
 
@@ -35,6 +42,9 @@ const fn level_and_pan(part: Part) -> (f32, f32) {
         Part::Kick => (0.3, 0.0),
         Part::Clap => (0.26, -0.1),
         Part::Hat => (0.2, 0.3),
+        Part::Brass => (0.1, -0.3),
+        Part::Ride => (0.075, 0.35),
+        Part::Brush => (0.16, -0.15),
     }
 }
 
@@ -53,8 +63,15 @@ const fn reverb_send(part: Part) -> f32 {
         Part::Clap => 0.25,
         Part::Bass | Part::Kick => 0.0,
         Part::Hat => 0.05,
+        Part::Brass => 0.3,
+        Part::Ride => 0.15,
+        Part::Brush => 0.1,
     }
 }
+
+/// The muted trumpet's and the Rhodes' levels against the parts' own.
+const TRUMPET_LEVEL: f32 = 0.9;
+const RHODES_LEVEL: f32 = 1.6;
 
 // ── Instruments ─────────────────────────────────────────────────────────────────────
 
@@ -159,6 +176,75 @@ const FLUTE_VIBRATO_HZ: f32 = 5.6;
 const FLUTE_VIBRATO_DEPTH: f32 = 0.006;
 const FLUTE_VIBRATO_DELAY_S: f32 = 0.22;
 
+/// Muted trumpet (a Harmon mute): a saw through a low-pass that opens as the note is
+/// blown, then the mute's nasal resonances; each note scoops up into pitch, and a
+/// vibrato comes in late.
+const TRUMPET_ATTACK_S: f32 = 0.045;
+const TRUMPET_DARK_HZ: f32 = 700.0;
+const TRUMPET_BRIGHT_HZ: f32 = 2600.0;
+const TRUMPET_MUTE_HZ: [f32; 3] = [1500.0, 2400.0, 3600.0];
+const TRUMPET_MUTE_GAIN: f32 = 2.2;
+const TRUMPET_BODY: f32 = 0.35;
+const TRUMPET_SCOOP: f32 = 0.03;
+const TRUMPET_SCOOP_S: f32 = 0.035;
+const TRUMPET_BREATH: f32 = 0.06;
+const TRUMPET_VIBRATO_HZ: f32 = 5.2;
+const TRUMPET_VIBRATO_DEPTH: f32 = 0.007;
+const TRUMPET_VIBRATO_DELAY_S: f32 = 0.3;
+const TRUMPET_DECAY_S: f32 = 5.0;
+const TRUMPET_RELEASE_S: f32 = 0.07;
+
+/// Rhodes: the electric piano warmer (a smaller index, a softer tine), longer, and
+/// its stereo tremolo.
+const RHODES_INDEX: f32 = 1.1;
+const RHODES_INDEX_DECAY_S: f32 = 0.6;
+const RHODES_TINE_INDEX: f32 = 0.45;
+const RHODES_DECAY_S: f32 = 3.0;
+const RHODES_TREMOLO_HZ: f32 = 4.2;
+const RHODES_TREMOLO_DEPTH: f32 = 0.45;
+
+/// Upright bass: a saw through a low-pass that closes quickly after the pluck, a sine
+/// for the body, and the finger's thump.
+const UPRIGHT_CUTOFF_START_HZ: f32 = 900.0;
+const UPRIGHT_CUTOFF_END_HZ: f32 = 160.0;
+const UPRIGHT_CUTOFF_DECAY_S: f32 = 0.06;
+const UPRIGHT_DECAY_S: f32 = 1.1;
+const UPRIGHT_RELEASE_S: f32 = 0.06;
+const UPRIGHT_SUB: f32 = 0.75;
+const UPRIGHT_THUMP: f32 = 1.2;
+const UPRIGHT_THUMP_S: f32 = 0.012;
+
+/// Ride cymbal: two FM'd inharmonic sines for the ping, a third for the bell, over
+/// bright noise for the wash, ringing on.
+const RIDE_HZ: f32 = 3170.0;
+const RIDE_RATIO: f32 = 1.47;
+const RIDE_BELL_RATIO: f32 = 0.71;
+const RIDE_FM: f32 = 4.0;
+const RIDE_PING: f32 = 0.25;
+const RIDE_PING_S: f32 = 0.1;
+const RIDE_WASH: f32 = 0.35;
+const RIDE_WASH_HZ: f32 = 6000.0;
+/// The wash dies fast, so it never builds into a steady hiss between hits.
+const RIDE_WASH_S: f32 = 0.06;
+const RIDE_DECAY_S: f32 = 0.6;
+
+/// Brushes: noise between about 1.2 and 7 kHz; a slap, short, or a sweep that swells.
+const BRUSH_LOW_HZ: f32 = 1200.0;
+const BRUSH_HIGH_HZ: f32 = 7000.0;
+const BRUSH_SLAP_S: f32 = 0.1;
+const BRUSH_SWEEP_S: f32 = 0.11;
+const BRUSH_SWELL_S: f32 = 0.12;
+const BRUSH_SWEEP_LEVEL: f32 = 0.09;
+
+/// A horn section: three saws a little apart (players not quite together) through a
+/// low-pass that opens as they blow.
+const BRASS_DETUNE: [f32; 2] = [1.006, 0.995];
+const BRASS_DARK_HZ: f32 = 500.0;
+const BRASS_OPEN_HZ: f32 = 5000.0;
+const BRASS_ATTACK_S: f32 = 0.03;
+const BRASS_DECAY_S: f32 = 1.2;
+const BRASS_RELEASE_S: f32 = 0.06;
+
 /// Pluck: a saw through a two-pole low-pass that closes fast after the attack, and a
 /// short ring: soft, not a bell.
 const PLUCK_CUTOFF_START_HZ: f32 = 3200.0;
@@ -250,6 +336,10 @@ struct Consts {
     clap_hp: f32,
     clap_lp: f32,
     pump: f32,
+    ride_hp: f32,
+    ride_wash: f32,
+    brush_lp: f32,
+    brush_hp: f32,
 }
 
 fn consts() -> &'static Consts {
@@ -260,6 +350,10 @@ fn consts() -> &'static Consts {
         clap_hp: one_pole(CLAP_LOW_HZ),
         clap_lp: one_pole(CLAP_HIGH_HZ),
         pump: 1.0 - decay(PUMP_RECOVER_S),
+        ride_hp: one_pole(RIDE_WASH_HZ),
+        ride_wash: decay(RIDE_WASH_S),
+        brush_lp: one_pole(BRUSH_HIGH_HZ),
+        brush_hp: one_pole(BRUSH_LOW_HZ),
     })
 }
 
@@ -270,6 +364,28 @@ pub enum Bell {
     Vibes,
     /// A soft flute-like whistle.
     Flute,
+    /// A trumpet in a Harmon mute.
+    Trumpet,
+}
+
+/// How the band sounds, from its style.
+#[derive(Debug, Clone, Copy)]
+struct Sound {
+    rhodes: bool,
+    upright: bool,
+    /// The pad, voice organ and pluck duck under the kick.
+    pump: bool,
+}
+
+impl Sound {
+    fn of(style: Style) -> Self {
+        let jazz = style != Style::Pop;
+        Self {
+            rhodes: jazz,
+            upright: jazz,
+            pump: matches!(style, Style::Pop | Style::Swing),
+        }
+    }
 }
 
 /// One sounding note.
@@ -302,8 +418,9 @@ struct Voice {
     gain_l: f32,
     gain_r: f32,
     send: f32,
-    /// The voice organ's formants (unused by other parts).
+    /// The voice organ's formants, or the trumpet's mute (unused by other parts).
     formants: Formants,
+    sound: Sound,
 }
 
 /// Three band-pass filters (state-variable, topology-preserving: stable as they move),
@@ -325,6 +442,16 @@ impl Formants {
             state: [[0.0; 2]; 3],
             from: VOWELS[a].map(g),
             to: VOWELS[b].map(g),
+        }
+    }
+
+    /// Fixed at `hz`, Hz as they are (a mute's resonances).
+    fn fixed(hz: [f32; 3]) -> Self {
+        let g = hz.map(|f| (std::f32::consts::PI * f / SAMPLE_RATE as f32).tan());
+        Self {
+            state: [[0.0; 2]; 3],
+            from: g,
+            to: g,
         }
     }
 
@@ -359,6 +486,9 @@ impl Formants {
 #[derive(Debug)]
 pub struct Band {
     bell: Bell,
+    sound: Sound,
+    /// The Rhodes' tremolo, turns.
+    trem: f32,
     voices: Vec<Voice>,
     room: Room,
     noise_seed: u32,
@@ -372,12 +502,14 @@ pub struct Band {
 }
 
 impl Band {
-    /// A band whose melody plays `bell`.
-    pub fn new(bell: Bell) -> Self {
+    /// A band in `style` whose melody plays `bell`.
+    pub fn new(bell: Bell, style: Style) -> Self {
         Self {
             bell,
+            sound: Sound::of(style),
+            trem: 0.0,
             voices: Vec::with_capacity(MAX_VOICES),
-            room: Room::new(),
+            room: Room::new(style),
             noise_seed: 0x9E37_79B9,
             tick: 0,
             pump: 1.0,
@@ -400,12 +532,15 @@ impl Band {
         // The drums have pitches of their own.
         let hz = match part {
             Part::Kick => KICK_FLOOR_HZ,
+            Part::Ride => RIDE_HZ,
             _ => 440.0 * 2f32.powf((pitch - 69) as f32 / 12.0),
         };
         let (level, pan) = level_and_pan(part);
         let level = match (part, self.bell) {
             (Part::Melody, Bell::Flute) => level * FLUTE_LEVEL,
             (Part::Melody, Bell::Marimba) => level * MARIMBA_LEVEL,
+            (Part::Melody, Bell::Trumpet) => level * TRUMPET_LEVEL,
+            (Part::Keys, _) if self.sound.rhodes => level * RHODES_LEVEL,
             _ => level,
         };
         let amp = level * vel.clamp(0.0, 1.0);
@@ -426,7 +561,35 @@ impl Band {
                     decay(VIBES_INDEX_DECAY_S),
                 ),
                 Bell::Flute => (decay(FLUTE_DECAY_S), decay(FLUTE_RELEASE_S), 0.0, 1.0),
+                Bell::Trumpet => (
+                    decay(TRUMPET_DECAY_S),
+                    decay(TRUMPET_RELEASE_S),
+                    TRUMPET_SCOOP,
+                    decay(TRUMPET_SCOOP_S),
+                ),
             },
+            Part::Keys if self.sound.rhodes => (
+                decay(RHODES_DECAY_S),
+                decay(EP_RELEASE_S),
+                RHODES_INDEX,
+                decay(RHODES_INDEX_DECAY_S),
+            ),
+            Part::Bass if self.sound.upright => (
+                decay(UPRIGHT_DECAY_S),
+                decay(UPRIGHT_RELEASE_S),
+                UPRIGHT_CUTOFF_START_HZ - UPRIGHT_CUTOFF_END_HZ,
+                decay(UPRIGHT_CUTOFF_DECAY_S),
+            ),
+            Part::Brass => (decay(BRASS_DECAY_S), decay(BRASS_RELEASE_S), 0.0, 1.0),
+            Part::Ride => (
+                decay(RIDE_DECAY_S),
+                decay(RIDE_DECAY_S),
+                1.0,
+                decay(RIDE_PING_S),
+            ),
+            // The sweep's flag rides in `bright` (1: a sweep), never decaying.
+            Part::Brush if pitch == 1 => (decay(BRUSH_SWEEP_S), decay(BRUSH_SWEEP_S), 1.0, 1.0),
+            Part::Brush => (decay(BRUSH_SLAP_S), decay(BRUSH_SLAP_S), 0.0, 1.0),
             Part::Pluck => (
                 decay(PLUCK_DECAY_S),
                 decay(PLUCK_RELEASE_S),
@@ -472,6 +635,8 @@ impl Band {
                 self.next_vowel = (self.vowel + step) % VOWELS.len();
             }
             Formants::new(self.vowel, self.next_vowel)
+        } else if part == Part::Melody && self.bell == Bell::Trumpet {
+            Formants::fixed(TRUMPET_MUTE_HZ)
         } else {
             Formants::default()
         };
@@ -485,7 +650,13 @@ impl Band {
             phase: 0.0,
             mod_phase: 0.0,
             tine_phase: 0.0,
-            tine: EP_TINE_INDEX,
+            tine: if part == Part::Ride {
+                1.0
+            } else if self.sound.rhodes {
+                RHODES_TINE_INDEX
+            } else {
+                EP_TINE_INDEX
+            },
             age: 0,
             gate: (secs.max(0.0) * SAMPLE_RATE as f32) as u32,
             env: 1.0,
@@ -501,6 +672,7 @@ impl Band {
             gain_r: amp * angle.sin(),
             send: reverb_send(part),
             formants,
+            sound: self.sound,
         });
     }
 
@@ -509,7 +681,14 @@ impl Band {
         let (mut l, mut r, mut send) = (0.0, 0.0, 0.0);
         let bell = self.bell;
         self.pump += (1.0 - self.pump) * consts().pump;
-        let pumped = 1.0 - PUMP_DEPTH * (1.0 - self.pump);
+        let pumped = if self.sound.pump {
+            1.0 - PUMP_DEPTH * (1.0 - self.pump)
+        } else {
+            1.0
+        };
+        self.trem = wrap(self.trem + RHODES_TREMOLO_HZ / SAMPLE_RATE as f32);
+        let trem = RHODES_TREMOLO_DEPTH * sin_turns(self.trem);
+        let rhodes = self.sound.rhodes;
         for v in &mut self.voices {
             let s = v.sample(bell)
                 * if matches!(v.part, Part::Organ | Part::Voice | Part::Pluck) {
@@ -517,8 +696,14 @@ impl Band {
                 } else {
                     1.0
                 };
-            l += s * v.gain_l;
-            r += s * v.gain_r;
+            // The Rhodes' tremolo pans it side to side.
+            let (pl, pr) = if rhodes && v.part == Part::Keys {
+                (1.0 + trem, 1.0 - trem)
+            } else {
+                (1.0, 1.0)
+            };
+            l += s * v.gain_l * pl;
+            r += s * v.gain_r * pr;
             send += s * (v.gain_l + v.gain_r) * 0.5 * v.send;
         }
         // Finished voices go now and then, not every sample.
@@ -555,6 +740,71 @@ impl Voice {
             self.gate -= 1;
         }
         let out = match self.part {
+            Part::Melody if bell == Bell::Trumpet => {
+                let vib = if t > TRUMPET_VIBRATO_DELAY_S {
+                    TRUMPET_VIBRATO_DEPTH * sin_turns(TRUMPET_VIBRATO_HZ * t)
+                } else {
+                    0.0
+                };
+                let swell = (t * (1.0 / TRUMPET_ATTACK_S)).min(1.0);
+                let mut x = saw(self.phase, self.freq);
+                // Breath as the note starts, gone once it's blown.
+                x += TRUMPET_BREATH * self.white() * (1.0 - swell);
+                let x2 = TAU * (TRUMPET_DARK_HZ + TRUMPET_BRIGHT_HZ * swell * self.env)
+                    / SAMPLE_RATE as f32;
+                let k = x2 - 0.5 * x2 * x2;
+                self.lp1 += k * (x - self.lp1);
+                self.lp2 += k * (self.lp1 - self.lp2);
+                // The scoop: a little flat at first (`bright`, decaying), into pitch.
+                self.phase = (self.phase + self.freq * (vib - self.bright)).max(0.0);
+                (TRUMPET_MUTE_GAIN * self.formants.next(self.lp2, 1.0) + TRUMPET_BODY * self.lp2)
+                    * swell
+            }
+            Part::Brass => {
+                let swell = (t * (1.0 / BRASS_ATTACK_S)).min(1.0);
+                let x = (saw(self.phase, self.freq)
+                    + saw(self.mod_phase, self.freq * BRASS_DETUNE[0])
+                    + saw(self.tine_phase, self.freq * BRASS_DETUNE[1]))
+                    * (1.0 / 3.0);
+                self.mod_phase = wrap(self.mod_phase + self.freq * BRASS_DETUNE[0]);
+                self.tine_phase = wrap(self.tine_phase + self.freq * BRASS_DETUNE[1]);
+                let x2 =
+                    TAU * (BRASS_DARK_HZ + BRASS_OPEN_HZ * swell * self.env) / SAMPLE_RATE as f32;
+                let k = x2 - 0.5 * x2 * x2;
+                self.lp1 += k * (x - self.lp1);
+                self.lp2 += k * (self.lp1 - self.lp2);
+                self.lp2 * swell
+            }
+            Part::Ride => {
+                let m = sin_turns(self.mod_phase) * RIDE_FM;
+                self.mod_phase = wrap(self.mod_phase + self.freq * RIDE_RATIO);
+                let ping = sin_turns(self.phase + m * (1.0 / TAU));
+                let bell = sin_turns(self.tine_phase);
+                self.tine_phase = wrap(self.tine_phase + self.freq * RIDE_BELL_RATIO);
+                let n = self.white();
+                self.hp += consts().ride_hp * (n - self.hp);
+                let wash = n - self.hp;
+                let washed = RIDE_WASH * wash * self.tine;
+                self.tine = if self.tine > FLUSH {
+                    self.tine * consts().ride_wash
+                } else {
+                    0.0
+                };
+                (RIDE_PING * (ping + 0.3 * bell) * self.bright) + washed
+            }
+            Part::Brush => {
+                let n = self.white();
+                self.lp1 += consts().brush_lp * (n - self.lp1);
+                self.hp += consts().brush_hp * (self.lp1 - self.hp);
+                let band = self.lp1 - self.hp;
+                if self.bright > 0.5 {
+                    // A sweep: swells in, then lets go.
+                    let swell = (t * (1.0 / BRUSH_SWELL_S)).min(1.0);
+                    BRUSH_SWEEP_LEVEL * band * swell * swell * 2.0
+                } else {
+                    2.0 * band
+                }
+            }
             Part::Melody if bell == Bell::Flute => {
                 let vib = if t > FLUTE_VIBRATO_DELAY_S {
                     1.0 + FLUTE_VIBRATO_DEPTH * sin_turns(FLUTE_VIBRATO_HZ * t)
@@ -577,7 +827,7 @@ impl Voice {
             }
             Part::Melody => {
                 let ratio = match bell {
-                    Bell::Vibes => VIBES_RATIO,
+                    Bell::Vibes | Bell::Trumpet => VIBES_RATIO,
                     _ => MARIMBA_RATIO,
                 };
                 let m = sin_turns(self.mod_phase) * self.bright;
@@ -632,6 +882,18 @@ impl Voice {
                 // step below brings it back over zero).
                 self.phase += self.freq * ORGAN_ROTOR_PITCH * wobble;
                 s * ORGAN_NORM * (1.0 - ORGAN_ROTOR_LEVEL * (0.5 + 0.5 * wobble))
+            }
+            Part::Bass if self.sound.upright => {
+                let p = self.phase;
+                let mut x = saw(p, self.freq);
+                if t < UPRIGHT_THUMP_S {
+                    x += UPRIGHT_THUMP * self.white() * (1.0 - t * (1.0 / UPRIGHT_THUMP_S));
+                }
+                let c = TAU * (UPRIGHT_CUTOFF_END_HZ + self.bright) / SAMPLE_RATE as f32;
+                let k = c - 0.5 * c * c;
+                self.lp1 += k * (x - self.lp1);
+                self.lp2 += k * (self.lp1 - self.lp2);
+                0.55 * self.lp2 + UPRIGHT_SUB * sin_turns(p) * (0.6 + 0.4 * self.env)
             }
             Part::Bass => {
                 // A saw with its jump smoothed (polyBLEP), so the low notes don't alias.
@@ -728,25 +990,29 @@ struct Comb {
     buf: Vec<f32>,
     at: usize,
     store: f32,
+    feedback: f32,
+    damp: f32,
 }
 
 impl Comb {
-    fn new(len: usize) -> Self {
+    fn new(len: usize, feedback: f32, damp: f32) -> Self {
         Self {
             buf: vec![0.0; len],
             at: 0,
             store: 0.0,
+            feedback,
+            damp,
         }
     }
 
     fn next(&mut self, x: f32) -> f32 {
         let y = self.buf[self.at];
-        self.store = y * (1.0 - ROOM_DAMP) + self.store * ROOM_DAMP;
+        self.store = y * (1.0 - self.damp) + self.store * self.damp;
         // Flushed to zero before it turns denormal (slow on x86).
         if self.store.abs() < 1e-20 {
             self.store = 0.0;
         }
-        self.buf[self.at] = x + self.store * ROOM_FEEDBACK;
+        self.buf[self.at] = x + self.store * self.feedback;
         self.at += 1;
         if self.at == self.buf.len() {
             self.at = 0;
@@ -784,13 +1050,23 @@ impl Allpass {
 struct Room {
     combs: [Vec<Comb>; 2],
     allpasses: [Vec<Allpass>; 2],
+    wet: f32,
 }
 
 impl Room {
-    fn new() -> Self {
+    fn new(style: Style) -> Self {
+        // (feedback, damping, wet): noir's room is bigger and darker.
+        let (feedback, damp, wet) = match style {
+            Style::Noir => (0.86, 0.5, 0.3),
+            Style::Lounge | Style::Swing => (0.8, 0.4, 0.22),
+            Style::Pop => (ROOM_FEEDBACK, ROOM_DAMP, ROOM_WET),
+        };
         let side = |extra: usize| {
             (
-                COMBS.iter().map(|&n| Comb::new(n + extra)).collect(),
+                COMBS
+                    .iter()
+                    .map(|&n| Comb::new(n + extra, feedback, damp))
+                    .collect(),
                 ALLPASSES.iter().map(|&n| Allpass::new(n + extra)).collect(),
             )
         };
@@ -799,6 +1075,7 @@ impl Room {
         Self {
             combs: [cl, cr],
             allpasses: [al, ar],
+            wet,
         }
     }
 
@@ -809,7 +1086,7 @@ impl Room {
             for a in &mut self.allpasses[side] {
                 y = a.next(y);
             }
-            *o = y * ROOM_WET;
+            *o = y * self.wet;
         }
         (out[0], out[1])
     }
@@ -818,6 +1095,33 @@ impl Room {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RMS of `frames` stereo frames from `band`.
+    fn rms(band: &mut Band, frames: usize) -> f32 {
+        let sum: f32 = (0..frames)
+            .map(|_| {
+                let (l, r) = band.next_frame();
+                l * l + r * r
+            })
+            .sum();
+        (sum / (2 * frames) as f32).sqrt()
+    }
+
+    #[test]
+    fn a_cymbal_and_a_brush_fall_quiet_between_beats() {
+        // At the slowest tempo a ride is hit every beat or so; its noise must be gone
+        // well before, or the hits build into a steady hiss.
+        let ms = |n: u32| (SAMPLE_RATE / 1000 * n) as usize;
+        for (part, pitch) in [(Part::Ride, 0), (Part::Brush, 0), (Part::Brush, 1)] {
+            let mut band = Band::new(Bell::Vibes, Style::Noir);
+            band.play(part, pitch, 0.05, 1.0);
+            // The hit, or a sweep's swell; then what's left by the next beat.
+            let hit = rms(&mut band, ms(200));
+            rms(&mut band, ms(300));
+            let after = rms(&mut band, ms(100));
+            assert!(after < hit * 0.05, "{part:?} {pitch}: {after} after {hit}");
+        }
+    }
 
     #[test]
     fn fast_sine_matches_sine() {

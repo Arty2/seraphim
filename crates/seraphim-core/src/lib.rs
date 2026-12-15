@@ -24,6 +24,7 @@ pub mod keymap;
 pub mod layout;
 pub mod model;
 pub mod music;
+pub mod output_wake;
 pub mod paths;
 pub mod pattern_files;
 pub mod patterns;

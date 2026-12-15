@@ -11,6 +11,7 @@ pub mod inspector;
 pub mod layers;
 pub mod pattern_window;
 pub mod patterns;
+pub mod sound_popup;
 pub mod soundboard;
 pub mod table;
 pub mod usage;

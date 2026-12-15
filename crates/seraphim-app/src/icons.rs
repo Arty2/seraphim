@@ -26,6 +26,11 @@ impl Icon {
     /// the SVG at its own 32 px size and scaling it down to 16–20 px blurs every edge.
     /// Each size is drawn once and kept.
     pub fn paint(self, ui: &Ui, rect: Rect, color: Color32) {
+        self.paint_mirrored(ui, rect, color, false);
+    }
+
+    /// As [`Self::paint`], turned left for right when `mirrored`.
+    pub fn paint_mirrored(self, ui: &Ui, rect: Rect, color: Color32, mirrored: bool) {
         use egui::emath::GuiRounding as _;
         let ppp = ui.ctx().pixels_per_point();
         let rect = rect.round_to_pixels(ppp);
@@ -36,10 +41,11 @@ impl Icon {
         let Some(tex) = self.texture(ui.ctx(), px) else {
             return;
         };
+        let (left, right) = if mirrored { (1.0, 0.0) } else { (0.0, 1.0) };
         ui.painter().image(
             tex.id(),
             rect,
-            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(right, 1.0)),
             color,
         );
     }

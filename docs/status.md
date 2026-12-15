@@ -5,6 +5,68 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.10, released as the pre-release `v0.4.10-beta`** (Linux-checked only: gates, fmt, core and CLI
+tests, clippy for Windows with the default and all features). From the v0.4.8 and v0.4.9
+test runs (both scripts passed but one check, a timing slip the script no longer
+depends on):
+- Sounds heard whole: the soundboard keeps a silent stream open on the output while a
+  sound is likely (one played in the last `output_wake::LINGER`, a countdown whose bells
+  are due, the waiting music), and a sound asked for on a quiet output waits
+  `output_wake::WAKE_LEAD` for it to wake; a sound that ended is shut `sound::TAIL`
+  later, so what's buffered plays. Not confirmed as the cause on the owner's PC: run
+  `cargo test -p seraphim-win -- --ignored the_shipped_sounds_play_whole` there (it plays
+  each shipped sound and records the output), and listen on monitor speakers after a
+  quiet minute. `tests/shipped_sounds.rs` checks the files themselves are whole.
+- After an update, the new copy tried the control pipe once while the old one still held
+  it, and `seraphim-cli` couldn't reach it: it now tries until it's free
+  (`control::CREATE_PATIENCE` before it warns).
+- Keys kept in `[unknown]` no longer warn at every start (only when first found);
+  `ui.patterns_docked` and the Screen 1–5 Timer shortcuts are retired.
+- Settings → About: with an update, Check for Updates becomes the updater's button with
+  the release's page to its right and one "is available" to its left; the changelog
+  opens, the update's own notes first (its tag and day in the accent), in a box of
+  `CHANGELOG_H` that scrolls. Release notes on GitHub start with the version's
+  changelog, then a `---` rule (`update::Release::changelog` reads up to it).
+- Generative Chiptune Jazz (button 0): `music::queue::Pieces` keeps the pieces played
+  (up to `KEPT`) and `AHEAD` picked ahead; Back stops at the oldest. The popup lists all
+  pieces or a playlist's entries, `ROWS_SHOWN` at a time with a scroll bar; a click
+  plays a row, on the current one pauses or plays on. Every sound has a popup: a cue
+  (built-in, or one of yours under `sound_popup::SHORT`) its name, Play and Stop; each
+  popup ends with its keys (`popup-keys-*`).
+- Sounds fade in and out (`FADE_MS`); built-in cues and sounds under
+  `sounds::CUE_UNDER` start at once (`sounds::fades_in`). A file MFPlay won't open by its
+  name (`MF_E_UNSUPPORTED_BYTESTREAM_TYPE`) is opened by its contents
+  (`sound::open_by_contents`), started on a later step, its media source shut down
+  with it.
+- Layout: the Inspector's toggle is top left of the canvas (its panel on the right); the panic
+  eye top right (with Shift, `Command::PanicScreens`: the screens only); the Show toggle tops the soundboard in both views, and closes the
+  docked Show panel (it has no ×); the soundboard's volume is level with the canvas's
+  audio row (`canvas::CORNER`).
+  With the Inspector closed nothing is selected (a `Select` then retargets the Show
+  panel). The selected tile's border is drawn again over the others; each Show square
+  is its own widget (`patterns::SwatchAt`), and on previews it has no fill. The Show
+  panel's sections keep to `WIDTH`; black / white buttons mirror their icon
+  (`Btn::mirrored`). Settings has Application and Interactive pages (`nav-general`,
+  `nav-app-windows`). At start the Show panel opens docked on the primary
+  (`open_show_at_start`, also in the demo) and the Inspector is closed (`UiState`
+  default); the panel's header has the tile's 30 px badge (`canvas::BADGE`) and
+  `specs::identity` under the name. The Inspector's rename box is a child Ui, so the
+  header keeps its height while it's open.
+  The Show panel's switches read PREVIEW and LIVE. Reset on a section in Preview with
+  nothing waiting takes it off the screen (`Screen::clear`), the one way out when a
+  section shows something while in Preview; `clear_preview` never does. A camera
+  picked with Media in Preview waits there at once (`ScreenEdit::Media`), its picture
+  showing without Play.
+- Known: the real-mode test script ends a Seraphim it started with `Stop-Process`, so the
+  next start logs "didn't close normally"; a `quit` command for `seraphim-cli` would let
+  it close cleanly.
+
+**v0.4.9, released as the pre-release `v0.4.9-beta`** from this branch (Linux-checked
+only: fmt, core and CLI tests, clippy for Windows with the default and all features): the
+waiting music's four styles, the next piece picked ahead, and the soundboard's popup (see
+the bullets below). Needs checking on Windows: TESTING.md "This branch: the soundboard's
+popup".
+
 **v0.4.7, released as the pre-release `v0.4.7-beta`** (v0.4.6-beta was an earlier build of it) (Linux-checked only: fmt, core and CLI
 tests, clippy for Windows with the default, all and no features): the fixes of the
 2026-12-12 plan. The Show panel opens from the widget (a Show button) and floats there,
@@ -63,6 +125,19 @@ real monitors.
   `cameras` (`video::find_camera`, `media::camera_names`, `state`'s `media.camera`); `seraphim-cli reset [queue|preview|blackouts]` and
   `state`'s `queued`; CI
   parses the PowerShell scripts in 5.1 and 7 (`scripts/lint-ps1.ps1`).
+- **Waiting music styles** (Linux-checked: fmt, core tests, clippy for Windows; listened
+  to as rendered MP3s, its background noise measured): each seed picks one of four styles
+  (`music::composer::Style`): the pop it was, a jazz-leaning lounge, electro swing and
+  slow noir jazz, with a muted trumpet, Rhodes, upright bass, horn stabs, ride and
+  brushes. Hear any with `cargo run -p seraphim-core --release --example waiting-music --
+  <seed> 2 out.wav [pop|lounge|swing|noir]`.
+- **Soundboard popup** (Linux-checked: fmt, core tests, clippy for Windows; not run):
+  hovering or right-clicking button 0 or your own sound opens `views::sound_popup` in place
+  of its tip and Replace menu: the tracks before and after with their lengths (`#EXTINF`, or
+  read by Media Foundation off the UI thread: `sound::lengths`), Back, Play/Pause (the
+  player pauses: `Sounds::pause`), Stop, Next, and Loop in three ways
+  (`settings::LoopMode`, `[sounds] looping_one`). The music's rows read its pieces
+  (`music::Piece`).
 - **Needs checking on Windows:** TESTING.md "This branch" (CLI starts Seraphim among it); the
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and
@@ -100,8 +175,7 @@ pause; `preview.pause_when_hidden` is retired); the update channel follows the b
 (`update::BuildKind` from CI's `RELEASE_TAG`: a pre-release tag starts on Pre-release, a
 release on Stable, an untagged build never checks and shows Development) until one is
 picked by hand (`window.update_channel_picked`); Seraphim's folder with Open Folder under
-it. The unfolded changelog is drawn whole in the page (no scroll of its own) and brought
-to the top; Maximize Apps folds like it; toggles slide only just after a click (their id
+it. The unfolded changelog scrolls in a box of its own and is brought to the top; Maximize Apps folds like it; toggles slide only just after a click (their id
 is their place in the page, which shifted when the changelog opened, so a toggle slid
 from another's state). Manage Profiles: Update from Current is gone; Save (into the
 selected profile) left of Duplicate; Save as New Profile, the toolbar's + with a label,

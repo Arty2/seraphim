@@ -122,13 +122,17 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
-    let badge = Rect::from_min_size(pos2(rect.left(), rect.top() + 14.0), vec2(30.0, 30.0));
+    let badge_side = crate::views::canvas::BADGE;
+    let badge = Rect::from_min_size(
+        pos2(rect.left(), rect.top() + 14.0),
+        vec2(badge_side, badge_side),
+    );
     let link = m.link();
     crate::widgets::number_badge(
         ui,
         badge,
         m.number,
-        egui::FontId::new(16.0, theme::semibold()),
+        egui::FontId::new(crate::views::canvas::BADGE_FONT, theme::semibold()),
         theme::accent(),
         theme::accent(),
         link.is_dock_or_adapter(),
@@ -153,7 +157,14 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             crate::views::patterns::SWATCH,
         ),
     );
-    crate::views::patterns::swatch(ui, app, m, swatch, out);
+    crate::views::patterns::swatch(
+        ui,
+        app,
+        m,
+        swatch,
+        crate::views::patterns::SwatchAt::Inspector,
+        out,
+    );
     // Blackout eye, left of the swatch (mockup 06j).
     // As big as the swatch beside it.
     let side = crate::views::patterns::SWATCH;
@@ -195,8 +206,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         // Edited in place: the same font, at the title's place, with no box around it.
         // Enter saves (empty goes back to the model), Esc cancels.
         let r = Rect::from_min_size(pos2(title_left, title_top), vec2(width - 30.0, line_h));
-        let resp = ui.put(
-            r,
+        // A child Ui, so the header's height stays as allocated: `put` would move
+        // the cursor back up to the box's bottom and the tabs over the subtitle.
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        let resp = child.add_sized(
+            r.size(),
             egui::TextEdit::singleline(&mut buf)
                 .font(title_font)
                 .frame(egui::Frame::NONE)
@@ -323,7 +337,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
 }
 
 /// The header's small lines, as the tile's subtitle.
-fn sub_font() -> egui::FontId {
+pub(crate) fn sub_font() -> egui::FontId {
     egui::FontId::proportional(11.0)
 }
 

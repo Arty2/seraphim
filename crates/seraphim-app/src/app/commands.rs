@@ -285,6 +285,13 @@ impl SeraphimApp {
                     ExitChoice::Cancel => {}
                 }
             }
+            // With the Inspector closed nothing is selected: the Show panel, if open,
+            // takes the monitor instead.
+            Command::Select(key) if self.read_only() => {
+                if let Some(w) = &mut self.pattern_window {
+                    w.last = Some(key);
+                }
+            }
             Command::Select(key) => {
                 self.selected = Some(key);
             }
@@ -592,6 +599,7 @@ impl SeraphimApp {
             }
             Command::Panic => self.panic(ctx, false),
             Command::FadePanic => self.panic(ctx, true),
+            Command::PanicScreens(fade) => self.panic_screens(ctx, fade, false),
             #[cfg(feature = "apply")]
             Command::SetDdc(key, code, pct) => self.set_ddc(&key, code, pct),
             Command::OpenPatternWindow(target) => {
@@ -708,6 +716,10 @@ impl SeraphimApp {
             Command::ShuffleMusic => self.shuffle_music(),
             Command::StopMusic => self.stop_music(),
             Command::SetLooping(i, on) => self.settings.sounds.set_looping(i, on),
+            Command::SetLoopMode(i, mode) => self.settings.sounds.set_loop_mode(i, mode),
+            Command::SoundTransport(i, t) => self.sound_transport(i, t),
+            Command::MusicBack => self.music_back(),
+            Command::MusicPick(k) => self.music_pick(k),
             Command::ChooseSound(slot) => {
                 let dialog = rfd::FileDialog::new().add_filter(
                     self.i18n.t("filter-sounds"),

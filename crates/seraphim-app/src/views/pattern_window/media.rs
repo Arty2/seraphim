@@ -263,7 +263,7 @@ pub(super) fn media_section(
         }
     });
 
-    camera_and_link(ui, app, m, out);
+    camera_and_link(ui, app, m, s, out);
 
     // The rows below share four columns, so their fields and buttons line up: Play over
     // X, Stop and Loop over Y, the volume over S, Mute and the R field ending together.
@@ -318,28 +318,30 @@ pub(super) fn media_section(
         // over the Fade Time. Then Mute: red while muted, the moving levels while the
         // video plays with sound, as on the canvas. The volume and Mute fill the last two
         // columns (under R and S), Mute ending the row.
-        let mute_w = theme::BUTTON_H;
-        let w = 2.0 * cell - mute_w;
-        ui.add_space((ui.available_width() - w - mute_w - 2.0 * gap).max(0.0));
-        let tip = t("pw-video-volume-tip");
-        let picked = ui
-            .add_enabled_ui(is_video, |ui| {
-                crate::widgets::volume_combo(
-                    ui,
-                    tp.video_volume_pct,
-                    seraphim_core::settings::VIDEO_VOLUME,
-                    w,
-                    &tip,
-                    &|p| app.i18n.t_args("volume-value", &[("pct", p.into())]),
-                )
-            })
-            .inner;
-        if let Some(crate::widgets::VolumePick::Set(v) | crate::widgets::VolumePick::Preset(v)) =
-            picked
-        {
-            out.push(Command::SetVideoVolume(v));
-        }
-        mute_button(ui, app, is_video, playing, out);
+        let w = 2.0 * cell - theme::BUTTON_H;
+        // Laid out from the right edge: Mute, then the volume left of it.
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            mute_button(ui, app, is_video, playing, out);
+            let tip = t("pw-video-volume-tip");
+            let picked = ui
+                .add_enabled_ui(is_video, |ui| {
+                    crate::widgets::volume_combo(
+                        ui,
+                        tp.video_volume_pct,
+                        seraphim_core::settings::VIDEO_VOLUME,
+                        w,
+                        &tip,
+                        &|p| app.i18n.t_args("volume-value", &[("pct", p.into())]),
+                    )
+                })
+                .inner;
+            if let Some(
+                crate::widgets::VolumePick::Set(v) | crate::widgets::VolumePick::Preset(v),
+            ) = picked
+            {
+                out.push(Command::SetVideoVolume(v));
+            }
+        });
     });
     // The four fits across the row: the one chosen with its name, taking the room the
     // others (square, icon only) and the ground's black / white leave.
@@ -383,7 +385,7 @@ pub(super) fn media_section(
         // Black round the picture (the default) or white, as the mask's bars.
         let white = s.media_white;
         if Btn::icon(Icon::Contrast)
-            .on(white)
+            .mirrored(white)
             .tip(&t(if white {
                 "pw-media-white-tip"
             } else {
@@ -510,9 +512,24 @@ pub(super) fn play_pause(app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut V
 
 /// A camera as the media (No Camera first), and a web video by its link (YouTube and
 /// others, through yt-dlp). A link plays with mpv only; a camera with mpv or, without it,
-/// Windows' own player (at the camera's own size).
-pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+/// Windows' own player (at the camera's own size). A camera picked while Media is in
+/// Preview waits there at once, so it shows without Play.
+pub(super) fn camera_and_link(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    s: &Screen,
+    out: &mut Vec<Command>,
+) {
     let t = |id: &str| app.i18n.t(id);
+    let in_preview = app.settings.ui.show_preview && s.staged.media;
+    let use_camera = |out: &mut Vec<Command>, device: Option<String>| {
+        let picked = device.is_some();
+        out.push(Command::UseCamera(device));
+        if picked && in_preview {
+            edit(out, m, ScreenEdit::Media(true));
+        }
+    };
     let current = seraphim_core::video::camera_of(&app.settings.test_pattern.image);
     let label = current.map_or_else(|| t("pw-no-camera"), str::to_owned);
     let icon = if current.is_some() {
@@ -607,7 +624,7 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
         out.push(Command::ListCameras);
         if let Some(name) = &single {
             let on = current == Some(name.as_str());
-            out.push(Command::UseCamera((!on).then(|| name.clone())));
+            use_camera(out, (!on).then(|| name.clone()));
         }
     }
     if single.is_some() {
@@ -639,7 +656,7 @@ pub(super) fn camera_and_link(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: 
                     )
                     .clicked()
                     {
-                        out.push(Command::UseCamera(Some(device.clone())));
+                        use_camera(out, Some(device.clone()));
                         ui.close();
                     }
                 }

@@ -101,19 +101,20 @@ pub(super) fn mask_section(
         // Black bars (the default) or white, at the row's right end, under the video's
         // Mute.
         let white = s.mask_white;
-        ui.add_space((ui.available_width() - theme::BUTTON_H).max(0.0));
-        if Btn::icon(Icon::Contrast)
-            .on(white)
-            .tip(&t(if white {
-                "pw-mask-white-tip"
-            } else {
-                "pw-mask-black-tip"
-            }))
-            .show(ui)
-            .clicked()
-        {
-            edit(out, m, ScreenEdit::MaskWhite(!white));
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if Btn::icon(Icon::Contrast)
+                .mirrored(white)
+                .tip(&t(if white {
+                    "pw-mask-white-tip"
+                } else {
+                    "pw-mask-black-tip"
+                }))
+                .show(ui)
+                .clicked()
+            {
+                edit(out, m, ScreenEdit::MaskWhite(!white));
+            }
+        });
     });
     ui.add_space(6.0);
 }

@@ -1,19 +1,22 @@
 //! The soundboard: a narrow bar down the window's right side, above the bottom bar.
 //!
 //! First button 0, the waiting music (made as it plays, endless: a click or Ctrl+0 on
-//! and off). Then one square button per sound (the ding, the bells, the announcement,
+//! and off). Then one round button per sound (the ding, the bells, the announcement,
 //! then the user's slots), each played once with a click or Ctrl+1 … Ctrl+9 (Ctrl+Shift:
 //! stop; Ctrl+Shift+0 stops all, the music too); a playlist plays its entries, the key
 //! going to the next, Ctrl+Shift back; a click stops a playing one, a double-click goes
 //! to its next entry.
 //! A sound or playlist file dropped on a slot loads it.
-//! The playing one shows an equalizer. The Inspector's toggle sits at the top (Graphical
-//! view only), with a short line under it; the volume menu at the bottom; the buttons
-//! scroll between them when the window is short.
+//! The playing one shows an equalizer. Hovering the music or one of your own sounds, or
+//! right-clicking it, opens its popup ([`super::sound_popup`]): its tracks, transport,
+//! Loop and Replace; the others show a tip. The Show panel's toggle sits at the top, with
+//! an em dash under it; the volume menu at the bottom, level with the canvas's audio
+//! row; the buttons scroll between them when the window is short.
 
-use egui::{Align2, CornerRadius, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
 
+use super::sound_popup::Subject;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
@@ -26,6 +29,8 @@ const BUTTON: f32 = 38.0;
 /// Egui memory key where the bar leaves each slot's rectangle, for a dropped file.
 pub const SLOT_RECTS_KEY: &str = "soundboard_slot_rects";
 
+/// The bar's padding above and below, points.
+const MARGIN_Y: i8 = 10;
 /// The volume control's height, at the bar's bottom.
 const VOLUME_H: f32 = 30.0;
 /// Room kept round the volume field for its hover and focus outline, points: egui draws
@@ -43,20 +48,25 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .fill(theme::BG2)
                 // No side margins: everything is centred on the bar's own width, so it
                 // sits in the middle of what shows between its line and the window's edge.
-                .inner_margin(Margin::symmetric(0, 10)),
+                .inner_margin(Margin::symmetric(0, MARGIN_Y)),
         )
         .show(ui, |ui| {
             // The volume keeps the bottom; the buttons scroll above it when the window is
             // too short for all of them.
             let full = ui.max_rect();
-            let mut top = full.top();
-            if app.settings.ui.view == seraphim_core::settings::View::Graphical {
-                top = inspector_toggle(ui, app, full, out);
-            }
-            let buttons = Rect::from_min_max(
-                pos2(full.left(), top),
-                pos2(full.right(), full.bottom() - VOLUME_H - 6.0),
+            let top = show_toggle(ui, app, full, out);
+            // Level with the canvas's audio row: centred as its buttons are, up from the
+            // bottom both share.
+            let bottom = full.bottom() + f32::from(MARGIN_Y);
+            let at = Rect::from_center_size(
+                pos2(
+                    full.center().x,
+                    bottom - super::canvas::CORNER - theme::BUTTON_H / 2.0,
+                ),
+                vec2(WIDTH - 8.0, VOLUME_H),
             );
+            let buttons =
+                Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), at.top() - 6.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(buttons), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("soundboard_scroll")
@@ -70,67 +80,62 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         });
                     });
             });
-            let at = Rect::from_min_size(
-                pos2(
-                    full.center().x - (WIDTH - 8.0) / 2.0,
-                    full.bottom() - VOLUME_H,
-                ),
-                vec2(WIDTH - 8.0, VOLUME_H),
-            );
             volume(ui, app, at, out);
         });
+    super::sound_popup::show(ui.ctx(), app, out);
 }
 
-/// The Inspector's toggle, centred at the top of the bar, and a short line under it.
-/// Where the buttons below may start.
-fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
-    let on = app.settings.ui.inspector;
+/// Show, centred at the top of the bar, and an em dash under it: opens the Show panel
+/// for the selected monitor (or the primary when none is selected); lit while the panel
+/// is open. Where the buttons below may start.
+fn show_toggle(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
+    let open = app.pattern_window.is_some();
     let at = Rect::from_center_size(
         pos2(full.center().x, full.top() + theme::BUTTON_H / 2.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     let r = ui
         .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            crate::widgets::Btn::icon(Icon::RightPanelOpen)
-                .kind(if on {
+            crate::widgets::Btn::icon(Icon::FitToScreen)
+                .kind(if open {
                     crate::widgets::Kind::Normal
                 } else {
                     crate::widgets::Kind::Quiet
                 })
-                .on(on)
-                .tip(&crate::dialogs::settings::tip_with_keys(
-                    app,
-                    &app.i18n.t("inspector-tip"),
-                    seraphim_core::keymap::Action::Inspector,
-                ))
+                .on(open)
+                .tip(&app.i18n.t("show-button-tip"))
                 .show(ui)
         })
         .inner;
     if r.clicked() {
-        out.push(Command::ToggleInspector);
+        out.push(Command::OpenPatternWindow(super::canvas::show_toggle(app)));
     }
-    let y = at.bottom() + TOGGLE_LINE_GAP;
-    ui.painter().hline(
-        egui::Rangef::new(
-            full.center().x - TOGGLE_LINE_W / 2.0,
-            full.center().x + TOGGLE_LINE_W / 2.0,
-        ),
-        y,
-        Stroke::new(1.0, theme::LINE),
+    // An em dash, semibold in the line's colour: a short mark, a little heavier than
+    // a hairline.
+    // Centred where the line was, so the buttons below don't move (a dash sits about
+    // mid-row in its font).
+    let y = at.bottom() + TOGGLE_DASH_GAP;
+    ui.painter().text(
+        pos2(full.center().x, y),
+        Align2::CENTER_CENTER,
+        "\u{2014}",
+        egui::FontId::new(TOGGLE_DASH_SIZE, theme::semibold()),
+        theme::LINE,
     );
-    y + TOGGLE_LINE_GAP
+    y + TOGGLE_DASH_GAP
 }
 
-/// The line under the Inspector's toggle: its length (a short rule, well inside the
-/// buttons' width) and the space above and below it.
-const TOGGLE_LINE_W: f32 = 18.0;
-const TOGGLE_LINE_GAP: f32 = 6.0;
+/// The em dash under the Show toggle: its size, points (an em dash is about as
+/// wide as its size: the short rule's length), and the space above and below its middle.
+const TOGGLE_DASH_SIZE: f32 = 18.0;
+const TOGGLE_DASH_GAP: f32 = 6.0;
 
-/// One button per sound: no fill or outline, only a fill while hovered; an empty slot (and
+/// One round button per sound: no fill or outline, only a fill while hovered; an empty slot (and
 /// every user slot while a file is dragged) shows a dashed outline only then.
 fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let sounds = slots(&app.folders.sound_files);
     let playing = app.sound_playing();
+    let paused = app.sound_paused();
     let time = ui.input(|i| i.time);
     let dragging = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let ctrl = ui.input(|i| i.modifiers.command);
@@ -146,17 +151,11 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         let on = playing == Some(i);
         let p = ui.painter();
         if resp.hovered() && sound.is_some() {
-            p.rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+            p.circle_filled(r.center(), BUTTON / 2.0, theme::HOVER);
         }
         let custom = i >= seraphim_core::sounds::BUILT_IN;
         if dragging && custom {
-            let pts = [
-                r.left_top(),
-                r.right_top(),
-                r.right_bottom(),
-                r.left_bottom(),
-                r.left_top(),
-            ];
+            let pts = circle_points(r.center(), BUTTON / 2.0 - 0.5);
             p.extend(egui::Shape::dashed_line(
                 &pts,
                 Stroke::new(1.0, theme::accent()),
@@ -175,8 +174,10 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 .circle_stroke(r.center(), LOOP_RING, Stroke::new(1.5, color));
         }
         if on {
-            // Playing: the moving bars in the accent; a circle round them when looping.
-            super::audio::equalizer(ui.painter(), r.center(), theme::accent(), true, time);
+            // Playing: the moving bars in the accent (still while paused); a circle round
+            // them when looping.
+            let moving = paused != Some(i);
+            super::audio::equalizer(ui.painter(), r.center(), theme::accent(), moving, time);
         } else {
             let icon = match (sound, i) {
                 (None, _) => Icon::AddAlt,
@@ -203,60 +204,29 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 theme::TEXT2,
             );
         }
-        let name = match sound {
-            Some(n) => seraphim_core::sounds::display_name(n).to_owned(),
-            None => app.i18n.t("sound-empty"),
-        };
+        let own = sound.is_some() && custom;
         let list = sound
             .as_deref()
             .is_some_and(seraphim_core::playlist::is_playlist);
-        let mut tip = match (i < seraphim_core::sounds::KEYED_SLOTS, list) {
-            (true, true) => app.i18n.t_args(
-                "sound-playlist-tip",
-                &[("name", name.into()), ("n", key_digit(i).into())],
-            ),
-            (true, false) => app.i18n.t_args(
-                "sound-tip",
-                &[("name", name.into()), ("n", key_digit(i).into())],
-            ),
-            (false, _) => name,
-        };
-        if looping {
-            tip.push('\n');
-            tip.push_str(&app.i18n.t("sound-looping"));
-        }
-        if sound.is_some() && custom {
-            tip.push('\n');
-            tip.push_str(&app.i18n.t("sound-loop-tip"));
-        }
-        if let Some(entry) = app.sound_entry(i) {
-            tip.push('\n');
-            tip.push_str(
-                &app.i18n
-                    .t_args("sound-now", &[("entry", entry.to_owned().into())]),
-            );
-        }
-        if app.sounds_copying.contains(&i) {
-            tip.push('\n');
-            tip.push_str(&app.i18n.t("sound-copying"));
-        }
-        // A problem it had: an orange outline, and why in its tip.
-        if let Some(note) = app.sound_notes.get(&i) {
-            ui.painter().rect_stroke(
-                r.shrink(1.0),
-                CornerRadius::same(theme::BUTTON_RADIUS),
+        // A problem it had: an orange outline (why, in its popup or tip).
+        if app.sound_notes.contains_key(&i) {
+            ui.painter().circle_stroke(
+                r.center(),
+                BUTTON / 2.0 - 1.0,
                 Stroke::new(1.5, theme::WARNING_ORANGE),
-                egui::StrokeKind::Inside,
             );
-            tip.push('\n');
-            tip.push_str(note);
         }
-        let resp = resp
-            .on_hover_text(tip)
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let resp = if sound.is_some() && !dragging {
+            // A sound: the popup, in place of a tip.
+            super::sound_popup::track(ui, &resp, Subject::Sound(i));
+            resp
+        } else {
+            super::sound_popup::forget(ui.ctx(), Subject::Sound(i));
+            resp.on_hover_text(cue_tip(app, i, sound.as_deref()))
+        }
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
         // Long press or Shift+click: Loop on or off (the user's own sounds); else a sound
         // plays, an empty slot asks for a file.
-        let own = sound.is_some() && custom;
         let held = if own { long_press(ui, &resp) } else { Held::No };
         if held == Held::Long {
             out.push(Command::SetLooping(i, !looping));
@@ -275,11 +245,6 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Command::ChooseSound(i)
             });
         }
-        // Right-click: Replace…, on the user's own sounds (the built-in ones aren't
-        // replaced here, as dropping skips them).
-        if sound.is_some() && custom {
-            slot_menu(&resp, app, i, out);
-        }
         ui.add_space(6.0);
     }
     ui.ctx()
@@ -297,7 +262,7 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
     let on = app.music_playing();
     if resp.hovered() {
         ui.painter()
-            .rect_filled(r, CornerRadius::same(theme::BUTTON_RADIUS), theme::HOVER);
+            .circle_filled(r.center(), BUTTON / 2.0, theme::HOVER);
     }
     let icon_rect = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
     // No looping circle: that marks a sound set to loop, and the music always does.
@@ -315,27 +280,16 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
             theme::TEXT2,
         );
     }
-    let mut tip = app.i18n.t("music-tip");
-    if let Some(seed) = app.music_seed {
-        tip.push('\n');
-        tip.push_str(
-            &app.i18n
-                .t_args("music-seed", &[("seed", seed.to_string().into())]),
-        );
-    }
-    if let Some(note) = &app.music_note {
-        ui.painter().rect_stroke(
-            r.shrink(1.0),
-            CornerRadius::same(theme::BUTTON_RADIUS),
+    if app.music_note.is_some() {
+        ui.painter().circle_stroke(
+            r.center(),
+            BUTTON / 2.0 - 1.0,
             Stroke::new(1.5, theme::WARNING_ORANGE),
-            egui::StrokeKind::Inside,
         );
-        tip.push('\n');
-        tip.push_str(note);
     }
-    let resp = resp
-        .on_hover_text(tip)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    // Its popup, in place of a tip: its pieces and transport.
+    super::sound_popup::track(ui, &resp, Subject::Music);
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     // Long press or Shift+click: a new piece; a click, on or off.
     let held = long_press(ui, &resp);
     if held == Held::Long {
@@ -343,7 +297,6 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
     } else if held == Held::No && resp.clicked() {
         out.push(Command::ToggleMusic);
     }
-    // No right-click menu: nothing can be put on it.
     ui.add_space(6.0);
 }
 
@@ -394,20 +347,30 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
         });
 }
 
-/// A user's sound button's right-click menu: Replace… alone (playing, stopping and Loop
-/// are on the button and its keys), as wide as its one row.
-fn slot_menu(resp: &egui::Response, app: &SeraphimApp, i: usize, out: &mut Vec<Command>) {
-    egui::Popup::context_menu(resp)
-        .frame(popup_frame())
-        .show(|ui| {
-            crate::widgets::menu_begin_fit(ui);
-            if crate::widgets::menu_row(ui, None, &app.i18n.t("sound-menu-replace"), None, true)
-                .clicked()
-            {
-                out.push(Command::ChooseSound(i));
-                ui.close();
-            }
-        });
+/// The tip of a button without a popup: an empty slot's, or a built-in cue's (its name,
+/// its keys, a problem it had).
+fn cue_tip(app: &SeraphimApp, i: usize, sound: Option<&str>) -> String {
+    let Some(file) = sound else {
+        return app.i18n.t("sound-empty");
+    };
+    let name = seraphim_core::sounds::display_name(file).to_owned();
+    let mut tip = if i < seraphim_core::sounds::KEYED_SLOTS {
+        app.i18n.t_args(
+            "sound-tip",
+            &[("name", name.into()), ("n", key_digit(i).into())],
+        )
+    } else {
+        name
+    };
+    if app.sounds_copying.contains(&i) {
+        tip.push('\n');
+        tip.push_str(&app.i18n.t("sound-copying"));
+    }
+    if let Some(note) = app.sound_notes.get(&i) {
+        tip.push('\n');
+        tip.push_str(note);
+    }
+    tip
 }
 
 /// How long a button is held for its long press (Loop; on button 0 a new piece), seconds:
@@ -463,6 +426,18 @@ fn long_press(ui: &Ui, resp: &egui::Response) -> Held {
 
 /// The circle round a looping button's icon (or its moving bars), radius.
 const LOOP_RING: f32 = 16.0;
+
+/// Points round a circle, closed, for a dashed outline (egui dashes only paths).
+fn circle_points(center: egui::Pos2, radius: f32) -> Vec<egui::Pos2> {
+    // Enough that the segments read as a curve at a button's size.
+    const STEPS: usize = 48;
+    (0..=STEPS)
+        .map(|k| {
+            let a = std::f32::consts::TAU * k as f32 / STEPS as f32;
+            center + radius * vec2(a.cos(), a.sin())
+        })
+        .collect()
+}
 
 /// The digit of button `i`'s key: 1 … 9.
 fn key_digit(i: usize) -> usize {

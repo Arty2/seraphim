@@ -5,8 +5,8 @@
 //! open. It works on the selected monitor (its title bar picks another); pinned, it
 //! stays on top.
 //! Floating, it has no title bar: its header's title row moves it, and its × closes it.
-//! It closes with Esc, the canvas's Show button or, floating or docked in the Tabular
-//! view, its own ×; it stays open while you work elsewhere.
+//! It closes with Esc, the soundboard's Show button or, floating, its own ×; it stays
+//! open while you work elsewhere.
 
 use egui::{Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
@@ -437,6 +437,9 @@ fn panel_contents(
         .id_salt(scroll_id)
         .auto_shrink(false)
         .show(&mut scroll, |ui| {
+            // The sections keep to the grid: a row ending where the room ends (Start,
+            // Mute, the bars' black / white) would otherwise end in the padding.
+            ui.set_max_width(r.width());
             ui.spacing_mut().item_spacing.y = gap;
             ui.add_space(PAD);
             body(ui, app, m, &screen, out);

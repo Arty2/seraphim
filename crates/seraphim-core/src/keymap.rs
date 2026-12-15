@@ -223,6 +223,16 @@ impl Default for Keymap {
     }
 }
 
+/// Actions an older Seraphim had that are gone: read without a warning, and left out at
+/// the next save: the Screen 1 to 5 Timer shortcuts.
+const RETIRED_ACTIONS: &[&str] = &[
+    "focus_timer_1",
+    "focus_timer_2",
+    "focus_timer_3",
+    "focus_timer_4",
+    "focus_timer_5",
+];
+
 /// Keys `seraphim.conf.toml` had for these up to this version, all defaults then: moved to
 /// the new defaults, which other apps don't use (Ctrl+Shift+I opens a browser's
 /// developer tools, Ctrl+Shift+L is Excel's filter, Ctrl+Alt+W is AltGr+W).
@@ -342,6 +352,9 @@ impl Keymap {
         for (name, value) in table {
             let at = format!("{at}.{name}");
             let Some(a) = Action::from_name(name, global) else {
+                if RETIRED_ACTIONS.contains(&name.as_str()) {
+                    continue;
+                }
                 fixes.push(Fix::new(at, "an action this version doesn't know; ignored"));
                 continue;
             };
@@ -495,6 +508,13 @@ mod tests {
 
     fn k(s: &str) -> Shortcut {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn retired_actions_are_dropped_quietly() {
+        let (back, fixes) = read("[global]\nfocus_timer_1 = [\"Ctrl+Alt+Shift+1\"]\nwobble = []\n");
+        assert_eq!(fixes.len(), 1, "only the action never known: {fixes:?}");
+        assert!(!back.to_toml().contains("focus_timer"));
     }
 
     #[test]

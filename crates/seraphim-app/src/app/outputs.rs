@@ -213,6 +213,15 @@ impl SeraphimApp {
             }
             let s = &self.settings.sounds;
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
+            // A bell to come: the sound output is kept awake, so it's heard from its start.
+            self.bells_ahead = (chime || bells)
+                && self.monitors().iter().any(|m| {
+                    self.show
+                        .live(&m.key.id())
+                        .clock
+                        .is_some_and(|c| c.zero_ahead(now.unix))
+                });
+            self.sync_sound_expected();
             if warned && chime {
                 // Heads Up: the single bell.
                 self.press_sound(

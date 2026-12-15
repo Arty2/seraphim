@@ -85,7 +85,7 @@ choice!(
     PreviewQuality { Low = "low", Balanced = "balanced", High = "high" } default Balanced
 );
 choice!(
-    /// Settings → General → Close Button.
+    /// Settings → Application → Close Button.
     CloseButton {
         /// The close slot is the widget button (Carbon `shrink-screen`).
         WidgetMode = "widget_mode",
@@ -340,6 +340,9 @@ pub struct SoundSettings {
     pub fade_at_zero: bool,
     /// The buttons that loop, by number, comma-separated (`4, 5`): [`Self::looping`].
     pub looping: String,
+    /// The buttons that loop their one entry (a playlist's current one), in the same
+    /// form: [`Self::loop_mode`].
+    pub looping_one: String,
     /// The waiting music's piece (button 0), kept until it's shuffled; 0 before the
     /// first.
     pub music_seed: u32,
@@ -348,36 +351,83 @@ pub struct SoundSettings {
 /// The highest seed the waiting music keeps (six digits, read out and typed back).
 pub const MUSIC_SEED_MAX: u32 = 999_999;
 
-impl SoundSettings {
-    /// Whether button `slot` (0-based) loops: plays again from the start when it ends.
-    pub fn looping(&self, slot: usize) -> bool {
-        self.loop_slots().contains(&slot)
-    }
+/// How a soundboard button loops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoopMode {
+    /// Plays once (a playlist: to its last entry).
+    #[default]
+    Off,
+    /// Plays its one entry again and again (a playlist: the entry playing).
+    One,
+    /// Plays again from the start when it ends (a playlist: from its first entry).
+    All,
+}
 
-    /// Sets button `slot` (0-based) looping or not.
-    pub fn set_looping(&mut self, slot: usize, on: bool) {
-        let mut slots = self.loop_slots();
-        slots.retain(|s| *s != slot);
-        if on {
-            slots.push(slot);
+impl LoopMode {
+    /// The next mode in the popup's Loop button's turn: Off, One, All (a single file
+    /// skips All: for it they're the same).
+    pub fn next(self, playlist: bool) -> Self {
+        match (self, playlist) {
+            (Self::Off, _) => Self::One,
+            (Self::One, true) => Self::All,
+            _ => Self::Off,
         }
-        slots.sort_unstable();
-        self.looping = slots
-            .iter()
-            .map(|s| (s + 1).to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
+    }
+}
+
+impl SoundSettings {
+    /// Whether button `slot` (0-based) loops, either way ([`Self::loop_mode`]).
+    pub fn looping(&self, slot: usize) -> bool {
+        self.loop_mode(slot) != LoopMode::Off
     }
 
-    /// The looping buttons (0-based); numbers that aren't buttons are left out.
-    fn loop_slots(&self) -> Vec<usize> {
-        self.looping
-            .split(',')
-            .filter_map(|n| n.trim().parse::<usize>().ok())
-            .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
-            .map(|n| n - 1)
-            .collect()
+    /// How button `slot` (0-based) loops. Listed both ways (a file edited by hand):
+    /// Single.
+    pub fn loop_mode(&self, slot: usize) -> LoopMode {
+        if slots_in(&self.looping_one).contains(&slot) {
+            LoopMode::One
+        } else if slots_in(&self.looping).contains(&slot) {
+            LoopMode::All
+        } else {
+            LoopMode::Off
+        }
     }
+
+    /// Sets button `slot` (0-based) looping (from the start: All) or not.
+    pub fn set_looping(&mut self, slot: usize, on: bool) {
+        self.set_loop_mode(slot, if on { LoopMode::All } else { LoopMode::Off });
+    }
+
+    /// Sets how button `slot` (0-based) loops.
+    pub fn set_loop_mode(&mut self, slot: usize, mode: LoopMode) {
+        self.looping = with_slot(&self.looping, slot, mode == LoopMode::All);
+        self.looping_one = with_slot(&self.looping_one, slot, mode == LoopMode::One);
+    }
+}
+
+/// The buttons (0-based) in a list of button numbers (`4, 5`); numbers that aren't
+/// buttons are left out.
+fn slots_in(list: &str) -> Vec<usize> {
+    list.split(',')
+        .filter_map(|n| n.trim().parse::<usize>().ok())
+        .filter(|n| (1..=crate::sounds::MAX_SLOTS).contains(n))
+        .map(|n| n - 1)
+        .collect()
+}
+
+/// A list of button numbers with button `slot` (0-based) in it or not, in order.
+fn with_slot(list: &str, slot: usize, on: bool) -> String {
+    let mut slots = slots_in(list);
+    slots.retain(|s| *s != slot);
+    if on {
+        slots.push(slot);
+    }
+    slots.sort_unstable();
+    slots
+        .iter()
+        .map(|s| (s + 1).to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Default for SoundSettings {
@@ -388,6 +438,7 @@ impl Default for SoundSettings {
             chime_at_warning: false,
             fade_at_zero: false,
             looping: String::new(),
+            looping_one: String::new(),
             music_seed: 0,
         }
     }
@@ -636,7 +687,7 @@ pub struct SafetySettings {
     pub warn_audience_drop: bool,
 }
 
-/// Settings → General and Appearance, and About's updates.
+/// Settings → Application and Appearance, and About's updates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSettings {
     pub start_with_windows: bool,
@@ -722,6 +773,8 @@ const RETIRED: &[(&str, &str)] = &[
     ("profiles", "store_input"),
     // Previews always pause while Seraphim is minimized or in the tray.
     ("preview", "pause_when_hidden"),
+    // The Show panel opens docked from the full window, floating from the widget.
+    ("ui", "patterns_docked"),
 ];
 
 /// Settings → Profiles.
@@ -832,7 +885,7 @@ impl Default for Settings {
                 preview: true,
                 interactive: false,
                 fps: 30,
-                inspector: true,
+                inspector: false,
                 inspector_tab: InspectorTab::default(),
                 settings_section: SettingsSection::default(),
                 profile: String::new(),
@@ -963,6 +1016,7 @@ impl Settings {
         );
         v.bool("sounds", "fade_at_zero", &mut self.sounds.fade_at_zero);
         v.string("sounds", "looping", &mut self.sounds.looping);
+        v.string("sounds", "looping_one", &mut self.sounds.looping_one);
         v.range(
             "sounds",
             "music_seed",
@@ -1094,15 +1148,25 @@ impl Settings {
         let mut table: Table = text.parse()?;
         // Kept from an earlier save: back where they belong, unless there's a newer value
         // there. What this version knows is read; the rest is kept again.
+        // Those already kept were warned about when first found: kept again quietly.
+        let mut was_kept: BTreeSet<(String, String)> = BTreeSet::new();
         if let Some(Value::Table(kept)) = table.remove(UNKNOWN) {
             for (key, value) in kept {
                 match (table.get_mut(&key), value) {
                     (Some(Value::Table(section)), Value::Table(values)) => {
                         for (k, v) in values {
-                            section.entry(k).or_insert(v);
+                            if !section.contains_key(&k) {
+                                was_kept.insert((key.clone(), k.clone()));
+                                section.insert(k, v);
+                            }
                         }
                     }
                     (None, value) => {
+                        if let Value::Table(values) = &value {
+                            was_kept.extend(values.keys().map(|k| (key.clone(), k.clone())));
+                        } else {
+                            was_kept.insert((key.clone(), String::new()));
+                        }
                         table.insert(key, value);
                     }
                     _ => {}
@@ -1183,7 +1247,9 @@ impl Settings {
                     for (key, v) in t {
                         let retired = RETIRED.contains(&(section.as_str(), key.as_str()));
                         if !retired && !reader.seen.contains(&(section.as_str(), key.as_str())) {
-                            fixes.push(Fix::new(format!("{section}.{key}"), KEPT));
+                            if !was_kept.contains(&(section.clone(), key.clone())) {
+                                fixes.push(Fix::new(format!("{section}.{key}"), KEPT));
+                            }
                             let kept = settings
                                 .unknown
                                 .entry(section.clone())
@@ -1195,7 +1261,9 @@ impl Settings {
                     }
                 }
                 other => {
-                    fixes.push(Fix::new(section.clone(), KEPT));
+                    if !was_kept.contains(&(section.clone(), String::new())) {
+                        fixes.push(Fix::new(section.clone(), KEPT));
+                    }
                     settings.unknown.insert(section.clone(), other.clone());
                 }
             }
@@ -1916,6 +1984,20 @@ mod tests {
         // Not buttons: left out.
         s.looping = "0, x, 3, 500".into();
         assert!(s.looping(2) && !s.looping(0));
+        // Three ways: Single moves a button off the All list, and back.
+        s.set_loop_mode(2, LoopMode::One);
+        assert_eq!((s.looping.as_str(), s.looping_one.as_str()), ("", "3"));
+        assert_eq!(s.loop_mode(2), LoopMode::One);
+        assert!(s.looping(2));
+        s.set_loop_mode(2, LoopMode::All);
+        assert_eq!((s.looping.as_str(), s.looping_one.as_str()), ("3", ""));
+        s.set_loop_mode(2, LoopMode::Off);
+        assert_eq!(s.loop_mode(2), LoopMode::Off);
+        // The Loop button's turn: a single file has no All.
+        assert_eq!(LoopMode::Off.next(true), LoopMode::One);
+        assert_eq!(LoopMode::One.next(true), LoopMode::All);
+        assert_eq!(LoopMode::All.next(true), LoopMode::Off);
+        assert_eq!(LoopMode::One.next(false), LoopMode::Off);
     }
 
     use super::*;
@@ -2219,6 +2301,7 @@ mod tests {
         s.sounds.fade_at_zero = true;
         s.sounds.set_looping(3, true);
         s.sounds.set_looping(10, true);
+        s.sounds.set_loop_mode(6, LoopMode::One);
         s.window_actions
             .set_preferred("POWERPNT.EXE", "Shift+F5".parse().expect("a keystroke"));
         s.window.geometry = Some(WindowGeometry {
@@ -2336,14 +2419,19 @@ mod tests {
         let path = dir.join("seraphim.conf.toml");
         fs::write(
             &path,
-            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n[preview]\npause_when_hidden = false\n"),
+            format!("schema_version = {SCHEMA_VERSION}\n[profiles]\nstore_ddc = true\nstore_input = false\n[preview]\npause_when_hidden = false\n[ui]\npatterns_docked = true\n[unknown.ui]\npatterns_docked = false\n"),
         )
         .unwrap();
         let loaded = Settings::load(&path);
         assert!(loaded.fixes.is_empty(), "{:?}", loaded.fixes);
         loaded.settings.save(&path).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(!saved.contains("store_") && !saved.contains("pause_when_hidden"));
+        assert!(
+            !saved.contains("store_")
+                && !saved.contains("pause_when_hidden")
+                && !saved.contains("patterns_docked"),
+            "{saved}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2360,8 +2448,12 @@ mod tests {
         );
         assert!(!saved.contains("[future]"), "moved, not left in place");
         // Read back: the same, still kept.
-        let (back, _) = read(&saved);
+        let (back, again) = read(&saved);
         assert_eq!(back, s);
+        assert!(
+            again.is_empty(),
+            "warned once, kept quietly after: {again:?}"
+        );
         // A version that knows `ui.wobble` would find it in [ui] again; a value in [ui]
         // itself wins over the kept one.
         let (s, _) = read("schema_version = 1\n[ui]\nfps = 60\n[unknown.ui]\nfps = 15\n");
