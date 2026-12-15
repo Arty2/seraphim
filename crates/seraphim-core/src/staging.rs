@@ -188,7 +188,11 @@ impl Staging {
     pub fn edit<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let before = self.snapshot();
         let r = f(self);
-        if self.target != before.target || self.forgotten != before.forgotten {
+        // Moved as a whole (one monitor dragged, then put back with the primary at 0, 0
+        // when applied): nothing to undo.
+        if normalized(&self.target) != normalized(&before.target)
+            || self.forgotten != before.forgotten
+        {
             self.undo.push(before);
             if self.undo.len() > UNDO_STEPS {
                 self.undo.remove(0);
@@ -994,15 +998,7 @@ impl Staging {
 
     /// The target desktop with the primary at (0, 0), as it would be applied.
     pub fn normalized(&self) -> Vec<MonitorSetup> {
-        let mut out = self.target.clone();
-        let mut rects: Vec<IRect> = out.iter().map(|t| t.rect).collect();
-        if let Some(p) = out.iter().position(|t| t.primary) {
-            normalize(&mut rects, p);
-        }
-        for (t, r) in out.iter_mut().zip(rects) {
-            t.rect = r;
-        }
-        out
+        normalized(&self.target)
     }
 
     /// After a reshape: keeps the monitor touching and out of the others' way.
@@ -1054,6 +1050,19 @@ pub struct ExtendMap {
     /// Every screen that would extend once applied (this one too): number and desktop
     /// rectangle, in physical pixels.
     pub screens: Vec<(u32, IRect)>,
+}
+
+/// `target` with its primary at (0, 0), as it would be applied.
+fn normalized(target: &[MonitorSetup]) -> Vec<MonitorSetup> {
+    let mut out = target.to_vec();
+    let mut rects: Vec<IRect> = out.iter().map(|t| t.rect).collect();
+    if let Some(p) = out.iter().position(|t| t.primary) {
+        normalize(&mut rects, p);
+    }
+    for (t, r) in out.iter_mut().zip(rects) {
+        t.rect = r;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1278,6 +1287,18 @@ mod tests {
         assert!(s.is_empty(&cur));
         assert!(s.undo());
         assert!(!s.is_empty(&cur));
+    }
+
+    #[test]
+    fn a_lone_monitor_dragged_away_is_no_step() {
+        let mut one = mon(1, 0, 1920, 1080);
+        one.primary = true;
+        let cur = vec![one];
+        let mut s = Staging::new(&cur);
+        // Applied, it goes back to 0, 0: nothing changes, nothing to undo.
+        s.edit(|s| s.set_position(&cur[0].key, 500, 300));
+        assert!(!s.can_undo());
+        assert!(s.is_empty(&cur));
     }
 
     proptest::proptest! {
