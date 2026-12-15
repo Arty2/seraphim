@@ -352,7 +352,9 @@ fn panel_contents(
     // panel, the Timer's keys work on its screen: digits typed make a countdown, the
     // numpad adjusts it, and the timer keys.
     let free = !ui.ctx().egui_wants_keyboard_input();
-    section_keys(ui.ctx(), m, &app.show.screen(&m.key.id()), out);
+    if free {
+        section_keys(ui.ctx(), m, &app.show.screen(&m.key.id()), out);
+    }
     if free && ui.ui_contains_pointer() {
         app.typed_keys(ui.ctx(), &m.gdi_name, out);
         let frame = ui.ctx().cumulative_frame_nr();
@@ -509,15 +511,19 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
         .pointer_hover_pos()
         .and_then(|p| areas.iter().find(|(r, _)| r.contains(p)))
         .map(|(_, which)| *which);
-    if focused_section(ui.ctx(), &m.gdi_name) != over {
-        ui.ctx().data_mut(|d| match over {
-            Some(which) => {
-                d.insert_temp(focus_id(), (m.gdi_name.clone(), which));
-            }
-            None => d.remove::<(String, Section)>(focus_id()),
-        });
-        ui.ctx().request_repaint();
+    let ctx = ui.ctx();
+    if focused_section(ctx, &m.gdi_name) != over {
+        ctx.request_repaint();
     }
+    // Stamped with the frame, so a panel closed or moved to another screen leaves no
+    // focus behind (`fresh`).
+    let frame = ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT);
+    ctx.data_mut(|d| match over {
+        Some(which) => {
+            d.insert_temp(focus_id(), (m.gdi_name.clone(), which, frame));
+        }
+        None => d.remove::<Focus>(focus_id()),
+    });
     let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
     if !ui.ctx().egui_wants_keyboard_input()
         && let Some(p) = ui.ctx().pointer_hover_pos()
@@ -540,17 +546,27 @@ fn focus_id() -> egui::Id {
     egui::Id::unique("show panel focused section")
 }
 
-/// The Show panel's section with the focus (the pointer over it, last frame) on screen
-/// `gdi`, if any.
+/// A section with the focus: its screen, which, and the (main window's) frame it was
+/// last drawn in.
+type Focus = (String, Section, u64);
+
+/// The focus kept, if it was drawn this frame or the last: the panel's keys come before
+/// its drawing, and a panel no longer drawn has no focus.
+fn fresh(ctx: &egui::Context) -> Option<(String, Section)> {
+    let now = ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT);
+    ctx.data(|d| d.get_temp::<Focus>(focus_id()))
+        .filter(|(_, _, frame)| frame + 1 >= now)
+        .map(|(g, s, _)| (g, s))
+}
+
+/// The Show panel's section with the focus (the pointer over it) on screen `gdi`, if any.
 pub(crate) fn focused_section(ctx: &egui::Context, gdi: &str) -> Option<Section> {
-    ctx.data(|d| d.get_temp::<(String, Section)>(focus_id()))
-        .filter(|(g, _)| g == gdi)
-        .map(|(_, s)| s)
+    fresh(ctx).filter(|(g, _)| g == gdi).map(|(_, s)| s)
 }
 
 /// Whether a Show panel section has the focus: its keys come before Apply's.
 pub(crate) fn any_section_focused(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<(String, Section)>(focus_id()).is_some())
+    fresh(ctx).is_some()
 }
 
 /// The focused section's keys: Ctrl+Enter puts it Live (when it has something),
