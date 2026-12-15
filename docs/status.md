@@ -115,7 +115,7 @@ check; not seen in `--demo` yet). Since v0.4.14:
 - Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
 - `show_usage` defaults on in pre-release builds.
 
-**Unreleased since v0.4.15-beta** (Linux-checked only):
+**v0.4.16, released as the pre-release `v0.4.16-beta`** (Linux-checked only):
 - Find My Mouse hides the real pointer while the big arrow stands in for it
   (`pattern::hide_real_cursor`: every `OCR_` shape blank through `SetSystemCursor`;
   `SPI_SETCURSORS` puts the user's own back). A marker file in the temp folder brings it
@@ -151,6 +151,15 @@ check; not seen in `--demo` yet). Since v0.4.14:
   Before Turning a Monitor Off or Switching Its Input is on (the old, unused
   `confirm_disable`). `ddc::power_choices` never offers 5 (the power button's off).
   A monitor in standby that answered before is asked its power mode alone.
+- Profiles are called groups in every text the user reads (Manage Groups, Load Group,
+  Save Group As; a new one's default name is Group), so they aren't taken for Windows'
+  color or monitor profiles. The code, files, settings keys and `seraphim-cli`'s words
+  (`profiles`, `profile load`) keep `profile`.
+- Bottom bar over the Inspector: Queue always has room for a two-digit count
+  (`queue_room`); Discard keeps its label when Queue and Apply at their own widths leave
+  room, the rest widening Queue and Apply alike (`over_inspector`).
+- With previews off a disconnected monitor's header and resolution sit inside its
+  outline, as every tile's then.
 
 **v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs

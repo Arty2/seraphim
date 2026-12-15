@@ -95,10 +95,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         ui.add_space((ui.max_rect().right() - r.right()).max(0.0));
                     }
                     let over = inspector.map(|r| over_inspector(ui, app, &labels, &changes, r));
-                    let share = over.map(|o| o.share);
+                    let (queue_w, apply_w) = (over.map(|o| o.queue), over.map(|o| o.apply));
                     let discard_icon = fit.discard_icon() || over.is_some_and(|o| o.discard_icon);
                     // Laid out right to left: Apply, Discard, Queue.
-                    if apply_button(&labels, &changes, share).show(ui).clicked() {
+                    if apply_button(&labels, &changes, apply_w).show(ui).clicked() {
                         out.push(Command::Apply);
                     }
                     if discard_button(&labels, &changes, discard_icon)
@@ -107,7 +107,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     {
                         out.push(Command::DiscardStaged);
                     }
-                    let staged = queue_button(&labels, app, &changes, share, fit).show(ui);
+                    let staged = queue_button(ui, &labels, app, &changes, queue_w, fit).show(ui);
                     if staged.clicked() {
                         out.push(Command::OpenStaged(!app.staged_open));
                     }
@@ -153,13 +153,17 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// Queue · Discard · Apply over the Inspector.
 #[derive(Debug, Clone, Copy)]
 struct OverInspector {
-    /// Queue's and Apply's width: each half of what Discard and the gaps leave.
-    share: f32,
-    /// Discard without its label: only when Queue or Apply wouldn't fit their half
-    /// beside the labelled one.
+    /// Queue's width: room for a two-digit count always, and half of what's left over.
+    queue: f32,
+    /// Apply's width: its own, and the other half of what's left over.
+    apply: f32,
+    /// Discard without its label: only when the three wouldn't fit with it.
     discard_icon: bool,
 }
 
+/// Discard keeps its label when Queue (with room for its count) and Apply leave room
+/// for it; what's left over widens Queue and Apply alike, so the three span the
+/// Inspector's width.
 fn over_inspector(
     ui: &Ui,
     app: &SeraphimApp,
@@ -168,23 +172,36 @@ fn over_inspector(
     inspector: egui::Rect,
 ) -> OverInspector {
     let sp = ui.spacing().item_spacing.x;
-    let share = |discard: f32| (inspector.width() - discard - 2.0 * sp) / 2.0;
-    let widest = queue_button(l, app, changes, None, Fit(0))
-        .width(ui)
-        .max(apply_button(l, changes, None).width(ui));
-    let labelled = share(discard_button(l, changes, false).width(ui));
-    if labelled >= widest {
-        OverInspector {
-            share: labelled,
-            discard_icon: false,
-        }
+    let room = inspector.width() - 2.0 * sp;
+    let queue = queue_room(ui, l, app, Fit(0));
+    let apply = apply_button(l, changes, None).width(ui);
+    let labelled = discard_button(l, changes, false).width(ui);
+    let discard_icon = queue + apply + labelled > room;
+    let discard = if discard_icon {
+        theme::BUTTON_H
     } else {
-        OverInspector {
-            share: share(theme::BUTTON_H),
-            discard_icon: true,
-        }
+        labelled
+    };
+    let extra = (room - queue - apply - discard) / 2.0;
+    OverInspector {
+        queue: queue + extra,
+        apply: apply + extra,
+        discard_icon,
     }
 }
+
+/// Queue's width with a two-digit count, so the count coming or growing doesn't move
+/// the bar.
+fn queue_room(ui: &Ui, l: &Labels, app: &SeraphimApp, fit: Fit) -> f32 {
+    Btn::new(Icon::ListChecked, &l.staged)
+        .count(QUEUE_COUNT_ROOM)
+        .icon_only(fit.queue_icon())
+        .on(app.staged_open)
+        .width(ui)
+}
+
+/// The count [`queue_room`] keeps room for: two digits.
+const QUEUE_COUNT_ROOM: usize = 88;
 
 /// How far the bar is cut down to fit the window, one step at a time: Save's label goes
 /// first, then the profile menu narrows, then Discard's and Queue's
@@ -258,7 +275,7 @@ impl Fit {
                     let ends = match inspector {
                         Some(r) => ui.max_rect().right() - r.left() + INSPECTOR_GAP,
                         None => {
-                            queue_button(l, app, changes, None, fit).width(ui)
+                            queue_button(ui, l, app, changes, None, fit).width(ui)
                                 + sp
                                 + discard_button(l, changes, fit.discard_icon()).width(ui)
                                 + sp
@@ -311,8 +328,8 @@ impl Labels {
     }
 }
 
-/// Apply: its share of the Inspector's width when over it ([`over_inspector`]). Applying stays switched off until
-/// it has been tested on real hardware (built without the `apply` feature).
+/// Apply: its width over the Inspector ([`over_inspector`]). Off in builds without the
+/// `apply` feature.
 fn apply_button<'a>(l: &'a Labels, changes: &[Change], share: Option<f32>) -> Btn<'a> {
     let mut apply = Btn::new(Icon::Checkmark, &l.apply).tip(&l.apply_tip);
     if let Some(w) = share {
@@ -327,18 +344,21 @@ fn apply_button<'a>(l: &'a Labels, changes: &[Change], share: Option<f32>) -> Bt
     }
 }
 
-/// Queue, with the number of changes: its share of the Inspector's width when over it.
+/// Queue, with the number of changes: its width over the Inspector ([`over_inspector`]),
+/// else room for a two-digit count ([`queue_room`]).
 fn queue_button<'a>(
+    ui: &Ui,
     l: &'a Labels,
     app: &SeraphimApp,
     changes: &[Change],
     share: Option<f32>,
     fit: Fit,
 ) -> Btn<'a> {
+    let fit = if share.is_some() { Fit(0) } else { fit };
     Btn::new(Icon::ListChecked, &l.staged)
         .count(changes.len())
-        .icon_only(fit.queue_icon() && share.is_none())
-        .min_width(share.unwrap_or(0.0))
+        .icon_only(fit.queue_icon())
+        .min_width(share.unwrap_or_else(|| queue_room(ui, l, app, fit)))
         .on(app.staged_open)
         .tip(&l.staged_tip)
         .enabled(!changes.is_empty() || app.staged_open)

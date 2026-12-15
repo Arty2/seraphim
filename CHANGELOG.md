@@ -2,6 +2,19 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.16 · 2026-12-15
+
+### New
+- Profiles are now called groups (Manage Groups, Load Group, Save Group As), so they aren't confused with Windows' monitor profiles; `seraphim-cli` keeps its `profiles` and `profile load` words
+- The soundboard moved to the left with the panic button at its top, and the Show panel docks beside it; the Show button is the canvas's top-left corner, across from the Inspector's
+- Identify sits under the soundboard as an icon; History is beside Undo; the logo is centred over the soundboard
+- Monitors that answer DDC/CI can be put in standby, woken, or switched to another input from the Inspector, asking first
+- Disconnected monitors can be selected: the Inspector shows what's known of them and lets you nickname them; the table lists them too, and their eye and Show square set up their screen for when they're back
+- With previews off, a disconnected monitor's name sits inside its outline, as other tiles'
+- Patterns run Grid, Checkerboard, Color Bars, Sync, Black, White, Gray 50%, Noise
+- The widget keeps the monitors' shape when resized and shows its frame only while hovered; Find My Mouse hides the real pointer under its arrow
+- Discard keeps its label more often, and Queue keeps room for its count
+
 ## v0.4.15 · 2026-12-15
 
 ### New

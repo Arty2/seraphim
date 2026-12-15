@@ -1478,9 +1478,10 @@ impl SeraphimApp {
                 // what's known of it until it's back.
                 let still_there = self.selected.as_ref().is_some_and(|k| {
                     monitors.iter().any(|m| &m.key == k)
-                        || self
-                            .active_profile()
-                            .is_some_and(|p| p.displays.iter().any(|d| &d.key == k))
+                        || (!self.staging.is_forgotten(k)
+                            && self
+                                .active_profile()
+                                .is_some_and(|p| p.displays.iter().any(|d| &d.key == k)))
                 });
                 if !still_there {
                     self.selected = monitors

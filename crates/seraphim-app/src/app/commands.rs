@@ -878,7 +878,13 @@ impl SeraphimApp {
                 };
                 self.staging.edit(|s| s.revert(&change, monitors));
             }
-            Command::ForgetDisplay(k) => self.staging.edit(|s| s.forget(&k)),
+            Command::ForgetDisplay(k) => {
+                // Taken out, it has no outline or row left to show as selected.
+                if self.selected.as_ref() == Some(&k) {
+                    self.selected = None;
+                }
+                self.staging.edit(|s| s.forget(&k));
+            }
             Command::RelocateDisconnected(moves) => self.staging.edit(|s| {
                 for (k, dx, dy) in &moves {
                     s.relocate(k, *dx, *dy);

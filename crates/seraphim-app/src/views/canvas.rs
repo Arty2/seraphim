@@ -2057,9 +2057,21 @@ fn disconnected_outline(
     // As a tile's header: the Show square and the eye at the right, for its screen when
     // it's back (a stand-in takes the commands: they set up its saved show).
     let m = d.stand_in(at);
-    let line_y = r.top() - HEADER_GAP - HEADER_H / 2.0;
-    let (show_square, show_eye) = header_controls(r.width());
-    let mut right = r.right() - EYE_MARGIN;
+    // Above the outline, as a tile's with previews on; inside it with them off, as every
+    // tile's then.
+    let preview = app.settings.ui.preview;
+    let head = if preview {
+        Rect::from_min_size(
+            pos2(r.left(), r.top() - HEADER_GAP - HEADER_H),
+            vec2(r.width(), HEADER_H),
+        )
+    } else {
+        let inner = r.shrink2(vec2(12.0, 10.0));
+        Rect::from_min_size(inner.min, vec2(inner.width(), HEADER_H))
+    };
+    let line_y = head.center().y;
+    let (show_square, show_eye) = header_controls(head.width());
+    let mut right = head.right() - EYE_MARGIN;
     if show_square {
         let square = Rect::from_center_size(pos2(right - BADGE / 2.0, line_y), vec2(BADGE, BADGE));
         super::patterns::swatch(ui, app, &m, square, super::patterns::SwatchAt::Canvas, out);
@@ -2088,15 +2100,21 @@ fn disconnected_outline(
         theme::TEXT3
     };
     disconnected_marks(ui, r, &word, color);
-    disconnected_header(ui, app, r, right, d);
+    disconnected_header(ui, app, head, right, d);
     // In the dashed number square.
     if editable {
-        let badge = Rect::from_center_size(pos2(r.left() + 15.0, line_y), vec2(30.0, 30.0));
+        let badge = Rect::from_center_size(pos2(head.left() + 15.0, line_y), vec2(30.0, 30.0));
         forget_button(ui, app, badge, &d.key, out);
     }
-    // Under it, as a tile's specs: only its resolution (the rest waits for the monitor).
+    // As a tile's specs, under it (or under the header inside it): only its resolution
+    // (the rest waits for the monitor).
+    let spec_at = if preview {
+        pos2(r.left() + 2.0, r.bottom() + SPEC_GAP)
+    } else {
+        pos2(head.left(), head.bottom() + 8.0)
+    };
     ui.painter().with_clip_rect(ui.clip_rect()).text(
-        pos2(r.left() + 2.0, r.bottom() + SPEC_GAP),
+        spec_at,
         Align2::LEFT_TOP,
         format!("{} × {}", d.mode.width, d.mode.height),
         theme::small(),
@@ -2105,14 +2123,14 @@ fn disconnected_outline(
     resp
 }
 
-/// The header over a disconnected monitor's outline, from its left edge to `right`: as a
+/// The header of a disconnected monitor's outline, in `head` up to `right`: as a
 /// tile's, in the muted colour, with a dashed square where the number goes and no
 /// number. (That square is where a device Seraphim can switch on, a projector, gets
 /// its power button: docs/proposals/device-control.md.)
 fn disconnected_header(
     ui: &Ui,
     app: &SeraphimApp,
-    r: Rect,
+    head: Rect,
     right: f32,
     d: &seraphim_core::profiles::ProfileDisplay,
 ) {
@@ -2131,10 +2149,7 @@ fn disconnected_header(
         None => (d.name.clone(), None),
     };
     let under: Vec<String> = model.into_iter().chain([brand]).collect();
-    let header = Rect::from_min_max(
-        pos2(r.left(), r.top() - HEADER_GAP - HEADER_H),
-        pos2(right - 6.0, r.top() - HEADER_GAP),
-    );
+    let header = Rect::from_min_max(head.min, pos2(right - 6.0, head.bottom()));
     // As a tile's number badge.
     let badge = Rect::from_min_size(
         pos2(header.left(), header.center().y - 15.0),

@@ -241,15 +241,13 @@ impl SeraphimApp {
             .filter(|(d, _)| !self.staging.is_forgotten(&d.key))
             .map(|(d, r)| {
                 let mut m = d.stand_in(r);
-                // A nickname given since the profile was saved (the Inspector's).
-                if let Some(n) = self
+                // Its own nickname only (the Inspector's): its title is the saved name
+                // otherwise, not said again under it.
+                m.nickname = self
                     .settings
                     .monitors
                     .get(&d.key.id())
-                    .and_then(|p| p.nickname.clone())
-                {
-                    m.nickname = Some(n);
-                }
+                    .and_then(|p| p.nickname.clone());
                 m
             })
             .collect()
