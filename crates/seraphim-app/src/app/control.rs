@@ -549,6 +549,107 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::UpdateCheck { .. } => Reply::failed("update check taken elsewhere"),
+            Request::Quit => {
+                self.quit_asked = true;
+                ctx.request_repaint();
+                Reply::ok()
+            }
+            Request::Identify { state } => {
+                let on = self.identifying();
+                let want = match state {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => !on,
+                };
+                if want != on {
+                    self.dispatch(ctx, Command::Identify);
+                }
+                Reply::ok()
+            }
+            Request::Window { action } => {
+                use seraphim_core::control::WindowAction;
+                match action {
+                    WindowAction::Show => self.dispatch(ctx, Command::ShowWindow),
+                    WindowAction::Widget => {
+                        if self.hidden {
+                            self.dispatch(ctx, Command::ShowWindow);
+                        }
+                        if self.widget.is_none() {
+                            self.dispatch(ctx, Command::WidgetMode);
+                        }
+                    }
+                    WindowAction::Hide => {
+                        if self.widget.is_some() {
+                            self.dispatch(ctx, Command::WidgetMode);
+                        }
+                        self.hidden = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                    }
+                }
+                Reply::ok()
+            }
+            Request::Setting { name, value } => {
+                use seraphim_core::control::{SETTINGS, setting_get, setting_set};
+                match (name, value) {
+                    (None, _) => Reply::with(serde_json::Value::Object(
+                        SETTINGS
+                            .iter()
+                            .filter_map(|n| {
+                                Some(((*n).to_owned(), setting_get(&self.settings, n)?))
+                            })
+                            .collect(),
+                    )),
+                    (Some(n), None) => match setting_get(&self.settings, &n) {
+                        Some(v) => Reply::with(serde_json::json!({ n: v })),
+                        None => Reply::not_found(format!("no setting {n}")),
+                    },
+                    (Some(n), Some(v)) => {
+                        let mut new = self.settings.clone();
+                        match setting_set(&mut new, &n, &v) {
+                            Ok(()) => {
+                                let now = setting_get(&new, &n);
+                                // As Settings does: saved, and what it changes applied.
+                                self.dispatch(ctx, Command::UpdateSettings(Box::new(new)));
+                                Reply::with(serde_json::json!({ n: now }))
+                            }
+                            Err(e) => Reply::failed(e),
+                        }
+                    }
+                }
+            }
+            Request::Ddc {
+                target,
+                control,
+                percent,
+            } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let keys: Vec<_> = self
+                    .monitors()
+                    .iter()
+                    .filter(|m| gdis.contains(&m.gdi_name))
+                    .filter(|m| {
+                        self.ddc_of(m).is_some_and(|d| match control {
+                            seraphim_core::control::DdcControl::Brightness => {
+                                d.brightness.is_some()
+                            }
+                            seraphim_core::control::DdcControl::Contrast => d.contrast.is_some(),
+                        })
+                    })
+                    .map(|m| m.key.clone())
+                    .collect();
+                if keys.is_empty() {
+                    return Reply::failed(
+                        "no DDC/CI answer from that monitor (or it has no such control)",
+                    );
+                }
+                for k in keys {
+                    self.dispatch(ctx, Command::SetDdc(k, control.vcp(), percent));
+                }
+                Reply::ok()
+            }
             // Answered in `control_requests` (saved on a worker).
             Request::Screenshot { .. } => Reply::failed("screenshot taken elsewhere"),
         }
@@ -619,8 +720,25 @@ impl SeraphimApp {
         } else {
             "none"
         };
+        use super::updater::Updater;
+        let step = match &self.updater {
+            Updater::Idle if self.update_status == "checking" => "checking",
+            Updater::Idle => "idle",
+            Updater::Downloading { .. } => "downloading",
+            Updater::Ready(_) => "ready",
+            Updater::Failed(_) => "failed",
+            Updater::HandingOver { .. } => "installing",
+        };
         json!({
             "demo": self.is_demo(),
+            // The running app's version (seraphim-cli's own: `seraphim-cli version`).
+            "version": format!("v{}", seraphim_core::VERSION),
+            // The newest release the last check found when it's newer, and where the
+            // updater is: idle, checking, downloading, ready, installing or failed.
+            "update": {
+                "latest": self.update.as_ref().map(|u| u.tag.clone()),
+                "step": step,
+            },
             "screens": screens,
             "sounds": {
                 "playing": self.sound_playing().map(|i| i + 1),

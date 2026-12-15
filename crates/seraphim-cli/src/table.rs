@@ -25,13 +25,29 @@ pub fn render(command: &Command, v: &Value) -> String {
             request: seraphim_core::control::Request::Cameras,
             ..
         } => cameras(v),
+        Command::Control {
+            request: seraphim_core::control::Request::Setting { value: None, .. },
+            ..
+        } => settings(v),
         Command::Control { .. } => "Done.\n".to_owned(),
+        Command::Completions => text(&v["script"]),
         Command::Help | Command::Version => format!(
             "seraphim-cli for Seraphim {} (JSON contract version {})\n",
             text(&v["seraphim"]),
             text(&v["version"])
         ),
     }
+}
+
+/// `setting`: one `name  value` a line.
+fn settings(v: &Value) -> String {
+    let Some(map) = v["data"].as_object() else {
+        return "Done.\n".to_owned();
+    };
+    let wide = map.keys().map(String::len).max().unwrap_or(0);
+    map.iter()
+        .map(|(k, v)| format!("{k:wide$}  {}\n", text(v)))
+        .collect()
 }
 
 /// `cameras`: one name a line, the one in use marked.

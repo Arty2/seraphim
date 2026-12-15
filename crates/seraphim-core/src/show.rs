@@ -658,7 +658,10 @@ fn warn_secs(total: i64) -> i64 {
 /// A picture or video shown full screen (the Media section).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Media {
-    /// Full path. Personal: never in Debug or logs.
+    /// Which picture or video, as the recent list names it (a full path, or a file name
+    /// in `images\`); empty: the one picked in the Show panel. A section in Preview keeps
+    /// the one on the screen while another is picked for what comes next. Personal:
+    /// never in logs.
     pub path: String,
     pub fit: crate::settings::ImageFit,
     /// Video only: start over at the end.
@@ -1224,6 +1227,37 @@ impl Show {
                 }
             });
         }
+    }
+
+    /// Another picture or video picked (`now`; `was` before it): the Media sections take
+    /// it, so a screen whose Media is Live shows it, and one in Preview gets it as what
+    /// waits; what a screen in Preview shows keeps naming `was`.
+    pub fn media_picked(&mut self, now: &str, was: &str) {
+        for s in self.screens.values_mut() {
+            if let Some(m) = &mut s.media {
+                now.clone_into(&mut m.path);
+            }
+            if let Some(m) = &mut s.on_air.media
+                && m.path.is_empty()
+            {
+                was.clone_into(&mut m.path);
+            }
+        }
+    }
+
+    /// The pictures and videos the screens show (by name) that aren't `picked`: those
+    /// kept on the screen while their Media section waits in Preview.
+    pub fn media_held(&self, picked: &str) -> Vec<String> {
+        let mut held: Vec<String> = self
+            .screens
+            .values()
+            .filter_map(|s| s.live().media)
+            .map(|m| m.path)
+            .filter(|p| !p.is_empty() && p != picked)
+            .collect();
+        held.sort();
+        held.dedup();
+        held
     }
 
     /// The show reset (its file deleted): no audience, and every screen clear but for
@@ -2536,6 +2570,49 @@ mod tests {
         s.stage_all(false);
         s.blackout = false;
         assert!(s.is_clear(), "{s:?}");
+    }
+
+    /// Picking another picture while a screen's Media waits in Preview changes only what
+    /// waits: the screen keeps the one it shows, and that one is held until it goes.
+    #[test]
+    fn a_picture_picked_in_preview_waits() {
+        let media = |path: &str| Media {
+            path: path.into(),
+            fit: crate::settings::ImageFit::default(),
+            looping: true,
+            muted: true,
+            position_secs: 0.0,
+            paused: false,
+        };
+        let mut show = Show::default();
+        // Screen a: Live, showing whatever is picked (an older show: no name).
+        show.update("a", |s| s.media = Some(media("")));
+        // Screen b: its Media in Preview, the screen showing it.
+        show.update("b", |s| {
+            s.media = Some(media(""));
+            s.to_preview(Section::Media);
+            s.media = Some(media(""));
+        });
+        show.media_picked("two.png", "one.png");
+        assert_eq!(
+            show.live("a").media.unwrap().path,
+            "two.png",
+            "Live: the new one"
+        );
+        assert_eq!(
+            show.live("b").media.unwrap().path,
+            "one.png",
+            "Preview: kept"
+        );
+        assert_eq!(
+            show.screen("b").media.unwrap().path,
+            "two.png",
+            "what waits"
+        );
+        assert_eq!(show.media_held("two.png"), vec!["one.png".to_owned()]);
+        show.update("b", |s| s.go_live(Section::Media));
+        assert_eq!(show.live("b").media.unwrap().path, "two.png");
+        assert!(show.media_held("two.png").is_empty(), "nothing held now");
     }
 
     #[test]

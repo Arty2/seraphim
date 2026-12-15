@@ -45,17 +45,19 @@ pub fn paint_screen(ui: &Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, r:
     };
     // A video plays in the output window, which capture then includes: the preview
     // under this already shows it.
-    let video =
-        screen.media.is_some() && app.pattern_image.is_none() && app.pattern_video.is_some();
+    let picture = screen.media.as_ref().and_then(|m| app.picture_of(m));
+    let video = picture.is_none()
+        && screen
+            .media
+            .as_ref()
+            .is_some_and(|m| app.video_of(m).is_some());
     let [gr, gg, gb] = screen.background_rgb();
     let ground = Color32::from_rgb(gr, gg, gb);
     if (screen.media.is_some() || screen.clock.is_some() || !screen.message.is_empty()) && !video {
         p.rect_filled(r, CornerRadius::ZERO, ground);
     }
     let ink = |rgb| tint(screen.ink(rgb));
-    if screen.media.is_some()
-        && let Some(img) = &app.pattern_image
-    {
+    if let Some(img) = picture {
         // Laid on the whole picture (a joined pair's) with its fit and scale, as the
         // output window does; this tile shows its own slice of that.
         let tp = &app.settings.test_pattern;

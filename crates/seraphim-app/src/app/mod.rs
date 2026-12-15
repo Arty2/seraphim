@@ -451,6 +451,9 @@ pub struct SeraphimApp {
     control_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The media's picture, decoded.
     pub pattern_image: Option<PatternImage>,
+    /// Pictures screens show while their Media waits in Preview with another picked, by
+    /// name ([`Self::picture_of`]).
+    pub held_images: std::collections::HashMap<String, PatternImage>,
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
@@ -582,6 +585,8 @@ pub struct SeraphimApp {
     update_waiters: Vec<control::UpdateWaiter>,
     /// seraphim-cli's `restart`: done on the next frame, once its answer has gone.
     restart_asked: bool,
+    /// seraphim-cli's `quit`: done on the next frame, once its answer has gone.
+    quit_asked: bool,
     /// The first frame confirmed a swap that started this copy, if one was waiting.
     update_confirmed: bool,
     /// The version this copy was just updated to (it confirmed the swap).
@@ -1085,6 +1090,7 @@ impl SeraphimApp {
             control_rx,
             control_ready,
             pattern_image: None,
+            held_images: std::collections::HashMap::new(),
             pattern_image_tried: false,
             pattern_video: None,
             live_video: None,
@@ -1144,6 +1150,7 @@ impl SeraphimApp {
             update_then_restart: false,
             update_waiters: Vec::new(),
             restart_asked: false,
+            quit_asked: false,
             update_confirmed: false,
             updated_to: None,
             previous_version: None,
@@ -1899,6 +1906,9 @@ impl eframe::App for SeraphimApp {
         // seraphim-cli's restart, a frame after its answer went.
         if std::mem::take(&mut self.restart_asked) {
             self.dispatch(ctx, Command::Restart);
+        }
+        if std::mem::take(&mut self.quit_asked) {
+            self.quit_now(ctx);
         }
         self.control_requests(ctx);
         // Blackouts that faded out close now.

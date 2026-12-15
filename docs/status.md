@@ -159,6 +159,21 @@ a screenshot never replaces a file):
   answered when the check is: `update_waiters`, `update_checked`); Update and Restart
   carries the check on to the download and install (`update_then_restart`). Refused in
   the demo, a development build, or with update checks off. Not tried on Windows.
+- `seraphim-cli` takes `quit`, `identify [on|off|toggle]`, `window show|hide|widget`,
+  `setting [<name> [<value>]]` (`control::SETTINGS`: switches, the update channel, the
+  fade), `brightness|contrast <monitor> <0-100>` (DDC/CI, `Command::SetDdc`), and
+  `update --wait` (asks `state` until its `version` is the new one, 5 minutes at most).
+  `state` gains `version` and `update` (`latest`, `step`). `completions powershell`
+  prints a `Register-ArgumentCompleter` script (`src/completions.ps1`: commands, their
+  words, monitor numbers and profile names from the CLI itself); an unknown command
+  says the nearest one ("did you mean monitors?"). The script isn't run here (no
+  PowerShell); the app's answers not tried on Windows.
+- Media in Next: picking another picture or video while a screen's Media waits in Next
+  changes only what waits; the screen keeps the one it shows. `Media::path` names it
+  (`Show::media_picked`), the app keeps that picture (`held_images`, `picture_of`,
+  `video_of`) until no screen shows it (`Show::media_held`). Before, one picked picture
+  stood for every screen, so the click put it Live. Fit, scale and turn are still one
+  for all.
 - Widget Transparent Until Hovered (Settings → Application; "Requires a restart."): the windows present through a DirectComposition
   visual (`gpu_options`), as DirectX 12's HWND swapchain has no alpha (egui warned
   "Transparent window was requested…" for each window). Not tried on Windows.

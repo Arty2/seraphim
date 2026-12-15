@@ -22,6 +22,11 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Command::Version => return print(&args.command, &seraphim_cli::version(), out),
+        // A script to run, not a reply: printed as it is.
+        Command::Completions => {
+            print!("{}", seraphim_cli::COMPLETIONS);
+            return ExitCode::SUCCESS;
+        }
         _ => {}
     }
     let data = args.data.clone().or_else(|| default_data(args.demo));

@@ -47,15 +47,15 @@ impl SeraphimApp {
                     .then(|| (s.seam(), s.axis == seraphim_core::join::Axis::Across)),
             })
         });
-        // Turned as asked (made once, in `turn_pattern_image`).
-        let image = self.pattern_image.as_ref().map(|i| match &i.turned {
+        // Turned as asked (made once, in `turn_pattern_image`); a screen whose Media waits
+        // in Preview keeps the picture it shows.
+        let picture = screen.media.as_ref().and_then(|m| self.picture_of(m));
+        let image = picture.map(|i| match &i.turned {
             Some((_, rgba, w, h)) => (std::sync::Arc::clone(rgba), *w, *h),
             None => (std::sync::Arc::clone(&i.rgba), i.width, i.height),
         });
-        let animation = self
-            .pattern_image
-            .as_ref()
-            .and_then(|i| Some((std::sync::Arc::clone(i.animation.as_ref()?), i.loaded_at)));
+        let animation =
+            picture.and_then(|i| Some((std::sync::Arc::clone(i.animation.as_ref()?), i.loaded_at)));
         OutputState {
             screen: screen.clone(),
             image,
@@ -149,7 +149,7 @@ impl SeraphimApp {
             return;
         };
         let state = self.output_state(&screen, &key);
-        let video = self.video_spec().map(|mut v| {
+        let video = self.video_spec(&screen).map(|mut v| {
             // Media White shows round a video as round a picture.
             v.white = state.screen.media_white;
             v

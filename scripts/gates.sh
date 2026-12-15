@@ -124,7 +124,9 @@ if need assets/i18n/en/seraphim.ftl; then
       { print }' {} + \
     | grep -oE '\bt(_args)?\(\s*"[a-z][a-zA-Z0-9_-]*"' \
     | grep -oE '"[^"]+"' | tr -d '"' | sort -u | while read -r id; do
-      printf '%s\n' "$ids" | grep -qx "$id" || printf ' %s' "$id"
+      # A here-string, not a pipe: grep -q stops reading early, and under pipefail the
+      # writer's SIGPIPE would count as "missing" now and then.
+      grep -qx "$id" <<< "$ids" || printf ' %s' "$id"
     done)
   [ -z "$unused" ] && ok "every text id is used" \
     || fail "ids in seraphim.ftl that no code names (delete them):$unused"

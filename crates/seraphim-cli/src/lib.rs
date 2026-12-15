@@ -45,6 +45,12 @@ Commands:
   queue <profile>    What loading the profile would change (the Queue)
   validate <profile> Ask Windows whether it would accept that setup (changes nothing)
   edid <monitor>     A monitor's EDID (by id or display number): hex and decoded
+  version            seraphim-cli's version (-V; plain with --format table); the
+                     running app's: `state`
+  completions powershell
+                     Tab completion for PowerShell: add
+                     `seraphim-cli completions powershell | Out-String | Invoke-Expression`
+                     to your $PROFILE
   help               This text
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
@@ -89,10 +95,20 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
   restart                             Seraphim saves, starts again and quits
+  quit                                Seraphim saves and quits
+  identify [on|off|toggle]            The big numbers on every screen (Identify)
+  window show|hide|widget             The full window in front, into the tray, or the widget
+  setting [<name> [<value>]]          Read every setting it takes, one, or set one:
+                                      hide_from_capture, check_updates, start_with_windows,
+                                      remember_geometry, widget_transparent (on|off),
+                                      update_channel (stable|prerelease), fade_ms
+  brightness <monitor> <0-100>        Over DDC/CI, as the Inspector's sliders (monitors
+  contrast <monitor> <0-100>          that don't answer DDC/CI: failed)
   update check                        Ask GitHub for the newest release now: current,
                                       latest, newer (needs update checks on, in a release)
-  update                              The same; when newer, download it, check it,
-                                      install it and restart into it (installing: true)
+  update [--wait]                     The same; when newer, download it, check it,
+                                      install it and restart into it (installing: true);
+                                      --wait: return once the new version answers
 
 Options:
   --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
@@ -101,6 +117,7 @@ Options:
   --format      json (default) or table, for people at a terminal
   --start       A control command that only asks or takes something away starts
                 Seraphim too (in the tray) when it isn't running
+  --wait        update: wait (up to 5 minutes) until the new version answers
 
 Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.";
 
@@ -194,6 +211,11 @@ pub trait Source {
         Ok(false)
     }
 
+    /// Waits `d` between asks (`update --wait`); tests don't.
+    fn pause(&self, d: std::time::Duration) {
+        std::thread::sleep(d);
+    }
+
     /// Whether [`Self::start`] can start Seraphim at all (not the demo's).
     fn can_start(&self) -> bool {
         false
@@ -257,7 +279,11 @@ pub enum Command {
     Control {
         request: seraphim_core::control::Request,
         start: bool,
+        /// `update --wait`: return once the new version answers.
+        wait: bool,
     },
+    /// `completions powershell`: the tab-completion script.
+    Completions,
 }
 
 impl Args {
@@ -269,6 +295,7 @@ impl Args {
         let mut ddc = false;
         let mut replace = false;
         let mut start = false;
+        let mut wait = false;
         let mut words = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -278,6 +305,7 @@ impl Args {
                 "--ddc" => ddc = true,
                 "--replace" => replace = true,
                 "--start" => start = true,
+                "--wait" => wait = true,
                 "--format" => {
                     format = match it.next().as_deref() {
                         Some("json") => Format::Json,
@@ -315,10 +343,19 @@ impl Args {
             Some("queue") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
+            Some("completions") => match arg(&words, "shell (powershell)")?.as_str() {
+                "powershell" | "pwsh" => Command::Completions,
+                other => {
+                    return Err(CliError::Usage(format!(
+                        "completions for {other}: only powershell"
+                    )));
+                }
+            },
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
                 | "profile" | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras"
-                | "reset" | "restart" | "update",
+                | "reset" | "restart" | "update" | "quit" | "identify" | "window" | "setting"
+                | "brightness" | "contrast",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -329,12 +366,21 @@ impl Args {
                     *path = absolute(path)?;
                     *r = replace;
                 }
-                Command::Control { request, start }
+                Command::Control {
+                    request,
+                    start,
+                    wait,
+                }
             }
             Some(w @ ("monitors" | "profiles" | "watch")) => {
                 return Err(CliError::Usage(format!("{w} takes no arguments")));
             }
-            Some(other) => return Err(CliError::Usage(format!("unknown command {other}"))),
+            Some(other) => {
+                return Err(CliError::Usage(match did_you_mean(other) {
+                    Some(near) => format!("unknown command {other} (did you mean {near}?)"),
+                    None => format!("unknown command {other}"),
+                }));
+            }
         };
         if ddc && !matches!(command, Command::Monitors { .. }) {
             return Err(CliError::Usage("--ddc goes with monitors".into()));
@@ -351,6 +397,16 @@ impl Args {
                 ..
             }
         );
+        let is_update = matches!(
+            command,
+            Command::Control {
+                request: seraphim_core::control::Request::UpdateCheck { install: true },
+                ..
+            }
+        );
+        if wait && !is_update {
+            return Err(CliError::Usage("--wait goes with update".into()));
+        }
         if replace && !is_screenshot {
             return Err(CliError::Usage("--replace goes with screenshot".into()));
         }
@@ -362,6 +418,75 @@ impl Args {
             command,
         })
     }
+}
+
+/// Every command `seraphim-cli` takes, first word only.
+pub const COMMANDS: &[&str] = &[
+    "monitors",
+    "watch",
+    "profiles",
+    "queue",
+    "validate",
+    "edid",
+    "version",
+    "completions",
+    "help",
+    "panic",
+    "blackout",
+    "pattern",
+    "media",
+    "cameras",
+    "audience",
+    "timer",
+    "sound",
+    "sync",
+    "live",
+    "preview",
+    "profile",
+    "reset",
+    "state",
+    "screenshot",
+    "restart",
+    "quit",
+    "identify",
+    "window",
+    "setting",
+    "brightness",
+    "contrast",
+    "update",
+];
+
+/// The command `word` was most likely meant to be: the nearest by edits, at most two away
+/// (and fewer than the word is long), or one it begins.
+fn did_you_mean(word: &str) -> Option<&'static str> {
+    let word = word.to_ascii_lowercase();
+    if word.len() >= 3
+        && let Some(c) = COMMANDS.iter().find(|c| c.starts_with(&word))
+    {
+        return Some(c);
+    }
+    COMMANDS
+        .iter()
+        .map(|c| (edits(&word, c), *c))
+        .filter(|(d, _)| *d <= 2 && *d < word.len())
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c)
+}
+
+/// Levenshtein distance: insertions, deletions and substitutions to turn `a` into `b`.
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != *cb)).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
 }
 
 /// `path` from the current folder, if it isn't whole already.
@@ -415,6 +540,43 @@ fn control(
         Some((_, why)) => Err(CliError::Failed(why)),
         None => Err(CliError::Failed("refused".into())),
     }
+}
+
+/// `completions powershell`: registers tab completion for `seraphim-cli` (commands,
+/// their words, monitor numbers and profile names, asked of `seraphim-cli` itself).
+pub const COMPLETIONS: &str = include_str!("completions.ps1");
+
+/// How long `update --wait` waits for the new version, and how often it asks.
+const WAIT_FOR_UPDATE: std::time::Duration = std::time::Duration::from_secs(300);
+const WAIT_STEP: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `update --wait`: asks the running app for its version until it is `latest` (the old
+/// one quits and the installer starts the new one; in between nothing answers). The
+/// `update` reply comes back with `"installed": true`.
+fn wait_for(source: &dyn Source, latest: &str, mut reply: Value) -> Result<Value, CliError> {
+    use seraphim_core::control::{Envelope, Request, VERSION as WIRE};
+    let line = serde_json::to_string(&Envelope {
+        version: WIRE,
+        request: Request::State,
+    })
+    .map_err(|e| CliError::Failed(e.to_string()))?;
+    let mut waited = std::time::Duration::ZERO;
+    while waited < WAIT_FOR_UPDATE {
+        source.pause(WAIT_STEP);
+        waited += WAIT_STEP;
+        let running = source
+            .control(&line)
+            .and_then(|a| serde_json::from_str::<Value>(&a).ok())
+            .and_then(|v| v["data"]["version"].as_str().map(str::to_owned));
+        if running.as_deref() == Some(latest) {
+            reply["data"]["installed"] = json!(true);
+            return Ok(reply);
+        }
+    }
+    Err(CliError::Failed(format!(
+        "{latest} didn't answer within {} minutes",
+        WAIT_FOR_UPDATE.as_secs() / 60
+    )))
 }
 
 /// The `version` reply: the contract's version and Seraphim's.
@@ -506,7 +668,19 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
                 "valid": true,
             }))
         }
-        Command::Control { request, start } => control(source, request, *start),
+        Command::Control {
+            request,
+            start,
+            wait,
+        } => {
+            let reply = control(source, request, *start)?;
+            if *wait && reply["data"]["installing"] == true {
+                let latest = reply["data"]["latest"].as_str().unwrap_or_default();
+                return wait_for(source, latest, reply.clone());
+            }
+            Ok(reply)
+        }
+        Command::Completions => Ok(json!({ "version": VERSION, "script": COMPLETIONS })),
         Command::Edid(which) => {
             let monitors = monitors(source, &settings)?;
             let m = monitors

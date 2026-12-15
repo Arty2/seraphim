@@ -22,6 +22,7 @@ impl SeraphimApp {
         };
         let before = self.show.live(&id);
         self.show.update(&id, f);
+        self.drop_unshown_media();
         self.refresh_output(ctx, gdi_name);
         let after = self.show.live(&id);
         self.bars_changed(gdi_name, &before, &after);

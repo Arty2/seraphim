@@ -468,7 +468,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'update check') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'monitors as a table: a line per monitor' {
@@ -1261,6 +1261,8 @@ foreach ($item in @(
     'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
     'Hide from Screen Captures is on in a fresh install. Show panel pictures: Next outlines Seraphim''s window (with its logo) and the floating panel, as the canvas does; Live fills their places and outlines them in white.',
     'A disconnected monitor of the profile: its nickname and model above its outline (no number); drag it in Pixels and it snaps beside the others; the Queue lists it as moved, and after Apply it is there when plugged back in. With one monitor left, dragging that one moves the disconnected ones. A monitor staged to move leaves an outline reading MOVED.',
+    'Show panel with Next on, a screen showing a picture: put its Media in Next, click another of the four places: the screen keeps its picture, Next shows the new one; Live puts it on.',
+    'seraphim-cli completions powershell | Out-String | Invoke-Expression, then seraphim-cli <Tab>: the commands; seraphim-cli blackout <Tab>: monitor numbers; seraphim-cli moniters: did you mean monitors?',
     'Show panel: click FTB and its fill turns to the Live colour over the Fade Time as the screen goes black, and back as it comes back; a double-click switches at once.',
     'A disconnected monitor has a dashed square where its number would be. Plug in or unplug a monitor: the Inspector and the Show panel stay on the monitor they showed, even if its number changes.',
     'The FPS button reads 05 FPS, not 5 FPS, and keeps its width as the measured rate changes; the widget''s too.',

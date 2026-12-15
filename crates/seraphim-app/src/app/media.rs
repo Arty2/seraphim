@@ -63,6 +63,7 @@ impl SeraphimApp {
     /// stays until the new one is ready, so the change can crossfade.
     pub(super) fn load_pattern_image(&mut self, ctx: &Context) {
         let name = self.settings.test_pattern.image.clone();
+        self.hold_media_shown(&name);
         let before = self.pattern_video.take();
         self.media_note = None;
         // A full path, or a file inside `images\` (from earlier versions).
@@ -99,6 +100,54 @@ impl SeraphimApp {
             return;
         }
         self.media_workers.picture(ctx, name, path);
+    }
+
+    /// Another picture or video picked (`now`): the screens whose Media waits in Preview
+    /// keep showing the one they show, so its picture is kept for them
+    /// ([`Self::held_images`]) until no screen shows it.
+    fn hold_media_shown(&mut self, now: &str) {
+        let was = self
+            .pattern_image
+            .as_ref()
+            .map(|i| i.name.clone())
+            .or_else(|| self.pattern_video.clone());
+        if let Some(was) = was.filter(|w| w != now) {
+            self.show.media_picked(now, &was);
+            if let Some(i) = self.pattern_image.as_ref().filter(|i| i.name == was) {
+                self.held_images.insert(was, i.clone());
+            }
+        }
+        self.drop_unshown_media();
+    }
+
+    /// Kept pictures no screen shows any more go.
+    pub(super) fn drop_unshown_media(&mut self) {
+        if self.held_images.is_empty() {
+            return;
+        }
+        let held = self.show.media_held(&self.settings.test_pattern.image);
+        self.held_images.retain(|n, _| held.contains(n));
+    }
+
+    /// The picture a screen's media shows: the one picked, or one kept on the screen
+    /// while its Media waits in Preview. `None`: a video, or still loading.
+    pub fn picture_of(&self, media: &seraphim_core::show::Media) -> Option<&PatternImage> {
+        if media.path.is_empty() || media.path == self.settings.test_pattern.image {
+            self.pattern_image.as_ref()
+        } else {
+            self.held_images.get(&media.path)
+        }
+    }
+
+    /// The video a screen's media plays, by name, as [`Self::picture_of`].
+    pub fn video_of<'a>(&'a self, media: &'a seraphim_core::show::Media) -> Option<&'a str> {
+        if media.path.is_empty() || media.path == self.settings.test_pattern.image {
+            self.pattern_video.as_deref()
+        } else {
+            (seraphim_core::video::is_video(&media.path)
+                || seraphim_core::video::is_stream(&media.path))
+            .then_some(media.path.as_str())
+        }
     }
 
     /// Takes what the media workers finished: the chosen picture (shown at once on every
@@ -565,9 +614,12 @@ impl SeraphimApp {
         self.live_video.is_some()
     }
 
-    /// What the output windows play when the media is a video.
-    pub(super) fn video_spec(&self) -> Option<seraphim_win::video::VideoSpec> {
-        let name = self.pattern_video.as_ref()?;
+    /// What a screen's output window plays when its media is a video.
+    pub(super) fn video_spec(
+        &self,
+        screen: &seraphim_core::show::Screen,
+    ) -> Option<seraphim_win::video::VideoSpec> {
+        let name = self.video_of(screen.media.as_ref()?)?;
         let t = &self.settings.test_pattern;
         Some(seraphim_win::video::VideoSpec {
             path: self.media_path(name),
@@ -580,7 +632,7 @@ impl SeraphimApp {
             offset: (t.offset_x, t.offset_y),
             rotation_deg: t.rotation_deg % 360,
             flip: t.flip,
-            camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
+            camera_size: seraphim_core::video::camera_of(name).and(t.camera_size()),
             // Set per screen as its output takes it.
             white: false,
             mpv: self.mpv.then(|| self.mpv_found.clone()).flatten(),
@@ -869,6 +921,7 @@ pub(super) struct Imported {
 }
 
 /// The decoded picture for the media layer.
+#[derive(Clone)]
 pub struct PatternImage {
     /// Its entry in the recent list: a full path, or a file name in `images\`.
     pub name: String,
