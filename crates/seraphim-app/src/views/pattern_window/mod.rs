@@ -44,7 +44,7 @@ const MAX_FLOAT_H: f32 = 8192.0;
 const FLOAT_H: f32 = 640.0;
 
 /// Docked, egui's line between the panel and the canvas takes a point of its width too.
-const DOCKED_W: f32 = PANEL_W + 1.0;
+pub(crate) const DOCKED_W: f32 = PANEL_W + 1.0;
 
 /// Whether a section's content is waiting in Preview, on the screen, or not set.
 fn mark_of(s: &Screen, section: Section) -> LiveMark {

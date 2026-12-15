@@ -839,7 +839,8 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
     if let Some(n) = m.native_mode() {
         kv_row_strong(
             ui,
-            &i18n.t("k-native-mode"),
+            // Marked as the dropdowns mark the native resolution and rate.
+            &format!("{} {}", edit::NATIVE_MARK, i18n.t("k-native-mode")),
             &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
             true,
         );

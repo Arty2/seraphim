@@ -5,6 +5,25 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.12, unreleased** (Linux-checked only: gates, fmt, core and CLI tests, clippy for
+Windows with the default and all features). From the owner's v0.4.11 test runs (both
+scripts passed every check; their only warning, `screenshot not saved`, is the check that
+a screenshot never replaces a file):
+- The main window's smallest size follows what's open (`app::min_size`): the soundboard,
+  the docked Show panel and the Inspector, plus `CANVAS_MIN` for the canvas, capped by the
+  monitor; set again when that changes, and a smaller window (Windows shrank it on
+  undocking) grows to it. The widget keeps `WIDGET_MIN`. Not yet tried on Windows:
+  undock a laptop with the window open, and drag its edges with each panel open.
+- Show panel sections: Clear, then the Preview | Live switch to its right.
+- Bottom bar: over the Inspector, Discard keeps its label when Queue and Apply still fit
+  their halves beside it (`over_inspector`); otherwise an icon, as before.
+- Inspector: the Native Mode row's label starts with `edit::NATIVE_MARK`.
+- Demo: the ultrawide's native mode read 22.80 Hz (its 144 Hz pixel clock overflowed the
+  detailed timing's 16 bits); the demo EDID now writes the fastest of
+  `DTD_FALLBACK_HZ` that fits, as real monitors do.
+
+### Before
+
 **v0.4.10, released as the pre-release `v0.4.10-beta`** (Linux-checked only: gates, fmt, core and CLI
 tests, clippy for Windows with the default and all features). From the v0.4.8 and v0.4.9
 test runs (both scripts passed but one check, a timing slip the script no longer

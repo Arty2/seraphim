@@ -46,6 +46,7 @@ mod keys;
 pub mod marks;
 mod masks;
 pub mod media;
+mod min_size;
 mod mouse;
 mod outputs;
 mod profile;
@@ -406,6 +407,8 @@ pub struct SeraphimApp {
     /// Last known window placement, written to settings on exit only (not while dragging).
     live_geometry: Option<WindowGeometry>,
     pub maximized: bool,
+    /// The window's smallest size last set (`keep_min_size`); `None` sets it afresh.
+    min_size: Option<egui::Vec2>,
     hidden: bool,
     /// In widget mode: the full window's place to go back to.
     pub widget: Option<WidgetRestore>,
@@ -956,6 +959,7 @@ impl SeraphimApp {
             settings_open: false,
             live_geometry,
             maximized: false,
+            min_size: None,
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
@@ -1847,6 +1851,7 @@ impl eframe::App for SeraphimApp {
             }
         }
         self.track_window(ctx);
+        self.keep_min_size(ctx);
         if let Some(u) = &self.usage {
             u.set_notify(self.settings.show_usage);
         }

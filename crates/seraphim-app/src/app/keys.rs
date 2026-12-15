@@ -303,6 +303,8 @@ impl SeraphimApp {
         if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
             self.widget_size = r.size();
         }
+        // The full window's own smallest size, set again on the next frame.
+        self.min_size = None;
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(crate::MIN_SIZE.into()));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(w.rect.min));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(w.rect.size()));

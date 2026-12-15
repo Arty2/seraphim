@@ -416,8 +416,8 @@ pub(super) fn composite(
 pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
 /// A section's title row, on the header's columns: the title on the left; on the right
-/// its Preview | Live switch (one element, two halves) and Clear (the section back as it
-/// started, in Preview). Editing a section never changes the switch; with nothing set,
+/// Clear (the section back as it started, in Preview) and, right of it, its Preview |
+/// Live switch (one element, two halves). Editing a section never changes the switch; with nothing set,
 /// it can't go Live. With Preview off, the title and Clear only, Clear then labelled
 /// (alone on the row, an icon is easy to miss).
 pub(super) fn section_head(
@@ -459,6 +459,16 @@ pub(super) fn section_head(
                 }
             });
             return;
+        }
+        // Clear first, the switch to its right, flush with the Live picture's edge.
+        if Btn::icon(Icon::ResetAlt)
+            .kind(Kind::Quiet)
+            .enabled(enabled)
+            .tip(&t("show-clear-section-tip"))
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::Clear(section));
         }
         let w = beside_button(ui);
         let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
@@ -507,15 +517,6 @@ pub(super) fn section_head(
         ) && staged
         {
             edit(out, m, ScreenEdit::Stage(section, false));
-        }
-        if Btn::icon(Icon::ResetAlt)
-            .kind(Kind::Quiet)
-            .enabled(enabled)
-            .tip(&t("show-clear-section-tip"))
-            .show(ui)
-            .clicked()
-        {
-            edit(out, m, ScreenEdit::Clear(section));
         }
     });
     ui.add_space(6.0);

@@ -2,6 +2,16 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.12 · unreleased
+
+### New
+- Show panel: each section's Preview | Live switch sits right of its Clear button
+- The bottom bar shows Discard's label between Queue and Apply when there's room
+- Inspector: Native Mode reads * Native Mode, the mark its resolution and rate carry in the dropdowns
+
+### Fixed
+- The main window can no longer be shrunk (or squeezed by Windows, as when undocking a laptop) past the room the canvas needs beside the open panels
+
 ## v0.4.11 · 2026-12-15
 
 ### New
