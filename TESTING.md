@@ -362,8 +362,8 @@ screens, Identify side by side) need a second extended screen.
       announcement and a sound under 10 s start at once.
 - [ ] **A sound by contents**: a sound file renamed to the wrong extension plays (no
       0xC00D36C4 warning in the debug report).
-- [ ] **Layout**: the Inspector opens on the right from the canvas's top-left button; the
-      panic button top right; Show tops the soundboard; the soundboard's volume level with the
+- [ ] **Layout**: the Inspector opens on the right from the canvas's top-right button; the
+      panic button top left; Show tops the soundboard; the soundboard's volume level with the
       canvas's Mute. Tabular: the docked Show panel has no ×; the soundboard's Show closes it.
 - [ ] **Panic with Shift**: Shift+click the panic button: the screens fade to black, the
       sound plays on; Shift+double-click: at once, sound untouched. Again with Shift:
@@ -943,7 +943,7 @@ where in the rest of the checklist its details are.
       screen leaves bars, click through them. Patterns: click again to take one away;
       ← → still cycle on the screen; Esc closes and clears the screen.
 - [ ] **Audience**: double-click a number: red border and a people mark; the Table
-      column agrees. The panic button (top right of the canvas) blacks out only the audience
+      column agrees. The panic button (top left of the canvas) blacks out only the audience
       screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
       screen under the pointer. Settings → History → Ask Before Moving a Window onto an
       Audience Screen asks when a window is dropped there.

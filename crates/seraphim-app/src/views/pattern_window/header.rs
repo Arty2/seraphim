@@ -9,7 +9,7 @@ use crate::theme;
 use crate::widgets::{Btn, Kind};
 use egui::{Align, Layout, Rect, RichText, Ui, vec2};
 use seraphim_core::model::Monitor;
-use seraphim_core::show::{Screen, Section};
+use seraphim_core::show::{Screen, Section, Staged};
 
 use super::{WIDTH, any_live, edit};
 
@@ -191,11 +191,13 @@ pub(super) fn action_row(
 ) {
     let t = |id: &str| app.i18n.t(id);
     let black = app.is_blacked_out(&m.gdi_name);
-    let clear = {
-        let mut c = s.clone();
-        c.blackout = false;
-        c.is_clear() && !c.mask_white && !c.media_white && !c.timer_white
-    };
+    // Nothing set, nothing on the screen, the whites black, and every section where
+    // Clear All would leave it (in Preview while Preview is on, else Live).
+    let clear = s.staged == Staged::all(app.settings.ui.show_preview)
+        && Section::ALL.iter().all(|x| !s.has(*x) && !s.on_air.has(*x))
+        && !s.mask_white
+        && !s.media_white
+        && !s.timer_white;
     ui.horizontal(|ui| {
         crate::views::canvas::panic_button(ui, app, out);
         let w = beside_button(ui);

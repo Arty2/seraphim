@@ -24,8 +24,9 @@ screen keeps a mask or a message nobody meant to leave there.
 - **The tile's Show square, held** (`ScreenEdit::ClearPreview`): everything waiting in
   Preview goes; what's Live stays.
 - **`Screen::keep_only_blackout`** (core): every section emptied, the whites back to
-  black, every section in Preview, the blackout kept. Used today only when the show file
-  is reset (`Show::keep_only_blackouts`). A screen reset is this, for one screen.
+  black, every section Live (as a new screen), the blackout kept. Used when the show file
+  is reset (`Show::keep_only_blackouts`). A screen reset is this, for one screen, with
+  the sections then put in Preview while Preview is on.
 - **Black** and **the panic eye**: take everything off the screen at once, and bring it
   back. They're for an emergency and can be undone; a reset can't.
 
@@ -72,8 +73,9 @@ between acts, used often; labelled, alone in its column over Live rather than be
 
 1. **Clear All** clears this screen only: `Screen::keep_only_blackout`, so every section
    empty and in Preview, whatever waits in Preview gone too, the whites back to black,
-   Black kept as it is. A plain click, as the section buttons. Dimmed when the screen is
-   clear (`Screen::is_clear`, Black aside).
+   Black kept as it is (Preview off: the sections stay Live). A plain click, as the
+   section buttons. Dimmed when there's nothing to clear: nothing set or on the screen,
+   the whites black, and every section already where Clear All would leave it.
 2. A row between the title bar and the pictures, in the pictures' two columns, the same
    in both modes:
    - **Blackout** first, an icon only (`warning--hex--filled`, as the canvas's panic
@@ -101,17 +103,18 @@ between acts, used often; labelled, alone in its column over Live rather than be
 
 - **core:** nothing new; `Screen::keep_only_blackout` exists. A test: a screen with each
   section set, some Live and some in Preview, Black on, resets to clear with Black on.
-- **core:** `keymap::Action::ResetScreen`, in the Show panel's global group, no keys by
+- **core:** `keymap::Action::ClearScreen`, in the Show panel's global group, no keys by
   default; the keys file's writer, reader and round-trip test with it.
-- **app:** `ScreenEdit::Reset` in `app/mod.rs`, applied as `ClearPreview` is. In
+- **app:** `ScreenEdit::ClearAll` in `app/mod.rs`, applied as `ClearPreview` is
+  (`keep_only_blackout`, then every section to Preview; Live again with Preview off). In
   `views/pattern_window/header.rs`, a new `action_row` before `composite`: Blackout (the
   panic button, shared with `views/canvas.rs::panic_eye` rather than copied), FTB moved
   from `top_row` (with `widgets::blackout_others_menu`), and Clear All. `top_row` puts the
   Preview toggle (`Icon::SplitScreen`) first and Live in a full column. `section_head`
   uses `Icon::ResetAlt` and the label `show-clear-section` with Preview off. Icons to add:
   `reset--alt.svg`, `split-screen.svg`. The hotkey in `hotkeys.rs`, as the countdown's.
-  Strings: `show-blackout`, `show-clear-all`, `show-clear-all-tip`, `show-ftb`,
-  `show-clear-section`, `sc-clear-screen`.
+  Strings: `show-clear-all`, `show-clear-all-tip`, `show-clear-all-none-tip`, `show-ftb`,
+  `show-clear-section`, `show-clear-section-tip`, `sc-clear-screen`.
 - **win:** nothing.
 - Media stops as it does when its section is reset; the soundboard isn't the screen's and
   stays.

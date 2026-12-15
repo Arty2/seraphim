@@ -2389,7 +2389,12 @@ impl ScreenEdit {
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::ClearPreview => s.clear_preview(),
-            ScreenEdit::ClearAll => s.keep_only_blackout(),
+            ScreenEdit::ClearAll => {
+                // Every section empty and in Preview, as a new screen with Preview on
+                // has it; with Preview off, the caller puts them back Live.
+                s.keep_only_blackout();
+                s.stage_all(true);
+            }
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {
                     path: String::new(),
