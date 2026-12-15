@@ -17,7 +17,7 @@ a screenshot never replaces a file):
 - Show panel sections: Clear (an icon, `Btn::tint` in `theme::preview` while enabled),
   then the Preview | Live switch to its right: its Live half `column` wide, under the
   header's Live; its Preview half what the widest of `SECTION_TITLES` leaves. Titles
-  white. Timer: field · Set / Clear (`PromptSession`, `UpdateNow`) · black / white;
+  at the wordmark's size (`header::section_title`), `TEXT3`. Timer: field · Set / Clear (`PromptSession`, `UpdateNow`) · black / white;
   Send / Hide are `SendAlt` / `NotSent`. The Inspector's toggle shows
   `Icon::RightPanelClose` while it's open (the action search too).
 - Bottom bar: over the Inspector, Discard keeps its label when Queue and Apply still fit
@@ -58,6 +58,41 @@ a screenshot never replaces a file):
 - Demo: the ultrawide's native mode read 22.80 Hz (its 144 Hz pixel clock overflowed the
   detailed timing's 16 bits); the demo EDID now writes the fastest of
   `DTD_FALLBACK_HZ` that fits, as real monitors do.
+- Patterns: `Pattern::Noise` (number `NOISE_NUMBER` = 100, past your own 07–99), drawn
+  once per change by `patterns::noise` (xorshift64*, 64 pixels a draw, fixed seed).
+  Display order is `Pattern::ALL` (Checkerboard, Grid, Color Bars, Sync, White, Black,
+  Gray, Noise); `number()` stays each pattern's file and IPC id. The Show panel has no
+  None tile.
+- Media places: `test_pattern.recent` holds `MEDIA_SLOTS` (4) places in order, empty
+  ones as empty names (`slots`, `put`, `remember(name, slot)`, `place_for_new`,
+  `move_slot`, `moved_slot`); old five-long lists keep their first four. The app keeps
+  the picked place (`media_slot`): a click on a filled one uses it, on an empty one
+  only picks it; Choose… (and a link) fill or replace the picked place; drops and
+  downloads take an empty place, never the one playing. Alt+1 … Alt+4 and
+  `seraphim-cli media <monitor> 1-4` use places. Tiles drag to reorder (a line marks
+  where). The camera row is above the places; no name under the big picture.
+- Links shown short by `links::short_link`: the real host (`links::host`: after the
+  last `@`, up to `/ ? # \`, IDN as `xn--` by our own Punycode, `www.` dropped),
+  then `/…` and the `v=` or last path part; control and bidi characters become `�`.
+  `parse_link` refuses a user name before the host and any backslash.
+- Mirror: `test_pattern.flip` (`MediaFlip`), cycled by the button after R
+  (`ReflectHorizontal` / `ReflectVertical`); pictures through `patterns::orient` on the
+  turning worker (cached by turn and mirror), previews by flipped UVs in
+  `canvas::turned_image`, mpv by `--vf` / the `vf` property (`video::mpv_flip`). Not
+  for a video in Windows' player.
+- Holding the primary's mark toggles the audience (with one monitor there's nothing to
+  make primary). Identify draws the mark with GDI (`overlay::paint_mark`): a star, a red
+  ring round a disc, or the star in the ring.
+- Specs: Integrated (both `Internal` and eDP) with no Monitor Input row; Through says
+  Graphics Card and short names; HDR's Not Supported explains Windows' HDR video
+  setting (a laptop panel Windows reports without HDR can still play HDR video).
+- Show panel title bar: badge `BUTTON_H` (as the panic button), mark, name and model
+  placed as in the Inspector.
+- Floating Show panel: hidden from capture with Seraphim's window (Settings → Hide from
+  Screen Captures; `panel_capture`); the Live picture fills its place
+  (`header::panel_cover`). Not tried on Windows.
+- Undo ignores a whole-desktop shift (`staging::normalized` compared in `edit`): a lone
+  monitor dragged and snapped back is no step.
 
 ### Before
 

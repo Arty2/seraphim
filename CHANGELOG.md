@@ -5,19 +5,18 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ## v0.4.12 · unreleased
 
 ### New
-- Show panel: each section's Clear is an icon, in the Preview colour while there's something to clear, with the Preview | Live switch to its right
-- The Inspector's button shows the close-panel icon while it's open
-- Show panel: section titles in white, each section's Live as wide as the Live button above; Timer: Set, Clear, Send and Hide have icons, and the black / white button sits after Set
-- The bottom bar shows Discard's label between Queue and Apply when there's room
-- Inspector: Native Mode reads * Native Mode, the mark its resolution and rate carry in the dropdowns
-- The action search (Ctrl+K, Ctrl+Shift+P) shows each action's icon in a column before its name
-- The current profile's monitors that aren't connected show on the canvas (Pixels and Physical) as dashed placeholders marked Disconnected, where the profile has them; their screen-off button takes one out of the profile (in the Queue until Apply)
-- Manage Profiles marks a display that isn't connected, and a profile missing one, with a disconnected icon, and dashes it in the profile's small layout; brightness and contrast have the table view's icons
+- Show panel: each section's Clear is an icon, with the Preview | Live switch to its right; section titles as big as the wordmark; the number as big as the panic button, laid out as in the Inspector
+- Media: four places to pick, fill (Choose… names the place's file and size) and drag into order, under the camera; a mirror button after R; links show their real host and the end that names the video
+- Patterns: Noise added and a new order; the None tile is gone (Clear takes a pattern away)
+- Timer: Set, Clear, Send and Hide have icons, and the black / white button sits after Set
+- The current profile's monitors that aren't connected show on the canvas as dashed Disconnected placeholders, which their screen-off button takes out of the profile; Manage Profiles marks and dashes them too
+- Identify draws the canvas's star and ring; specs say Integrated for a laptop's screen (no input named) and Graphics Card under Through
+- Bottom bar shows Discard's label when there's room; the action search shows icons; Native Mode reads * Native Mode; the floating Show panel follows Hide from Screen Captures, its place shown on Live
 
 ### Fixed
+- Holding the mark of the only (primary) monitor marks it for the audience, and dragging a lone monitor that snaps back leaves no Undo step
 - Tabular view: the sideways scroll bar no longer grows as the mouse moves
-- The window resizes from all four corners (the edges took over most of each corner)
-- The main window can no longer be shrunk (or squeezed by Windows, as when undocking a laptop) past the room the canvas needs beside the open panels
+- The window resizes from all four corners, and can no longer be shrunk (as when undocking a laptop) past the room the canvas needs
 
 ## v0.4.11 · 2026-12-15
 
