@@ -297,14 +297,13 @@ fn update_screen_ring() {
         let running = st.screen.as_ref().is_some_and(|r| !r.finished());
         if st.on_screen && st.shared.app_hidden.load(Ordering::Relaxed) && !running {
             // The previous ring, if any, has already finished: dropping it is quick.
-            st.screen = ScreenRing::show(RING_SIZE, ACCENT);
+            st.screen = ScreenRing::show(ARROW_HEIGHT);
         }
     });
 }
 
-/// The on-screen ring's size (logical px) and colour (theme accent).
-const RING_SIZE: u32 = 120;
-const ACCENT: [u8; 3] = [0x33, 0xb1, 0xff];
+/// The on-screen arrow's height, logical px: several times the pointer's own.
+const ARROW_HEIGHT: u32 = 128;
 
 /// Feeds one event to the detector and publishes its decision.
 fn feed(input: Input) {

@@ -2,6 +2,22 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.15 · 2026-12-15
+
+### New
+- Find My Mouse shows a big inverted arrow instead of a ring, and a shake needs a bigger move (2400 px by default)
+- Disconnected monitors can be moved on the canvas and go there when plugged back in; moved monitors leave a dotted MOVED outline; the Inspector and Show panel follow a monitor when numbers change
+- Hide from Screen Captures is on by default; Show panel pictures mark Seraphim's own windows
+- Show panel: Fade to Black fades its button to the Live colour; media picked while Next is set up waits there
+- Restart, Check for Updates and Update and Restart in the action search
+- `seraphim-cli`: quit, identify, window, setting, brightness, contrast, restart, update check / update --wait, version and completions powershell; it shows its help when run alone and waits for Enter when double-clicked
+- The logo is bigger and only its centre eye turns red while something is Live; no resize grip is drawn
+- Shorter settings tips; waiting music keeps to classic tempos; beta builds show CPU and memory use
+
+### Fixed
+- `seraphim-cli` talks only to a Seraphim run by the same user, and pictures can't reach network shares
+- A profile's monitor that isn't connected is a warning in the status bar
+
 ## v0.4.14 · 2026-12-15
 
 ### New

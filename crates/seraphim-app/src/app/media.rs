@@ -63,6 +63,7 @@ impl SeraphimApp {
     /// stays until the new one is ready, so the change can crossfade.
     pub(super) fn load_pattern_image(&mut self, ctx: &Context) {
         let name = self.settings.test_pattern.image.clone();
+        self.hold_media_shown(&name);
         let before = self.pattern_video.take();
         self.media_note = None;
         // A full path, or a file inside `images\` (from earlier versions).
@@ -99,6 +100,99 @@ impl SeraphimApp {
             return;
         }
         self.media_workers.picture(ctx, name, path);
+    }
+
+    /// Another picture or video picked (`now`): the Media sections take it, and what the
+    /// screens whose Media waits in Next show keeps its name ([`Show::media_picked`]).
+    ///
+    /// [`Show::media_picked`]: seraphim_core::show::Show::media_picked
+    fn hold_media_shown(&mut self, now: &str) {
+        self.keep_on_air_media();
+        let was = self
+            .pattern_image
+            .as_ref()
+            .map(|i| i.name.clone())
+            .or_else(|| self.pattern_video.clone());
+        if let Some(was) = was.filter(|w| w != now) {
+            self.show.media_picked(now, &was);
+        }
+    }
+
+    /// Each screen whose Media waits in Next while the screen still shows media keeps
+    /// that media as it was when it went to Next: its picture, and how it lies (fit,
+    /// scale, offset, turn), so what is picked and set for Next doesn't reach the screen
+    /// until it goes Live. Taken before any command or edit, and dropped once the screen
+    /// no longer holds it.
+    pub(super) fn keep_on_air_media(&mut self) {
+        let held: Vec<(String, String)> = self
+            .show
+            .screens
+            .iter()
+            .filter(|(_, s)| s.staged.media)
+            .filter_map(|(id, s)| Some((id.clone(), s.on_air.media.as_ref()?.path.clone())))
+            .collect();
+        self.on_air_media
+            .retain(|id, _| held.iter().any(|(h, _)| h == id));
+        for (id, path) in held {
+            if self.on_air_media.contains_key(&id) {
+                continue;
+            }
+            let tp = &self.settings.test_pattern;
+            let current = path.is_empty() || path == tp.image;
+            let picture = self
+                .pattern_image
+                .as_ref()
+                .filter(|i| current && i.name == tp.image)
+                .cloned();
+            let look = MediaLook::of(tp);
+            self.on_air_media.insert(id, OnAirMedia { picture, look });
+        }
+    }
+
+    /// What screen `id` shows of `screen`'s media (`on_air`: as the screen shows it,
+    /// else as Next would put it there): the picture (`None` for a video, or one still
+    /// loading), the video's name, and how it lies.
+    pub fn media_shown<'a>(
+        &'a self,
+        id: &str,
+        screen: &'a seraphim_core::show::Screen,
+        on_air: bool,
+    ) -> (Option<&'a PatternImage>, Option<&'a str>, MediaLook) {
+        let tp = &self.settings.test_pattern;
+        let Some(media) = &screen.media else {
+            return (None, None, MediaLook::of(tp));
+        };
+        let current = media.path.is_empty() || media.path == tp.image;
+        let kept = on_air
+            .then(|| self.on_air_media.get(id))
+            .flatten()
+            .filter(|_| self.show.screens.get(id).is_some_and(|s| s.staged.media));
+        match kept {
+            Some(k) => {
+                // A name as the recent list takes them (the show file can be edited).
+                let video_named = !current
+                    && Self::media_name_ok(&media.path)
+                    && (seraphim_core::video::is_video(&media.path)
+                        || seraphim_core::video::is_stream(&media.path));
+                // None kept (a show from before a restart names one not loaded now): the
+                // picked picture, as before names were kept, rather than none at all.
+                let picture = k
+                    .picture
+                    .as_ref()
+                    .or_else(|| self.pattern_image.as_ref().filter(|_| !video_named));
+                let video = if video_named {
+                    Some(media.path.as_str())
+                } else {
+                    self.pattern_video.as_deref()
+                };
+                (picture, video.filter(|_| picture.is_none()), k.look)
+            }
+            None => (
+                self.pattern_image.as_ref(),
+                self.pattern_video.as_deref(),
+                MediaLook::of(tp),
+            ),
+        }
     }
 
     /// Takes what the media workers finished: the chosen picture (shown at once on every
@@ -565,22 +659,28 @@ impl SeraphimApp {
         self.live_video.is_some()
     }
 
-    /// What the output windows play when the media is a video.
-    pub(super) fn video_spec(&self) -> Option<seraphim_win::video::VideoSpec> {
-        let name = self.pattern_video.as_ref()?;
+    /// What screen `id`'s output window plays when the media it shows (`screen`) is a
+    /// video.
+    pub(super) fn video_spec(
+        &self,
+        id: &str,
+        screen: &seraphim_core::show::Screen,
+    ) -> Option<seraphim_win::video::VideoSpec> {
+        let (_, name, look) = self.media_shown(id, screen, true);
+        let name = name?;
         let t = &self.settings.test_pattern;
         Some(seraphim_win::video::VideoSpec {
             path: self.media_path(name),
-            fit: t.fit,
-            scale: f64::from(t.scale_pct) / 100.0,
+            fit: look.fit,
+            scale: f64::from(look.scale_pct) / 100.0,
             looping: t.video_loop,
             muted: t.video_muted,
             volume_pct: t.video_volume_pct,
             fade_ms: t.fade_ms,
-            offset: (t.offset_x, t.offset_y),
-            rotation_deg: t.rotation_deg % 360,
-            flip: t.flip,
-            camera_size: seraphim_core::video::camera_of(&t.image).and(t.camera_size()),
+            offset: look.offset,
+            rotation_deg: look.rotation_deg % 360,
+            flip: look.flip,
+            camera_size: seraphim_core::video::camera_of(name).and(t.camera_size()),
             // Set per screen as its output takes it.
             white: false,
             mpv: self.mpv.then(|| self.mpv_found.clone()).flatten(),
@@ -868,7 +968,38 @@ pub(super) struct Imported {
     dropped: Option<Option<String>>,
 }
 
+/// How the media lies on a screen: Settings' fit, scale, offset and turn for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MediaLook {
+    pub fit: seraphim_core::settings::ImageFit,
+    pub scale_pct: u32,
+    pub offset: (i32, i32),
+    pub rotation_deg: u32,
+    pub flip: MediaFlip,
+}
+
+impl MediaLook {
+    pub fn of(tp: &seraphim_core::settings::TestPatternSettings) -> Self {
+        Self {
+            fit: tp.fit,
+            scale_pct: tp.scale_pct,
+            offset: (tp.offset_x, tp.offset_y),
+            rotation_deg: tp.rotation_deg,
+            flip: tp.flip,
+        }
+    }
+}
+
+/// Media a screen shows while its Media section waits in Next
+/// ([`SeraphimApp::keep_on_air_media`]).
+pub struct OnAirMedia {
+    /// Its picture as it was (turned as it was); `None`: a video, or none decoded then.
+    pub picture: Option<PatternImage>,
+    pub look: MediaLook,
+}
+
 /// The decoded picture for the media layer.
+#[derive(Clone)]
 pub struct PatternImage {
     /// Its entry in the recent list: a full path, or a file name in `images\`.
     pub name: String,

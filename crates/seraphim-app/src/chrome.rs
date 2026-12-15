@@ -170,15 +170,18 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             } else {
                 s.fps
             };
-            let fps_label = fps_label(app, shown, s.fps_adaptive);
+            let label = fps_label(app, shown, s.fps_adaptive);
             let fps_tip = t("fps-tip");
-            let mut fps_btn = Btn::new(Icon::Video, &fps_label)
+            let mut fps_btn = Btn::new(Icon::Video, &label)
                 .enabled(s.preview)
                 .tip(&fps_tip);
             fps_btn = if narrow {
                 fps_btn.icon_only(true)
             } else {
-                fps_btn.chevron()
+                // As wide as its widest label: the measured rate doesn't move the row.
+                let widest = fps_label(app, FPS_WIDEST, s.fps_adaptive);
+                let w = Btn::new(Icon::Video, &widest).chevron().width(ui);
+                fps_btn.chevron().min_width(w)
             };
             let r = fps_btn.show(ui);
             fps_menu(app, &r, out);
@@ -205,8 +208,8 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
 }
 
-/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog). ꙮ turns
-/// red while anything is Live ([`on_air`]).
+/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog). ꙮ's centre
+/// eye turns red while anything is Live ([`on_air`]).
 fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     on_air(ui, app, out);
     ui.add_space(0.0);
@@ -283,9 +286,10 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.add_space(10.0);
 }
 
-/// The ꙮ logo: red while any screen shows something (a pattern, media, the timer, a
-/// message, a mask or black), so it's seen with the Show panel closed; then a click opens
-/// the Show panel on the first of them. Otherwise the text's colour, and not a button.
+/// The ꙮ logo, as big as on the tiles' previews: its centre eye (with its ring) red while
+/// any screen shows something (a pattern, media, the timer, a message, a mask or black),
+/// so it's seen with the Show panel closed; then a click opens the Show panel on the
+/// first of them. Otherwise all the text's colour, and not a button.
 fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let live: Vec<&seraphim_core::model::Monitor> = app
         .monitors()
@@ -297,7 +301,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         Sense::click()
     };
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), sense);
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(LOGO), sense);
     let Some(first) = live.first() else {
         Icon::Seraphim.paint(ui, r, theme::TEXT);
         return;
@@ -308,7 +312,8 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         theme::live()
     };
-    Icon::Seraphim.paint(ui, r, color);
+    Icon::SeraphimRest.paint(ui, r, theme::TEXT);
+    Icon::SeraphimEye.paint(ui, r, color);
     let resp = resp
         .on_hover_text(
             app.i18n
@@ -320,14 +325,23 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
+/// The logo's side: the largest the ꙮ is drawn on a tile's preview.
+const LOGO: f32 = 28.0;
+
+/// "05 FPS", "30 FPS ~": at least two digits, so the label keeps its width as the rate
+/// changes.
 pub fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
     let id = if adaptive {
         "fps-adaptive-value"
     } else {
         "fps-value"
     };
-    app.i18n.t_args(id, &[("fps", fps.into())])
+    app.i18n.t_args(id, &[("fps", format!("{fps:02}").into())])
 }
+
+/// The widest an FPS label gets (three digits), for a button that keeps one width
+/// whatever the rate.
+pub const FPS_WIDEST: u32 = 888;
 
 /// More room before the gear than between the other buttons, as it ends the group.
 const GEAR_SPACE: f32 = 6.0;
@@ -472,8 +486,8 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
 }
 
-/// The bottom-right grip: drawn above everything, and registered after the edges, so it
-/// takes a drag before what's under it.
+/// The bottom-right corner's resize zone, registered after the edges so it takes a drag
+/// before what's under it. Nothing is drawn there: the cursor shows it.
 fn resize_grip(ui: &mut Ui, r: Rect, out: &mut Vec<Command>) {
     let zone = Rect::from_min_max(r.right_bottom() - Vec2::splat(GRIP), r.right_bottom());
     let resp = ui.interact(zone, Id::unique("resize-grip"), Sense::drag());
@@ -482,27 +496,6 @@ fn resize_grip(ui: &mut Ui, r: Rect, out: &mut Vec<Command>) {
     }
     if resp.drag_started() {
         out.push(Command::BeginResize(ResizeDirection::SouthEast));
-    }
-    let color = if resp.hovered() || resp.dragged() {
-        theme::TEXT2
-    } else {
-        theme::TEXT3
-    };
-    let p = ui.ctx().layer_painter(egui::LayerId::new(
-        egui::Order::Foreground,
-        Id::unique("resize-grip-paint"),
-    ));
-    // Rows of 1, 2, 3 dots from the top, right-aligned: a triangle in the corner.
-    let origin = r.right_bottom() - Vec2::splat(GRIP_STEP / 2.0 + 1.0);
-    for row in 0..3_u8 {
-        for col in 0..=row {
-            let at = origin - vec2(f32::from(col) * GRIP_STEP, f32::from(2 - row) * GRIP_STEP);
-            p.rect_filled(
-                Rect::from_center_size(at, Vec2::splat(GRIP_DOT)),
-                0.0,
-                color,
-            );
-        }
     }
 }
 
@@ -513,21 +506,18 @@ const RESIZE_EDGE: f32 = 5.0;
 /// Close's rounded-off corner, outside the button as drawn.
 const RESIZE_CORNER: f32 = 10.0;
 
-/// The resize grip's side, bottom right: three rows of dots, as Windows' own size grip.
+/// The bottom-right resize zone's side.
 const GRIP: f32 = 14.0;
-/// The grip's dots: their size and the step between them.
-const GRIP_DOT: f32 = 2.0;
-const GRIP_STEP: f32 = 4.0;
 
-/// Grab zones along the window edges for resizing a borderless window, and a grip
-/// drawn in its bottom-right corner (dots in a triangle) that resizes both ways.
+/// Grab zones along the window edges and corners for resizing a borderless window:
+/// nothing drawn, the cursor shows them.
 pub fn resize_edges(ui: &mut Ui, out: &mut Vec<Command>) {
     const EDGE: f32 = RESIZE_EDGE;
     let r = ui.ctx().content_rect();
     use ResizeDirection as D;
     // Where zones overlap the one registered last takes the pointer: the edges first, the
     // four corners over their ends (each a diagonal resize, all the way into the corner),
-    // and the bottom-right grip, the only one drawn, last.
+    // and the bottom-right corner last.
     let edges = [
         (
             D::North,

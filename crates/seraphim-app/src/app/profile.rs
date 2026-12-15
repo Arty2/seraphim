@@ -131,22 +131,41 @@ impl SeraphimApp {
         })
     }
 
-    /// Takes the monitors staged to be forgotten out of the current profile and saves it
-    /// (Apply). Left staged if it can't be saved.
+    /// Takes the monitors staged to be forgotten out of the current profile, moves those
+    /// staged to move in it, and saves it (Apply). Left staged if it can't be saved.
     pub(super) fn forget_staged(&mut self) {
         let monitors = self.monitors().to_vec();
         let keys = self.staging.take_forgotten(&monitors);
-        if keys.is_empty() {
+        let moves = self.staging.take_relocated(&monitors);
+        if keys.is_empty() && moves.is_empty() {
             return;
         }
         let Some(mut p) = self.active_profile().cloned() else {
             return;
         };
         p.displays.retain(|d| !keys.contains(&d.key));
-        tracing::info!(count = keys.len(), "forgotten from the profile");
+        for (key, (dx, dy)) in &moves {
+            // Its mirrors sit where it does.
+            for d in p
+                .displays
+                .iter_mut()
+                .filter(|d| &d.key == key || d.mirror_of.as_ref() == Some(key))
+            {
+                d.x += dx;
+                d.y += dy;
+            }
+        }
+        tracing::info!(
+            forgotten = keys.len(),
+            moved = moves.len(),
+            "disconnected monitors changed in the profile"
+        );
         if !self.store_profile(p) {
             for k in &keys {
                 self.staging.forget(k);
+            }
+            for (k, (dx, dy)) in &moves {
+                self.staging.relocate(k, *dx, *dy);
             }
         }
     }

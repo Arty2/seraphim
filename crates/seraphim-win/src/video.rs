@@ -138,6 +138,8 @@ pub fn find_ytdlp(mpv: Option<&Path>) -> Option<PathBuf> {
         dirs.extend(std::env::split_paths(&p));
     }
     dirs.into_iter()
+        // An empty or relative PATH entry is the current folder: never run from there.
+        .filter(|d| d.is_absolute())
         .map(|d| d.join("yt-dlp.exe"))
         .find(|p| p.is_file())
 }
@@ -237,9 +239,11 @@ pub fn find_mpv() -> Option<PathBuf> {
             path.push(p);
         }
     }
+    // An empty or relative PATH entry is the current folder: never run from there.
+    path.retain(|p| p.is_absolute());
     core_video::mpv_candidates(exe_dir.as_deref(), &siblings, &path)
         .into_iter()
-        .find(|p| p.is_file())
+        .find(|p| p.is_absolute() && p.is_file())
 }
 
 /// Why a video didn't play.
@@ -697,6 +701,18 @@ impl Default for MpvShared {
 /// Each mpv's control pipe has its own name.
 static PIPES: AtomicU32 = AtomicU32::new(0);
 
+/// The longest line read from mpv's pipe, bytes.
+const MAX_MPV_LINE: u64 = 64 * 1024;
+
+/// 64 bits no other process can guess (the standard library's hasher keys come from the
+/// system's random source).
+fn unguessable() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u64(u64::from(std::process::id()));
+    h.finish()
+}
+
 impl Mpv {
     /// Nothing running (what's left once one is dropped).
     fn none() -> Self {
@@ -717,10 +733,13 @@ impl Mpv {
         start: f64,
     ) -> Result<Self, VideoError> {
         use std::os::windows::process::CommandExt;
+        // Unguessable as well as unique: no other process can make the pipe first and
+        // stand in for mpv (talk() also checks who serves it).
         let pipe = format!(
-            r"\\.\pipe\seraphim-mpv-{}-{}",
+            r"\\.\pipe\seraphim-mpv-{}-{}-{:016x}",
             std::process::id(),
-            PIPES.fetch_add(1, Ordering::Relaxed)
+            PIPES.fetch_add(1, Ordering::Relaxed),
+            unguessable()
         );
         let args = core_video::mpv_args(
             host.0 as isize,
@@ -875,7 +894,13 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
             .write(true)
             .open(pipe)
         {
-            Ok(f) => break f,
+            // Served by a process of this user (mpv, or the one a launcher shim starts):
+            // another user's never gets its commands nor answers for it.
+            Ok(f) if crate::control::pipe_served_by_this_user(&f) => break f,
+            Ok(_) => {
+                tracing::warn!("video: mpv's control pipe is served by another process");
+                return;
+            }
             Err(_) if start.elapsed() < PIPE_WAIT => std::thread::sleep(PIPE_RETRY),
             Err(e) => {
                 tracing::warn!(error = %e, "video: mpv's control pipe didn't open");
@@ -895,7 +920,8 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
         let mut answer = String::new();
         loop {
             answer.clear();
-            match reader.read_line(&mut answer) {
+            // A line at most MAX_MPV_LINE long: mpv's answers are short.
+            match std::io::Read::take(&mut reader, MAX_MPV_LINE).read_line(&mut answer) {
                 Ok(0) | Err(_) => return None,
                 Ok(_) if core_video::mpv_is_answer(&answer) => return Some(answer),
                 Ok(_) => {}

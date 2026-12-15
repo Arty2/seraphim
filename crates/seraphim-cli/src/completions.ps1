@@ -1,0 +1,99 @@
+# Tab completion for seraphim-cli in PowerShell. Load it from $PROFILE:
+#   seraphim-cli completions powershell | Out-String | Invoke-Expression
+Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.exe' -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $exe = $commandAst.CommandElements[0].ToString()
+    $all = @($commandAst.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.ToString() })
+    if ($wordToComplete -ne '' -and $all.Count -gt 0) { $all = @($all | Select-Object -SkipLast 1) }
+    # The words before the one being completed, options and their values left out.
+    $words = @()
+    $skip = $false
+    foreach ($w in $all) {
+        if ($skip) { $skip = $false; continue }
+        if ($w -in '--data', '--format') { $skip = $true; continue }
+        if ($w -like '--*') { continue }
+        $words += $w
+    }
+    $onOff = 'on', 'off', 'toggle'
+    $monitors = {
+        $m = & $exe monitors 2>$null | ConvertFrom-Json
+        @($m.monitors | ForEach-Object { "$($_.number)" }) + 'all', 'audience'
+    }
+    $profiles = {
+        $p = & $exe profiles 2>$null | ConvertFrom-Json
+        # A profile's name is data (profiles can be imported): anything but plain letters,
+        # digits, dots, dashes and underscores goes in single quotes, its own doubled, so
+        # a completed name is never run as code (PowerShell takes curly quotes as quotes too).
+        @($p.profiles | ForEach-Object {
+            if ($_.name -cmatch '^[A-Za-z0-9._-]+$') { $_.name } else { "'" + ($_.name -replace "['\u2018\u2019\u201A\u201B]", '$0$0') + "'" }
+        })
+    }
+    $first = if ($words.Count -gt 0) { $words[0] } else { '' }
+    $n = $words.Count
+    $choices = switch ($first) {
+        '' {
+            'monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'version', 'completions',
+            'help', 'panic', 'blackout', 'pattern', 'media', 'cameras', 'audience', 'timer',
+            'sound', 'sync', 'live', 'preview', 'profile', 'reset', 'state', 'screenshot',
+            'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update',
+            '--demo', '--data', '--pretty', '--format', '--start'
+        }
+        { $_ -in 'queue', 'validate' } { if ($n -eq 1) { & $profiles } }
+        'profile' { if ($n -eq 1) { 'load' } elseif ($n -eq 2) { & $profiles } }
+        'edid' { if ($n -eq 1) { & $monitors | Where-Object { $_ -match '^\d+$' } } }
+        { $_ -in 'panic', 'preview', 'identify' } { if ($n -eq 1) { $onOff } }
+        'blackout' {
+            if ($n -eq 1) { @(& $monitors) + 'others' }
+            elseif ($n -eq 2 -and $words[1] -eq 'others') { & $monitors }
+            elseif ($n -eq 2 -or ($n -eq 3 -and $words[1] -eq 'others')) { $onOff }
+        }
+        'audience' { if ($n -eq 1) { & $monitors } elseif ($n -eq 2) { $onOff } }
+        'pattern' {
+            if ($n -eq 1) { & $monitors }
+            elseif ($n -eq 2) { 'checkerboard', 'grid', 'color_bars', 'sync', 'white', 'black', 'gray', 'noise', 'none' }
+        }
+        'media' {
+            if ($n -eq 1) { & $monitors }
+            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera' }
+        }
+        'timer' {
+            if ($n -eq 1) { & $monitors }
+            elseif ($n -eq 2) { 'start', 'to', 'stopwatch', 'lap', 'clock', 'pause', 'reset', 'message', 'off' }
+        }
+        'live' {
+            if ($n -eq 1) { & $monitors }
+            elseif ($n -eq 2) { 'timer', 'media', 'mask', 'pattern', 'all' }
+            elseif ($n -eq 3) { $onOff }
+        }
+        'screenshot' { if ($n -eq 1) { & $monitors } elseif ($n -eq 3) { '--replace' } }
+        { $_ -in 'brightness', 'contrast' } { if ($n -eq 1) { & $monitors } }
+        'sound' {
+            if ($n -eq 1) { '0', 'stop' }
+            elseif ($n -eq 2 -and $words[1] -eq '0') { 'play', 'stop', 'shuffle' }
+            elseif ($n -eq 2 -and $words[1] -eq 'stop') { 'all' }
+            elseif ($n -eq 2) { 'back', 'stop', 'loop' }
+            elseif ($n -eq 3 -and $words[2] -eq 'loop') { $onOff }
+        }
+        'sync' { if ($n -eq 1) { 'offset' } }
+        'reset' { if ($n -eq 1) { 'queue', 'preview', 'blackouts' } }
+        'window' { if ($n -eq 1) { 'show', 'hide', 'widget' } }
+        'setting' {
+            if ($n -eq 1) {
+                'hide_from_capture', 'check_updates', 'update_channel', 'start_with_windows',
+                'remember_geometry', 'widget_transparent', 'fade_ms'
+            } elseif ($n -eq 2) {
+                switch ($words[1]) {
+                    'update_channel' { 'stable', 'prerelease' }
+                    'fade_ms' { '250', '500', '1000', '2000', '3000' }
+                    default { 'on', 'off' }
+                }
+            }
+        }
+        'update' { if ($n -eq 1) { 'check', '--wait' } }
+        'monitors' { if ($n -eq 1) { '--ddc' } }
+        'completions' { if ($n -eq 1) { 'powershell' } }
+    }
+    @($choices) | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
+        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    }
+}

@@ -19,9 +19,15 @@ fn main() -> ExitCode {
     match args.command {
         Command::Help => {
             println!("{USAGE}");
+            wait_if_double_clicked();
             return ExitCode::SUCCESS;
         }
         Command::Version => return print(&args.command, &seraphim_cli::version(), out),
+        // A script to run, not a reply: printed as it is.
+        Command::Completions => {
+            print!("{}", seraphim_cli::COMPLETIONS);
+            return ExitCode::SUCCESS;
+        }
         _ => {}
     }
     let data = args.data.clone().or_else(|| default_data(args.demo));
@@ -62,6 +68,22 @@ fn main() -> ExitCode {
     match seraphim_cli::run(&args.command, source.as_ref(), data.as_deref()) {
         Ok(v) => print(&args.command, &v, out),
         Err(e) => fail(&e, out),
+    }
+}
+
+/// Opened by a double-click, the console would close with the help unread: it stays
+/// until Enter. From a terminal (or with input or output redirected) it never waits.
+fn wait_if_double_clicked() {
+    use std::io::IsTerminal as _;
+    #[cfg(windows)]
+    let own = seraphim_win::os::console_of_its_own();
+    #[cfg(not(windows))]
+    let own = false;
+    if own && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        println!("\nseraphim-cli runs from a terminal (PowerShell, Command Prompt).");
+        print!("Press Enter to close.");
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stdin().read_line(&mut String::new());
     }
 }
 

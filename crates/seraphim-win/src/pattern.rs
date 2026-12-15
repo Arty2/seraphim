@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::findmouse::Ring;
 use seraphim_core::model::IRect;
-use seraphim_core::patterns::{Pattern, find_mouse_ring, sync};
+use seraphim_core::patterns::{ARROW_PAD, Pattern, find_mouse_arrow, sync};
 use seraphim_core::show::Fill;
 
 use crate::video::{Tick, Video, VideoError, VideoSpec};
@@ -1884,8 +1884,8 @@ extern "system" fn ring_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Find My Mouse on the real screen: a ring around the pointer that follows it, on its own
-/// thread.
+/// Find My Mouse on the real screen: a big inverted arrow over the pointer that follows
+/// it, on its own thread.
 ///
 /// It ends after [`dismiss`](Self::dismiss) or when it fades (the pointer moved, then
 /// stopped), like the ring on the previews. Dropping it dismisses it without waiting.
@@ -1896,16 +1896,16 @@ pub struct ScreenRing {
 }
 
 impl ScreenRing {
-    /// Shows the ring around the pointer now, `size` logical pixels across (scaled for
+    /// Shows the arrow over the pointer now, `height` logical pixels tall (scaled for
     /// the pointer's monitor).
-    pub fn show(size: u32, rgb: [u8; 3]) -> Option<Self> {
+    pub fn show(height: u32) -> Option<Self> {
         let dismissed = Arc::new(AtomicBool::new(false));
         let finished = Arc::new(AtomicBool::new(false));
         let (d, f) = (Arc::clone(&dismissed), Arc::clone(&finished));
         let thread = std::thread::Builder::new()
             .name("find-mouse-ring".into())
             .spawn(move || {
-                run_screen_ring(size, rgb, &d);
+                run_screen_ring(height, &d);
                 f.store(true, Ordering::Relaxed);
             })
             .inspect_err(|e| tracing::error!("find my mouse ring thread: {e}"))
@@ -1948,7 +1948,7 @@ fn scale_at(p: POINT) -> f32 {
     x as f32 / 96.0
 }
 
-fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
+fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     const TICK: Duration = Duration::from_millis(16);
     let mut p = POINT::default();
@@ -1956,8 +1956,10 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
     if unsafe { GetCursorPos(&mut p) }.is_err() {
         return;
     }
-    let size = ((size as f32 * scale_at(p)).round() as u32).max(24);
-    let half = (size / 2) as i32;
+    let height = ((height as f32 * scale_at(p)).round() as u32).max(24);
+    let (w, h, pixels) = find_mouse_arrow(height);
+    // The arrow's tip sits on the pointer's spot.
+    let pad = ARROW_PAD as i32;
     let mut ring = Ring::new((p.x, p.y), Instant::now());
     // SAFETY: window, DCs and the DIB section are created, used and destroyed on this
     // thread; the DIB's pixels are written once while the section is alive.
@@ -1978,10 +1980,10 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
             w!("SeraphimFindMouse"),
             w!("Seraphim find my mouse"),
             WS_POPUP,
-            p.x - half,
-            p.y - half,
-            size as i32,
-            size as i32,
+            p.x - pad,
+            p.y - pad,
+            w as i32,
+            h as i32,
             None,
             None,
             Some(instance.into()),
@@ -1989,11 +1991,11 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
         ) else {
             return;
         };
-        // Not in Seraphim's own previews (they get their own ring).
+        // Not in Seraphim's own previews (they draw their own).
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
-        let info = bitmap_info(size, size);
+        let info = bitmap_info(w, h);
         let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
         let Ok(dib) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
             let _ = DeleteDC(mem);
@@ -2002,13 +2004,12 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
             return;
         };
         let old = SelectObject(mem, dib.into());
-        let pixels = find_mouse_ring(size, rgb);
         std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
         let extent = SIZE {
-            cx: size as i32,
-            cy: size as i32,
+            cx: w as i32,
+            cy: h as i32,
         };
         let src = POINT { x: 0, y: 0 };
         let mut shown: Option<((i32, i32), u8)> = None;
@@ -2028,8 +2029,8 @@ fn run_screen_ring(size: u32, rgb: [u8; 3], dismissed: &AtomicBool) {
             if shown != Some((ring.pos, alpha)) {
                 shown = Some((ring.pos, alpha));
                 let pos = POINT {
-                    x: ring.pos.0 - half,
-                    y: ring.pos.1 - half,
+                    x: ring.pos.0 - pad,
+                    y: ring.pos.1 - pad,
                 };
                 let blend = BLENDFUNCTION {
                     BlendOp: AC_SRC_OVER as u8,

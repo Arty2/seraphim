@@ -9,6 +9,8 @@ use super::{Command, Confirm, Displays, ExitChoice, PatternWindowState, Seraphim
 impl SeraphimApp {
     pub fn dispatch(&mut self, ctx: &Context, cmd: Command) {
         seraphim_win::freeze::doing(&crate::freeze::command_name(&cmd));
+        // What screens show of media waiting in Next is kept before anything changes.
+        self.keep_on_air_media();
         let ui = &mut self.settings.ui;
         match cmd {
             Command::ToggleView => {
@@ -52,6 +54,8 @@ impl SeraphimApp {
             Command::DownloadUpdate => self.download_update(ctx),
             Command::InstallUpdate => self.install_update(ctx),
             Command::RollbackUpdate => self.rollback_update(ctx),
+            Command::UpdateAndRestart => self.update_and_restart(ctx),
+            Command::Restart => self.restart(ctx),
             Command::CheckUpdates => {
                 let build = seraphim_core::update::BuildKind::current();
                 if let Some(channel) = self.settings.window.channel_for(build)
@@ -848,6 +852,11 @@ impl SeraphimApp {
                 self.staging.edit(|s| s.revert(&change, monitors));
             }
             Command::ForgetDisplay(k) => self.staging.edit(|s| s.forget(&k)),
+            Command::RelocateDisconnected(moves) => self.staging.edit(|s| {
+                for (k, dx, dy) in &moves {
+                    s.relocate(k, *dx, *dy);
+                }
+            }),
             Command::DiscardStaged => {
                 let monitors = match &self.displays {
                     Displays::Ready(m) => m.as_slice(),

@@ -22,6 +22,7 @@ impl SeraphimApp {
         };
         let before = self.show.live(&id);
         self.show.update(&id, f);
+        self.keep_on_air_media();
         self.refresh_output(ctx, gdi_name);
         let after = self.show.live(&id);
         self.bars_changed(gdi_name, &before, &after);
@@ -194,7 +195,13 @@ impl SeraphimApp {
             .changes(self.monitors())
             .iter()
             // Taking a disconnected monitor out of the profile changes no screen.
-            .filter(|c| !matches!(c, seraphim_core::staging::Change::Forget { .. }))
+            .filter(|c| {
+                !matches!(
+                    c,
+                    seraphim_core::staging::Change::Forget { .. }
+                        | seraphim_core::staging::Change::Relocate { .. }
+                )
+            })
             .any(|c| self.show.is_audience(&c.key().id()))
     }
 

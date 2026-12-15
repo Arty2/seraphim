@@ -59,9 +59,13 @@ fn generate_icons(assets: &Path) {
         })
         .collect();
     files.sort();
-    let glyph = assets.join("icon/seraphim.svg");
-    println!("cargo:rerun-if-changed={}", glyph.display());
-    files.push(("seraphim".into(), glyph));
+    // The ꙮ glyph, and its two parts (the centre eye, and the rest) for the logo that
+    // turns only its centre eye red.
+    for name in ["seraphim", "seraphim-eye", "seraphim-rest"] {
+        let glyph = assets.join(format!("icon/{name}.svg"));
+        println!("cargo:rerun-if-changed={}", glyph.display());
+        files.push((name.into(), glyph));
+    }
 
     let mut variants = String::new();
     let mut names = String::new();

@@ -86,6 +86,112 @@ pub enum ResetPart {
     Blackouts,
 }
 
+/// What `window` does to Seraphim's window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowAction {
+    /// The full window, in front (out of the tray or the widget).
+    Show,
+    /// Into the tray: no window.
+    Hide,
+    /// The small widget.
+    Widget,
+}
+
+/// A monitor's control over DDC/CI that `brightness` and `contrast` set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DdcControl {
+    Brightness,
+    Contrast,
+}
+
+impl DdcControl {
+    /// Its VCP code.
+    pub fn vcp(self) -> u8 {
+        match self {
+            Self::Brightness => 0x10,
+            Self::Contrast => 0x12,
+        }
+    }
+}
+
+/// The settings `setting` reads and changes, by the name it takes: the ones a script may
+/// want and that can't lose anything.
+pub const SETTINGS: &[&str] = &[
+    "hide_from_capture",
+    "check_updates",
+    "update_channel",
+    "start_with_windows",
+    "remember_geometry",
+    "widget_transparent",
+    "fade_ms",
+];
+
+/// A setting `setting` reads, by its name in [`SETTINGS`], as JSON.
+pub fn setting_get(s: &crate::settings::Settings, name: &str) -> Option<serde_json::Value> {
+    use crate::settings::Choice;
+    use serde_json::json;
+    let w = &s.window;
+    Some(match name {
+        "hide_from_capture" => json!(w.hide_from_capture),
+        "check_updates" => json!(w.check_updates),
+        "update_channel" => json!(w.update_channel.as_str()),
+        "start_with_windows" => json!(w.start_with_windows),
+        "remember_geometry" => json!(w.remember_geometry),
+        "widget_transparent" => json!(w.widget_transparent),
+        "fade_ms" => json!(s.test_pattern.fade_ms),
+        _ => return None,
+    })
+}
+
+/// Sets a setting `setting` changes, from the word typed: on / off (true, false, 1, 0)
+/// for a switch, a name for a choice, a number from the list for the fade.
+///
+/// # Errors
+///
+/// A name not in [`SETTINGS`], or a value it doesn't take; the message says which do.
+pub fn setting_set(
+    s: &mut crate::settings::Settings,
+    name: &str,
+    value: &str,
+) -> Result<(), String> {
+    use crate::settings::{Choice, UpdateChannel};
+    let switch = |v: &str| match v {
+        "on" | "true" | "1" | "yes" => Ok(true),
+        "off" | "false" | "0" | "no" => Ok(false),
+        o => Err(format!("{o}: on or off")),
+    };
+    let w = &mut s.window;
+    match name {
+        "hide_from_capture" => w.hide_from_capture = switch(value)?,
+        "check_updates" => w.check_updates = switch(value)?,
+        "start_with_windows" => w.start_with_windows = switch(value)?,
+        "remember_geometry" => w.remember_geometry = switch(value)?,
+        "widget_transparent" => w.widget_transparent = switch(value)?,
+        "update_channel" => {
+            w.update_channel = UpdateChannel::from_str(value).ok_or_else(|| {
+                let names: Vec<&str> = UpdateChannel::ALL.iter().map(|(_, n)| *n).collect();
+                format!("{value}: {}", names.join(" or "))
+            })?;
+            w.update_channel_picked = true;
+        }
+        "fade_ms" => {
+            let list = crate::settings::FADE_MS;
+            s.test_pattern.fade_ms = value
+                .parse::<u32>()
+                .ok()
+                .filter(|v| list.contains(v))
+                .ok_or_else(|| {
+                    let ms: Vec<String> = list.iter().map(u32::to_string).collect();
+                    format!("{value}: {} (milliseconds)", ms.join(", "))
+                })?;
+        }
+        o => return Err(format!("{o}: one of {}", SETTINGS.join(", "))),
+    }
+    Ok(())
+}
+
 /// One request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "command")]
@@ -177,6 +283,41 @@ pub enum Request {
     },
     /// What every screen shows now (for scripts and tests).
     State,
+    /// Seraphim saves, starts again and quits (answered before it does).
+    Restart,
+    /// Seraphim quits (answered before it does): its settings and show saved, as on
+    /// closing; display changes waiting in the Queue are not applied.
+    Quit,
+    /// The big numbers on every screen, as the Identify button.
+    Identify {
+        state: Switch,
+    },
+    /// The full window shown, Seraphim in the tray, or the widget.
+    Window {
+        action: WindowAction,
+    },
+    /// One of [`SETTINGS`] read, or set to `value`; no name: all of them.
+    Setting {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    /// A monitor's brightness or contrast over DDC/CI, in percent, as the Inspector's
+    /// sliders.
+    Ddc {
+        target: Target,
+        control: DdcControl,
+        percent: u8,
+    },
+    /// Asks GitHub for the newest release now, and answers with it (`current`, `latest`,
+    /// `newer`). With `install`, a newer one is then downloaded, checked and installed,
+    /// and Seraphim restarts into it (`installing`), as the action search's Update and
+    /// Restart.
+    UpdateCheck {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        install: bool,
+    },
     /// One screen as Seraphim draws it, saved as a PNG at `path` (absolute). An existing
     /// file is refused unless `replace` is set.
     Screenshot {
@@ -198,7 +339,17 @@ impl Request {
     pub fn starts_seraphim(&self) -> bool {
         use Switch::Off;
         match self {
-            Self::State | Self::Screenshot { .. } | Self::Cameras | Self::Reset { .. } => false,
+            Self::State
+            | Self::Screenshot { .. }
+            | Self::Cameras
+            | Self::Reset { .. }
+            | Self::UpdateCheck { install: false }
+            | Self::Quit
+            | Self::Window {
+                action: WindowAction::Hide,
+            }
+            | Self::Setting { value: None, .. } => false,
+            Self::Identify { state } => *state != Off,
             Self::Blackout { state, .. }
             | Self::BlackoutOthers { state, .. }
             | Self::Panic { state }
@@ -218,7 +369,12 @@ impl Request {
             | Self::ProfileLoad { .. }
             | Self::SyncOffset { .. }
             | Self::Camera { .. }
-            | Self::MusicShuffle => true,
+            | Self::MusicShuffle
+            | Self::Restart
+            | Self::UpdateCheck { install: true }
+            | Self::Window { .. }
+            | Self::Setting { value: Some(_), .. }
+            | Self::Ddc { .. } => true,
         }
     }
 }
@@ -433,6 +589,49 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             name: (*name).to_owned(),
         }),
         ["state"] => Ok(Request::State),
+        ["restart"] => Ok(Request::Restart),
+        ["quit"] => Ok(Request::Quit),
+        ["identify", rest @ ..] if rest.len() <= 1 => Ok(Request::Identify {
+            state: parse_switch(rest.first().copied())?,
+        }),
+        ["window", action] => Ok(Request::Window {
+            action: match *action {
+                "show" => WindowAction::Show,
+                "hide" => WindowAction::Hide,
+                "widget" => WindowAction::Widget,
+                o => return Err(format!("{o}: show, hide or widget")),
+            },
+        }),
+        ["setting"] => Ok(Request::Setting {
+            name: None,
+            value: None,
+        }),
+        ["setting", name, rest @ ..] if rest.len() <= 1 => {
+            if !SETTINGS.contains(name) {
+                return Err(format!("{name}: one of {}", SETTINGS.join(", ")));
+            }
+            Ok(Request::Setting {
+                name: Some((*name).to_owned()),
+                value: rest.first().map(|v| (*v).to_owned()),
+            })
+        }
+        [which @ ("brightness" | "contrast"), t, pct] => Ok(Request::Ddc {
+            target: parse_target(t),
+            control: if *which == "brightness" {
+                DdcControl::Brightness
+            } else {
+                DdcControl::Contrast
+            },
+            percent: pct
+                .trim_end_matches('%')
+                .parse::<u8>()
+                .ok()
+                .filter(|p| *p <= 100)
+                .ok_or_else(|| format!("{pct}: 0 to 100"))?,
+        }),
+        ["update", "check"] => Ok(Request::UpdateCheck { install: false }),
+        ["update"] => Ok(Request::UpdateCheck { install: true }),
+        ["update", other, ..] => Err(format!("{other}: update, or update check")),
         ["sound", "stop", "all"] => Ok(Request::Sound {
             slot: None,
             action: SoundAction::Stop,
@@ -533,7 +732,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             })
         }
         _ => Err(
-            "panic | blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot"
+            "panic | blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot | restart | quit | update | identify | window | setting | brightness | contrast"
                 .into(),
         ),
     }
@@ -606,6 +805,12 @@ mod tests {
             "audience 1 off",
             "profile load Desk",
             "sync offset 0.1",
+            "restart",
+            "update",
+            "window show",
+            "setting fade_ms 500",
+            "brightness 1 50",
+            "identify",
         ] {
             assert!(starts(on), "{on}");
         }
@@ -616,6 +821,12 @@ mod tests {
             "pattern 1 none",
             "media 1 off",
             "cameras",
+            "update check",
+            "quit",
+            "window hide",
+            "identify off",
+            "setting",
+            "setting fade_ms",
             "reset",
             "reset blackouts",
             "timer 1 off",
@@ -809,6 +1020,71 @@ mod tests {
         })
         .unwrap();
         assert!(json.contains(r#""section":"mask""#), "{json}");
+    }
+
+    #[test]
+    fn parses_restart_and_update() {
+        assert_eq!(parse(&words("restart")), Ok(Request::Restart));
+        assert_eq!(
+            parse(&words("update check")),
+            Ok(Request::UpdateCheck { install: false })
+        );
+        assert_eq!(
+            parse(&words("update")),
+            Ok(Request::UpdateCheck { install: true })
+        );
+        parse(&words("update now")).unwrap_err();
+        assert_eq!(parse(&words("quit")), Ok(Request::Quit));
+        assert_eq!(
+            parse(&words("identify off")),
+            Ok(Request::Identify { state: Switch::Off })
+        );
+        assert_eq!(
+            parse(&words("window widget")),
+            Ok(Request::Window {
+                action: WindowAction::Widget
+            })
+        );
+        parse(&words("window minimize")).unwrap_err();
+        assert_eq!(
+            parse(&words("setting hide_from_capture off")),
+            Ok(Request::Setting {
+                name: Some("hide_from_capture".into()),
+                value: Some("off".into())
+            })
+        );
+        parse(&words("setting geometry 1")).unwrap_err();
+        assert_eq!(
+            parse(&words("brightness 2 40%")),
+            Ok(Request::Ddc {
+                target: Target::Number(2),
+                control: DdcControl::Brightness,
+                percent: 40
+            })
+        );
+        parse(&words("contrast 2 101")).unwrap_err();
+        let mut s = crate::settings::Settings::default();
+        for name in SETTINGS {
+            assert!(setting_get(&s, name).is_some(), "{name} reads");
+        }
+        setting_set(&mut s, "hide_from_capture", "off").unwrap();
+        assert_eq!(
+            setting_get(&s, "hide_from_capture"),
+            Some(serde_json::json!(false))
+        );
+        setting_set(&mut s, "update_channel", "prerelease").unwrap();
+        assert!(s.window.update_channel_picked);
+        setting_set(&mut s, "fade_ms", "1000").unwrap();
+        assert_eq!(s.test_pattern.fade_ms, 1000);
+        setting_set(&mut s, "fade_ms", "999").unwrap_err();
+        setting_set(&mut s, "check_updates", "maybe").unwrap_err();
+        parse(&words("restart now")).unwrap_err();
+        // `install` left out of the JSON when false: an app that doesn't know it checks only.
+        let check = serde_json::to_string(&Request::UpdateCheck { install: false }).unwrap();
+        assert_eq!(check, r#"{"command":"update_check"}"#);
+        let back: Request =
+            serde_json::from_str(r#"{"command":"update_check","install":true}"#).unwrap();
+        assert_eq!(back, Request::UpdateCheck { install: true });
     }
 
     #[test]

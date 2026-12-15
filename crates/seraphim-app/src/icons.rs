@@ -71,7 +71,7 @@ impl Icon {
                 height: px[1],
                 maintain_aspect_ratio: true,
             },
-            &resvg::usvg::Options::default(),
+            &crate::media::svg_options(),
         )
         .ok()?;
         guard_transparent(&mut img);

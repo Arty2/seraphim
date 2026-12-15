@@ -241,9 +241,14 @@ pub(super) fn action_row(
     ui.horizontal(|ui| {
         crate::views::canvas::panic_button(ui, app, out);
         let w = beside_button(ui);
-        // On: solid red, as the audio row's Mute when muted.
+        // Its fill turns to the Live colour as the screen fades to black (and back as
+        // it fades in), in the fade's time; at once after a double-click.
+        let level = app.blackout_level(&m.gdi_name);
+        if level > 0.0 && level < 1.0 {
+            ui.ctx().request_repaint();
+        }
         let resp = Btn::new(Icon::ViewOff, &t("show-ftb"))
-            .kind(if black { Kind::Danger } else { Kind::Normal })
+            .blend(theme::live(), level)
             .min_width(w)
             .max_width(w)
             .tip(&t(if black {
@@ -436,14 +441,16 @@ pub(super) fn composite(
                     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     p.image(tex.id(), r, uv, egui::Color32::WHITE);
                 }
-                crate::views::layers::paint_screen(ui, app, m, screen, r);
+                crate::views::layers::paint_screen(ui, app, m, screen, r, live);
                 if live && black {
                     p.rect_filled(r, egui::CornerRadius::ZERO, egui::Color32::BLACK);
                 }
-                // The floating panel is left out of the previews, but the audience sees
-                // it where it covers this screen: Live shows its place, filled.
-                if live && app.settings.window.hide_from_capture {
-                    panel_cover(&p, app, m, r);
+                // Where Seraphim's own windows sit: Preview outlines them, as the canvas
+                // does; Live shows them as the audience sees them, outlined in white.
+                if live {
+                    own_windows_live(ui, &p, app, m, r);
+                } else {
+                    crate::views::canvas::self_marker(ui, app, m, r);
                 }
             } else {
                 // Preview off: crossed out, corner to corner.
@@ -828,29 +835,45 @@ fn section_title(ui: &Ui, text: &str, size: f32) -> std::sync::Arc<egui::Galley>
 /// A section title's letters apart, as a share of its size (as the small capitals').
 const SECTION_TITLE_SPACING: f32 = 0.07;
 
-/// Where the floating Show panel covers `m`'s screen, drawn on its picture `r`: the
-/// panel's ground, outlined.
-fn panel_cover(p: &egui::Painter, app: &SeraphimApp, m: &Monitor, r: Rect) {
-    let Some(w) = app
-        .panel_rect
-        .and_then(|w| crate::previews::intersect(w, m.rect))
-    else {
-        return;
-    };
+/// Seraphim's own windows (the main window, with ꙮ, and the floating Show panel) where
+/// they cover `m`'s screen, on its Live picture `r`, as the audience sees them: hidden
+/// from capture, the previews leave them out, so their ground fills their place; either
+/// way outlined in white, set apart from the screen's own picture as on the canvas.
+fn own_windows_live(ui: &Ui, p: &egui::Painter, app: &SeraphimApp, m: &Monitor, r: Rect) {
+    let fill = app.settings.window.hide_from_capture;
     let sx = r.width() / m.rect.w.max(1) as f32;
     let sy = r.height() / m.rect.h.max(1) as f32;
-    let mapped = Rect::from_min_size(
-        egui::pos2(
-            r.left() + (w.x - m.rect.x) as f32 * sx,
-            r.top() + (w.y - m.rect.y) as f32 * sy,
-        ),
-        vec2(w.w as f32 * sx, w.h as f32 * sy),
-    );
-    p.rect_filled(mapped, egui::CornerRadius::ZERO, theme::BG2);
-    p.rect_stroke(
-        mapped,
-        egui::CornerRadius::ZERO,
-        egui::Stroke::new(1.0, theme::LINE2),
-        egui::StrokeKind::Inside,
-    );
+    let shadow = egui::Color32::from_black_alpha(110);
+    for (win, mark) in [(app.self_rect, true), (app.panel_rect, false)] {
+        let Some(w) = win.and_then(|w| crate::previews::intersect(w, m.rect)) else {
+            continue;
+        };
+        let mapped = Rect::from_min_size(
+            egui::pos2(
+                r.left() + (w.x - m.rect.x) as f32 * sx,
+                r.top() + (w.y - m.rect.y) as f32 * sy,
+            ),
+            vec2(w.w as f32 * sx, w.h as f32 * sy),
+        );
+        if fill {
+            p.rect_filled(mapped, egui::CornerRadius::ZERO, theme::BG2);
+        }
+        p.rect_stroke(
+            mapped,
+            egui::CornerRadius::ZERO,
+            egui::Stroke::new(1.0, shadow),
+            egui::StrokeKind::Outside,
+        );
+        p.rect_stroke(
+            mapped,
+            egui::CornerRadius::ZERO,
+            egui::Stroke::new(1.0, egui::Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
+        if mark && fill {
+            let size = (mapped.width().min(mapped.height()) * 0.4).clamp(8.0, 28.0);
+            let glyph = Rect::from_center_size(mapped.center(), vec2(size, size));
+            Icon::Seraphim.paint(ui, glyph, egui::Color32::WHITE);
+        }
+    }
 }

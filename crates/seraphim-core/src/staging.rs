@@ -85,6 +85,12 @@ pub enum Change {
     Forget {
         key: MonitorKey,
     },
+    /// A monitor of the current profile that isn't connected, moved this far from where
+    /// the profile keeps it: Apply moves it there in the profile, for when it's back.
+    Relocate {
+        key: MonitorKey,
+        by: (i32, i32),
+    },
 }
 
 impl Change {
@@ -98,7 +104,8 @@ impl Change {
             | Change::Scale { key, .. }
             | Change::Hdr { key, .. }
             | Change::Mirror { key, .. }
-            | Change::Forget { key } => key,
+            | Change::Forget { key }
+            | Change::Relocate { key, .. } => key,
         }
     }
 
@@ -126,6 +133,9 @@ pub struct Staging {
     redo: Vec<Snapshot>,
     /// Monitors that aren't connected, to be taken out of the current profile on Apply.
     forgotten: Vec<MonitorKey>,
+    /// Monitors that aren't connected, moved (this far from the profile's place for
+    /// them) on the canvas: moved in the current profile on Apply.
+    relocated: Vec<(MonitorKey, (i32, i32))>,
 }
 
 /// One state of the staged setup, for Undo and Redo.
@@ -134,6 +144,7 @@ struct Snapshot {
     target: Vec<MonitorSetup>,
     placed: Vec<(MonitorKey, (i32, i32))>,
     forgotten: Vec<MonitorKey>,
+    relocated: Vec<(MonitorKey, (i32, i32))>,
 }
 
 /// How many steps Undo keeps: far more than anyone clicks back through, and a few
@@ -165,6 +176,7 @@ impl Staging {
             undo: Vec::new(),
             redo: Vec::new(),
             forgotten: Vec::new(),
+            relocated: Vec::new(),
         }
     }
 
@@ -173,6 +185,7 @@ impl Staging {
             target: self.target.clone(),
             placed: self.placed.clone(),
             forgotten: self.forgotten.clone(),
+            relocated: self.relocated.clone(),
         }
     }
 
@@ -180,6 +193,7 @@ impl Staging {
         self.target = s.target;
         self.placed = s.placed;
         self.forgotten = s.forgotten;
+        self.relocated = s.relocated;
     }
 
     /// Makes an edit (a drag, a new mode, Unstage, ...) one step for Undo: when `f`
@@ -192,6 +206,7 @@ impl Staging {
         // when applied): nothing to undo.
         if normalized(&self.target) != normalized(&before.target)
             || self.forgotten != before.forgotten
+            || self.relocated != before.relocated
         {
             self.undo.push(before);
             if self.undo.len() > UNDO_STEPS {
@@ -250,14 +265,50 @@ impl Staging {
             s.now = fresh.now;
             s.placed = fresh.placed;
             s.forgotten.clear();
+            s.relocated.clear();
         });
     }
 
-    /// Stages taking a monitor that isn't connected out of the current profile.
+    /// Stages taking a monitor that isn't connected out of the current profile (a move
+    /// staged for it goes: there's nothing left to move).
     pub fn forget(&mut self, key: &MonitorKey) {
+        self.relocated.retain(|(k, _)| k != key);
         if !self.forgotten.contains(key) {
             self.forgotten.push(key.clone());
         }
+    }
+
+    /// Stages moving a monitor that isn't connected by `dx`, `dy` more, in the current
+    /// profile. Moved back where the profile has it, nothing is left staged.
+    pub fn relocate(&mut self, key: &MonitorKey, dx: i32, dy: i32) {
+        let by = self.relocated_by(key);
+        let to = (by.0 + dx, by.1 + dy);
+        self.relocated.retain(|(k, _)| k != key);
+        if to != (0, 0) {
+            self.relocated.push((key.clone(), to));
+        }
+    }
+
+    /// How far a monitor that isn't connected is staged to move from where the current
+    /// profile has it.
+    pub fn relocated_by(&self, key: &MonitorKey) -> (i32, i32) {
+        self.relocated
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or((0, 0), |(_, by)| *by)
+    }
+
+    /// Takes the moves staged for monitors that aren't connected off the list (Apply
+    /// carries them out in the profile), as [`Staging::take_forgotten`].
+    pub fn take_relocated(&mut self, current: &[Monitor]) -> Vec<(MonitorKey, (i32, i32))> {
+        let all = std::mem::take(&mut self.relocated);
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.relocated
+                .retain(|(k, _)| !all.iter().any(|(a, _)| a == k));
+        }
+        all.into_iter()
+            .filter(|(k, _)| !current.iter().any(|m| &m.key == k))
+            .collect()
     }
 
     /// Whether `key` is staged to be taken out of the current profile.
@@ -320,9 +371,11 @@ impl Staging {
             .into_iter()
             .filter(|c| !matches!(c, Change::Forget { .. }))
             .collect();
-        // Connected again: nothing to take out of the profile.
+        // Connected again: nothing to take out of the profile, nor to move in it.
         self.forgotten
             .retain(|k| !current.iter().any(|m| &m.key == k));
+        self.relocated
+            .retain(|(k, _)| !current.iter().any(|m| &m.key == k));
         let edited: Vec<&MonitorKey> = before.iter().map(Change::key).collect();
         // Kept (edited) targets are in staging's own coordinates; the others are about to
         // take Windows' new ones (which move when Apply puts the primary at 0, 0). Move the
@@ -529,6 +582,15 @@ impl Staging {
                 .iter()
                 .filter(|k| !current.iter().any(|m| &m.key == *k))
                 .map(|k| Change::Forget { key: k.clone() }),
+        );
+        out.extend(
+            self.relocated
+                .iter()
+                .filter(|(k, _)| !current.iter().any(|m| &m.key == k))
+                .map(|(k, by)| Change::Relocate {
+                    key: k.clone(),
+                    by: *by,
+                }),
         );
         out
     }
@@ -770,6 +832,10 @@ impl Staging {
             self.forgotten.retain(|k| k != key);
             return;
         }
+        if let Change::Relocate { key, .. } = change {
+            self.relocated.retain(|(k, _)| k != key);
+            return;
+        }
         let Some(m) = current.iter().find(|m| &m.key == change.key()) else {
             return;
         };
@@ -800,7 +866,7 @@ impl Staging {
                     t.hdr = now.hdr;
                 }
             }
-            Change::Forget { .. } => {}
+            Change::Forget { .. } | Change::Relocate { .. } => {}
         }
     }
 
@@ -900,8 +966,9 @@ impl Staging {
     /// Monitors it doesn't mention keep their staged settings, moved clear if the
     /// profile's layout lands on them. Returns how many profile displays are missing.
     pub fn stage_profile(&mut self, profile: &Profile, current: &[Monitor], by: MatchBy) -> usize {
-        // Monitors staged to leave the profile that was current: not this one's.
+        // Monitors staged to leave (or move in) the profile that was current: not this one's.
         self.forgotten.clear();
+        self.relocated.clear();
         let m = match_monitors(profile, current, by);
         let key_of = |pi: usize| {
             m.pairs
@@ -1107,6 +1174,43 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn moving_a_disconnected_monitor_is_a_queued_change() {
+        let now = setup();
+        let gone = mon(3, 3840, 1920, 1080).key;
+        let mut s = Staging::new(&now);
+        s.edit(|s| s.relocate(&gone, 100, -20));
+        s.edit(|s| s.relocate(&gone, 10, 0));
+        let moved = Change::Relocate {
+            key: gone.clone(),
+            by: (110, -20),
+        };
+        assert_eq!(s.changes(&now), vec![moved.clone()], "the moves add up");
+        assert!(s.undo());
+        assert_eq!(s.relocated_by(&gone), (100, -20), "one drag a step");
+        assert!(s.redo());
+        s.edit(|s| s.relocate(&gone, -110, 20));
+        assert!(s.is_empty(&now), "back where the profile has it");
+        s.edit(|s| s.relocate(&gone, 5, 5));
+        s.revert(&s.changes(&now)[0].clone(), &now);
+        assert!(s.is_empty(&now), "reverted from the Queue");
+        s.edit(|s| s.relocate(&gone, 5, 5));
+        s.edit(|s| s.forget(&gone));
+        assert_eq!(s.changes(&now), vec![Change::Forget { key: gone.clone() }]);
+        s.discard(&now);
+        s.edit(|s| s.relocate(&gone, 5, 5));
+        let back = [now.clone(), vec![mon(3, 3840, 1920, 1080)]].concat();
+        assert!(s.is_empty(&back), "connected: it's moved as a monitor");
+        s.reconcile(&now, &back);
+        assert_eq!(s.relocated_by(&gone), (0, 0), "plugged back in: dropped");
+        s.reconcile(&back, &now);
+        s.edit(|s| s.relocate(&gone, 7, 0));
+        assert_eq!(s.take_relocated(&now), vec![(gone.clone(), (7, 0))]);
+        assert!(s.is_empty(&now), "Apply took it");
+        assert!(s.undo());
+        assert!(s.is_empty(&now), "gone from the steps too");
     }
 
     #[test]

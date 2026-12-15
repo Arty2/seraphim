@@ -72,7 +72,7 @@ crates/
 │  ├─ ddc.rs        DDC/CI worker (read-only)   audio.rs  COM audio worker, IPolicyConfig
 │  ├─ overlay.rs    Identify and blackout windows (also mask bars; fades)
 │  ├─ pattern.rs    each screen's output window (pattern, or clock over media; message
-│  │                text), on-screen ring
+│  │                text), on-screen arrow
 │  ├─ video.rs      video in an output window: mpv.exe (--wid, JSON control pipe) when
 │  │                installed, else MFPlay; nothing decoded by Seraphim
 │  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades;
@@ -94,7 +94,7 @@ crates/
    ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
    │                pattern_window/ (the Show panel: header, timer, media, masks,
    │                patterns), layers (screen layers on tiles), find_mouse (the
-   │                ring), usage (the readout)
+   │                arrow), usage (the readout)
    ├─ dialogs/      settings, profiles, keep (keep-or-revert), exit, confirm (audience)
    ├─ specs.rs      spec sections shared by the inspector and Copy
    ├─ previews.rs   capture rate/size per frame      debug.rs  Settings → Debug report
@@ -116,12 +116,12 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ audio       COM MTA; sleeps until Windows' volume/device callbacks or a command;
    │              polls playback every 200 ms only while the equalizer could show
    ├─ volume-keys LL keyboard hook, only while the window has focus
-   ├─ overlays    Identify, blackout, test patterns, Find My Mouse's on-screen ring
+   ├─ overlays    Identify, blackout, test patterns, Find My Mouse's on-screen arrow
    ├─ update      one request at start, then daily
    ├─ update-download  only when the user clicks Update: the zip, then its attestation
    ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake, while the ring is up, or
    │              while a Ctrl tap is under way (Ctrl+click isn't a tap; a timer drops it);
-   │              starts the on-screen ring (pattern.rs ScreenRing, own thread) when hidden
+   │              starts the on-screen arrow (pattern.rs ScreenRing, own thread) when hidden
    ├─ usage       wakes every 2 s; repaints the UI only if the readout changed and is shown
    ├─ control-pipe  one request at a time from seraphim-cli; hands it to the UI thread
    │              and waits up to 2 s for its answer

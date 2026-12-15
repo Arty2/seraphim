@@ -50,6 +50,9 @@ pub struct Btn<'a> {
     mirrored: bool,
     /// The icon's and label's colour while enabled, in place of the kind's.
     tint: Option<Color32>,
+    /// A plain button's fill and outline turned this far (0 to 1) toward a colour, the
+    /// label white from halfway: FTB while the screen fades to black.
+    blend: Option<(Color32, f32)>,
 }
 
 impl<'a> Btn<'a> {
@@ -78,6 +81,7 @@ impl<'a> Btn<'a> {
             tip: None,
             min_width: 0.0,
             max_width: f32::INFINITY,
+            blend: None,
             muted_label: false,
             accent_outline: false,
             unavailable: false,
@@ -153,6 +157,13 @@ impl<'a> Btn<'a> {
 
     pub fn tip(mut self, tip: &'a str) -> Self {
         self.tip = Some(tip);
+        self
+    }
+
+    /// Turns the fill and outline `amount` (0 to 1) of the way to `color`, the label
+    /// white from halfway (a fade shown as it runs).
+    pub fn blend(mut self, color: Color32, amount: f32) -> Self {
+        self.blend = (amount > 0.0).then_some((color, amount.clamp(0.0, 1.0)));
         self
     }
 
@@ -319,7 +330,17 @@ impl<'a> Btn<'a> {
                 }
             }
         };
-        if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
+        if let Some((to, t)) = self.blend {
+            fill = mix(fill, to, t);
+            stroke = mix(stroke, to, t);
+            if t >= 0.5 {
+                fg = Color32::WHITE;
+            }
+        }
+        if (matches!(self.kind, Kind::Primary | Kind::Danger)
+            || self.blend.is_some_and(|(_, t)| t >= 0.5))
+            && hovered
+        {
             fill = fill.gamma_multiply(0.9);
         }
         if self.accent_outline && self.enabled && !self.on {
@@ -1805,4 +1826,17 @@ pub fn percent_field<'a>(
             let digits: String = s.trim().chars().take_while(char::is_ascii_digit).collect();
             digits.parse::<f64>().ok()
         })
+}
+
+/// `a` turned `t` (0 to 1) of the way to `b`, channel by channel (premultiplied, as
+/// `Color32` keeps them, so a see-through colour mixes right).
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let ch = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color32::from_rgba_premultiplied(
+        ch(a.r(), b.r()),
+        ch(a.g(), b.g()),
+        ch(a.b(), b.b()),
+        ch(a.a(), b.a()),
+    )
 }

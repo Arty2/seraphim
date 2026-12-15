@@ -656,9 +656,12 @@ fn warn_secs(total: i64) -> i64 {
 }
 
 /// A picture or video shown full screen (the Media section).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Media {
-    /// Full path. Personal: never in Debug or logs.
+    /// Which picture or video, as the recent list names it (a full path, or a file name
+    /// in `images\`); empty: the one picked in the Show panel. A section in Preview keeps
+    /// the one on the screen while another is picked for what comes next. Personal:
+    /// never in logs.
     pub path: String,
     pub fit: crate::settings::ImageFit,
     /// Video only: start over at the end.
@@ -668,6 +671,21 @@ pub struct Media {
     /// Video only: where it was, seconds, to resume after a pause or a restart.
     pub position_secs: f64,
     pub paused: bool,
+}
+
+/// Its path left out: a file's path is personal, and a screen's Debug can reach a log or
+/// a crash report.
+impl std::fmt::Debug for Media {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Media")
+            .field("path", &if self.path.is_empty() { "" } else { "…" })
+            .field("fit", &self.fit)
+            .field("looping", &self.looping)
+            .field("muted", &self.muted)
+            .field("position_secs", &self.position_secs)
+            .field("paused", &self.paused)
+            .finish()
+    }
 }
 
 /// Everything on one screen.
@@ -721,6 +739,13 @@ pub struct OnAir {
     pub message: String,
     #[serde(default)]
     pub mask: Option<Mask>,
+    /// The sections' whites as the screen shows them: what is set for Next may differ.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mask_white: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub media_white: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timer_white: bool,
 }
 
 impl OnAir {
@@ -729,15 +754,22 @@ impl OnAir {
         *self == OnAir::default()
     }
 
-    /// The screen no longer shows section `s`.
+    /// The screen no longer shows section `s` (its white back to black).
     fn take_off(&mut self, s: Section) {
         match s {
             Section::Timer => {
                 self.clock = None;
                 self.message.clear();
+                self.timer_white = false;
             }
-            Section::Media => self.media = None,
-            Section::Mask => self.mask = None,
+            Section::Media => {
+                self.media = None;
+                self.media_white = false;
+            }
+            Section::Mask => {
+                self.mask = None;
+                self.mask_white = false;
+            }
             Section::Pattern => self.pattern = None,
         }
     }
@@ -878,9 +910,22 @@ impl Screen {
                 self.message.clone()
             },
             mask: if st.mask { air.mask } else { self.mask },
-            mask_white: self.mask_white,
-            media_white: self.media_white,
-            timer_white: self.timer_white,
+            // Each white as the screen shows it: one set for Next waits with its section.
+            mask_white: if st.mask {
+                air.mask_white
+            } else {
+                self.mask_white
+            },
+            media_white: if st.media {
+                air.media_white
+            } else {
+                self.media_white
+            },
+            timer_white: if st.timer {
+                air.timer_white
+            } else {
+                self.timer_white
+            },
             staged: Staged::default(),
             on_air: OnAir::default(),
         }
@@ -904,9 +949,16 @@ impl Screen {
             Section::Timer => {
                 self.clock = from.clock.clone();
                 self.message = from.message.clone();
+                self.timer_white = from.timer_white;
             }
-            Section::Media => self.media = from.media.clone(),
-            Section::Mask => self.mask = from.mask,
+            Section::Media => {
+                self.media = from.media.clone();
+                self.media_white = from.media_white;
+            }
+            Section::Mask => {
+                self.mask = from.mask;
+                self.mask_white = from.mask_white;
+            }
             Section::Pattern => self.pattern = from.pattern,
         }
     }
@@ -921,9 +973,16 @@ impl Screen {
             Section::Timer => {
                 self.on_air.clock = self.clock.take();
                 self.on_air.message = std::mem::take(&mut self.message);
+                self.on_air.timer_white = self.timer_white && self.on_air.has(s);
             }
-            Section::Media => self.on_air.media = self.media.take(),
-            Section::Mask => self.on_air.mask = self.mask.take(),
+            Section::Media => {
+                self.on_air.media = self.media.take();
+                self.on_air.media_white = self.media_white && self.on_air.has(s);
+            }
+            Section::Mask => {
+                self.on_air.mask = self.mask.take();
+                self.on_air.mask_white = self.mask_white && self.on_air.has(s);
+            }
             Section::Pattern => self.on_air.pattern = self.pattern.take(),
         }
         self.staged.set(s, true);
@@ -942,21 +1001,20 @@ impl Screen {
                 Section::Timer => {
                     self.clock = air.clock;
                     self.message = air.message;
+                    self.timer_white = air.timer_white;
                 }
-                Section::Media => self.media = air.media,
-                Section::Mask => self.mask = air.mask,
+                Section::Media => {
+                    self.media = air.media;
+                    self.media_white = air.media_white;
+                }
+                Section::Mask => {
+                    self.mask = air.mask;
+                    self.mask_white = air.mask_white;
+                }
                 Section::Pattern => self.pattern = air.pattern,
             }
         }
-        match s {
-            Section::Timer => {
-                rest.clock = None;
-                rest.message.clear();
-            }
-            Section::Media => rest.media = None,
-            Section::Mask => rest.mask = None,
-            Section::Pattern => rest.pattern = None,
-        }
+        rest.take_off(s);
         self.on_air = rest;
         self.staged.set(s, false);
     }
@@ -971,6 +1029,25 @@ impl Screen {
                 self.go_live(x);
             }
         }
+    }
+
+    /// Section `s` off the screen at once, and Live: what the screen shows of it and what
+    /// waits in Next both go. A script's `off` and `none`, and No Pattern. The timer's
+    /// message stays (only its clock goes), as its `off` always had it; the whites stay.
+    pub fn switch_off(&mut self, s: Section) {
+        if s == Section::Timer {
+            self.clock = None;
+            self.on_air.clock = None;
+            // A message waiting in Next keeps waiting; the screen keeps its own.
+            if self.staged.timer && !self.message.is_empty() {
+                return;
+            }
+        } else {
+            self.take_off(s);
+            self.on_air.take_off(s);
+        }
+        // Nothing waits now: going Live keeps what the screen still shows (a message).
+        self.go_live(s);
     }
 
     /// Everything waiting in Preview gone ([`Self::clear`] on each section with something
@@ -1223,6 +1300,22 @@ impl Show {
                     }
                 }
             });
+        }
+    }
+
+    /// Another picture or video picked (`now`; `was` before it): the Media sections take
+    /// it, so a screen whose Media is Live shows it, and one in Preview gets it as what
+    /// waits; what a screen in Preview shows keeps naming `was`.
+    pub fn media_picked(&mut self, now: &str, was: &str) {
+        for s in self.screens.values_mut() {
+            if let Some(m) = &mut s.media {
+                now.clone_into(&mut m.path);
+            }
+            if let Some(m) = &mut s.on_air.media
+                && m.path.is_empty()
+            {
+                was.clone_into(&mut m.path);
+            }
         }
     }
 
@@ -2538,6 +2631,87 @@ mod tests {
         assert!(s.is_clear(), "{s:?}");
     }
 
+    /// Picking another picture while a screen's Media waits in Preview changes only what
+    /// waits: the screen keeps the one it shows.
+    #[test]
+    fn a_picture_picked_in_preview_waits() {
+        let media = |path: &str| Media {
+            path: path.into(),
+            fit: crate::settings::ImageFit::default(),
+            looping: true,
+            muted: true,
+            position_secs: 0.0,
+            paused: false,
+        };
+        let mut show = Show::default();
+        // Screen a: Live, showing whatever is picked (an older show: no name).
+        show.update("a", |s| s.media = Some(media("")));
+        // Screen b: its Media in Preview, the screen showing it.
+        show.update("b", |s| {
+            s.media = Some(media(""));
+            s.to_preview(Section::Media);
+            s.media = Some(media(""));
+        });
+        show.media_picked("two.png", "one.png");
+        assert!(
+            !format!("{:?}", show.screen("a")).contains("two.png"),
+            "no path in Debug"
+        );
+        assert_eq!(
+            show.live("a").media.unwrap().path,
+            "two.png",
+            "Live: the new one"
+        );
+        assert_eq!(
+            show.live("b").media.unwrap().path,
+            "one.png",
+            "Preview: kept"
+        );
+        assert_eq!(
+            show.screen("b").media.unwrap().path,
+            "two.png",
+            "what waits"
+        );
+        show.update("b", |s| s.go_live(Section::Media));
+        assert_eq!(show.live("b").media.unwrap().path, "two.png");
+    }
+
+    /// `off` while the section waits in Next takes it off the screen too, not only what
+    /// waits (going Live used to put the screen's own back).
+    #[test]
+    fn switched_off_in_next_leaves_the_screen() {
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            clock: Some(Clock::new(ClockMode::Clock)),
+            ..Screen::default()
+        };
+        s.to_preview(Section::Pattern);
+        s.pattern = Some(Pattern::White);
+        s.switch_off(Section::Pattern);
+        assert!(s.live().pattern.is_none() && s.pattern.is_none());
+        assert!(!s.staged.pattern);
+        // The timer: its clock goes from both; a message on the screen stays.
+        s.message = "Doors".into();
+        s.to_preview(Section::Timer);
+        s.clock = Some(Clock::new(ClockMode::Stopwatch));
+        s.switch_off(Section::Timer);
+        let live = s.live();
+        assert!(live.clock.is_none() && live.message == "Doors");
+        // A message waiting in Next keeps waiting: off doesn't put it on the screen.
+        s.to_preview(Section::Timer);
+        s.message = "Later".into();
+        s.switch_off(Section::Timer);
+        assert_eq!(s.live().message, "Doors");
+        assert!(s.staged.timer && s.message == "Later");
+        // Live already: as before, the section emptied.
+        let mut t = Screen {
+            pattern: Some(Pattern::Grid),
+            ..Screen::default()
+        };
+        t.switch_off(Section::Pattern);
+        assert!(t.is_clear());
+    }
+
     #[test]
     fn a_white_ground_turns_white_ink_black() {
         let now = at(0, 9 * 3600);
@@ -2605,6 +2779,20 @@ mod tests {
         let mut held = media.clone();
         held.to_preview(Section::Media);
         assert!(held.live().media_white && held.live().timer_white);
+        // One changed for Next waits with it: the screen keeps its own until Live.
+        held.media.clone_from(&media.media);
+        held.media_white = false;
+        assert!(held.live().media_white, "Live keeps white");
+        assert!(!held.preview().media_white, "Next shows black");
+        held.go_live(Section::Media);
+        assert!(!held.live().media_white, "Live now black");
+        // With nothing waiting, going Live keeps the screen's white.
+        let mut kept = media.clone();
+        kept.to_preview(Section::Media);
+        kept.media = None;
+        kept.media_white = false;
+        kept.go_live(Section::Media);
+        assert!(kept.media.is_some() && kept.media_white);
     }
 
     #[test]

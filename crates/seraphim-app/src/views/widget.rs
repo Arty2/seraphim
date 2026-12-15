@@ -262,8 +262,12 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             vec2(90.0, s),
         )),
         |ui| {
+            // Its rates are set ones, two digits at most.
+            let widest = crate::chrome::fps_label(app, 88, adaptive);
+            let w = Btn::text(&widest).chevron().width(ui);
             let r = Btn::text(&fps_label)
                 .chevron()
+                .min_width(w)
                 .tip(&t("widget-fps-tip"))
                 .show(ui);
             egui::Popup::menu(&r)

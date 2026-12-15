@@ -5,6 +5,115 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.15, released as the pre-release `v0.4.15-beta`** (Linux-checked only: gates, fmt, core and CLI
+tests, clippy for Windows with the default and all features and a `--no-default-features`
+check; not seen in `--demo` yet). Since v0.4.14:
+- Disconnected monitors of the current profile: their outlines drag in Pixels (snapped
+  to the monitors and each other), staging `Change::Relocate` (`Staging::relocate`, an
+  offset from the profile's place); Apply moves them in the profile (`forget_staged`), so
+  they're there when connected again. With one monitor left, dragging it moves the
+  disconnected ones the other way. A header over each outline as a tile's, without a
+  number: nickname (from Settings) or the profile's name, then model and brand. The
+  outline where a moved monitor is now reads MOVED, sparsely dotted where
+  DISCONNECTED's is dashed (`outline_word`). Not tried on Windows.
+- A disconnected monitor's header has a dashed square where the number goes, no number:
+  the place for a device's power button (docs/proposals/device-control.md).
+- The Inspector and the Show panel follow their monitor through a display change, not
+  its number (`model::follow`: the same key, else the same make, model and serial when
+  an identical monitor's arrival added the port to its key).
+- FTB fades to the Live colour in the fade's time while the screen fades to black, and
+  back as it fades in (`blackout_level`, `Btn::blend`); a double-click switches at once.
+- FPS labels have two digits at least ("05 FPS"); the toolbar's button is as wide as a
+  three-digit one, the widget's as a two-digit one, so the measured rate never moves them.
+- About: Application Folder and Configuration Folder above the update rows; the
+  changelog box keeps its `CHANGELOG_H` inside the scrolling page (`min_scrolled_height`;
+  egui shrank it to what was left of the view).
+- Restart (action search, `seraphim-cli restart`): saves as a handover does, starts a
+  new copy with the same arguments (less `--tray`) and quits (`updater::restart`; the
+  CLI's is done a frame after its answer). Check for Updates and Update and Restart in
+  the action search, and `seraphim-cli update check` / `update` (`Request::UpdateCheck`,
+  answered when the check is: `update_waiters`, `update_checked`); Update and Restart
+  carries the check on to the download and install (`update_then_restart`). Refused in
+  the demo, a development build, or with update checks off. Not tried on Windows.
+- `seraphim-cli` takes `quit`, `identify [on|off|toggle]`, `window show|hide|widget`,
+  `setting [<name> [<value>]]` (`control::SETTINGS`: switches, the update channel, the
+  fade), `brightness|contrast <monitor> <0-100>` (DDC/CI, `Command::SetDdc`), and
+  `update --wait` (asks `state` until its `version` is the new one, 5 minutes at most).
+  `state` gains `version` and `update` (`latest`, `step`). `completions powershell`
+  prints a `Register-ArgumentCompleter` script (`src/completions.ps1`: commands, their
+  words, monitor numbers and profile names from the CLI itself); an unknown command
+  says the nearest one ("did you mean monitors?"). The script isn't run here (no
+  PowerShell); the app's answers not tried on Windows.
+- Media in Next: picking another picture or video while a screen's Media waits in Next
+  changes only what waits; the screen keeps the one it shows. `Media::path` names it
+  (`Show::media_picked`), the app keeps that picture (`held_images`, `picture_of`,
+  `video_of`) until no screen shows it (`Show::media_held`). Before, one picked picture
+  stood for every screen, so the click put it Live. Fit, scale and turn are still one
+  for all.
+- Security pass on this batch: the CLI talks only to a control pipe served by a process
+  of its own user (`served_by_this_user`: another user could make
+  `\\.\pipe\Seraphim.<session>` first and read requests or forge replies), and the app
+  takes the pipe only as its first instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`). The
+  PowerShell completion quotes any profile name that isn't plain letters, digits, dots,
+  dashes and underscores (an imported profile named `x;calc` ran calc on Tab, Enter).
+  A media name from the show file plays only if the recent list would take it
+  (`media_name_ok`). `Media`'s Debug leaves its path out (it now holds one). Not tried
+  on Windows.
+- `seraphim-cli` with no arguments prints the help; opened by a double-click (its console
+  its own: `os::console_of_its_own`, `GetConsoleProcessList` is 1) it waits for Enter
+  before the console closes. Never from a terminal, nor with input or output redirected.
+- Second security pass: SVGs (patterns, media, Seraphim's own) are read with
+  `media::svg_options`, which opens no file or share an `<image href>` names (a UNC path
+  would make Windows sign in to that server as the user); embedded `data:` pictures
+  still draw. `--format table` shows control characters as "�" (an EDID or imported
+  profile name can't send escape sequences to the terminal). mpv's control pipe has an
+  unguessable name, is used only when served by a process of this user, and its lines
+  are read at most 64 KiB long. mpv and yt-dlp are never looked for in the current
+  folder (an empty or relative PATH entry). Not tried on Windows.
+- Waiting music popup: the seed field is the header row's height, its middle on the
+  title's line (a field's button height put it low), its digits centred.
+- Next/Live, from a review: fit, scale, offset and turn changed for Next, and a section's
+  white, no longer reach the screen until Live; `timer|media … off`, `pattern … none`,
+  Alt+0 and No Pattern take the section off the screen while it waits in Next
+  (`Screen::switch_off`). `update --wait` takes a test release's tag (`v0.4.15-beta`) as
+  done by `v0.4.15`; `state`'s `version` is the build's tag when it has one. Request::Ddc
+  compiles without Apply again (CI's `--no-default-features` check).
+- Widget Transparent Until Hovered (Settings → Application; "Requires a restart."): the windows present through a DirectComposition
+  visual (`gpu_options`), as DirectX 12's HWND swapchain has no alpha (egui warned
+  "Transparent window was requested…" for each window). Not tried on Windows.
+- Test script (`seraphim-demo-test.ps1`): noise among the patterns and checked to be
+  black and white pixels about half each; media 0 and 5 refused; in the demo, places 1-4
+  go Live or are not found; checks by eye for this batch's UI. Parsed in PowerShell 7
+  here, not run (no Windows).
+- Low-level hook threads (Find My Mouse, Mouse Between Screens, volume keys) run at
+  `THREAD_PRIORITY_TIME_CRITICAL` and out of power throttling (`hook_thread::favour_current`):
+  Windows waits on them for every pointer move, and a starved or EcoQoS-throttled one made
+  the pointer slow and choppy (Find My Mouse's shake hook is on by default). The edges
+  hook skips `GetCursorPos` for moves that stay on a monitor. Not measured on Windows.
+- Undo ignores a whole-desktop shift (`staging::normalized` compared in `edit`): a lone
+  monitor dragged and snapped back is no step.
+- Find My Mouse shows a big inverted arrow (Windows' arrow, black with a white edge) where
+  the pointer is, on the previews (`views/find_mouse::arrow`) and over the real pointer
+  (`patterns::find_mouse_arrow`, the layered window's top-left `ARROW_PAD` up and left of
+  the pointer so the tip sits on it). Shake distances 1200–4800, 2400 by default; 600 and
+  900 load as 1200; settings schema 3 lifts an older file's distance to 2400 once, and turns
+  the usage lines on once in a beta.
+- Sound popups: every header row `HEADER_H` tall (cue, playlist, music); the seed field
+  and Replace centred in it. Settings tips cut down to a line each where they could be.
+- Inspector: the nickname button and the spec-search icon centred on their text's
+  capitals. Manage Profiles: room under the displays table for the floating scroll bar.
+- Disconnected monitors: `Icon::Unlink` in the dashed number square. The status bar's
+  "monitor not connected" is a warning (yellow, ⚠).
+- No drawn resize grip; the bottom-right corner still resizes.
+- Waiting music: `COMMON_BPM` is 90, 100, 110, 120, 124 (pop and swing 120 or 124, lounge
+  110, noir 90).
+- Logo: 28 points (`chrome::LOGO`, the largest on a tile's preview); the gaps between
+  the rings are filled by triangles through their edge midpoints (no antialiasing seam;
+  `seraphim.ico` and `seraphim-256.png` rendered again from `seraphim-app.svg`). Live
+  paints only the centre eye red (`seraphim-eye.svg` over `seraphim-rest.svg`).
+- Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
+- `show_usage` defaults on in pre-release builds.
+
 **v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs
 (both passed every check):
@@ -128,19 +237,10 @@ a screenshot never replaces a file):
   the dot-in-circle icon when it fits; Preview has none. Dividers stop at the right edge
   and leave the left margin.
 - Floating Show panel: hidden from capture with Seraphim's window (Settings → Hide from
-  Screen Captures; `panel_capture`); the Live picture fills its place
-  (`header::panel_cover`). Not tried on Windows.
-- Test script (`seraphim-demo-test.ps1`): noise among the patterns and checked to be
-  black and white pixels about half each; media 0 and 5 refused; in the demo, places 1-4
-  go Live or are not found; checks by eye for this batch's UI. Parsed in PowerShell 7
-  here, not run (no Windows).
-- Low-level hook threads (Find My Mouse, Mouse Between Screens, volume keys) run at
-  `THREAD_PRIORITY_TIME_CRITICAL` and out of power throttling (`hook_thread::favour_current`):
-  Windows waits on them for every pointer move, and a starved or EcoQoS-throttled one made
-  the pointer slow and choppy (Find My Mouse's shake hook is on by default). The edges
-  hook skips `GetCursorPos` for moves that stay on a monitor. Not measured on Windows.
-- Undo ignores a whole-desktop shift (`staging::normalized` compared in `edit`): a lone
-  monitor dragged and snapped back is no step.
+  Screen Captures, on by default; `panel_capture`). In the panel's header pictures,
+  Preview outlines Seraphim's windows (`canvas::self_marker`); Live fills their places
+  (when hidden from capture) and outlines them in white (`header::own_windows_live`).
+  Not tried on Windows.
 
 ### Before
 
