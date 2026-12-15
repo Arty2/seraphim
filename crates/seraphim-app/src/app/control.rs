@@ -36,9 +36,15 @@ impl SeraphimApp {
                             .spawn(move || {
                                 let reply = match job() {
                                     Ok(()) => seraphim_core::control::Reply::ok(),
+                                    // Refusing to replace a file is what was asked for
+                                    // (no --replace): not worth a warning.
+                                    Err(e) if e.exists => {
+                                        tracing::info!(error = %e.message, "screenshot not saved");
+                                        seraphim_core::control::Reply::failed(e.message)
+                                    }
                                     Err(e) => {
-                                        tracing::warn!(error = %e, "screenshot not saved");
-                                        seraphim_core::control::Reply::failed(e)
+                                        tracing::warn!(error = %e.message, "screenshot not saved");
+                                        seraphim_core::control::Reply::failed(e.message)
                                     }
                                 };
                                 let _ = reply_to.send(reply);
@@ -591,7 +597,7 @@ impl SeraphimApp {
         target: &seraphim_core::control::Target,
         path: &std::path::Path,
         replace: bool,
-    ) -> Result<impl FnOnce() -> Result<(), String> + Send + 'static, seraphim_core::control::Reply>
+    ) -> Result<impl FnOnce() -> Result<(), NotSaved> + Send + 'static, seraphim_core::control::Reply>
     {
         use seraphim_core::control::Reply;
         let is_png = path
@@ -627,14 +633,36 @@ impl SeraphimApp {
         Ok(move || {
             let mut rgba = bgra;
             rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
-            let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("picture size")?;
+            let img = image::RgbaImage::from_raw(w, h, rgba)
+                .ok_or_else(|| NotSaved::other("picture size"))?;
             // Encoded whole first: a failure leaves any file at `path` as it was.
             let mut png = std::io::Cursor::new(Vec::new());
             img.write_to(&mut png, image::ImageFormat::Png)
-                .map_err(|e| e.to_string())?;
-            seraphim_core::control::save_screenshot(&path, png.get_ref(), replace)
-                .map_err(|e| e.to_string())
+                .map_err(NotSaved::other)?;
+            seraphim_core::control::save_screenshot(&path, png.get_ref(), replace).map_err(|e| {
+                NotSaved {
+                    exists: e.kind() == std::io::ErrorKind::AlreadyExists,
+                    message: e.to_string(),
+                }
+            })
         })
+    }
+}
+
+/// Why a screenshot wasn't saved: the message for the CLI and the log, and whether a
+/// file was already there (refused without `--replace`, as asked).
+#[derive(Debug)]
+pub(super) struct NotSaved {
+    message: String,
+    exists: bool,
+}
+
+impl NotSaved {
+    fn other(e: impl std::fmt::Display) -> Self {
+        Self {
+            message: e.to_string(),
+            exists: false,
+        }
     }
 }
 

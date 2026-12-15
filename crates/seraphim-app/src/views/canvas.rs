@@ -250,10 +250,12 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             })
     };
     // The current profile's monitors that aren't connected, where it has them beside the
-    // connected ones, in the staged setup's coordinates as the BEFORE outlines (Pixels
-    // only: a profile keeps no physical place). Those staged to leave it are gone already.
+    // connected ones, in the staged setup's coordinates as the BEFORE outlines. In
+    // Physical units they're placed by that order, at the size their pixels would be at
+    // the others' density (a profile keeps no physical size). Those staged to leave it
+    // are gone already.
     let gone: Vec<(&seraphim_core::profiles::ProfileDisplay, IRect)> = match app.active_profile() {
-        Some(p) if pixels => p
+        Some(p) => p
             .disconnected(current, app.settings.profiles.match_by)
             .into_iter()
             .filter(|(d, _)| !app.staging.is_forgotten(&d.key))
@@ -276,7 +278,12 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             0.3,
         ),
         CanvasUnits::Physical => {
-            let input: Vec<_> = monitors.iter().map(|m| (m.rect, m.size_mm())).collect();
+            // The placeholders after the monitors, as `rects` is split below.
+            let input: Vec<_> = monitors
+                .iter()
+                .map(|m| (m.rect, m.size_mm()))
+                .chain(gone.iter().map(|(_, r)| (*r, None)))
+                .collect();
             let mut world = layout::physical(&input);
             // Duplicates at their own physical size, from their source's top-left corner.
             for d in &duplicates {

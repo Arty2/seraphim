@@ -11,8 +11,8 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - The bottom bar shows Discard's label between Queue and Apply when there's room
 - Inspector: Native Mode reads * Native Mode, the mark its resolution and rate carry in the dropdowns
 - The action search (Ctrl+K, Ctrl+Shift+P) shows each action's icon in a column before its name
-- The current profile's monitors that aren't connected show on the canvas as dashed placeholders marked Disconnected, where the profile has them; their screen-off button takes one out of the profile (in the Queue until Apply)
-- Manage Profiles marks a display that isn't connected, and a profile missing one, with a disconnected icon; brightness and contrast have the table view's icons
+- The current profile's monitors that aren't connected show on the canvas (Pixels and Physical) as dashed placeholders marked Disconnected, where the profile has them; their screen-off button takes one out of the profile (in the Queue until Apply)
+- Manage Profiles marks a display that isn't connected, and a profile missing one, with a disconnected icon, and dashes it in the profile's small layout; brightness and contrast have the table view's icons
 
 ### Fixed
 - Tabular view: the sideways scroll bar no longer grows as the mouse moves

@@ -171,7 +171,8 @@ fn profile_list(
                         pos2(r.left() + 12.0, r.center().y - 15.0),
                         vec2(52.0, 30.0),
                     );
-                    mini_layout(ui, p, thumb, on);
+                    let matched = match_monitors(p, monitors, by);
+                    mini_layout(ui, p, thumb, on, &matched.missing);
                     let left = thumb.right() + 10.0;
                     let w = r.right() - left - 8.0;
                     let name = crate::widgets::truncated(
@@ -183,7 +184,7 @@ fn profile_list(
                     );
                     ui.painter()
                         .galley(pos2(left, r.top() + 10.0), name, theme::TEXT);
-                    let missing = match_monitors(p, monitors, by).missing.len();
+                    let missing = matched.missing.len();
                     let desc = description(app, p, missing);
                     // A display missing: the disconnected icon before the line.
                     let mut at = pos2(left, r.top() + 29.0);
@@ -295,15 +296,27 @@ fn description(app: &SeraphimApp, p: &Profile, missing: usize) -> String {
     s
 }
 
+/// A missing display's dashes in the small layout, points: short enough that a laptop
+/// panel's few points of edge still show a break.
+const MINI_DASH: f32 = 3.0;
+const MINI_GAP: f32 = 2.0;
+
 /// The profile's layout in a small box (`.mini-lay`); the primary outlined in accent.
-fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool) {
+/// The displays in `missing` (indices in `p.displays`, not connected) are dashed
+/// outlines with no fill, as their placeholders on the canvas.
+fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool, missing: &[usize]) {
     let Some((x0, y0, x1, y1)) = p.bounds() else {
         return;
     };
     let (w, h) = ((x1 - x0).max(1) as f32, (y1 - y0).max(1) as f32);
     let s = (rect.width() / w).min(rect.height() / h);
     let off = rect.center() - vec2(w * s, h * s) / 2.0;
-    for d in p.displays.iter().filter(|d| d.mirror_of.is_none()) {
+    for (i, d) in p
+        .displays
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.mirror_of.is_none())
+    {
         let r = Rect::from_min_size(
             pos2(off.x + (d.x - x0) as f32 * s, off.y + (d.y - y0) as f32 * s),
             vec2(d.mode.width as f32 * s, d.mode.height as f32 * s),
@@ -314,6 +327,22 @@ fn mini_layout(ui: &Ui, p: &Profile, rect: Rect, selected: bool) {
         } else {
             Color32::from_rgb(0x66, 0x66, 0x66)
         };
+        if missing.contains(&i) {
+            let c = [
+                r.left_top(),
+                r.right_top(),
+                r.right_bottom(),
+                r.left_bottom(),
+                r.left_top(),
+            ];
+            ui.painter().extend(egui::Shape::dashed_line(
+                &c,
+                Stroke::new(1.0, stroke),
+                MINI_DASH,
+                MINI_GAP,
+            ));
+            continue;
+        }
         ui.painter().rect_filled(
             r,
             CornerRadius::same(2),

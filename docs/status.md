@@ -33,7 +33,12 @@ a screenshot never replaces a file):
   as a dashed `disconnected_outline` under the tiles, labelled `canvas-disconnected`.
   Manage Profiles shows `Icon::Unlink` (Carbon `unlink.svg`) in the list row, the
   summary and the display's # column. Check in the demo with a profile saved, then a
-  monitor gone (real mode: unplug one).
+  monitor gone (real mode: unplug one). In Physical units the placeholders go through
+  `layout::physical` after the monitors, with no size of their own (their pixels at the
+  others' density). The list's small layout dashes them (`mini_layout`'s `missing`).
+- `seraphim-cli screenshot` refused for an existing file (no `--replace`) logs at info,
+  not as a warning (`control::NotSaved::exists`): it's what the test script checks, and
+  it was the only entry under Recent warnings in Settings → Debug.
 - A placeholder can't be selected; its `Icon::ScreenOff` (where a tile has its Show
   square; not while the Queue is hidden) sends `Command::ForgetDisplay`, staged as
   `Change::Forget` (`Staging::forget`, undoable, in the Queue, dropped by Discard or by
