@@ -377,19 +377,19 @@ impl SeraphimApp {
                     Err(r) => return r,
                 };
                 if let Some(n) = recent {
-                    let list = self.settings.test_pattern.recent();
+                    let slots = self.settings.test_pattern.slots();
                     let Some(name) = n
                         .checked_sub(1)
-                        .and_then(|k| list.get(k))
-                        .map(|s| (*s).to_owned())
+                        .and_then(|k| slots.get(k).copied().flatten())
+                        .map(str::to_owned)
                     else {
-                        return Reply::not_found(format!("no recent media {n}"));
+                        return Reply::not_found(format!("media place {n} is empty"));
                     };
-                    if n > 1 {
+                    if self.settings.test_pattern.image != name {
                         self.dispatch(ctx, Command::UseRecentImage(name));
                     }
                 }
-                // Live, as Alt+1 … Alt+5 do; off takes it off the screen.
+                // Live, as Alt+1 … Alt+4 do; off takes it off the screen.
                 for g in gdis {
                     self.dispatch(
                         ctx,

@@ -55,8 +55,8 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       Every screen but this one to black, or back
   pattern <monitor> <name|none>       checkerboard, grid, color_bars, sync, white, black, gray, noise,
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
-  media <monitor> <1-5|off>           Recent media 1-5 on the screen, Live (1: the one in
-                                      use, 2-5: the ones before it); off takes it off
+  media <monitor> <1-4|off>           The media in place 1-4 of the Show panel on the
+                                      screen, Live; off takes it off
   media <monitor> camera [<name>]     A camera as the media, Live; part of its name will
                                       do when only one camera has it (\"usb\"); no name:
                                       the only camera there is

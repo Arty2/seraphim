@@ -357,7 +357,7 @@ impl SeraphimApp {
                 Some((on, d)) if *on == *g => d.clone(),
                 _ => String::new(),
             };
-            // Not with Alt held: Alt+0 … Alt+5 are the screen's pattern and media keys
+            // Not with Alt held: Alt+0 … Alt+4 are the screen's pattern and media keys
             // (`timer_keys`), and a plain-digit match would take them.
             for (n, key) in DIGIT_KEYS.iter().enumerate() {
                 if !i.modifiers.alt

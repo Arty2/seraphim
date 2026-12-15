@@ -581,6 +581,7 @@ fn screen_image(
         screen.center() + vec2(offset.0 as f32, offset.1 as f32) * k,
         drawn,
         tp.rotation_deg,
+        tp.flip,
     );
 }
 

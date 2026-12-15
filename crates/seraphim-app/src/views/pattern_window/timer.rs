@@ -364,8 +364,8 @@ pub(crate) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> Cl
 /// The timer keys for monitor `m`, over its tile or its Show panel: Insert puts the
 /// cursor in the Timer's field (opening the panel), Page Up or Space starts or pauses
 /// (a running stopwatch's button is Lap, so this is how it pauses), Ctrl+Enter resets,
-/// Home switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+5
-/// put recent media on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
+/// Home switches Timer → Clock → Stopwatch, Alt+0 takes its pattern away, Alt+1 … Alt+4
+/// put the media in that place on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use egui::{Key, Modifiers};
@@ -416,16 +416,15 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
                 pattern: None,
             });
         }
-        // Alt+1 … Alt+5: the recent media (1 the one in use, then the ones before it) on
-        // this screen, Live.
-        let recent = app.settings.test_pattern.recent();
-        let alt_keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
+        // Alt+1 … Alt+4: the media in that place on this screen, Live.
+        let slots = app.settings.test_pattern.slots();
+        let alt_keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
         for (k, key) in alt_keys.into_iter().enumerate() {
             if i.consume_key(Modifiers::ALT, key)
-                && let Some(name) = recent.get(k)
+                && let Some(name) = slots.get(k).copied().flatten()
             {
-                if k > 0 {
-                    out.push(Command::UseRecentImage((*name).to_owned()));
+                if app.settings.test_pattern.image != name {
+                    out.push(Command::UseRecentImage(name.to_owned()));
                 }
                 edit(out, m, ScreenEdit::Media(true));
                 edit(out, m, ScreenEdit::Stage(Section::Media, false));

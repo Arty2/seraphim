@@ -81,6 +81,8 @@ pub struct VideoSpec {
     pub offset: (i32, i32),
     /// Turned clockwise, degrees (mpv only; Windows' player doesn't turn video).
     pub rotation_deg: u32,
+    /// Mirrored, before it's turned (mpv only).
+    pub flip: seraphim_core::settings::MediaFlip,
     /// A camera asked for this size, pixels; `None` for its own (mpv only).
     pub camera_size: Option<(u32, u32)>,
     /// White round the picture rather than black (the screen's Media White).
@@ -471,6 +473,12 @@ impl Video {
                         (spec.rotation_deg % 360).into(),
                     ));
                 }
+                if old.flip != spec.flip {
+                    m.send(core_video::mpv_set(
+                        "vf",
+                        core_video::mpv_flip(spec.flip).into(),
+                    ));
+                }
                 if old.offset != spec.offset {
                     place_host(self.host, self.screen, spec.offset);
                 }
@@ -725,6 +733,7 @@ impl Mpv {
                 paused,
                 volume_pct: spec.volume_pct,
                 rotation_deg: spec.rotation_deg,
+                flip: spec.flip,
                 camera_size: spec.camera_size,
             },
         );

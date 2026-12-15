@@ -7,7 +7,7 @@
 //! extensions). Pure: the sums and the words for mpv are tested here.
 
 use crate::model::IRect;
-use crate::settings::ImageFit;
+use crate::settings::{ImageFit, MediaFlip};
 
 /// Video files the media takes, by extension: what mpv or Windows can play.
 pub const VIDEO_TYPES: &[&str] = &[
@@ -176,6 +176,10 @@ pub fn find_camera<'a>(names: &'a [String], query: Option<&str>) -> Result<&'a s
 }
 
 /// A web link as typed or pasted, if it is one: trimmed, `http(s)://` and a host.
+///
+/// Not one with a user name before its host (`https://youtube.com@evil.example`) or a
+/// backslash: what they go to isn't what they seem to, and players and browsers can
+/// read them differently.
 pub fn parse_link(text: &str) -> Option<String> {
     let t = text.trim();
     let lower = t.to_ascii_lowercase();
@@ -183,7 +187,11 @@ pub fn parse_link(text: &str) -> Option<String> {
         .strip_prefix("https://")
         .or_else(|| lower.strip_prefix("http://"))?;
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    (host.contains('.') && !t.contains(char::is_whitespace)).then(|| t.to_owned())
+    (host.contains('.')
+        && !host.contains('@')
+        && !t.contains('\\')
+        && !t.contains(char::is_whitespace))
+    .then(|| t.to_owned())
 }
 
 /// Where a `vw`×`vh` video goes on a `w`×`h` screen, from the screen's corner.
@@ -270,8 +278,20 @@ pub struct MpvStart {
     pub volume_pct: u32,
     /// Turned clockwise, degrees, any angle.
     pub rotation_deg: u32,
+    /// Mirrored (before it's turned).
+    pub flip: MediaFlip,
     /// A camera asked for this size, pixels; `None` for its own.
     pub camera_size: Option<(u32, u32)>,
+}
+
+/// mpv's video filter that mirrors as `flip` says; empty for none. Filters come before
+/// mpv's own turn, so the picture is mirrored, then turned, as a still one is.
+pub fn mpv_flip(flip: MediaFlip) -> &'static str {
+    match flip {
+        MediaFlip::None => "",
+        MediaFlip::Horizontal => "hflip",
+        MediaFlip::Vertical => "vflip",
+    }
 }
 
 /// What mpv is started with to draw inside window `wid`, answering on `pipe`.
@@ -288,6 +308,7 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         paused,
         volume_pct,
         rotation_deg,
+        flip,
         camera_size,
     } = *start;
     let yes = |b: bool| if b { "yes" } else { "no" };
@@ -322,6 +343,9 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         format!("--volume={}", volume_pct.min(VOLUME_MAX)),
         format!("--video-rotate={}", rotation_deg % 360),
     ];
+    if flip != MediaFlip::None {
+        args.push(format!("--vf={}", mpv_flip(flip)));
+    }
     if let Some((w, h)) = camera_size {
         args.push(format!("--demuxer-lavf-o=video_size={w}x{h}"));
     }
@@ -536,6 +560,7 @@ mod tests {
             paused: true,
             volume_pct: 150,
             rotation_deg: 90,
+            flip: MediaFlip::Horizontal,
             camera_size: None,
         };
         let args = mpv_args(1234, r"\\.\pipe\x", &start);
@@ -551,6 +576,7 @@ mod tests {
             "--volume=150",
             "--volume-max=200",
             "--video-rotate=90",
+            "--vf=hflip",
             // Nothing of mpv's own shows or reacts.
             "--osc=no",
             "--load-scripts=no",
@@ -571,10 +597,12 @@ mod tests {
                 paused: false,
                 volume_pct: 999,
                 rotation_deg: 0,
+                flip: MediaFlip::None,
                 camera_size: Some((1280, 720)),
             },
         );
         assert!(args.iter().any(|a| a == "--volume=200"), "capped");
+        assert!(!args.iter().any(|a| a.starts_with("--vf")), "not mirrored");
         assert!(
             args.iter()
                 .any(|a| a == "--demuxer-lavf-o=video_size=1280x720")
@@ -653,5 +681,11 @@ mod tests {
         assert_eq!(parse_link("youtube.com/x"), None);
         assert_eq!(parse_link("https://localhost"), None);
         assert_eq!(parse_link("https://a.b/c d"), None);
+        assert_eq!(parse_link("https://youtube.com@evil.example/watch"), None);
+        assert_eq!(parse_link("https://evil.example\\@youtube.com/"), None);
+        assert!(
+            parse_link("https://example.com/a@b").is_some(),
+            "@ in the path is fine"
+        );
     }
 }

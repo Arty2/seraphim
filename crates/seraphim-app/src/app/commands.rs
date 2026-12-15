@@ -765,11 +765,31 @@ impl SeraphimApp {
                     m.set_volume(pct.min(100) as f32 / 100.0);
                 }
             }
+            Command::SelectMediaSlot(k) => {
+                self.media_slot = k.min(seraphim_core::settings::MEDIA_SLOTS - 1);
+                if let Some(name) = self.settings.test_pattern.slots()[self.media_slot] {
+                    let name = name.to_owned();
+                    self.use_recent_image(ctx, &name);
+                }
+            }
+            Command::MoveMediaSlot(from, to) => {
+                self.settings.test_pattern.move_slot(from, to);
+                self.media_slot = seraphim_core::settings::moved_slot(self.media_slot, from, to);
+            }
             Command::RevealMedia => {
-                let name = &self.settings.test_pattern.image;
+                // The picked place's file (a camera may be playing instead).
+                let slots = self.settings.test_pattern.slots();
+                let picked = slots
+                    .get(self.media_slot)
+                    .copied()
+                    .flatten()
+                    .map(str::to_owned);
                 // A link or a camera isn't in a folder.
-                if Self::media_name_ok(name) && !seraphim_core::video::is_stream(name) {
-                    seraphim_win::shell::reveal(&self.media_path(name));
+                if let Some(name) = picked
+                    && Self::media_name_ok(&name)
+                    && !seraphim_core::video::is_stream(&name)
+                {
+                    seraphim_win::shell::reveal(&self.media_path(&name));
                 }
             }
             // Each staged edit is one step for Undo (and Ctrl+Z starts over from it).
@@ -946,6 +966,11 @@ impl SeraphimApp {
             }
             Command::SetMediaRotation(deg) => {
                 self.settings.test_pattern.rotation_deg = deg % 360;
+                self.turn_pattern_image(ctx);
+                self.reopen_patterns(ctx);
+            }
+            Command::SetMediaFlip(flip) => {
+                self.settings.test_pattern.flip = flip;
                 self.turn_pattern_image(ctx);
                 self.reopen_patterns(ctx);
             }

@@ -148,8 +148,8 @@ pub enum Request {
         target: Target,
         state: Switch,
     },
-    /// The media on a screen, Live: recent media `recent` (1 the one in use, 2 to 5 the
-    /// ones before it); `None` takes it off the screen.
+    /// The media on a screen, Live: the Media section's place `recent` (1 to 4, left to
+    /// right; an empty one is refused); `None` takes it off the screen.
     Media {
         target: Target,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -397,9 +397,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 n => Some(
                     n.parse::<usize>()
                         .ok()
-                        .filter(|n| (1..=crate::settings::RECENT_IMAGES).contains(n))
+                        .filter(|n| (1..=crate::settings::MEDIA_SLOTS).contains(n))
                         .ok_or_else(|| {
-                            format!("{n}: 1 to {} (recent media), or off", crate::settings::RECENT_IMAGES)
+                            format!("{n}: 1 to {} (the media places), or off", crate::settings::MEDIA_SLOTS)
                         })?,
                 ),
             },

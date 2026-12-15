@@ -309,6 +309,12 @@ pub enum Command {
     SetMediaOffset(i32, i32),
     /// Turns the media picture or video clockwise, degrees (0, 90, 180, 270).
     SetMediaRotation(u32),
+    /// Mirror the media: none, left to right, or top to bottom.
+    SetMediaFlip(seraphim_core::settings::MediaFlip),
+    /// Pick a Media place (an empty one: Choose fills it).
+    SelectMediaSlot(usize),
+    /// Move a Media place to another, the others closing up (dragged).
+    MoveMediaSlot(usize, usize),
     /// Canvas drop: a monitor's new desktop position (already snapped).
     StageMove(MonitorKey, i32, i32),
     /// Arrow keys on the canvas: moves the selected monitor, staying in contact.
@@ -600,6 +606,8 @@ pub struct SeraphimApp {
     demo_restore: std::collections::HashMap<isize, IRect>,
     /// The recent pictures were checked for files gone since the pattern window opened.
     recent_checked: bool,
+    /// The Media place picked (from 0): what Choose fills or replaces.
+    pub media_slot: usize,
     /// The recent pictures' files found gone, from the worker that looked.
     recent_gone: Option<Receiver<Vec<String>>>,
     /// The second the countdowns were last checked for their warning and zero.
@@ -951,7 +959,12 @@ impl SeraphimApp {
             let kept = settings.sounds.music_seed;
             (kept > 0).then_some(u64::from(kept))
         });
+        let media_slot = settings
+            .test_pattern
+            .slot_of(&settings.test_pattern.image)
+            .unwrap_or_default();
         let mut app = Self {
+            media_slot,
             saved,
             settings,
             settings_path,

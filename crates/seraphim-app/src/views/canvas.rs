@@ -2069,6 +2069,7 @@ pub(crate) fn turned_image(
     center: egui::Pos2,
     size: Vec2,
     deg: u32,
+    flip: seraphim_core::settings::MediaFlip,
 ) {
     let a = (deg % 360) as f32 * std::f32::consts::PI / 180.0;
     let rot = egui::emath::Rot2::from_angle(a);
@@ -2079,12 +2080,16 @@ pub(crate) fn turned_image(
         vec2(half.x, half.y),
         vec2(-half.x, half.y),
     ];
-    let uv = [
-        pos2(0.0, 0.0),
-        pos2(1.0, 0.0),
-        pos2(1.0, 1.0),
-        pos2(0.0, 1.0),
-    ];
+    // Mirrored by reading the picture from its other side.
+    let (left, right) = match flip {
+        seraphim_core::settings::MediaFlip::Horizontal => (1.0, 0.0),
+        _ => (0.0, 1.0),
+    };
+    let (t, b) = match flip {
+        seraphim_core::settings::MediaFlip::Vertical => (1.0, 0.0),
+        _ => (0.0, 1.0),
+    };
+    let uv = [pos2(left, t), pos2(right, t), pos2(right, b), pos2(left, b)];
     let mut mesh = egui::Mesh::with_texture(tex);
     for (c, uv) in corners.iter().zip(uv) {
         mesh.vertices.push(egui::epaint::Vertex {

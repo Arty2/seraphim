@@ -640,7 +640,7 @@ pw-camera-size-mpv-tip = Without mpv, a camera always sends its native size. To 
 pw-cameras-looking = Looking for cameras…
 pw-cameras-none = No cameras found
 pw-link-hint = https://...
-pw-link-download-tip = Download: keep a copy of the video with yt-dlp. It plays from the web until the copy is done, then the copy joins your recent media.
+pw-link-download-tip = Download: keep a copy of the video with yt-dlp. It plays from the web until the copy is done, then the copy takes an empty media place.
 pw-link-downloading = { $count ->
     [one] Downloading 1 video…
    *[other] Downloading { $count } videos…
@@ -733,6 +733,14 @@ pattern-choose = Choose…
 pattern-reveal = Show the picture or video in its folder
 pw-media-show-tip = Show it on the screen
 pw-media-hide-tip = Take it off the screen
+pw-media-slot-tip = Click to use it, double-click to show it Live. Drag to move it.
+pw-media-slot-empty-tip = An empty place: click it, then Choose… to fill it.
+pw-choose-tip = Choose a picture or video for the place picked
+pw-choose-replace-tip = Choose a picture or video to put in this place, in place of this one
+pw-flip-none-tip = Not mirrored. Click to mirror it left to right.
+pw-flip-h-tip = Mirrored left to right. Click to mirror it top to bottom instead.
+pw-flip-v-tip = Mirrored top to bottom. Click to show it as it is.
+pw-flip-mpv-tip = Videos mirror only with mpv (Windows' own player can't mirror them).
 pw-mask-same-tip = The screen already has this shape
 pw-mask-tip = { $shape }: { $what }. Bars cover the rest of the screen. Double-click to put it Live.
 pw-mask-use-16-9 = the shape of HD video and most screens

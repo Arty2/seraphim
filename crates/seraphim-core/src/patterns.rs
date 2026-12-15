@@ -529,6 +529,47 @@ pub fn rotate_pixels(src: &[u8], w: u32, h: u32, turns: u32) -> (Vec<u8>, u32, u
     (out, nw as u32, nh as u32)
 }
 
+/// A `w`×`h` picture (4 bytes a pixel) mirrored as `flip` says.
+pub fn flip_pixels(src: &[u8], w: u32, h: u32, flip: crate::settings::MediaFlip) -> Vec<u8> {
+    use crate::settings::MediaFlip;
+    let (w, h) = (w as usize, h as usize);
+    if src.len() < w * h * 4 || flip == MediaFlip::None {
+        return src.to_vec();
+    }
+    let row = w * 4;
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        let from_y = if flip == MediaFlip::Vertical {
+            h - 1 - y
+        } else {
+            y
+        };
+        let line = &src[from_y * row..(from_y + 1) * row];
+        if flip == MediaFlip::Horizontal {
+            for px in line.chunks_exact(4).rev() {
+                out.extend_from_slice(px);
+            }
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    out
+}
+
+/// A picture mirrored as `flip` says, then turned `deg` clockwise ([`rotate_any`]).
+pub fn orient(
+    src: &[u8],
+    w: u32,
+    h: u32,
+    deg: u32,
+    flip: crate::settings::MediaFlip,
+) -> (Vec<u8>, u32, u32) {
+    if flip == crate::settings::MediaFlip::None {
+        return rotate_any(src, w, h, deg);
+    }
+    rotate_any(&flip_pixels(src, w, h, flip), w, h, deg)
+}
+
 /// The size of the box a `w`×`h` picture fills once turned `deg` clockwise.
 pub fn rotated_box(w: f64, h: f64, deg: u32) -> (f64, f64) {
     let a = f64::from(deg % 360).to_radians();
@@ -1749,6 +1790,31 @@ mod tests {
         // Quarter turns are exact.
         let src = [1u8, 1, 1, 1, 2, 2, 2, 2];
         assert_eq!(rotate_any(&src, 2, 1, 90), rotate_pixels(&src, 2, 1, 1));
+        // Mirrored, then turned.
+        use crate::settings::MediaFlip;
+        let (a, b) = ([1, 1, 1, 1], [2, 2, 2, 2]);
+        let two_by_one = [a, b].concat();
+        assert_eq!(
+            flip_pixels(&two_by_one, 2, 1, MediaFlip::Horizontal),
+            [b, a].concat()
+        );
+        assert_eq!(
+            flip_pixels(&two_by_one, 1, 2, MediaFlip::Vertical),
+            [b, a].concat()
+        );
+        assert_eq!(
+            flip_pixels(&two_by_one, 2, 1, MediaFlip::Vertical),
+            two_by_one
+        );
+        assert_eq!(flip_pixels(&two_by_one, 2, 1, MediaFlip::None), two_by_one);
+        assert_eq!(
+            orient(&two_by_one, 2, 1, 0, MediaFlip::Horizontal),
+            ([b, a].concat(), 2, 1)
+        );
+        assert_eq!(
+            orient(&src, 2, 1, 90, MediaFlip::None),
+            rotate_any(&src, 2, 1, 90)
+        );
         assert_eq!(rotate_any(&src, 2, 1, 450), rotate_pixels(&src, 2, 1, 1));
         // 45°: a 10×10 white square fills a box √2 wider, black in its corners and
         // white in the middle.
