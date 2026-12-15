@@ -199,6 +199,10 @@ pub fn waiting_list(app: &SeraphimApp, m: &Monitor) -> Option<String> {
 /// plain accent.
 /// Room under a pattern tile's picture for its name, px.
 const TILE_LABEL_H: f32 = 22.0;
+/// The speaker before a sounding pattern's name: as tall as the name's letters.
+const TILE_SOUND_ICON: f32 = 12.0;
+/// Between that speaker and the name.
+const TILE_SOUND_GAP: f32 = 4.0;
 
 pub(crate) fn tile(
     ui: &mut Ui,
@@ -233,18 +237,33 @@ pub(crate) fn tile(
             StrokeKind::Inside,
         );
     }
+    // A pattern with a sound has a speaker before its name, the two centred together.
+    let speaker = p.is_some_and(Pattern::sounds);
+    let lead = if speaker {
+        TILE_SOUND_ICON + TILE_SOUND_GAP
+    } else {
+        0.0
+    };
     let g = crate::widgets::truncated(
         ui,
         label,
         egui::FontId::proportional(11.0),
         theme::TEXT2,
-        r.width(),
+        r.width() - lead,
     );
-    ui.painter().galley(
-        pos2(r.center().x - g.size().x / 2.0, preview.bottom() + 5.0),
-        g,
-        theme::TEXT2,
-    );
+    let left = r.center().x - (lead + g.size().x) / 2.0;
+    let top = preview.bottom() + 5.0;
+    if speaker {
+        crate::icons::Icon::VolumeUp.paint(
+            ui,
+            Rect::from_min_size(
+                pos2(left, top + (g.size().y - TILE_SOUND_ICON) / 2.0),
+                vec2(TILE_SOUND_ICON, TILE_SOUND_ICON),
+            ),
+            theme::TEXT2,
+        );
+    }
+    ui.painter().galley(pos2(left + lead, top), g, theme::TEXT2);
     resp
 }
 

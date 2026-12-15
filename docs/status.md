@@ -16,6 +16,14 @@ default and all features; not seen in `--demo` yet). From the owner's v0.4.13 te
   `SMALLEST` plus `SECTION_EDGE` either side (it overlapped its border); the section
   titles shrink together when that leaves the widest too little room. A line in
   `theme::LINE` divides the two halves whether or not one is lit.
+- The stage once called Preview reads Next in every text (`show-stage` and the tips; the
+  code, settings keys and `seraphim-cli`'s `preview` words keep their names, as scripts
+  use them). The test script's check names follow.
+- Start with no timer set starts `ClockMode::DEFAULT_COUNTDOWN` (`DEFAULT_COUNTDOWN_SECS`),
+  running: `ScreenEdit::StartPause` makes it, so the button, Page Up and the global
+  shortcut agree; its tip is `pw-start-new-tip`. `seraphim-cli timer pause|reset|lap`
+  skips screens with no clock, so it never makes one.
+- Pattern tiles: `Pattern::sounds` (Sync, Noise) puts `Icon::VolumeUp` before the name.
 
 **v0.4.12, unreleased** (Linux-checked only: gates, fmt, core and CLI tests, clippy for
 Windows with the default and all features). From the owner's v0.4.11 test runs (both

@@ -44,7 +44,7 @@ pub(super) fn clock_section(
     }
     let last: ClockMode = ui
         .data(|d| d.get_temp(last_key))
-        .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
+        .unwrap_or(ClockMode::DEFAULT_COUNTDOWN);
 
     // Typed length or time · Set (Enter sets and starts it) · black / white. Once set,
     // the field shows the time running (it can't be typed in) and Set is Clear, which
@@ -200,12 +200,23 @@ pub(super) fn clock_section(
             } else {
                 (Icon::Play, t("pw-start"))
             };
+            // With no timer set, Start makes the default countdown, running.
             if Btn::new(icon, &label)
                 .min_width(last)
                 .max_width(last)
-                .enabled(timed)
+                .enabled(timed || clock.is_none())
                 .tip(&keyed(
-                    &t("pw-start-tip"),
+                    &if clock.is_none() {
+                        app.i18n.t_args(
+                            "pw-start-new-tip",
+                            &[(
+                                "min",
+                                (seraphim_core::show::DEFAULT_COUNTDOWN_SECS / 60).into(),
+                            )],
+                        )
+                    } else {
+                        t("pw-start-tip")
+                    },
                     &with_global(app, "Page Up · Space · Enter", Action::ClockStart),
                 ))
                 .show(ui)
@@ -374,7 +385,7 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
     let none = Modifiers::NONE;
     let last: ClockMode = ctx
         .data(|d| d.get_temp(last_countdown_id(&m.gdi_name)))
-        .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
+        .unwrap_or(ClockMode::DEFAULT_COUNTDOWN);
     let snd = &app.settings.sounds;
     // The context stays locked inside `input_mut`: its memory is written after it.
     let insert = ctx.input_mut(|i| {
@@ -387,7 +398,7 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         }
         // Exactly Space: Shift+Space switches Preview and Live (and egui ignores Shift here).
         let space = clock.is_some() && i.modifiers.is_none() && i.consume_key(none, Key::Space);
-        if (i.consume_key(none, Key::PageUp) || space) && clock.is_some() {
+        if i.consume_key(none, Key::PageUp) || space {
             edit(out, m, ScreenEdit::StartPause);
         }
         if clock.is_some() && i.consume_key(Modifiers::CTRL, Key::Enter) {
