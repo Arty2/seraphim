@@ -929,7 +929,10 @@ fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
 
 fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut Vec<Command>) {
     let Some(on) = app.staging.target(&m.key).and_then(|t| t.hdr) else {
-        kv_row(ui, label, &app.i18n.t("not-supported"));
+        // Windows' "HDR video" (Stream HDR Video) is something else: HDR video played,
+        // turned into SDR on a screen that can't show HDR.
+        kv_row(ui, label, &app.i18n.t("not-supported"))
+            .on_hover_text(app.i18n.t("hdr-not-supported-tip"));
         return;
     };
     edit_row(ui, label, on != m.color.hdr_enabled, |ui| {

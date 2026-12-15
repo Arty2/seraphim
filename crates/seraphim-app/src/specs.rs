@@ -480,10 +480,16 @@ pub fn spec_sections(i18n: &I18n, m: &Monitor) -> Vec<Section> {
 
     let mut conn = Section::new(i18n, "sec-connection");
     conn.row(i18n, "k-output", output_label(i18n, m.output));
-    if let Some(input) = m
-        .edid
-        .as_ref()
-        .and_then(seraphim_core::model::monitor_input)
+    // An integrated screen has no input of its own to name.
+    let integrated = matches!(
+        m.output,
+        OutputTech::Internal | OutputTech::DisplayPortEmbedded
+    );
+    if !integrated
+        && let Some(input) = m
+            .edid
+            .as_ref()
+            .and_then(seraphim_core::model::monitor_input)
     {
         conn.row(i18n, "k-monitor-input", output_label(i18n, input));
     }
