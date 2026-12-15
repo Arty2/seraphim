@@ -5,6 +5,27 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.15, unreleased (dev build only, not a beta)** (Linux-checked: gates, fmt, core and
+CLI tests, clippy for Windows with the default and all features; not run on Windows):
+- `seraphim-cli projector <address> [probe|status|on|standby|send <request>]`, a
+  diagnostic for projector power (docs/proposals/projector-power.md): PJLink over
+  `std::net` to a local address only (`pjlink::is_local`), every line in the reply's
+  `transcript` with its time, the digest shown as `[md5 digest]`, the password never.
+  `probe` lists the connected Epson displays and whether their EDID serial matches
+  `SNUM`. Password: `--password-stdin`, `SERAPHIM_PJLINK_PASSWORD`, or
+  `win/console.rs`'s prompt with echo off. A failure prints its transcript with the
+  error (exit 4).
+- `core/pjlink.rs`: greeting, digest (checked against the specification's example),
+  request and reply parsing, power, error status, lamps; tests with a scripted stream.
+  `cli/tests/projector.rs` runs the command against a fake projector on loopback
+  (password, wrong password, class 1 and 2, `on --wait` through warming up, nothing
+  listening, public address refused).
+- The app is unchanged: no tab, no buttons, no stored password. AGENTS.md and PLAN.md
+  §11.1 record the new outgoing connection (owner's decision).
+- Next: the owner runs TESTING.md's "v0.4.15, the projector tool" on the EB-PU1008B; its
+  `probe` output settles the proposal's open questions (serial match, class, timings)
+  before the app's Authentication tab is built.
+
 **v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs
 (both passed every check):

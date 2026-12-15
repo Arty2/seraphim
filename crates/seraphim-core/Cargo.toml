@@ -25,6 +25,8 @@ x509-cert = { version = "0.2", default-features = false, features = ["std"] }
 base64 = "0.22"
 miniz_oxide = "0.8"
 crc32fast = "1"
+# PJLink's password answer (`pjlink::digest`): MD5 is what the protocol specifies.
+md-5 = { version = "0.10", default-features = false }
 
 [dev-dependencies]
 proptest = "1"

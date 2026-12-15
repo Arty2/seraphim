@@ -1,6 +1,6 @@
 # Projector power over the network
 
-| Status | Designed |
+| Status | Designed; the diagnostic tool is built (v0.4.15: `seraphim-cli projector`), the app's tab and buttons aren't |
 |---|---|
 | Size | Medium (a protocol module, a credential store, a worker thread, an Inspector tab, a canvas button) |
 | Depends on | nothing new: the Inspector's tabs, the disconnected outline, `MonitorPrefs`, profiles |
@@ -16,6 +16,18 @@ from a PC on the same network, with the projector's password. Seraphim already s
 projector, as a tile while it's on and as a dashed "DISCONNECTED" outline while it's off.
 Switching it on from that outline, and to standby from its Inspector, saves opening a second
 tool at the start and end of every event.
+
+## Built so far: the diagnostic tool (v0.4.15)
+
+`seraphim-cli projector <address> [probe|status|on|standby|send <request>]` talks PJLink
+to the projector and prints every line sent and received, with timings and what each
+answer means (`--format table` for people). It is how the open questions below get
+answered on the real EB-PU1008B before the app's tab is built: whether it asks for a
+password, its class, whether `SNUM` matches the EDID serial (`probe` lists the connected
+Epson displays and says), how long `on --wait` takes. The password comes from
+`--password-stdin`, `SERAPHIM_PJLINK_PASSWORD`, or a prompt with echo off; neither it nor
+its digest is ever printed. The protocol is `core/pjlink.rs`, the command
+`cli/projector.rs`; the app doesn't use either yet, and stores no password.
 
 ## Options weighed
 

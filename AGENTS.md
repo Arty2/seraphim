@@ -18,8 +18,9 @@ README's pictures are the `views\` PNGs a person's real-PC run of
 - The app's `apply` feature (Apply, scale and DDC/CI writes) is on by default, by the
   owner's decision (2026-12-11). Don't switch it off by default. Every display change
   still goes through keep-or-revert.
-- The only outgoing requests are the update check and, when the user asks, the updater's
-  download of a release zip and its attestation from GitHub (WinHTTP). The remote control's server
+- The only outgoing requests are the update check, when the user asks the updater's download
+  of a release zip and its attestation from GitHub (WinHTTP), and `seraphim-cli projector`'s
+  PJLink to a projector on the local network, only when run. The remote control's server
   (docs/proposals/remote-control.md, not built yet) listens on the local network only while switched
   on. No HTTP/TLS crates (`deny.toml`). No telemetry.
 - Find where to start for common changes in docs/architecture.md, "Where to start".

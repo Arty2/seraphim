@@ -21,6 +21,7 @@ use seraphim_core::staging::{Change, MonitorSetup, Staging};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+pub mod projector;
 pub mod table;
 
 /// The JSON contract's version; bumped when a field changes meaning or goes away.
@@ -46,6 +47,21 @@ Commands:
   validate <profile> Ask Windows whether it would accept that setup (changes nothing)
   edid <monitor>     A monitor's EDID (by id or display number): hex and decoded
   help               This text
+
+Projector (PJLink, on the local network only; every line sent and received is in
+`transcript`, the password never; --format table reads best at a terminal):
+  projector <address> [probe]         What it says about itself: maker, model, name,
+                                      power, errors, lamp hours, inputs; class 2's
+                                      serial number, checked against the displays' EDID
+  projector <address> status          Power, errors, lamp hours, A/V mute
+  projector <address> on [--wait]     Switch on; --wait follows it until it's on
+  projector <address> standby [--wait]
+                                      To standby; --wait follows it until it's there
+  projector <address> send <request>  One request as typed: \"%1POWR ?\", \"INPT 31\"
+  <address> is 192.168.1.40, 192.168.1.40:4352 or a name. The password, when the
+  projector asks for one: --password-stdin (the first line of input), else the
+  SERAPHIM_PJLINK_PASSWORD environment variable, else asked for at the terminal.
+  --timeout <s> waits longer for an answer (default 5).
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
   panic [on|off|toggle]               The panic button: the audience screens (all when none
@@ -96,8 +112,11 @@ Options:
   --format      json (default) or table, for people at a terminal
   --start       A control command that only asks or takes something away starts
                 Seraphim too (in the tray) when it isn't running
+  --password-stdin, --wait, --timeout <s>
+                For projector (above)
 
-Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.";
+Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.
+A failed projector command prints its transcript with the error.";
 
 /// Why a command failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -253,6 +272,8 @@ pub enum Command {
         request: seraphim_core::control::Request,
         start: bool,
     },
+    /// Talk PJLink to a projector (`projector::run`).
+    Projector(projector::Args),
 }
 
 impl Args {
@@ -264,6 +285,9 @@ impl Args {
         let mut ddc = false;
         let mut replace = false;
         let mut start = false;
+        let mut password_stdin = false;
+        let mut wait = false;
+        let mut timeout = None;
         let mut words = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -273,6 +297,18 @@ impl Args {
                 "--ddc" => ddc = true,
                 "--replace" => replace = true,
                 "--start" => start = true,
+                "--password-stdin" => password_stdin = true,
+                "--wait" => wait = true,
+                "--timeout" => {
+                    let secs = it
+                        .next()
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .filter(|s| (0.1..=600.0).contains(s))
+                        .ok_or_else(|| {
+                            CliError::Usage("--timeout needs seconds, 0.1 to 600".into())
+                        })?;
+                    timeout = Some(std::time::Duration::from_secs_f64(secs));
+                }
                 "--format" => {
                     format = match it.next().as_deref() {
                         Some("json") => Format::Json,
@@ -310,6 +346,12 @@ impl Args {
             Some("queue") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
+            Some("projector") => Command::Projector(projector::Args::parse(
+                &words[1..],
+                password_stdin,
+                wait,
+                timeout,
+            )?),
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
                 | "profile" | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras"
@@ -331,6 +373,13 @@ impl Args {
             }
             Some(other) => return Err(CliError::Usage(format!("unknown command {other}"))),
         };
+        if (password_stdin || wait || timeout.is_some())
+            && !matches!(command, Command::Projector(_))
+        {
+            return Err(CliError::Usage(
+                "--password-stdin, --wait and --timeout go with projector".into(),
+            ));
+        }
         if ddc && !matches!(command, Command::Monitors { .. }) {
             return Err(CliError::Usage("--ddc goes with monitors".into()));
         }
@@ -429,6 +478,9 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
         }
         Command::Watch => Err(CliError::Usage(
             "watch streams replies: use the watch function".into(),
+        )),
+        Command::Projector(_) => Err(CliError::Usage(
+            "projector talks to the network: use projector::run".into(),
         )),
         Command::Profiles => {
             let monitors = monitors(source, &settings)?;
