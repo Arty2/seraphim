@@ -39,8 +39,10 @@ body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:
 /* the new row */
 .rr{display:flex;justify-content:flex-end;margin-top:8px;padding-top:8px;border-top:1px solid var(--ln)}
 .rr .q{border:1px solid transparent}
+.rr{justify-content:flex-start;gap:8px}.rr .sp{flex:1}.q.b{border:1px solid var(--ln2)!important;background:var(--bg2)}
+.eye{font-size:13px;filter:grayscale(1) brightness(1.6)}
+.sw.wide{flex:2.05}
 .rr .q.hl{border-color:#5a5a5a;background:#2a2a2a;color:var(--tx)}
-.hold{position:absolute;left:5px;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;background:conic-gradient(var(--acc) 0 62%,transparent 62%);-webkit-mask:radial-gradient(transparent 9px,#000 9.5px);mask:radial-gradient(transparent 9px,#000 9.5px)}
 .tip{position:absolute;right:0;top:38px;width:270px;line-height:1.4;background:#2f2f2f;border:1px solid var(--ln2);border-radius:5px;padding:5px 9px;font-size:11.5px;color:var(--tx);box-shadow:0 6px 18px rgba(0,0,0,.4);z-index:2}
 .mark{outline:2px dashed #f1c40f;outline-offset:3px;border-radius:6px}
 /* menu */
@@ -52,19 +54,19 @@ body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:
 </style></head><body>
 
 <div>
-<p class="cap">A · Preview on: Reset Screen on a row of its own <small>— under the header's row, at its right. Dashed yellow: what's new. The section Resets stay icons, as built.</small></p>
+<p class="cap">A · Preview on: a row of its own, Reset Screen · Fade to Black · the panic eye <small>— under Preview and Live, which keep the header row. Dashed yellow: what's new. The section Resets stay icons, as built.</small></p>
 <div class="row">
 <div class="panel">
  <div class="tb"><span class="badge">1</span><div class="name"><b>★ U27 4K</b><small>Dell · 27"</small></div><span class="ib">⌄</span><span class="ib">⚲</span><span class="ib">⧉</span></div>
  <div class="pics"><div class="pic"><span class="clk">15:00</span></div><div class="pic l"><span class="clk">12:40</span><span class="bar"></span></div></div>
- <div class="hr"><div class="sw"><span class="ring"></span>PREVIEW</div><span class="ib box chk">☑</span><div class="sw lv"><span class="ring f"></span>LIVE</div><span class="ib box">◉̸</span></div>
- <div class="rr mark"><span class="q">↺&nbsp; Reset Screen</span></div>
+ <div class="hr"><div class="sw"><span class="ring"></span>PREVIEW</div><span class="ib box chk">☑</span><div class="sw lv wide"><span class="ring f"></span>LIVE</div></div>
+ <div class="rr mark"><span class="q b">↺&nbsp; Reset Screen</span><span class="sp"></span><span class="ib box" title="Fade to Black"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="#c8c8c8" stroke-width="2"><path d="M3 16s5-8 13-8 13 8 13 8-5 8-13 8S3 16 3 16z"/><circle cx="16" cy="16" r="4"/><path d="M5 27L27 5"/></svg></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z" fill="#e4e4e4"/><circle cx="16" cy="16" r="4.5" fill="#1c1c1c"/></svg></span></div>
  <div class="sec"><span class="t">TIMER</span><div class="half"><span class="on">PREVIEW</span><span>LIVE</span></div><span class="ib">↺</span></div>
  <div class="field">15, 7m30 or 18:30</div>
  <div class="sec"><span class="t">MEDIA</span><div class="half"><span>PREVIEW</span><span class="onl">LIVE</span></div><span class="ib">↺</span></div>
  <div class="sec"><span class="t">MASK</span><div class="half"><span class="on">PREVIEW</span><span>LIVE</span></div><span class="ib">↺</span></div>
 </div>
-<div class="note"><b>One screen.</b> Every section emptied and put in Preview, the whites back to black: <code>Screen::keep_only_blackout</code>, already in core. <b>Black stays as it is</b>: a reset never shows the desktop on a screen someone blacked out.<br><br><b>Why its own row:</b> the header's row is full at the panel's width, and next to Black it would be taken for it. Black can be undone; a reset can't.<br><br>Dimmed when the screen is already clear.</div>
+<div class="note"><b>One screen.</b> Every section emptied and put in Preview, the whites back to black: <code>Screen::keep_only_blackout</code>, already in core. <b>Black stays as it is</b>: a reset never shows the desktop on a screen someone blacked out.<br><br><b>The row:</b> what takes things off this screen, together. Reset first, labelled; then Fade to Black, this screen's Black moved down from the header (its right-click menu with it); last, a copy of the canvas's panic eye, for the audience's screens.<br><br><b>A plain click</b> resets, as the section Resets do. Dimmed when the screen is already clear.<br><br>A global shortcut, set in Settings → Shortcuts, resets the screen the panel shows.</div>
 </div></div>
 
 <div>
@@ -73,8 +75,8 @@ body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:
 <div class="panel">
  <div class="tb"><span class="badge">1</span><div class="name"><b>★ U27 4K</b><small>Dell · 27"</small></div><span class="ib">⌄</span><span class="ib">⚲</span><span class="ib">⧉</span></div>
  <div class="pics"><div class="pic x"></div><div class="pic l"><span class="clk">12:40</span><span class="bar"></span></div></div>
- <div class="hr"><div class="sw" style="opacity:.45"><span class="ring"></span>PREVIEW</div><span class="ib box">☐</span><div class="sw lv"><span class="ring f"></span>LIVE</div><span class="ib box">◉̸</span></div>
- <div class="rr mark"><span class="q">↺&nbsp; Reset Screen</span></div>
+ <div class="hr"><div class="sw" style="opacity:.45"><span class="ring"></span>PREVIEW</div><span class="ib box">☐</span><div class="sw lv wide"><span class="ring f"></span>LIVE</div></div>
+ <div class="rr mark"><span class="q b">↺&nbsp; Reset Screen</span><span class="sp"></span><span class="ib box" title="Fade to Black"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="#c8c8c8" stroke-width="2"><path d="M3 16s5-8 13-8 13 8 13 8-5 8-13 8S3 16 3 16z"/><circle cx="16" cy="16" r="4"/><path d="M5 27L27 5"/></svg></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z" fill="#e4e4e4"/><circle cx="16" cy="16" r="4.5" fill="#1c1c1c"/></svg></span></div>
  <div class="sec"><span class="t">TIMER</span><span class="q">↺&nbsp; Reset</span></div>
  <div class="field">15, 7m30 or 18:30</div>
  <div class="sec"><span class="t">MEDIA</span><span class="q">↺&nbsp; Reset</span></div>
@@ -84,25 +86,24 @@ body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:
 </div></div>
 
 <div>
-<p class="cap">C · Held, not clicked <small>— the ring fills over <code>LONG_PRESS</code>, as on the tile's Show square; let go early and nothing happens. A click shows the tip.</small></p>
+<p class="cap">C · The row up close, and what each says <small>— Reset Screen's tip; Fade to Black and the panic eye keep the tips they have today.</small></p>
 <div class="row">
-<div class="panel" style="height:170px">
- <div class="rr" style="border-top:0;margin-top:0;padding-top:0"><span class="q hl" style="padding-left:34px"><span class="hold"></span>Reset Screen</span></div>
- <div style="height:52px"></div>
- <div class="rr" style="border-top:0;margin-top:0;padding-top:0;position:relative"><span class="q hl">↺&nbsp; Reset Screen</span><span class="tip">Hold to reset this screen: everything on it and waiting in Preview goes. Black stays.</span></div>
+<div class="panel" style="height:150px">
+ <div class="rr" style="border-top:0;margin-top:0;padding-top:0;position:relative"><span class="q b hl">↺&nbsp; Reset Screen</span><span class="sp"></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="#c8c8c8" stroke-width="2"><path d="M3 16s5-8 13-8 13 8 13 8-5 8-13 8S3 16 3 16z"/><circle cx="16" cy="16" r="4"/><path d="M5 27L27 5"/></svg></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z" fill="#e4e4e4"/><circle cx="16" cy="16" r="4.5" fill="#1c1c1c"/></svg></span><span class="tip" style="left:0;right:auto">Reset this screen: everything on it and waiting in Preview goes, and every section is back in Preview. Black stays.</span></div>
 </div>
-<div class="note"><b>Why a hold:</b> a reset loses what was set up (a loaded video, the timer's time, the message) and has no undo. A hold is already how the app guards a clear (the tile's Show square) and the panic eye's fade, so it's nothing new to learn.<br><br><b>Weighed:</b> click, then Confirm in place: safe too, but no other control in the app works that way.</div>
+<div class="note"><b>Order:</b> the one that can't be undone at the near end, the emergency one at the far end, so a hurried click on the eye never lands on Reset.<br><br><b>Two eyes?</b> The canvas keeps its panic eye; this is a copy, so the panel has it when docked or floating over another app.</div>
 </div></div>
 
 <div>
-<p class="cap">D · Later, maybe: every screen <small>— in Black's right-click menu, beside what it already offers. Not in the first version.</small></p>
+<p class="cap">D · Later, maybe: every screen <small>— in Fade to Black's right-click menu, beside what it already offers. Not in the first version.</small></p>
 <div class="row">
 <div class="panel" style="height:220px">
- <div class="hr" style="position:relative"><div class="sw"><span class="ring"></span>PREVIEW</div><span class="ib box chk">☑</span><div class="sw lv"><span class="ring f"></span>LIVE</div><span class="ib box" style="border-color:#666">◉̸</span>
-  <div class="menu"><div>Black Out All Other Screens</div><hr><div class="h mark">↺&nbsp; Reset Every Screen…</div><small>Hold to reset; Black stays on each.</small></div>
+ <div class="hr" style="position:relative"><div class="sw"><span class="ring"></span>PREVIEW</div><span class="ib box chk">☑</span><div class="sw lv wide"><span class="ring f"></span>LIVE</div></div>
+ <div class="rr" style="position:relative"><span class="q b">↺&nbsp; Reset Screen</span><span class="sp"></span><span class="ib box" style="border-color:#777"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="#c8c8c8" stroke-width="2"><path d="M3 16s5-8 13-8 13 8 13 8-5 8-13 8S3 16 3 16z"/><circle cx="16" cy="16" r="4"/><path d="M5 27L27 5"/></svg></span><span class="ib box"><svg width="16" height="16" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z" fill="#e4e4e4"/><circle cx="16" cy="16" r="4.5" fill="#1c1c1c"/></svg></span>
+  <div class="menu"><div>Black Out All Other Screens</div><hr><div class="h mark">↺&nbsp; Reset Every Screen…</div><small>Black stays on each.</small></div>
  </div>
 </div>
-<div class="note"><b>Open:</b> every screen is the audience's too, so this one may want more than a hold. Left until phase 1 has been used.</div>
+<div class="note"><b>Open:</b> every screen is the audience's too, so this one may want a guard (a hold, or Confirm) that Reset Screen does without. Left until the row has been used.</div>
 </div></div>
 
 </body></html>
