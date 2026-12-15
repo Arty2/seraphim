@@ -27,7 +27,7 @@ depends on):
   opens, the update's own notes first (its tag and day in the accent), in a box of
   `CHANGELOG_H` that scrolls. Release notes on GitHub start with the version's
   changelog, then a `---` rule (`update::Release::changelog` reads up to it).
-- Generative Chiptune Jazz (button 0): `music::queue::Pieces` keeps the pieces played
+- Generative Chiptune (button 0): `music::queue::Pieces` keeps the pieces played
   (up to `KEPT`) and `AHEAD` picked ahead; Back stops at the oldest. The popup lists all
   pieces or a playlist's entries, `ROWS_SHOWN` at a time with a scroll bar; a click
   plays a row, on the current one pauses or plays on. Every sound has a popup: a cue
@@ -38,8 +38,8 @@ depends on):
   name (`MF_E_UNSUPPORTED_BYTESTREAM_TYPE`) is opened by its contents
   (`sound::open_by_contents`), started on a later step, its media source shut down
   with it.
-- Layout: the Inspector's toggle is top left of the canvas (its panel on the right); the panic
-  eye top right (with Shift, `Command::PanicScreens`: the screens only); the Show toggle tops the soundboard in both views, and closes the
+- Layout: the panic button is top left of the canvas; the Inspector's toggle top right (its
+  panel on the right) (with Shift, `Command::PanicScreens`: the screens only); the Show toggle tops the soundboard in both views, and closes the
   docked Show panel (it has no ×); the soundboard's volume is level with the canvas's
   audio row (`canvas::CORNER`).
   With the Inspector closed nothing is selected (a `Select` then retargets the Show
@@ -52,7 +52,13 @@ depends on):
   default); the panel's header has the tile's 30 px badge (`canvas::BADGE`) and
   `specs::identity` under the name. The Inspector's rename box is a child Ui, so the
   header keeps its height while it's open.
-  The Show panel's switches read PREVIEW and LIVE. Reset on a section in Preview with
+  The Show panel's header: Blackout (`canvas::panic_button`, shared with the canvas),
+  FTB (this screen's Black, its right-click menu) and Clear All (`ScreenEdit::ClearAll`,
+  `Screen::keep_only_blackout`; global shortcut `Action::ClearScreen`, no keys at first)
+  over the pictures (`header::action_row`); under them the Preview toggle
+  (`Icon::SplitScreen`) and Preview, then Live across its column. The panic button is the
+  filled warning hexagon; the black / white toggles Carbon's color-switch.
+  The Show panel's switches read PREVIEW and LIVE. Clear on a section in Preview with
   nothing waiting takes it off the screen (`Screen::clear`), the one way out when a
   section shows something while in Preview; `clear_preview` never does. A camera
   picked with Media in Preview waits there at once (`ScreenEdit::Media`), its picture
@@ -103,7 +109,7 @@ real monitors.
   with and without `apply`; CI green on Windows): the Show panel with Preview and Live
   per section, timers and the stopwatch, media, masks, patterns and Sync; the soundboard's
   Loop, playlists and the waiting music on button 0; monitor joins; Preview, Live and
-  accent colours; the panic eye muting the sound; Move Pointer Here; `seraphim-cli` on
+  accent colours; the panic button muting the sound; Move Pointer Here; `seraphim-cli` on
   par with the app and starting it when needed; reacting to a deleted `seraphim.show.toml` or
   `seraphim.conf.toml`.
 - **Branch `claude/show-panel-feedback`** (Linux-checked only: fmt, core and CLI tests,
@@ -180,7 +186,7 @@ is their place in the page, which shifted when the changelog opened, so a toggle
 from another's state). Manage Profiles: Update from Current is gone; Save (into the
 selected profile) left of Duplicate; Save as New Profile, the toolbar's + with a label,
 where Update was; each display's Arrangement column says Extend and its position, or
-Duplicate of another. Tooltips: the panic eye, a tile's blackout eye, Quit and the widget
+Duplicate of another. Tooltips: the panic button, a tile's blackout eye, Quit and the widget
 buttons end with their keys from the keymap (`tip_with_keys`); the Timer's Start and Reset
 add a global key set for them in Settings. With one camera listed, the camera button
 turns it on and off (no ▾, no list; the cameras are listed again on each click, the first
@@ -194,7 +200,7 @@ The click / double-click / hold timing is in core (`clicks::ClickTimer`, `HoldTi
 tested with timestamps; `widgets::single_or_double` and `long_press` use it. Combination
 tests (`seraphim-core/tests/show_combinations.rs`): media (picture, video, camera), masks,
 the timer and patterns together, in Preview and Live; masks over media and the timer,
-a section's Reset leaving the others, Live swaps, the hold clear, and no screen changing
+a section's Clear leaving the others, Live swaps, the hold clear, and no screen changing
 another's. The PREVIOUS POSITION outline carries the monitor's number, name, and model
 and size; the bottom bar's queued count is a circle, Apply a plain button with an accent
 outline, and History off with no history. Review fixes: a Pre-release channel saved by

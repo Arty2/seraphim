@@ -82,7 +82,7 @@ pub enum ResetPart {
     Queue,
     /// What waits in the Show panel's Preview; Preview stays on or off as it was.
     Preview,
-    /// Every blackout, the panic eye's too (the sound it muted comes back).
+    /// Every blackout, the panic button's too (the sound it muted comes back).
     Blackouts,
 }
 
@@ -116,7 +116,7 @@ pub enum Request {
         section: Option<crate::show::Section>,
         state: Switch,
     },
-    /// The Show panel's Preview checkbox: `On` lets sections wait in Preview, `Off` puts
+    /// The Show panel's Preview toggle: `On` lets sections wait in Preview, `Off` puts
     /// everything Live and throws away what waited there.
     Preview {
         state: Switch,
@@ -128,7 +128,7 @@ pub enum Request {
         slot: Option<usize>,
         action: SoundAction,
     },
-    /// The panic eye: the audience screens (every screen when none is marked) to black
+    /// The panic button: the audience screens (every screen when none is marked) to black
     /// and the sound muted (`On`), or back, unmuted if it muted it (`Off`); `Toggle`:
     /// back when they all are, else to black.
     Panic {

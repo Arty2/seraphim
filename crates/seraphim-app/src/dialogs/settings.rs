@@ -645,6 +645,33 @@ fn page(
                 });
                 toggle_row(
                     ui,
+                    &t("set-remember-actions"),
+                    Some(&app.i18n.t_args(
+                        "set-remember-actions-sub",
+                        &[("n", seraphim_core::settings::RECENT_ACTIONS.into())],
+                    )),
+                    &mut s.safety.remember_actions,
+                );
+                // Off: the ones remembered go too.
+                if !s.safety.remember_actions {
+                    s.ui.recent_actions.clear();
+                }
+                row(
+                    ui,
+                    &t("set-music-kept"),
+                    Some(&t("set-music-kept-sub")),
+                    |ui| {
+                        let opts: Vec<_> = seraphim_core::settings::MUSIC_KEPT
+                            .iter()
+                            .map(|&n| (n, app.i18n.t_args("music-kept-n", &[("n", n.into())])))
+                            .collect();
+                        if let Some(v) = dropdown(ui, s.safety.music_kept, &opts, CONTROL_W) {
+                            s.safety.music_kept = v;
+                        }
+                    },
+                );
+                toggle_row(
+                    ui,
                     &t("set-clear-history"),
                     Some(&t("set-clear-history-sub")),
                     &mut s.safety.clear_history_on_exit,
@@ -759,14 +786,17 @@ fn page(
                 });
                 heading(ui, Section::Shortcuts, "nav-shortcuts");
                 caps(ui, &t("shortcuts-global"));
-                for a in Action::globals()
-                    .filter(|a| !matches!(a, Action::ClockStart | Action::ClockReset))
-                {
+                for a in Action::globals().filter(|a| {
+                    !matches!(
+                        a,
+                        Action::ClockStart | Action::ClockReset | Action::ClearScreen
+                    )
+                }) {
                     keys_row(ui, app, &mut s.shortcuts, a, None);
                 }
                 caps(ui, &t("shortcuts-show"));
                 // The Show panel's: global, none by default.
-                for a in [Action::ClockStart, Action::ClockReset] {
+                for a in [Action::ClockStart, Action::ClockReset, Action::ClearScreen] {
                     keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
                 }
                 caps(ui, &t("shortcuts-app"));
@@ -1208,11 +1238,13 @@ pub fn action_label(app: &SeraphimApp, a: Action) -> String {
         Action::BlackoutHere => "sc-blackout-here",
         Action::ClockStart => "sc-clock-start",
         Action::ClockReset => "sc-clock-reset",
+        Action::ClearScreen => "sc-clear-screen",
         Action::Palette => "sc-palette",
         Action::SwitchView => "sc-view",
         Action::Previews => "sc-preview",
         Action::Interactive => "sc-interactive",
         Action::Inspector => "sc-inspector",
+        Action::ShowPanel => "sc-show-panel",
         Action::BlackoutTile => "sc-blackout-tile",
         Action::Apply => "sc-apply",
         Action::Undo => "sc-undo",
@@ -1720,8 +1752,8 @@ fn video_player_rows(
     }
 }
 
-/// About's update settings: the automatic check, which releases count, and the folder
-/// Seraphim runs from (where an update goes).
+/// About's update settings: the automatic check, which releases count, the folder
+/// Seraphim runs from (where an update goes) and the one its settings are kept in.
 fn update_rows(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -1736,29 +1768,24 @@ fn update_rows(
         Some(&t("set-check-updates-sub")),
         &mut w.check_updates,
     );
-    row(
-        ui,
-        &t("set-update-channel"),
-        Some(&t("set-update-channel-sub")),
-        |ui| {
-            // A development build has no channel: it never checks, and can't be set to.
-            let Some(now) = w.channel_for(seraphim_core::update::BuildKind::current()) else {
-                ui.add_enabled_ui(false, |ui| {
-                    let opts = [((), t("update-channel-development"))];
-                    let _ = dropdown(ui, (), &opts, CONTROL_W);
-                });
-                return;
-            };
-            let opts = [
-                (UpdateChannel::Stable, t("update-channel-stable")),
-                (UpdateChannel::PreRelease, t("update-channel-prerelease")),
-            ];
-            if let Some(v) = dropdown(ui, now, &opts, CONTROL_W) {
-                w.update_channel = v;
-                w.update_channel_picked = true;
-            }
-        },
-    );
+    row(ui, &t("set-update-channel"), None, |ui| {
+        // A development build has no channel: it never checks, and can't be set to.
+        let Some(now) = w.channel_for(seraphim_core::update::BuildKind::current()) else {
+            ui.add_enabled_ui(false, |ui| {
+                let opts = [((), t("update-channel-development"))];
+                let _ = dropdown(ui, (), &opts, CONTROL_W);
+            });
+            return;
+        };
+        let opts = [
+            (UpdateChannel::Stable, t("update-channel-stable")),
+            (UpdateChannel::PreRelease, t("update-channel-prerelease")),
+        ];
+        if let Some(v) = dropdown(ui, now, &opts, CONTROL_W) {
+            w.update_channel = v;
+            w.update_channel_picked = true;
+        }
+    });
     // Where Seraphim runs from: the folder an update replaces.
     if let Some(folder) = std::env::current_exe()
         .ok()
@@ -1776,6 +1803,19 @@ fn update_rows(
             },
         );
     }
+    // Where the settings and profiles are kept.
+    let config = app.startup.dirs.root.display().to_string();
+    row(
+        ui,
+        &t("set-config-folder"),
+        Some(&t("set-config-folder-sub")),
+        |ui| {
+            if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                out.push(Command::Open(config.clone()));
+            }
+            folder_box(ui, &config);
+        },
+    );
     // The version the last update replaced, kept to go back to.
     if let Some(previous) = app
         .previous_version
@@ -1806,6 +1846,7 @@ fn update_rows(
                 .i18n
                 .t_args("update-go-back", &[("version", previous.clone().into())]);
             if Btn::new(Icon::Undo, &label)
+                .min_width(UPDATE_BUTTON_W)
                 .enabled(!app.updater.busy())
                 .tip(&t("update-go-back-tip"))
                 .show(ui)
@@ -2025,9 +2066,8 @@ fn check_updates_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) 
     }
 }
 
-/// The changelog's height, unfolded: about a release and a half, so the update rows above
-/// it stay on the page; it scrolls for the rest.
-const CHANGELOG_H: f32 = 260.0;
+/// The changelog's height, unfolded: several releases; it scrolls for the rest.
+const CHANGELOG_H: f32 = 780.0;
 
 /// Whether Settings → About's changelog is unfolded (the version in the title bar opens
 /// Settings with it unfolded).

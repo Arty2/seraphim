@@ -473,6 +473,8 @@ pub struct Blackout {
 const WM_BLACKOUT_SHOW: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 3;
 /// Posted to fade: `wparam` the opacity to reach (0–255), `lparam` over how many ms.
 const WM_BLACKOUT_FADE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 5;
+/// Posted to paint it white (`wparam` 1) or black (0), in place.
+const WM_BLACKOUT_COLOR: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 6;
 /// The fade's timer, and how often it steps: about a frame at 60 Hz.
 const FADE_TIMER: usize = 2;
 const FADE_STEP_MS: u32 = 16;
@@ -551,6 +553,22 @@ impl Blackout {
                 WM_BLACKOUT_FADE,
                 WPARAM(usize::from(opacity)),
                 LPARAM(ms as isize),
+            )
+        };
+    }
+
+    /// Paints it white or black where it is, as a mask's bars change color.
+    ///
+    /// No new window opens, so nothing needs restacking.
+    pub fn set_white(&self, white: bool) {
+        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+        // SAFETY: posting to our own window; harmless if it has gone.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut std::ffi::c_void)),
+                WM_BLACKOUT_COLOR,
+                WPARAM(usize::from(white)),
+                LPARAM(0),
             )
         };
     }
@@ -634,6 +652,8 @@ fn create_blackout(rect: IRect, opacity: u8, white: bool) -> Option<HWND> {
         )
         .inspect_err(|e| tracing::error!("blackout window: {e}"))
         .ok()?;
+        // Its color, read when it paints (and changed in place, `set_white`).
+        let _ = SetWindowLongPtrW(hwnd, GWLP_USERDATA, isize::from(white));
         // Layered + transparent is what lets clicks through; black at `opacity`.
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), opacity, LWA_ALPHA);
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
@@ -643,8 +663,32 @@ fn create_blackout(rect: IRect, opacity: u8, white: bool) -> Option<HWND> {
 }
 
 extern "system" fn blackout_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    use windows::Win32::UI::WindowsAndMessaging::{PostQuitMessage, SW_HIDE, WM_DESTROY};
+    use windows::Win32::Graphics::Gdi::{
+        BLACK_BRUSH, GetStockObject, HBRUSH, InvalidateRect, WHITE_BRUSH,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        PostQuitMessage, SW_HIDE, WM_DESTROY, WM_ERASEBKGND,
+    };
     match msg {
+        WM_BLACKOUT_COLOR => {
+            // SAFETY: our own window: its color, then a repaint.
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, wparam.0.min(1) as isize);
+                let _ = InvalidateRect(Some(hwnd), None, true);
+            }
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => {
+            // SAFETY: the DC the message brings, and our own window.
+            unsafe {
+                let white = GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 1;
+                let brush = GetStockObject(if white { WHITE_BRUSH } else { BLACK_BRUSH });
+                let mut r = RECT::default();
+                let _ = GetClientRect(hwnd, &mut r);
+                FillRect(HDC(wparam.0 as *mut std::ffi::c_void), &r, HBRUSH(brush.0))
+            };
+            LRESULT(1)
+        }
         WM_BLACKOUT_SHOW => {
             let cmd = if wparam.0 == 1 {
                 SW_SHOWNOACTIVATE

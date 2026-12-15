@@ -24,9 +24,7 @@ impl SeraphimApp {
         self.show.update(&id, f);
         self.refresh_output(ctx, gdi_name);
         let after = self.show.live(&id);
-        if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
-            self.refresh_masks(gdi_name, true);
-        }
+        self.bars_changed(gdi_name, &before, &after);
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, gdi_name);
         // Media put back on a screen Stop blacked out: its black lifts.

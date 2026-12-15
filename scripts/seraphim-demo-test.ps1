@@ -1171,7 +1171,7 @@ foreach ($item in @(
     'Crossfades between patterns and pictures look smooth over the Fade Time.',
     'Video plays (mpv and Windows), loops, pauses with Space; a clock shows over it.',
     'The soundboard: each sound plays once, crossfades, at the chosen volume.',
-    'Generative Chiptune Jazz (button 0, real mode): a click starts it (fading in), another fades it out; it plays the same piece again; hold it half a second, or Shift+click, for a new piece (the seed in its tip changes). It goes quieter while another sound plays.',
+    'Generative Chiptune (button 0, real mode): a click starts it (fading in), another fades it out; it plays the same piece again; hold it half a second, or Shift+click, for a new piece (the seed in its tip changes). It goes quieter while another sound plays.',
     'Loop by hand: hold one of your own sound buttons half a second, or Shift+click it: the loop circle appears and it does not play; again, the circle goes. A quick click still plays.',
     'Blackout and pattern fades on a projector; nothing shows in a screen recording.',
     'Real monitors at 100 %, 125 % and 150 % scaling: tiles, previews and the canvas dot grid.',

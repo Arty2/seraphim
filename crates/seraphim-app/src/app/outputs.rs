@@ -76,6 +76,40 @@ impl SeraphimApp {
         }
     }
 
+    /// A timer key pressed on a screen showing its timer, with the keyboard there: what
+    /// the key does over the screen's tile (← −1 min, → +1, ↑ +10, ↓ −5).
+    fn timer_key(&mut self, ctx: &Context, gdi: String, k: seraphim_win::pattern::TimerKey) {
+        use super::{Command, ScreenEdit};
+        use seraphim_core::show::ClockMode;
+        use seraphim_win::pattern::TimerKey;
+        let Some(id) = self.screen_id(&gdi) else {
+            return;
+        };
+        let clock = self.show.screen(&id).clock;
+        let snd = &self.settings.sounds;
+        let cmd = match k {
+            TimerKey::StartPause => Command::Screen(gdi, ScreenEdit::StartPause),
+            TimerKey::Reset => Command::Screen(gdi, ScreenEdit::Reset),
+            TimerKey::Adjust(secs) => Command::Screen(gdi, ScreenEdit::Adjust(secs)),
+            TimerKey::Mode => {
+                let last: ClockMode = ctx
+                    .data(|d| {
+                        d.get_temp(crate::views::pattern_window::timer::last_countdown_id(&gdi))
+                    })
+                    .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
+                let next = crate::views::pattern_window::timer::next_mode(
+                    clock.as_ref().map(|c| c.mode),
+                    last,
+                );
+                Command::Screen(gdi, ScreenEdit::Clock(Some(next)))
+            }
+            TimerKey::Bells => Command::SetBellsAtZero(!snd.bells_at_zero),
+            TimerKey::Chime => Command::SetChimeAtWarning(!snd.chime_at_warning),
+            TimerKey::Black => Command::FadeBlackout(gdi),
+        };
+        self.dispatch(ctx, cmd);
+    }
+
     /// Opens, updates or closes a screen's output window to match its layers.
     pub(super) fn refresh_output(&mut self, ctx: &Context, gdi_name: &str) {
         let Some(id) = self.screen_id(gdi_name) else {
@@ -83,13 +117,15 @@ impl SeraphimApp {
         };
         let screen = self.show.live(&id);
         if !screen.takes_input() || self.is_demo() {
-            // Dropping the handle closes the window; a pattern or picture taken away
-            // fades out first.
+            // Dropping the handle closes the window; a pattern, picture, timer or message
+            // taken away fades out first, over the Fade Time.
             if let Some(o) = self.outputs.remove(gdi_name) {
-                let showed = o
-                    .shared
-                    .lock()
-                    .is_ok_and(|s| s.screen.pattern.is_some() || s.screen.media.is_some());
+                let showed = o.shared.lock().is_ok_and(|s| {
+                    s.screen.pattern.is_some()
+                        || s.screen.media.is_some()
+                        || s.screen.clock.is_some()
+                        || !s.screen.message.is_empty()
+                });
                 let ms = self.settings.test_pattern.fade_ms;
                 if showed && ms > 0 && !self.is_demo() {
                     o.win.retire();
@@ -387,9 +423,7 @@ impl SeraphimApp {
         });
         self.refresh_output(ctx, &pgdi);
         let after = self.show.live(&pid);
-        if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
-            self.refresh_masks(&pgdi, true);
-        }
+        self.bars_changed(&pgdi, &before, &after);
         self.restack_if_changed(ctx, &before, &pid);
     }
 
@@ -447,6 +481,9 @@ impl SeraphimApp {
                 seraphim_win::pattern::PatternEvent::VideoFailed(g, why) => {
                     tracing::warn!(screen = g, error = %why, "video not played");
                     video_failed = true;
+                }
+                seraphim_win::pattern::PatternEvent::TimerKey(g, k) => {
+                    self.timer_key(ctx, g, k);
                 }
                 seraphim_win::pattern::PatternEvent::Closed(g) => {
                     self.outputs.remove(&g);

@@ -11,7 +11,7 @@ use seraphim_core::settings::ImageFit;
 use seraphim_core::show::{Screen, Section};
 
 use super::header::section_head;
-use super::{WIDTH, edit, fit_image, frame, mark_of, placeholder, screen_image};
+use super::{WIDTH, edit, fit_image, frame, mark_of, media_ground, placeholder, screen_image};
 
 /// The gap between the recent pictures under the current one.
 pub(super) const RECENT_GAP: f32 = 8.0;
@@ -55,7 +55,7 @@ pub(super) fn media_section(
     match image {
         Some(i) => {
             let tp = &app.settings.test_pattern;
-            screen_image(ui, big, (m.rect.w, m.rect.h), &i.sharp, tp);
+            screen_image(ui, big, (m.rect.w, m.rect.h), &i.sharp, tp, media_ground(s));
         }
         // A video (or a picture still loading): its preview frame, with the video's
         // mark over it.
@@ -92,6 +92,8 @@ pub(super) fn media_section(
                         .flatten()
                 });
             if let Some(tex) = live.or_else(|| app.recent_thumb(current)) {
+                ui.painter()
+                    .rect_filled(big, egui::CornerRadius::ZERO, media_ground(s));
                 fit_image(ui, big, tex);
             }
             // Over a playing picture, the mark only while the pointer is on it.
@@ -210,7 +212,12 @@ pub(super) fn media_section(
                 continue;
             };
             match app.recent_thumb(name) {
-                Some(tex) => fit_image(ui, r, tex),
+                // On the ground its screen would show it on (black or white).
+                Some(tex) => {
+                    ui.painter()
+                        .rect_filled(r, egui::CornerRadius::ZERO, media_ground(s));
+                    fit_image(ui, r, tex);
+                }
                 None if seraphim_core::video::is_video(name) => Icon::Video.paint(
                     ui,
                     Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON)),
@@ -318,10 +325,13 @@ pub(super) fn media_section(
         // over the Fade Time. Then Mute: red while muted, the moving levels while the
         // video plays with sound, as on the canvas. The volume and Mute fill the last two
         // columns (under R and S), Mute ending the row.
-        let w = 2.0 * cell - theme::BUTTON_H;
-        // Laid out from the right edge: Mute, then the volume left of it.
+        // Laid out from the right edge: Mute, then the volume left of it, narrower when
+        // Play's label is wide, so it keeps a gap from Loop.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             mute_button(ui, app, is_video, playing, out);
+            let w = (2.0 * cell - theme::BUTTON_H)
+                .min(ui.available_width() - gap)
+                .max(0.0);
             let tip = t("pw-video-volume-tip");
             let picked = ui
                 .add_enabled_ui(is_video, |ui| {
@@ -384,7 +394,7 @@ pub(super) fn media_section(
         }
         // Black round the picture (the default) or white, as the mask's bars.
         let white = s.media_white;
-        if Btn::icon(Icon::Contrast)
+        if Btn::icon(Icon::ColorSwitch)
             .mirrored(white)
             .tip(&t(if white {
                 "pw-media-white-tip"
@@ -456,12 +466,12 @@ pub(super) fn media_section(
                 out.push(Command::SetImageScale(100));
             }
         }
-        // R, last: the same drag-or-type field as the size, in degrees. A drag shows the
-        // angle as it goes and applies it when let go: each new angle reopens the media.
+        // R, last: the same drag-or-type field as the size, in degrees, applied as it
+        // changes as the size is (mpv turns a video in place; a picture is turned on a
+        // worker, the latest angle winning). Typed angles beyond a turn wrap round.
         label(ui, "R");
         let deg = i64::from(tp.rotation_deg % 360);
-        let key = egui::Id::unique(("media rotation", m.gdi_name.as_str()));
-        let mut v: i64 = ui.data(|d| d.get_temp(key)).unwrap_or(deg);
+        let mut v: i64 = deg;
         // Videos turn only with mpv: Windows' own player can't, so without it R is off
         // for a video (a picture turns either way).
         let turns = app.mpv || video.is_none();
@@ -480,18 +490,11 @@ pub(super) fn media_section(
             .on_disabled_hover_text(t("pw-rotate-mpv-tip"));
         let turn = |v: i64| u32::try_from(v.rem_euclid(360)).unwrap_or(0);
         if r.double_clicked() {
-            ui.data_mut(|d| d.remove::<i64>(key));
             if deg != 0 {
                 out.push(Command::SetMediaRotation(0));
             }
-        } else if r.dragged() {
-            ui.data_mut(|d| d.insert_temp(key, v));
-        } else if r.drag_stopped() || r.changed() {
-            ui.data_mut(|d| d.remove::<i64>(key));
-            // Only a new angle: the same one would reopen every screen's media for nothing.
-            if i64::from(turn(v)) != deg {
-                out.push(Command::SetMediaRotation(turn(v)));
-            }
+        } else if r.changed() && i64::from(turn(v)) != deg {
+            out.push(Command::SetMediaRotation(turn(v)));
         }
     });
     ui.add_space(6.0);

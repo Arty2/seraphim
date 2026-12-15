@@ -228,15 +228,23 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let wordmark_baseline = wr.min.y + crate::widgets::baseline(&galley);
     ui.painter().galley(wr.min, galley, theme::TEXT);
 
-    // "•" after the version when a newer release is out; the changelog says which.
-    let version = if app.update.is_some() {
-        format!("v{} •", seraphim_core::VERSION)
-    } else {
-        format!("v{}", seraphim_core::VERSION)
+    // "•" after the version, in the accent, when a newer release is out; the changelog
+    // says which. The version itself takes the colour it's painted with (hover).
+    let mut job = LayoutJob::default();
+    let format = |color| TextFormat {
+        font_id: theme::mono_small(),
+        color,
+        ..Default::default()
     };
-    let g = ui
-        .painter()
-        .layout_no_wrap(version, theme::mono_small(), theme::TEXT3);
+    job.append(
+        &format!("v{}", seraphim_core::VERSION),
+        0.0,
+        format(Color32::PLACEHOLDER),
+    );
+    if app.update.is_some() {
+        job.append(" •", 0.0, format(theme::accent()));
+    }
+    let g = ui.painter().layout_job(job);
     let (vr, resp) = ui.allocate_exact_size(g.size() + vec2(14.0, 6.0), Sense::click());
     // On the wordmark's baseline, not centred: the two fonts differ in size.
     let text = Rect::from_min_size(

@@ -2,7 +2,7 @@
 //! touching as they do on the desktop, each with a header (number, primary marker, title,
 //! subtitle) and spec lines above, below or inside the tile, wherever its neighbours
 //! leave room (inside when previews are off). Pixels / Physical sits in the
-//! bottom-left corner, the Inspector's toggle top left, the panic eye top right. Each box
+//! bottom-left corner, the panic button top left, the Inspector's toggle top right. Each box
 //! shows the monitor's live preview while Preview is on.
 
 use std::collections::HashMap;
@@ -74,11 +74,14 @@ pub const CORNER: f32 = 12.0;
 /// How far its top corner buttons sit down from its top.
 const CORNER_TOP: f32 = 10.0;
 
-/// The Inspector's toggle, top left of the canvas.
+/// The Inspector's toggle, top right of the canvas (by the Inspector).
 fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let on = app.settings.ui.inspector;
     let at = Rect::from_min_size(
-        rect.min + vec2(CORNER, CORNER_TOP),
+        pos2(
+            rect.right() - CORNER - theme::BUTTON_H,
+            rect.top() + CORNER_TOP,
+        ),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     let tip = crate::dialogs::settings::tip_with_keys(
@@ -100,13 +103,26 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
     }
 }
 
-/// The panic eye, top right of the canvas: blacks out the audience screens, or every
-/// screen when none is marked, in one click; again to bring them back. Held for a
-/// second, they fade instead.
+/// The panic button, top left of the canvas: blacks out the audience screens, or every
+/// screen when none is marked; again to bring them back.
 fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     if app.monitors().is_empty() {
         return;
     }
+    let at = Rect::from_min_size(
+        rect.min + vec2(CORNER, CORNER_TOP),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+        panic_button(ui, app, out);
+    });
+}
+
+/// The panic button where `ui` places it (the canvas's corner, the Show panel's top
+/// row): the warning hexagon, solid red while on. A click fades the audience screens
+/// (or every screen) to black and mutes the sound; a double-click switches at once; with
+/// Shift, the screens only.
+pub(crate) fn panic_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let any_audience = app.monitors().iter().any(|m| app.is_audience(&m.key));
     let on = app.panic_on();
     let tip = crate::dialogs::settings::tip_with_keys(
@@ -118,33 +134,16 @@ fn panic_eye(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>)
         }),
         seraphim_core::keymap::Action::Panic,
     );
-    let at = Rect::from_min_size(
-        pos2(
-            rect.right() - CORNER - theme::BUTTON_H,
-            rect.top() + CORNER_TOP,
-        ),
-        vec2(theme::BUTTON_H, theme::BUTTON_H),
-    );
-    let resp = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            // Solid, unlike the tiles' outlined eyes: this one is for all the screens.
-            let icon = if on {
-                Icon::ViewOffFilled
-            } else {
-                Icon::ViewFilled
-            };
-            // On: solid red, as the audio row's Mute when muted.
-            let kind = if on {
-                crate::widgets::Kind::Danger
-            } else {
-                crate::widgets::Kind::Normal
-            };
-            crate::widgets::Btn::icon(icon)
-                .kind(kind)
-                .tip(&tip)
-                .show(ui)
-        })
-        .inner;
+    // On: solid red, as the audio row's Mute when muted.
+    let kind = if on {
+        crate::widgets::Kind::Danger
+    } else {
+        crate::widgets::Kind::Normal
+    };
+    let resp = crate::widgets::Btn::icon(Icon::WarningHexFilled)
+        .kind(kind)
+        .tip(&tip)
+        .show(ui);
     // A click fades; a double-click switches at once. With Shift, the screens only:
     // the sound stays as it is (Shift as it was at the click, as the single click is
     // told later).
@@ -1353,7 +1352,7 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         return;
     }
     let alpha = ((HINT_SHOW - age) / HINT_FADE).clamp(0.0, 1.0) as f32;
-    // At the top middle of the canvas, level with the corners' buttons (the panic eye,
+    // At the top middle of the canvas, level with the corners' buttons (the panic button,
     // the Show button), on a dark pill readable over any preview.
     let g = ui
         .painter()

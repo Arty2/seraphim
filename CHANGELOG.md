@@ -2,6 +2,23 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.11 · 2026-12-15
+
+### New
+- Show panel: Blackout (the panic button), FTB and Clear All over the pictures; Clear All empties every section of the screen and keeps it black if it was; a Clear the Screen shortcut can be set in Settings → Shortcuts
+- Show panel: the Preview toggle is a split-screen button left of Preview; each section's Reset is now Clear; lines between sections; the Preview and Live pictures are clickable
+- The panic button is a warning hexagon, top left of the canvas, the Inspector's button top right
+- Ctrl+B opens and closes the Show panel (a tile's blackout moves to Ctrl+Shift+B); Ctrl+Shift+P also searches actions, which lists the last 3 run first (× forgets one; Settings → History turns it off)
+- Timer: Enter in its field sets and starts it, Enter in Message sends it; on its screen, its keys work and the arrows add or take time; it fades out when hidden or cleared
+- Media: rotation shows as you drag; the black / white ground applies to every media tile; FTB (Black) switches at once on a double-click
+- Generative Chiptune (no longer Jazz): type a piece's seed in its popup; common tempos only; Settings → History sets how many pieces it keeps
+- A cue's popup is one row: its name, Play and Stop
+- Settings → About: Application Folder and Configuration Folder rows, Revert as wide as Update, a taller changelog; the update dot in the accent colour
+
+### Fixed
+- Turning a mask's bars black or white no longer flashes a window
+- The timer's black / white ground works over media
+
 ## v0.4.10 · 2026-12-15
 
 ### New

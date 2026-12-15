@@ -378,7 +378,8 @@ impl SeraphimApp {
     /// Turns the media picture as asked, once (not on every drawing).
     ///
     /// The turned copy is made on a worker (a big picture at an odd angle takes a while);
-    /// the screens show it once it's ready ([`Self::turned_image`]).
+    /// the screens show it once it's ready ([`Self::turned_image`]). One worker at a
+    /// time: angles asked for meanwhile (R dragged) wait, and the latest is turned next.
     pub(super) fn turn_pattern_image(&mut self, ctx: &Context) {
         let deg = self.settings.test_pattern.rotation_deg % 360;
         let Some(i) = self.pattern_image.as_mut() else {
@@ -389,7 +390,7 @@ impl SeraphimApp {
             self.turning = None;
             return;
         }
-        if i.turned.as_ref().is_some_and(|t| t.0 == deg) {
+        if i.turned.as_ref().is_some_and(|t| t.0 == deg) || self.turning.is_some() {
             return;
         }
         let (rgba, w, h, name) = (
@@ -416,19 +417,30 @@ impl SeraphimApp {
     /// A turned copy made by [`Self::turn_pattern_image`]: used if it's still for the
     /// picture and angle chosen, and the screens drawn again.
     pub(super) fn turned_image(&mut self, ctx: &Context) {
-        let Some(done) = self.turning.as_ref().and_then(|rx| rx.try_recv().ok()) else {
-            return;
+        use std::sync::mpsc::TryRecvError;
+        let done = match self
+            .turning
+            .as_ref()
+            .map(std::sync::mpsc::Receiver::try_recv)
+        {
+            None | Some(Err(TryRecvError::Empty)) => return,
+            Some(Ok(done)) => Some(done),
+            // The worker ended without a picture: free to turn again.
+            Some(Err(TryRecvError::Disconnected)) => None,
         };
         self.turning = None;
-        let (name, deg, px, w, h) = done;
         let want = self.settings.test_pattern.rotation_deg % 360;
-        if let Some(i) = self.pattern_image.as_mut()
+        if let Some((name, deg, px, w, h)) = done
+            && let Some(i) = self.pattern_image.as_mut()
             && i.name == name
             && deg == want
         {
             i.turned = Some((deg, px, w, h));
             self.reopen_patterns(ctx);
+            return;
         }
+        // Another picture or angle was asked for while this one turned: that one now.
+        self.turn_pattern_image(ctx);
     }
 
     /// The Show panel's Media picture plays along with the screen: a silent copy of the

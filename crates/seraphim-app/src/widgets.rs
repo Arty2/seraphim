@@ -1225,7 +1225,7 @@ pub fn blackout_eye(
     );
     let tip = match (on, paused) {
         (_, true) => app.i18n.t("blackout-paused-tip"),
-        // Ctrl+B does the same over the tile.
+        // Its shortcut (Ctrl+Shift+B) does the same over the tile.
         (true, false) => crate::dialogs::settings::tip_with_keys(
             app,
             &app.i18n.t("blackout-off-tip"),

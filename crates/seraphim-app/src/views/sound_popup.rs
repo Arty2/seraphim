@@ -5,9 +5,10 @@
 //!
 //! It opens on hover and stays while the pointer moves into it; a right-click opens it
 //! to stay until a click elsewhere or Esc. A cue (the built-in sounds, and one of your
-//! own under [`SHORT`]) shows its name, Play and Stop. The waiting music's shows its
-//! pieces in four words each (style, lead, chords, tempo), no lengths, and always loops
-//! its piece. Under the transport, the keys that do the same.
+//! own under [`SHORT`]) is one row: its name, then Play and Stop. The waiting music's
+//! shows its pieces in four words each (style, lead, chords, tempo), no lengths, always
+//! loops its piece, and has the piece's seed to type in its header. Under the transport,
+//! past a hairline, the keys that do the same.
 
 use std::time::Duration;
 
@@ -46,6 +47,8 @@ const TRANSPORT: egui::Vec2 = egui::Vec2::new(36.0, 32.0);
 const TRANSPORT_ICON: f32 = 18.0;
 /// The progress bar under the track playing: its height, points.
 const PROGRESS_H: f32 = 2.0;
+/// The music's seed field, in its header: six digits' width, points.
+const SEED_W: f32 = 64.0;
 
 /// What a popup is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,7 +211,13 @@ pub fn show(ctx: &Context, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// The waiting music's popup: its pieces, four words each; Back, Play/Pause, Stop,
 /// Next; Loop always on its one piece.
 fn music(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    header(ui, &app.i18n.t("music-name"), false, app, out);
+    let row = title_row(ui, &app.i18n.t("music-name"), SMALL, SEED_W + 4.0);
+    seed_field(
+        ui,
+        Rect::from_min_size(pos2(row.right() - SEED_W, row.top()), vec2(SEED_W, SMALL)),
+        app,
+        out,
+    );
     if let Some(note) = &app.music_note {
         problem(ui, note);
     }
@@ -259,26 +268,33 @@ fn sound(ui: &mut Ui, app: &SeraphimApp, slot: usize, out: &mut Vec<Command>) {
         .unwrap_or_default();
     let name = seraphim_core::sounds::display_name(&file).to_owned();
     let own = slot >= seraphim_core::sounds::BUILT_IN;
-    header(ui, &name, own, app, out);
-    if app.sounds_copying.contains(&slot) {
-        note(ui, &app.i18n.t("sound-copying"));
-    }
-    if let Some(n) = app.sound_notes.get(&slot) {
-        problem(ui, n);
-    }
-    let Some(tracks) = app.slot_list(slot).filter(|t| !t.entries.is_empty()) else {
-        cue(ui, app, slot, false, out);
-        return;
+    let notes = |ui: &mut Ui| {
+        if app.sounds_copying.contains(&slot) {
+            note(ui, &app.i18n.t("sound-copying"));
+        }
+        if let Some(n) = app.sound_notes.get(&slot) {
+            problem(ui, n);
+        }
     };
+    let tracks = app.slot_list(slot).filter(|t| !t.entries.is_empty());
     let length = |k: usize| {
+        let tracks = tracks.as_ref()?;
         let live = (k == tracks.at).then_some(tracks.length).flatten();
         live.or_else(|| app.sound_length(&tracks.entries[k]))
     };
-    // A cue (a built-in sound, or a short one of yours): Play and Stop.
-    if !tracks.playlist && (!own || length(0).is_some_and(|l| l < SHORT)) {
-        cue(ui, app, slot, tracks.playing || tracks.paused, out);
+    // A cue (a built-in sound, or a short one of yours, or one not read yet): one row.
+    let Some(tracks) = tracks
+        .as_ref()
+        .filter(|t| t.playlist || (own && !length(0).is_some_and(|l| l < SHORT)))
+    else {
+        let sounding = tracks.as_ref().is_some_and(|t| t.playing || t.paused);
+        cue(ui, app, slot, &name, own, sounding, out);
+        notes(ui);
+        keys(ui, app, Subject::Sound(slot), false);
         return;
-    }
+    };
+    header(ui, &name, own, app, out);
+    notes(ui);
     let mode = app.settings.sounds.loop_mode(slot);
     let wrap = mode == LoopMode::All && tracks.playlist;
     let (_, after) = seraphim_core::playlist::neighbours(tracks.entries.len(), tracks.at, wrap);
@@ -339,16 +355,22 @@ fn sound(ui: &mut Ui, app: &SeraphimApp, slot: usize, out: &mut Vec<Command>) {
     }
 }
 
-/// A cue's transport: Play (from its start) and Stop, centred; then its keys.
-fn cue(ui: &mut Ui, app: &SeraphimApp, slot: usize, sounding: bool, out: &mut Vec<Command>) {
-    ui.add_space(4.0);
-    let (r, _) = ui.allocate_exact_size(vec2(WIDTH, TRANSPORT.y), Sense::hover());
-    let gap = 6.0;
-    let play = Rect::from_min_size(
-        pos2(r.center().x - gap / 2.0 - TRANSPORT.x, r.top()),
-        TRANSPORT,
-    );
-    let stop = Rect::from_min_size(pos2(r.center().x + gap / 2.0, r.top()), TRANSPORT);
+/// A cue's one row: its name at the left (cut in the middle when long); Replace (your
+/// own sounds), Play (from its start) and Stop at the right.
+fn cue(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    slot: usize,
+    name: &str,
+    own: bool,
+    sounding: bool,
+    out: &mut Vec<Command>,
+) {
+    let gap = 4.0;
+    let right = 2.0 * TRANSPORT.x + gap + if own { SMALL + gap } else { 0.0 };
+    let r = title_row(ui, name, TRANSPORT.y, right);
+    let stop = Rect::from_min_size(pos2(r.right() - TRANSPORT.x, r.top()), TRANSPORT);
+    let play = stop.translate(vec2(-(TRANSPORT.x + gap), 0.0));
     let t = |k: &str| app.i18n.t(k);
     if transport_button(ui, play, Icon::Play, true, true, &t("popup-play")).clicked() {
         out.push(Command::PlaySound(slot));
@@ -356,7 +378,46 @@ fn cue(ui: &mut Ui, app: &SeraphimApp, slot: usize, sounding: bool, out: &mut Ve
     if transport_button(ui, stop, Icon::Stop, false, sounding, &t("popup-stop")).clicked() {
         out.push(Command::StopSound(slot));
     }
-    keys(ui, app, Subject::Sound(slot), false);
+    if own {
+        let at = Rect::from_min_size(
+            pos2(play.left() - gap - SMALL, r.center().y - SMALL / 2.0),
+            vec2(SMALL, SMALL),
+        );
+        replace_button(ui, at, app, out);
+    }
+}
+
+/// The music's seed, at the right of its header: digits only; Enter plays that piece.
+/// Shows the piece playing (or next) while it isn't being typed in.
+fn seed_field(ui: &mut Ui, at: Rect, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let id = Id::unique("music seed field");
+    let now = app.music_pieces.now().to_string();
+    // Read before the field draws: it gives the focus up on Enter.
+    let focused = ui.memory(|m| m.has_focus(id));
+    let enter = focused && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let mut text = if focused {
+        ui.data(|d| d.get_temp::<String>(id)).unwrap_or(now)
+    } else {
+        now
+    };
+    let digits = seraphim_core::settings::MUSIC_SEED_MAX.to_string().len();
+    ui.put(
+        at.shrink2(vec2(0.0, 2.0)),
+        crate::widgets::field(&mut text)
+            .id(id)
+            .char_limit(digits)
+            .align(egui::Align2::RIGHT_CENTER)
+            .desired_width(at.width()),
+    )
+    .on_hover_text(app.i18n.t("music-seed-field-tip"));
+    text.retain(|c| c.is_ascii_digit());
+    if enter
+        && let Ok(seed) = text.parse::<u64>()
+        && (1..=u64::from(seraphim_core::settings::MUSIC_SEED_MAX)).contains(&seed)
+    {
+        out.push(Command::MusicSeed(seed));
+    }
+    ui.data_mut(|d| d.insert_temp(id, text));
 }
 
 /// The keys for what the popup does, in small type under its transport: button 0's,
@@ -374,6 +435,8 @@ fn keys(ui: &mut Ui, app: &SeraphimApp, subject: Subject, playlist: bool) {
         ),
         Subject::Sound(_) => return,
     };
+    ui.add_space(6.0);
+    rule(ui);
     ui.add_space(4.0);
     let g = ui
         .painter()
@@ -422,12 +485,32 @@ fn piece_words(app: &SeraphimApp, seed: u64) -> String {
     )
 }
 
-/// The header: the name, cut in the middle so its end shows; a button's width of room;
-/// Replace (your own sounds).
+/// The header: the name, cut in the middle so its end shows; Replace (your own sounds).
 fn header(ui: &mut Ui, name: &str, replace: bool, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let (row, _) = ui.allocate_exact_size(vec2(WIDTH, SMALL), Sense::hover());
+    let row = title_row(ui, name, SMALL, if replace { SMALL * 2.0 } else { 0.0 });
+    if replace {
+        let at = Rect::from_min_size(pos2(row.right() - SMALL, row.top()), vec2(SMALL, SMALL));
+        replace_button(ui, at, app, out);
+    }
+}
+
+/// Replace: picks another file for the open popup's button, and closes the popup.
+fn replace_button(ui: &mut Ui, at: Rect, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let tip = app.i18n.t("sound-menu-replace");
+    if small_button(ui, at, Icon::AddAlt, theme::TEXT, true, &tip).clicked() {
+        if let Some(Subject::Sound(slot)) = open(ui.ctx()).map(|o| o.subject) {
+            out.push(Command::ChooseSound(slot));
+        }
+        set(ui.ctx(), None);
+    }
+}
+
+/// A row with a name at its left, cut in the middle to leave `right` points free at
+/// its right (the whole name on hover when cut). Returns the row.
+fn title_row(ui: &mut Ui, name: &str, height: f32, right: f32) -> Rect {
+    let (row, _) = ui.allocate_exact_size(vec2(WIDTH, height), Sense::hover());
     let font = theme::button_strong();
-    let room = WIDTH - ROW_PAD - if replace { SMALL * 2.0 } else { 0.0 };
+    let room = WIDTH - ROW_PAD - right;
     let shown = middle_cut(name, |s| {
         ui.painter()
             .layout_no_wrap(s.to_owned(), font.clone(), theme::TEXT)
@@ -446,16 +529,7 @@ fn header(ui: &mut Ui, name: &str, replace: bool, app: &SeraphimApp, out: &mut V
         ui.interact(text, ui.scope_id().with("popup-name"), Sense::hover())
             .on_hover_text(name);
     }
-    if replace {
-        let at = Rect::from_min_size(pos2(row.right() - SMALL, row.top()), vec2(SMALL, SMALL));
-        let tip = app.i18n.t("sound-menu-replace");
-        if small_button(ui, at, Icon::AddAlt, theme::TEXT, true, &tip).clicked() {
-            if let Some(Subject::Sound(slot)) = open(ui.ctx()).map(|o| o.subject) {
-                out.push(Command::ChooseSound(slot));
-            }
-            set(ui.ctx(), None);
-        }
-    }
+    row
 }
 
 /// A problem the button had, under its header: in orange, wrapped.

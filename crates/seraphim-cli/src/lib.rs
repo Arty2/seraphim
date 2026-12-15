@@ -48,7 +48,7 @@ Commands:
   help               This text
 
 Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
-  panic [on|off|toggle]               The panic eye: the audience screens (all when none
+  panic [on|off|toggle]               The panic button: the audience screens (all when none
                                       is marked) to black and the sound muted
   blackout <monitor> [on|off|toggle]
   blackout others <monitor> [on|off|toggle]
@@ -79,7 +79,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   profile load <name>                 Stage the profile in Seraphim (as Load Profile)
   reset [queue|preview|blackouts]     A known start for a script: the Queue emptied,
                                       what waits in Preview thrown away, every blackout
-                                      (the panic eye's too) lifted; or only the one named
+                                      (the panic button's too) lifted; or only the one named
   state                               What every screen shows (layers, clock, media;
                                       sections in Preview: `preview`, those holding
                                       something: `waiting`), what the soundboard plays and

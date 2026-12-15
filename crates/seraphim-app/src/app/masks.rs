@@ -1,4 +1,4 @@
-//! Masks, blackouts and the panic eye: the strips and black covers over screens.
+//! Masks, blackouts and the panic button: the strips and black covers over screens.
 
 use egui::Context;
 use seraphim_core::model::{IRect, Monitor};
@@ -71,6 +71,25 @@ impl SeraphimApp {
             })
             .collect();
         self.masks.insert(gdi_name.to_owned(), bars);
+    }
+
+    /// Bars changed color only: each bar repainted where it is. A new window would open
+    /// on top of everything until the next restack, and flash there.
+    pub(super) fn bars_changed(
+        &mut self,
+        gdi_name: &str,
+        before: &seraphim_core::show::Screen,
+        after: &seraphim_core::show::Screen,
+    ) {
+        if after.mask != before.mask {
+            self.refresh_masks(gdi_name, true);
+        } else if after.mask_white != before.mask_white
+            && let Some(bars) = self.masks.get(gdi_name)
+        {
+            for b in bars {
+                b.set_white(after.mask_white);
+            }
+        }
     }
 
     /// Blackout on or off for one monitor (mirrors share their source's screen).
@@ -161,7 +180,7 @@ impl SeraphimApp {
 
     /// Blacks out the audience screens, or every screen when none is marked, and mutes the
     /// sound (Windows' mute, as the audio row's button); the screens all back if they're
-    /// all out already, and the sound too if this muted it (the panic eye, top right of
+    /// all out already, and the sound too if this muted it (the panic button, top left of
     /// the canvas). `fade`: screens and sound fade out or in instead of at once.
     pub(super) fn panic(&mut self, ctx: &Context, fade: bool) {
         self.panic_screens(ctx, fade, true);
@@ -219,7 +238,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Whether the panic eye's screens (the audience's, or all) are all blacked out.
+    /// Whether the panic button's screens (the audience's, or all) are all blacked out.
     pub fn panic_on(&self) -> bool {
         let screens: Vec<&Monitor> = self
             .monitors()

@@ -15,12 +15,6 @@ use super::{WIDTH, edit};
 /// The typed countdown's longest entry: a length with units (`100m30s`).
 pub(super) const TYPED_CHARS: usize = 7;
 
-/// The screen (GDI name) whose countdown was just set with Enter in its field: Enter
-/// again starts it (Q39), wherever the pointer is.
-pub(super) fn armed_id() -> egui::Id {
-    egui::Id::unique("timer armed by Enter")
-}
-
 /// The Timer: its Stage | Live switch; the typed length or time (`15` minutes, `1830` or
 /// `18:30` a time to count to) and Set; Reset, Timer / Clock (showing which is on) and
 /// Start / Pause; −1 +1 −5 +10 minutes; Heads Up, Time's Up and what happens at zero; the
@@ -52,20 +46,38 @@ pub(super) fn clock_section(
         .data(|d| d.get_temp(last_key))
         .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
 
-    // Typed length or time · Set (Enter sets it too). Once set, the field shows the time
+    // Typed length or time · black / white · Set (Enter sets and starts it). Once set, the field shows the time
     // running (it can't be typed in) and Set is Clear, which takes the timer away and
     // empties the field for a new one.
     let key = egui::Id::unique(("typed countdown", m.gdi_name.as_str()));
     let mut typed: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
     let parsed = seraphim_core::show::parse_typed(&typed);
+    // The timer's ground beside Set: black (the default) or white, its ink then black.
+    let ground = |ui: &mut Ui, out: &mut Vec<Command>| {
+        let white = s.timer_white;
+        if Btn::icon(Icon::ColorSwitch)
+            .mirrored(white)
+            .tip(&t(if white {
+                "pw-timer-white-tip"
+            } else {
+                "pw-timer-black-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::TimerWhite(!white));
+        }
+    };
     ui.horizontal(|ui| {
         let set_w = 64.0;
+        let field_w = WIDTH - set_w - theme::BUTTON_H - 2.0 * gap;
         if let Some(c) = clock {
             let mut shown = c.face(seraphim_win::os::now()).digits;
             ui.add_enabled(
                 false,
-                crate::widgets::field(&mut shown).desired_width(WIDTH - set_w - gap),
+                crate::widgets::field(&mut shown).desired_width(field_w),
             );
+            ground(ui, out);
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
             if Btn::text(&t("pw-clear"))
@@ -80,11 +92,17 @@ pub(super) fn clock_section(
             return;
         }
         let hint = t("pw-typed-hint");
+        // Enter is read with the field's focus as the frame began: the field gives the
+        // focus up on Enter.
+        let field_id = egui::Id::unique(("typed countdown field", m.gdi_name.as_str()));
+        let enter = ui.memory(|mem| mem.has_focus(field_id))
+            && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let resp = ui.add(
             crate::widgets::field(&mut typed)
+                .id(field_id)
                 .hint_text(hint)
                 .char_limit(TYPED_CHARS)
-                .desired_width(WIDTH - set_w - gap),
+                .desired_width(field_w),
         );
         // Insert (over the tile or the panel) brings the cursor here.
         let focus = focus_typed_id(&m.gdi_name);
@@ -94,7 +112,8 @@ pub(super) fn clock_section(
         {
             resp.request_focus();
         }
-        let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let entered = enter || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+        ground(ui, out);
         let set = Btn::text(&t("pw-set"))
             .min_width(set_w)
             .enabled(parsed.is_some())
@@ -109,9 +128,9 @@ pub(super) fn clock_section(
             if clicks == Some(crate::widgets::Clicks::Double) {
                 edit(out, m, ScreenEdit::Stage(Section::Timer, false));
             }
-            // Set with Enter: the next Enter starts it (the clock runs at once anyway).
+            // Set with Enter: it starts too (the clock runs at once anyway).
             if entered && mode != ClockMode::Clock {
-                ui.data_mut(|d| d.insert_temp(armed_id(), m.gdi_name.clone()));
+                edit(out, m, ScreenEdit::StartPause);
             }
             typed.clear();
         }
@@ -125,7 +144,7 @@ pub(super) fn clock_section(
     }
     ui.data_mut(|d| d.insert_temp(key, typed));
 
-    // Reset · black / white · Timer / Clock · Start / Pause.
+    // Reset · Timer / Clock · Start / Pause.
     ui.horizontal(|ui| {
         // Each button's tip names its key: the keys sit as the buttons do (Home over the
         // mode, Page Up over Start; End under it for Time's Up).
@@ -141,20 +160,6 @@ pub(super) fn clock_section(
         {
             edit(out, m, ScreenEdit::Reset);
         }
-        // The timer's ground: black (the default) or white, its white ink then black.
-        let white = s.timer_white;
-        if Btn::icon(Icon::Contrast)
-            .mirrored(white)
-            .tip(&t(if white {
-                "pw-timer-white-tip"
-            } else {
-                "pw-timer-black-tip"
-            }))
-            .show(ui)
-            .clicked()
-        {
-            edit(out, m, ScreenEdit::TimerWhite(!white));
-        }
         let (icon, label, tip) = match mode {
             Some(ClockMode::Clock) => (Icon::Time, t("pw-mode-clock"), t("pw-mode-clock-tip")),
             Some(ClockMode::Stopwatch) => (Icon::AlarmAdd, t("pw-mode-up"), t("pw-mode-up-tip")),
@@ -162,7 +167,7 @@ pub(super) fn clock_section(
         };
         if Btn::new(icon, &label)
             .on(clock.is_some())
-            .min_width(third - theme::BUTTON_H - gap)
+            .min_width(third)
             .tip(&keyed(&tip, "Home"))
             .show(ui)
             .clicked()
@@ -317,7 +322,7 @@ pub(super) fn clock_section(
 }
 
 /// Where the last countdown on a screen is kept (Timer after Clock comes back to it).
-pub(super) fn last_countdown_id(gdi: &str) -> egui::Id {
+pub(crate) fn last_countdown_id(gdi: &str) -> egui::Id {
     egui::Id::unique(("last countdown", gdi))
 }
 
@@ -344,7 +349,7 @@ fn with_global(app: &SeraphimApp, own: &str, a: Action) -> String {
 
 /// The timer's next mode, for its mode button and Home: the last countdown here (none
 /// yet), then the clock, then the stopwatch, then the countdown again.
-pub(super) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
+pub(crate) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> ClockMode {
     match now {
         Some(m) if m.counts_down() => ClockMode::Clock,
         Some(ClockMode::Clock) => ClockMode::Stopwatch,
@@ -461,8 +466,14 @@ pub(super) fn message_row(
         // ▾ beside the field: the messages sent before (a click fills the field).
         let list = (!earlier.is_empty()).then(|| Btn::icon(Icon::ChevronDown).tip(&list_tip));
         let list_w = list.as_ref().map_or(0.0, |b| b.width(ui) + gap);
+        // Enter is read with the field's focus as the frame began: the field gives the
+        // focus up on Enter.
+        let field_id = egui::Id::unique(("clock message field", m.gdi_name.as_str()));
+        let enter = ui.memory(|mem| mem.has_focus(field_id))
+            && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let resp = ui.add(
             crate::widgets::field(&mut typed)
+                .id(field_id)
                 .hint_text(t("pw-message-hint"))
                 .desired_width(WIDTH - send.width(ui) - gap - list_w),
         );
@@ -482,7 +493,7 @@ pub(super) fn message_row(
                     }
                 });
         }
-        let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let entered = enter || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
         let clicked = send.show(ui).clicked();
         if clicked && showing {
             edit(out, m, ScreenEdit::Message(String::new()));

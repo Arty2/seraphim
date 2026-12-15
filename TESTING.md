@@ -241,14 +241,14 @@ Tick what works; note what doesn't.
 - [ ] **Apps kept behind Seraphim**: a browser on Seraphim's monitor (Seraphim not
       maximized); its window menu → F11, and Maximize: it fills the screen behind Seraphim,
       and its keys still work. Seraphim maximized on that monitor: the browser comes in front.
-- [ ] **Blackouts over patterns**: a pattern Live, then the eye (and the panic eye): the
+- [ ] **Blackouts over patterns**: a pattern Live, then the eye (and the panic button): the
       black stays over the pattern; change the pattern with ← → or the panel: still black.
 - [ ] **Stop, then Play**: a video Live, Stop: the screen fades to black; Play (or Space):
       the black fades away and the video plays. A blackout set with the eye stays.
 - [ ] **Preview keeps the screen**: Preview on; a countdown and a pattern Live; switch the
       Pattern section to Preview: the screen doesn't change, the section is empty; pick
       another pattern: only the Preview picture shows it; Live: the screen changes. Live
-      with nothing picked: the screen keeps its pattern. Reset in Preview: only what waits
+      with nothing picked: the screen keeps its pattern. Clear in Preview: only what waits
       goes; again, with nothing waiting: the screen's pattern goes. Preview off with something waiting: it's dropped, the screens as they were.
       A video waiting in Preview plays in the Media picture.
 - [ ] **Soundboard volume**: hover and click into it: its outline shows whole.
@@ -347,21 +347,25 @@ screens, Identify side by side) need a second extended screen.
       Update, the release page's button right of it, the changelog open with the update's
       notes first (its version and date in the accent), and the changelog scrolls in a box
       shorter than the page.
-- [ ] **Music popup**: hover Generative Chiptune Jazz: up to six pieces, a scroll bar past
+- [ ] **Music popup**: hover Generative Chiptune: up to six pieces, a scroll bar past
       that; a click on another piece plays it, on the playing one pauses and plays on. Back
       repeatedly: stops (dimmed) at the oldest piece, never swinging between the last two.
+      Its header's seed field takes digits only; type 1234 and Enter: that piece plays and
+      joins the list. Settings → History → Waiting Music Kept at 6: the list keeps six.
+      Instruments read in Title Case (Piano, Organ); tempos are common ones (84–126).
 - [ ] **Cue popups**: hover the ding, the bells, the announcement, a short sound of yours:
-      a popup with its name, Play and Stop (Stop dimmed while silent), and its keys
+      one row, its name at the left (cut in the middle when long), Replace (yours), Play and
+      Stop at the right (Stop dimmed while silent); under a hairline, its keys
       (Ctrl+1 plays · Ctrl+Shift+1 stops). A playlist's popup reads next / back keys; the
       music's Ctrl+0 and Ctrl+Shift+0, and its pieces end in BPM.
 - [ ] **Fades**: your own long sound fades in and, stopped, out; the ding, the bells, the
       announcement and a sound under 10 s start at once.
 - [ ] **A sound by contents**: a sound file renamed to the wrong extension plays (no
       0xC00D36C4 warning in the debug report).
-- [ ] **Layout**: the Inspector opens on the right from the canvas's top-left button; the
-      panic eye top right; Show tops the soundboard; the soundboard's volume level with the
+- [ ] **Layout**: the Inspector opens on the right from the canvas's top-right button; the
+      panic button top left; Show tops the soundboard; the soundboard's volume level with the
       canvas's Mute. Tabular: the docked Show panel has no ×; the soundboard's Show closes it.
-- [ ] **Panic with Shift**: Shift+click the panic eye: the screens fade to black, the
+- [ ] **Panic with Shift**: Shift+click the panic button: the screens fade to black, the
       sound plays on; Shift+double-click: at once, sound untouched. Again with Shift:
       back, the sound as it was.
 - [ ] **Selection**: select a monitor, close the Inspector: unselected; clicks on tiles
@@ -373,8 +377,8 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Show panel grid**: Start, the video's Mute and the bars' black / white end on the
       same right edge as the rows above; black / white flip their icon, no accent.
 - [ ] **Settings**: the pages read Application and Interactive.
-- [ ] **Off the screen**: Timer Live at 15:00, then Preview, then set 10:00: Reset clears
-      the 10:00; Reset again takes the 15:00 off the screen. Switches read PREVIEW, LIVE.
+- [ ] **Off the screen**: Timer Live at 15:00, then Preview, then set 10:00: Clear clears
+      the 10:00; Clear again takes the 15:00 off the screen. Switches read PREVIEW, LIVE.
 - [ ] **Camera in Preview**: Media in Preview, pick a camera: its picture shows in Media
       and the Preview picture at once, no Play; Live puts it on the screen.
 
@@ -410,9 +414,25 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Shortcuts**: Settings → Shortcuts: + adds a key (up to 3), a click on a key records a new one, × on hover takes one away, ↺ puts the defaults back; a key another action has is refused with its name. Change Undo to Ctrl+Alt+Z: it works, Ctrl+Z doesn't; the Undo button's tip shows the new key. `seraphim.keys.toml` appears beside `seraphim.conf.toml`; copy it to another PC: the same keys. Add `foo = ["Ctrl+Alt+F"]` to it and restart: ignored, gone after the next change. An older `seraphim.conf.toml` with Ctrl+Shift+I: Identify becomes Ctrl+Alt+Shift+I; Ctrl+Shift+I opens a browser's developer tools again.
 - [ ] **Settings groups and updates**: the list reads About, Application, Appearance, Previews, Canvas, Interactive, Show, History, Profiles, Mouse, Shortcuts, Debug; each heading's Reset resets only what's under it. About: Check for Updates Automatically and Update Channel sit just above Check for Updates. Pre-release with a beta published on GitHub: it's offered; back to Stable: it isn't. A shortcut another app has: yellow border, ⚠, and the reason in yellow under the action's name (no tooltip). A key that's refused (taken, fixed, no Ctrl or Alt): the reason in yellow under the name, and the input stays open with a yellow border until another key, Esc, or another section.
 - [ ] **Volume width**: the canvas's, the soundboard's and the Show panel's volume keep their width going 99 % ↔ 100 %.
-- [ ] **Show panel**: Preview off by default (Preview picture crossed out); the checkbox
-      beside Preview turns it on; Preview green, Live red; each section's Preview | Live
+- [ ] **Show panel**: Preview off by default (Preview picture crossed out); the
+      split-screen button left of Preview turns it on (accent while on); Preview green, Live red; each section's Preview | Live
       on its title row; no empty strip on the panel's right side.
+- [ ] **Show panel's top row**: over the pictures, Blackout (the hexagon, icon only),
+      FTB filling the rest of the left column, Clear All exactly as wide as the Live
+      picture. Blackout does what the canvas's panic button does (red on both while on).
+      FTB: a click fades this screen, a double-click switches at once, a right-click offers
+      Black Out All Other Screens; red while black. Under the pictures Live fills its
+      column.
+- [ ] **Clear All**: a pattern Live, a mask Live with another waiting in Preview, a
+      timer waiting, the mask's bars white, the screen black: Clear All empties every
+      section, puts each in Preview, the bars back to black; the screen stays black.
+      Dimmed with nothing to clear (tip says so). With Preview off it does the same, the
+      sections staying Live and empty. A video stops.
+- [ ] **Clear the Screen shortcut**: Settings → Shortcuts → Show Panel lists Clear the
+      Screen with no keys; give it Ctrl+Alt+Shift+X: from another app it clears the Show
+      panel's screen; Clear All's tip shows the keys.
+- [ ] **Section Clear**: each section's button is the reset-alt icon with Preview on,
+      "Clear" labelled with Preview off; tips say Clear.
 - [ ] **Cameras from the CLI**: `seraphim-cli --format table cameras` lists this PC's
       cameras; `seraphim-cli media 1 camera <part of a name>` puts that camera Live on
       screen 1, and `cameras` then marks it (in use); a name two cameras share is refused
@@ -421,14 +441,14 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **CLI reset**: with a change in the Queue, a pattern waiting in Preview and a
       screen blacked out, `seraphim-cli reset` empties the Queue (`state` shows
       `queued: 0`), throws the pattern away and lifts the blackout; `reset blackouts`
-      lifts only blackouts (the panic eye's too, its sound back). With Seraphim closed,
+      lifts only blackouts (the panic button's too, its sound back). With Seraphim closed,
       `reset` says it isn't running and starts nothing.
 - [ ] **CLI starts Seraphim**: with Seraphim closed, `seraphim-cli panic on` starts it in
       the tray (no window, no widget, no Show panel) and the screens go black; with it
       already running, the command doesn't start a second one or bring its window forward.
       With it closed, `seraphim-cli panic off` says it isn't running and starts nothing;
       `seraphim-cli --start panic off` starts it.
-- [ ] **Panic eye**: solid eye; a click blacks out and mutes (fading), again brings both
+- [ ] **Panic button**: the filled warning hexagon; a click blacks out and mutes (fading), again brings both
       back; muted before, it stays muted. On: solid red, as Mute.
 - [ ] **Interactive**: a click on a preview brings the window forward and leaves the
       pointer where it is; right-click → Move Pointer Here moves it to that spot (scaled
@@ -455,7 +475,7 @@ screens, Identify side by side) need a second extended screen.
       Show panel. Overlays see-through (Settings → Previews → Overlays on Previews:
       Opaque makes them solid); Pointer in Previews: Larger draws the arrow over the
       tile at its real size.
-- [ ] **Eyes**: a click fades, a double-click switches at once; the panic eye too.
+- [ ] **Eyes**: a click fades, a double-click switches at once; the panic button too.
 - [ ] **Windows on previews**: a window across two monitors is outlined on both; its
       menu has Always on Top (and one Maximize or Restore); a double-click maximizes it
       without bringing it forward; dragged onto Seraphim's monitor it lands behind
@@ -672,16 +692,16 @@ Apply for these (see "Apply" below for that).
       fit (Mute and the volume, the size field, the mask color). Its own × in the title
       row closes it. Docked in the Layout view, no ×: the canvas's Show button
       (lit while it's open) or Esc closes it; docked in the Table view, the panel's
-      own ×. The title row reads number, ★, name, ▾ … Black, Pin, Float. Under the
-      pictures, the screen's Preview | Live runs the full width on its own. Each
+      own ×. The title row reads number, ★, name, ▾ … Pin, Float; under it Blackout, FTB and Clear All. Under the
+      pictures, the split-screen toggle, the screen's Preview and Live. Each
       section's name (TIMER, MEDIA, MASKS, PATTERNS) has its narrower Preview | Live and
-      Reset (a curved arrow) on the right of the same row. A line runs under the header; the
+      Clear (the reset-alt arrow) on the right of the same row. A line runs under the header; the
       sections scroll right under it, down to the window's bottom edge with no gap. The
       ▾ beside the monitor's name is centered on the line. Pin it, then Ctrl+W (widget):
       the panel stays up and pinned. With a blackout or pattern on Seraphim's screen, the
       floating panel stays above it.
 - [ ] **Preview / Live**: with nothing set, a section's Live half is greyed and can't be
-      clicked (Timer, Media, Masks, Patterns; the top row too). Reset (the arrow right of
+      clicked (Timer, Media, Masks, Patterns; the top row too). Clear (the arrow right of
       each switch) clears the section and puts it in Preview. Switching the Timer or a
       mask between Preview and Live fades it in and out over the Fade Time. The rings
       sit level with their labels. A section in Preview: the chosen pattern, picture or
@@ -740,9 +760,15 @@ Apply for these (see "Apply" below for that).
 - [ ] **Message alone**: Clear the timer with a message showing: the message stays, in
       the middle of the screen (and the tile); Hide takes it away. A 1-minute countdown turns orange at 0:30, a 2-minute one at 1:00.
 - [ ] **Timer keys**: pointer over a tile, then over the Show panel: Insert (cursor in the
-      Timer field), type 5, Enter (set), Enter (starts), Page Up (pauses), Home (Clock,
+      Timer field), type 5, Enter (sets and starts), Page Up (pauses), Home (Clock,
       again: Timer), End and Page Down (Time's Up and Heads Up flip in the panel), Delete
       (fades to black; again: back).
+- [ ] **Timer keys on the screen**: click the screen showing a countdown (its window takes
+      the keyboard): Space / Enter / Page Up start and pause it, Ctrl+Enter resets, ← −1 min,
+      → +1, ↑ +10, ↓ −5, Home, End, Page Down and Delete as over the tile. With a pattern
+      over it, ← → still step the patterns.
+- [ ] **Timer fades**: Clear the timer, or Hide the message, when nothing else is on the
+      screen: it fades out over the Fade Time instead of vanishing.
 - [ ] **Show panel**: open it, select other monitors: it follows; ▾ in its title bar
       picks another monitor (and selects it). Floating, Pin keeps it above other windows;
       unpinned, other windows can cover it; docked, there's no Pin. The content has the
@@ -917,7 +943,7 @@ where in the rest of the checklist its details are.
       screen leaves bars, click through them. Patterns: click again to take one away;
       ← → still cycle on the screen; Esc closes and clears the screen.
 - [ ] **Audience**: double-click a number: red border and a people mark; the Table
-      column agrees. The panic eye (top right of the canvas) blacks out only the audience
+      column agrees. The panic button (top left of the canvas) blacks out only the audience
       screens; Ctrl+Alt+Shift+B does the same from another app. Ctrl+Alt+Shift+K blacks out the
       screen under the pointer. Settings → History → Ask Before Moving a Window onto an
       Audience Screen asks when a window is dropped there.
@@ -985,7 +1011,7 @@ request #3, in rough order of risk.
 - [ ] Drag the toolbar's empty area to move; double-click it to maximize / restore.
 - [ ] Resize from every edge and corner.
 - [ ] Layout ↔ Table (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
-      toggles); fps menu; Inspector (Ctrl+B); Pin on top (Ctrl+Shift+P).
+      toggles); fps menu; Inspector (Ctrl+J); Show panel (Ctrl+B).
 - [ ] In Table, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
 - [ ] The Inspector's toggle sits at the top of the soundboard column, centred, with a
       short line under it; the sound buttons start below the line and scroll under it.

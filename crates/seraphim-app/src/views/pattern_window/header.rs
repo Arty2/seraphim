@@ -1,6 +1,7 @@
-//! The panel's header: its title bar, then a grid of two equal columns: the Preview
-//! picture over Preview and the Preview on / off checkbox, the Live picture over Live
-//! and Black. Each section's title row uses the same columns.
+//! The panel's header: its title bar, then a grid of two equal columns: Blackout (the
+//! panic button) and FTB over the Preview picture, over the Preview toggle and Preview;
+//! Clear All over the Live picture, over Live. Each section's title row uses the same
+//! columns.
 
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
@@ -8,7 +9,7 @@ use crate::theme;
 use crate::widgets::{Btn, Kind};
 use egui::{Align, Layout, Rect, RichText, Ui, vec2};
 use seraphim_core::model::Monitor;
-use seraphim_core::show::{Screen, Section};
+use seraphim_core::show::{Screen, Section, Staged};
 
 use super::{WIDTH, any_live, edit};
 
@@ -175,14 +176,85 @@ fn beside_button(ui: &Ui) -> f32 {
     column(ui) - theme::BUTTON_H - ui.spacing().item_spacing.x
 }
 
-/// Under the pictures, in their columns: Preview and the checkbox that turns Preview on
-/// or off; Live and Black (a square button).
+/// Over the pictures, in their columns: Blackout (the panic button, as the canvas's) and
+/// FTB, this screen's fade to black; Clear All, as wide as the Live picture.
+///
+/// FTB fades the screen to black; a double-click switches at once; a right-click blacks
+/// out every other screen. Clear All empties every section, puts it in Preview and
+/// throws away whatever waits there; Black stays. Dimmed when there's nothing to clear.
+pub(super) fn action_row(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    s: &Screen,
+    out: &mut Vec<Command>,
+) {
+    let t = |id: &str| app.i18n.t(id);
+    let black = app.is_blacked_out(&m.gdi_name);
+    // Nothing set, nothing on the screen, the whites black, and every section where
+    // Clear All would leave it (in Preview while Preview is on, else Live).
+    let clear = s.staged == Staged::all(app.settings.ui.show_preview)
+        && Section::ALL.iter().all(|x| !s.has(*x) && !s.on_air.has(*x))
+        && !s.mask_white
+        && !s.media_white
+        && !s.timer_white;
+    ui.horizontal(|ui| {
+        crate::views::canvas::panic_button(ui, app, out);
+        let w = beside_button(ui);
+        // On: solid red, as the audio row's Mute when muted.
+        let resp = Btn::new(Icon::ViewOff, &t("show-ftb"))
+            .kind(if black { Kind::Danger } else { Kind::Normal })
+            .min_width(w)
+            .max_width(w)
+            .tip(&t(if black {
+                "show-black-on-tip"
+            } else {
+                "show-black-tip"
+            }))
+            .show(ui);
+        // A click fades; a double-click switches at once, as on the canvas's tiles.
+        match crate::widgets::single_or_double(ui, &resp) {
+            Some(crate::widgets::Clicks::Single) => {
+                out.push(Command::FadeBlackout(m.gdi_name.clone()));
+            }
+            Some(crate::widgets::Clicks::Double) => {
+                out.push(Command::ToggleBlackout(m.gdi_name.clone()));
+            }
+            None => {}
+        }
+        // Right-click: every other screen to black, as the eye's.
+        let held_open = app.demo_focus == Some(crate::demo::Focus::BlackMenu);
+        crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, held_open, out);
+        let tip = crate::dialogs::settings::tip_with_keys(
+            app,
+            &t(match (clear, app.settings.ui.show_preview) {
+                (true, _) => "show-clear-all-none-tip",
+                (false, true) => "show-clear-all-tip",
+                (false, false) => "show-clear-all-direct-tip",
+            }),
+            seraphim_core::keymap::Action::ClearScreen,
+        );
+        let w = column(ui);
+        if Btn::new(Icon::ResetAlt, &t("show-clear-all"))
+            .enabled(!clear)
+            .min_width(w)
+            .max_width(w)
+            .tip(&tip)
+            .show(ui)
+            .clicked()
+        {
+            edit(out, m, ScreenEdit::ClearAll);
+        }
+    });
+}
+
+/// Under the pictures, in their columns: the Preview toggle (split screen) and Preview;
+/// Live, the whole column.
 ///
 /// Preview puts every section in Preview; Live puts them all Live, and clicked again puts
 /// them all back in Preview. With Preview off, Preview is dimmed and does nothing, Live
-/// is lit and does nothing: everything is Live. The checkbox can't turn Preview off
-/// while something set waits in Preview (anywhere). Black fades the screen to black, as
-/// the panic eye does for the audience's screens.
+/// is lit and does nothing: everything is Live. The toggle turning Preview off throws
+/// away whatever waits in Preview (anywhere); its tip says so then.
 pub(super) fn top_row(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -192,7 +264,6 @@ pub(super) fn top_row(
 ) {
     let t = |id: &str| app.i18n.t(id);
     let live = any_live(s);
-    let black = app.is_blacked_out(&m.gdi_name);
     let preview = app.settings.ui.show_preview;
     let held = app.show.holds_in_preview();
     let set = Section::ALL.iter().any(|x| s.has(*x));
@@ -203,6 +274,19 @@ pub(super) fn top_row(
     let header_fit = fit(ui, app, w, section_size.min(HEADER_TEXT));
     let id = egui::Id::unique(("screen switch", m.gdi_name.as_str()));
     ui.horizontal(|ui| {
+        let tip = match (preview, held) {
+            (false, _) => "show-preview-on-tip",
+            (true, true) => "show-preview-held-tip",
+            (true, false) => "show-preview-off-tip",
+        };
+        if Btn::icon(Icon::SplitScreen)
+            .on(preview)
+            .tip(&t(tip))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::SetShowPreview(!preview));
+        }
         let tip = t(if preview {
             "show-stage-all-tip"
         } else {
@@ -225,21 +309,13 @@ pub(super) fn top_row(
         ) {
             edit(out, m, ScreenEdit::StageAll(true));
         }
-        let (icon, tip) = match (preview, held) {
-            (false, _) => (Icon::Checkbox, "show-preview-on-tip"),
-            (true, true) => (Icon::CheckboxChecked, "show-preview-held-tip"),
-            (true, false) => (Icon::CheckboxChecked, "show-preview-off-tip"),
-        };
-        if Btn::icon(icon).on(preview).tip(&t(tip)).show(ui).clicked() {
-            out.push(Command::SetShowPreview(!preview));
-        }
         let tip = t(match (preview, live) {
             (false, _) => "show-live-direct-tip",
             (true, true) => "show-live-off-tip",
             (true, false) => "show-live-all-tip",
         });
         let r = ui
-            .allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover())
+            .allocate_exact_size(vec2(column(ui), theme::BUTTON_H), egui::Sense::hover())
             .0;
         if switch_half(
             ui,
@@ -255,21 +331,6 @@ pub(super) fn top_row(
         ) {
             edit(out, m, ScreenEdit::StageAll(live));
         }
-        // On: solid red, as the audio row's Mute when muted.
-        let resp = Btn::icon(Icon::ViewOff)
-            .kind(if black { Kind::Danger } else { Kind::Normal })
-            .tip(&t(if black {
-                "show-black-on-tip"
-            } else {
-                "show-black-tip"
-            }))
-            .show(ui);
-        if resp.clicked() {
-            out.push(Command::FadeBlackout(m.gdi_name.clone()));
-        }
-        // Right-click: every other screen to black, as the eye's.
-        let held_open = app.demo_focus == Some(crate::demo::Focus::BlackMenu);
-        crate::widgets::blackout_others_menu(&resp, app, &m.gdi_name, held_open, out);
     });
 }
 
@@ -277,8 +338,16 @@ pub(super) fn top_row(
 /// would show with every section Live (over the desktop, as on its tile), and what Live
 /// shows now. No labels: the outline's colour (accent, red) and the buttons under them
 /// say which. With Preview off, the Preview picture is crossed out.
-pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen) {
+pub(super) fn composite(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    s: &Screen,
+    out: &mut Vec<Command>,
+) {
     let w = column(ui);
+    let set = Section::ALL.iter().any(|x| s.has(*x));
+    let any = any_live(s);
     let aspect = m.rect.h.max(1) as f32 / m.rect.w.max(1) as f32;
     let h = (w * aspect).min(w * COMPOSITE_TALLEST);
     let preview = app.settings.ui.show_preview;
@@ -286,7 +355,28 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
     let black = app.is_blacked_out(&m.gdi_name);
     ui.horizontal(|ui| {
         for (screen, live) in [(&everything, false), (&s.live(), true)] {
-            let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+            // A click does what the button under it does: Preview puts every section in
+            // Preview; Live puts them all Live, or (all Live) back in Preview.
+            let usable = preview && (!live || set);
+            let sense = if usable {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            };
+            let (r, resp) = ui.allocate_exact_size(vec2(w, h), sense);
+            if usable {
+                let tip = app.i18n.t(match (live, any) {
+                    (false, _) => "show-stage-all-tip",
+                    (true, true) => "show-live-off-tip",
+                    (true, false) => "show-live-all-tip",
+                });
+                let resp = resp
+                    .on_hover_text(tip)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if resp.clicked() {
+                    edit(out, m, ScreenEdit::StageAll(if live { any } else { true }));
+                }
+            }
             let p = ui.painter().with_clip_rect(r);
             p.rect_filled(r, egui::CornerRadius::ZERO, theme::BG);
             let color = if live {
@@ -326,9 +416,10 @@ pub(super) fn composite(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen)
 pub(super) const COMPOSITE_TALLEST: f32 = 0.75;
 
 /// A section's title row, on the header's columns: the title on the left; on the right
-/// its Preview | Live switch (one element, two halves) and Reset (the section back as it
+/// its Preview | Live switch (one element, two halves) and Clear (the section back as it
 /// started, in Preview). Editing a section never changes the switch; with nothing set,
-/// it can't go Live. With Preview off, the title and Reset only.
+/// it can't go Live. With Preview off, the title and Clear only, Clear then labelled
+/// (alone on the row, an icon is easy to miss).
 pub(super) fn section_head(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -353,60 +444,74 @@ pub(super) fn section_head(
             g,
             theme::TEXT3,
         );
+        let enabled = set || s.on_screen(section) || (show_preview && !staged);
+        // Preview off: Clear alone, labelled.
+        if !show_preview {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Btn::new(Icon::ResetAlt, &t("show-clear-section"))
+                    .kind(Kind::Quiet)
+                    .enabled(enabled)
+                    .tip(&t("show-clear-section-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    edit(out, m, ScreenEdit::Clear(section));
+                }
+            });
+            return;
+        }
         let w = beside_button(ui);
         let (r, _) = ui.allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover());
-        if show_preview {
-            let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
-            ui.painter().rect_stroke(
-                r,
-                radius,
-                egui::Stroke::new(1.0, theme::LINE),
-                egui::StrokeKind::Inside,
-            );
-            let left = Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom()));
-            let section_fit = fit(ui, app, left.width(), SECTION_TEXT);
-            let right = Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max);
-            let live_tip = t(if set {
-                "show-live-tip"
-            } else {
-                "show-live-empty-tip"
-            });
-            let stage_tip = t("show-stage-tip");
-            if switch_half(
-                ui,
-                app,
-                id.with(0),
-                left,
-                Half::Preview,
-                staged,
-                true,
-                &stage_tip,
-                Corners::Left,
-                section_fit,
-            ) && !staged
-            {
-                edit(out, m, ScreenEdit::Stage(section, true));
-            }
-            if switch_half(
-                ui,
-                app,
-                id.with(1),
-                right,
-                Half::Live,
-                !staged,
-                set,
-                &live_tip,
-                Corners::Right,
-                section_fit,
-            ) && staged
-            {
-                edit(out, m, ScreenEdit::Stage(section, false));
-            }
+        let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
+        ui.painter().rect_stroke(
+            r,
+            radius,
+            egui::Stroke::new(1.0, theme::LINE),
+            egui::StrokeKind::Inside,
+        );
+        let left = Rect::from_min_max(r.min, egui::pos2(r.center().x, r.bottom()));
+        let section_fit = fit(ui, app, left.width(), SECTION_TEXT);
+        let right = Rect::from_min_max(egui::pos2(r.center().x, r.top()), r.max);
+        let live_tip = t(if set {
+            "show-live-tip"
+        } else {
+            "show-live-empty-tip"
+        });
+        let stage_tip = t("show-stage-tip");
+        if switch_half(
+            ui,
+            app,
+            id.with(0),
+            left,
+            Half::Preview,
+            staged,
+            true,
+            &stage_tip,
+            Corners::Left,
+            section_fit,
+        ) && !staged
+        {
+            edit(out, m, ScreenEdit::Stage(section, true));
         }
-        if Btn::icon(Icon::Reset)
+        if switch_half(
+            ui,
+            app,
+            id.with(1),
+            right,
+            Half::Live,
+            !staged,
+            set,
+            &live_tip,
+            Corners::Right,
+            section_fit,
+        ) && staged
+        {
+            edit(out, m, ScreenEdit::Stage(section, false));
+        }
+        if Btn::icon(Icon::ResetAlt)
             .kind(Kind::Quiet)
-            .enabled(set || s.on_screen(section) || (show_preview && !staged))
-            .tip(&t("show-reset-section-tip"))
+            .enabled(enabled)
+            .tip(&t("show-clear-section-tip"))
             .show(ui)
             .clicked()
         {

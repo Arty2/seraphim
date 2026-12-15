@@ -1036,13 +1036,15 @@ impl Screen {
     }
 
     /// The color to draw `rgb` in over [`Self::background_rgb`]: white turns black on
-    /// a white ground, so the digits and message still show; other colors stay.
+    /// a white ground, so the digits and message still show; other colors stay. Over
+    /// media, the timer's white is its ink's choice: black digits on the picture.
     pub fn ink(&self, rgb: [u8; 3]) -> [u8; 3] {
-        if rgb == WHITE && self.background_rgb() == WHITE {
-            BLACK
+        let dark = if self.media.is_some() {
+            self.timer_white
         } else {
-            rgb
-        }
+            self.background_rgb() == WHITE
+        };
+        if rgb == WHITE && dark { BLACK } else { rgb }
     }
 
     /// Whether a section has something set (shown or held on Stage).
@@ -2496,6 +2498,38 @@ mod tests {
     }
 
     #[test]
+    fn clear_all_empties_the_screen_and_keeps_black() {
+        // A pattern Live, a mask Live with another waiting in Preview, a clock waiting,
+        // whites set, Black on.
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            mask_white: true,
+            timer_white: true,
+            blackout: true,
+            ..Default::default()
+        };
+        s.to_preview(Section::Mask);
+        s.mask = Some(Mask::Aspect { w: 4, h: 3 });
+        s.to_preview(Section::Timer);
+        s.clock = Some(Clock::new(ClockMode::Clock));
+        // Clear All with Preview on: emptied, then every section in Preview.
+        s.keep_only_blackout();
+        s.stage_all(true);
+        assert!(s.blackout, "Black stays");
+        assert!(!s.mask_white && !s.timer_white, "the whites back to black");
+        assert_eq!(s.staged, Staged::all(true), "every section in Preview");
+        assert!(!s.holds_in_preview(), "nothing waits: {s:?}");
+        let mut shown = s.live();
+        shown.blackout = false;
+        assert!(shown.is_clear(), "nothing on the screen: {shown:?}");
+        // With Preview off the sections go back Live: a clear screen, but for Black.
+        s.stage_all(false);
+        s.blackout = false;
+        assert!(s.is_clear(), "{s:?}");
+    }
+
+    #[test]
     fn a_white_ground_turns_white_ink_black() {
         let now = at(0, 9 * 3600);
         let clock = Some(Clock::new(ClockMode::Clock));
@@ -2542,7 +2576,18 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(media.background_rgb(), BLACK, "the media's own ground");
+        assert_eq!(
+            media.ink(WHITE),
+            BLACK,
+            "the timer's white: black digits on it"
+        );
         let media = Screen {
+            timer_white: false,
+            ..media
+        };
+        assert_eq!(media.ink(WHITE), WHITE);
+        let media = Screen {
+            timer_white: true,
             media_white: true,
             ..media
         };

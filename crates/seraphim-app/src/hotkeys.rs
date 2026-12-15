@@ -1,6 +1,6 @@
 //! Global shortcuts (Settings → Shortcuts → Global): they work while another app has
-//! focus: widget mode, Identify, Find My Mouse, the panic eye, a blackout of the monitor
-//! under the pointer, and the countdown's start / pause and reset.
+//! focus: widget mode, Identify, Find My Mouse, the panic button, a blackout of the monitor
+//! under the pointer, the countdown's start / pause and reset, and Clear the Screen.
 //!
 //! Key presses arrive on another thread; they're queued here and the UI is woken.
 
@@ -22,6 +22,8 @@ pub enum HotkeyAction {
     BlackoutHere,
     ClockStart,
     ClockReset,
+    /// Clear All on the Show panel's screen.
+    ClearScreen,
 }
 
 pub struct Hotkeys {
@@ -101,6 +103,7 @@ impl Hotkeys {
                 Action::BlackoutHere => HotkeyAction::BlackoutHere,
                 Action::ClockStart => HotkeyAction::ClockStart,
                 Action::ClockReset => HotkeyAction::ClockReset,
+                Action::ClearScreen => HotkeyAction::ClearScreen,
                 // In-app: egui's, while Seraphim has the keyboard.
                 _ => return None,
             };

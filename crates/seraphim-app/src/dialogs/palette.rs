@@ -1,6 +1,7 @@
-//! Ctrl+K: search Seraphim's actions by name and run one. Lists each action with its
+//! Ctrl+K (or Ctrl+Shift+P): search Seraphim's actions by name and run one. Lists each action with its
 //! keys, filtered as you type ([`seraphim_core::search`]); ↑ ↓ pick, Enter runs, Esc
-//! closes.
+//! closes. With nothing typed, the last few actions run from it come first (Settings →
+//! History), each with × to forget it.
 
 use egui::{
     Align, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Sense, Stroke, TextEdit,
@@ -41,7 +42,24 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let ctx = ui.ctx().clone();
     let mut st: State = ctx.data(|d| d.get_temp(state_id())).unwrap_or_default();
     let mut entries = entries(app);
-    let found = seraphim_core::search::rank(&st.query, entries.iter().map(|e| e.label.as_str()));
+    let mut found =
+        seraphim_core::search::rank(&st.query, entries.iter().map(|e| e.label.as_str()));
+    // Nothing typed: the recent actions first, newest first, then the rest as listed.
+    let recent: Vec<usize> = if st.query.trim().is_empty() && app.settings.safety.remember_actions {
+        app.settings
+            .ui
+            .recent_actions()
+            .into_iter()
+            .filter_map(|r| entries.iter().position(|e| e.label == r))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if !recent.is_empty() {
+        found.retain(|i| !recent.contains(i));
+        found.splice(0..0, recent.iter().copied());
+    }
+    let mut forget: Option<usize> = None;
     // ↑ ↓ before the text field sees them.
     let (up, down, enter) = ctx.input_mut(|i| {
         (
@@ -108,16 +126,31 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         .rect_filled(bar, CornerRadius::same(2), theme::accent());
                 }
                 let inner = rect.shrink2(vec2(12.0, 0.0));
+                let is_recent = row < recent.len();
+                let mut forgot = false;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.label(egui::RichText::new(&e.label).font(theme::body()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            // A recent one: × at the end forgets it (and doesn't run it).
+                            if is_recent && forget_button(ui, app) {
+                                forgot = true;
+                            }
                             ui.label(egui::RichText::new(&e.keys).color(theme::TEXT3));
                         });
                     });
                 });
-                if resp.clicked() {
+                if forgot {
+                    forget = Some(i);
+                } else if resp.clicked() {
                     run = Some(i);
+                }
+                // A line under the recent ones, apart from the rest.
+                if is_recent && row + 1 == recent.len() && found.len() > recent.len() {
+                    let y = rect.bottom() + 1.0;
+                    ui.painter()
+                        .hline(rect.x_range(), y, Stroke::new(1.0, theme::LINE));
+                    ui.add_space(3.0);
                 }
             }
             if found.len() > first + ROWS {
@@ -133,15 +166,36 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     if enter && run.is_none() {
         run = found.get(st.pick).copied();
     }
-    if let Some(i) = run {
+    if let Some(i) = forget {
+        out.push(Command::ForgetAction(entries[i].label.clone()));
+    } else if let Some(i) = run {
         out.push(Command::OpenPalette(false));
-        out.push(entries.swap_remove(i).cmd);
+        let e = entries.swap_remove(i);
+        out.push(Command::RememberAction(e.label));
+        out.push(e.cmd);
         st = State::default();
     } else if modal.should_close() {
         out.push(Command::OpenPalette(false));
         st = State::default();
     }
     ctx.data_mut(|d| d.insert_temp(state_id(), st));
+}
+
+/// A recent row's ×, smaller than a button so the row keeps its height: whether it
+/// was clicked.
+fn forget_button(ui: &mut Ui, app: &SeraphimApp) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+    let color = if resp.hovered() {
+        ui.painter()
+            .rect_filled(r, CornerRadius::same(4), theme::HOVER);
+        theme::TEXT
+    } else {
+        theme::TEXT3
+    };
+    crate::icons::Icon::Close.paint(ui, r.shrink(4.0), color);
+    resp.on_hover_text(app.i18n.t("palette-forget-tip"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 /// Every action the search offers, in the order an empty search lists them.
@@ -173,6 +227,11 @@ fn entries(app: &SeraphimApp) -> Vec<Entry> {
         keys(Action::Inspector),
         Command::ToggleInspector,
     );
+    add(
+        t("sc-show-panel"),
+        keys(Action::ShowPanel),
+        Command::OpenPatternWindow(crate::views::canvas::show_toggle(app)),
+    );
     add(t("sc-panic"), keys(Action::Panic), Command::Panic);
     add(
         t("manage-profiles-title"),
@@ -202,7 +261,8 @@ fn entries(app: &SeraphimApp) -> Vec<Entry> {
         add(label, String::new(), Command::SelectProfile(p.name.clone()));
     }
     for m in app.monitors() {
-        let screen = format!("{} {}", m.number, crate::specs::title(m));
+        // The number in brackets, so it reads apart from the name ("[ 2 ] WIDE 34").
+        let screen = format!("[ {} ] {}", m.number, crate::specs::title(m));
         let with = |id: &str| app.i18n.t_args(id, &[("screen", screen.as_str().into())]);
         let digit = if m.number <= 9 {
             m.number.to_string()

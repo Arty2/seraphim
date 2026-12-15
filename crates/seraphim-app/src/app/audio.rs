@@ -311,6 +311,16 @@ impl SeraphimApp {
         }
     }
 
+    /// A seed typed in the waiting music's popup: that piece plays, fading across (or
+    /// carries on, when it's the one playing).
+    pub(super) fn music_seed(&mut self, seed: u64) {
+        if !self.plays_sounds || (seed == self.music_pieces.now() && self.music_playing()) {
+            return;
+        }
+        self.music_pieces.play_seed(seed, other_music_seed);
+        self.start_music();
+    }
+
     /// Fades out whatever the soundboard plays, over a second (the waiting music over
     /// its own two).
     pub(super) fn stop_sounds(&mut self) {

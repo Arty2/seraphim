@@ -498,6 +498,15 @@ impl SeraphimApp {
             }
             Command::OpenProfiles(open) => self.profiles_open = open,
             Command::OpenPalette(open) => self.palette_open = open,
+            Command::RememberAction(label) => {
+                if self.settings.safety.remember_actions {
+                    self.settings.ui.remember_action(&label);
+                }
+            }
+            Command::MusicSeed(seed) => self.music_seed(seed),
+            Command::ForgetAction(label) => {
+                self.settings.ui.forget_action(&label);
+            }
             Command::RenameProfile { from, to } => {
                 let to = to.trim().to_owned();
                 let taken = self

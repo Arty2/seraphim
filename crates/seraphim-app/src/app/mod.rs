@@ -113,7 +113,7 @@ pub enum Command {
     /// Nothing selected (Esc on the canvas).
     Deselect,
     Identify,
-    /// The panic eye held: its screens fade out (or back in).
+    /// The panic button held: its screens fade out (or back in).
     FadePanic,
     /// Interactive mode's click on a preview: the pointer to that spot on the desktop.
     MovePointer(i32, i32),
@@ -187,6 +187,12 @@ pub enum Command {
     OpenProfiles(bool),
     /// Opens or closes the Ctrl+K action search.
     OpenPalette(bool),
+    /// Puts an action first among the action search's recent ones (by its name).
+    RememberAction(String),
+    /// Takes an action out of the action search's recent ones.
+    ForgetAction(String),
+    /// The waiting music plays the piece with this seed next (typed in its popup).
+    MusicSeed(u64),
     RenameProfile {
         from: String,
         to: String,
@@ -216,9 +222,9 @@ pub enum Command {
     SetDdc(MonitorKey, u8, u8),
     /// The answer to the audience confirmation (go ahead, or not).
     Confirmed(bool),
-    /// The panic eye: black out the audience screens (or all), or bring them back.
+    /// The panic button: black out the audience screens (or all), or bring them back.
     Panic,
-    /// The panic eye with Shift: its screens only, the sound left as it is; faded
+    /// The panic button with Shift: its screens only, the sound left as it is; faded
     /// (`true`) or at once.
     PanicScreens(bool),
     /// The pattern window: open (for a monitor), or closed.
@@ -694,7 +700,7 @@ pub struct SeraphimApp {
     /// A mute fading out: when the sound reaches nothing, and the level to keep for
     /// unmuting (`fade_mute`).
     mute_after: Option<(std::time::Instant, f32)>,
-    /// The panic eye muted the sound (it wasn't muted before): bringing the screens back
+    /// The panic button muted the sound (it wasn't muted before): bringing the screens back
     /// unmutes it.
     panic_muted: bool,
     /// The level an unmute fades back to.
@@ -1713,6 +1719,9 @@ impl eframe::App for SeraphimApp {
             );
         }
         self.files_gone(ctx);
+        // Settings → History's limit on the waiting music's pieces.
+        self.music_pieces
+            .set_limit(self.settings.safety.music_kept as usize);
         self.capture_setting();
         self.accent_setting(ctx);
         self.finish_mute(ctx);
@@ -1881,11 +1890,12 @@ impl eframe::App for SeraphimApp {
                         }
                     }
                     crate::hotkeys::HotkeyAction::ClockStart
-                    | crate::hotkeys::HotkeyAction::ClockReset => {
-                        let edit = if action == crate::hotkeys::HotkeyAction::ClockStart {
-                            ScreenEdit::StartPause
-                        } else {
-                            ScreenEdit::Reset
+                    | crate::hotkeys::HotkeyAction::ClockReset
+                    | crate::hotkeys::HotkeyAction::ClearScreen => {
+                        let edit = match action {
+                            crate::hotkeys::HotkeyAction::ClockStart => ScreenEdit::StartPause,
+                            crate::hotkeys::HotkeyAction::ClockReset => ScreenEdit::Reset,
+                            _ => ScreenEdit::ClearAll,
                         };
                         // The pattern window's monitor, else the selected one.
                         let target = self
@@ -2150,9 +2160,10 @@ impl eframe::App for SeraphimApp {
             tracing::info!("exit during the countdown: reverting");
             self.revert_applied();
         }
-        // The messages sent go with the history.
+        // The messages sent, and the actions searched for, go with the history.
         if self.settings.safety.clear_history_on_exit {
             self.settings.test_pattern.messages.clear();
+            self.settings.ui.recent_actions.clear();
         }
         self.persist(None);
         self.save_show(None);
@@ -2330,6 +2341,9 @@ pub enum ScreenEdit {
     Clear(seraphim_core::show::Section),
     /// Everything waiting in Preview gone; the Live sections stay.
     ClearPreview,
+    /// Clear All: every section emptied and in Preview, what waits in Preview too, the
+    /// whites back to black; Black stays.
+    ClearAll,
 }
 
 impl ScreenEdit {
@@ -2375,6 +2389,12 @@ impl ScreenEdit {
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
             ScreenEdit::ClearPreview => s.clear_preview(),
+            ScreenEdit::ClearAll => {
+                // Every section empty and in Preview, as a new screen with Preview on
+                // has it; with Preview off, the caller puts them back Live.
+                s.keep_only_blackout();
+                s.stage_all(true);
+            }
             ScreenEdit::Media(on) => {
                 s.media = on.then(|| seraphim_core::show::Media {
                     path: String::new(),

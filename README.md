@@ -54,8 +54,9 @@ Each screen has a Show panel with four sections:
   files.
 
 Set things up in <kbd>Preview</kbd> and send them <kbd>Live</kbd> when you're ready, or turn Preview off and
-every change shows at once. Mark the screens the audience sees: the panic eye blacks
+every change shows at once. Mark the screens the audience sees: the panic button blacks
 them all out in one click (and mutes the sound), and brings them back with another.
+Between acts, Clear All in the Show panel takes everything off one screen at once.
 
 ### Play sound cues
 
