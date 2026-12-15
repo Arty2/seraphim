@@ -208,8 +208,8 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
 }
 
-/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog). ꙮ turns
-/// red while anything is Live ([`on_air`]).
+/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog). ꙮ's centre
+/// eye turns red while anything is Live ([`on_air`]).
 fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     on_air(ui, app, out);
     ui.add_space(0.0);
@@ -286,9 +286,10 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.add_space(10.0);
 }
 
-/// The ꙮ logo: red while any screen shows something (a pattern, media, the timer, a
-/// message, a mask or black), so it's seen with the Show panel closed; then a click opens
-/// the Show panel on the first of them. Otherwise the text's colour, and not a button.
+/// The ꙮ logo, as big as on the tiles' previews: its centre eye (with its ring) red while
+/// any screen shows something (a pattern, media, the timer, a message, a mask or black),
+/// so it's seen with the Show panel closed; then a click opens the Show panel on the
+/// first of them. Otherwise all the text's colour, and not a button.
 fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let live: Vec<&seraphim_core::model::Monitor> = app
         .monitors()
@@ -300,7 +301,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         Sense::click()
     };
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), sense);
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(LOGO), sense);
     let Some(first) = live.first() else {
         Icon::Seraphim.paint(ui, r, theme::TEXT);
         return;
@@ -311,7 +312,8 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         theme::live()
     };
-    Icon::Seraphim.paint(ui, r, color);
+    Icon::SeraphimRest.paint(ui, r, theme::TEXT);
+    Icon::SeraphimEye.paint(ui, r, color);
     let resp = resp
         .on_hover_text(
             app.i18n
@@ -322,6 +324,9 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(Some(first.key.clone())));
     }
 }
+
+/// The logo's side: the largest the ꙮ is drawn on a tile's preview.
+const LOGO: f32 = 28.0;
 
 /// "05 FPS", "30 FPS ~": at least two digits, so the label keeps its width as the rate
 /// changes.
