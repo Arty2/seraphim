@@ -464,12 +464,12 @@ pub(super) fn media_section(
                 out.push(Command::SetImageScale(100));
             }
         }
-        // R, last: the same drag-or-type field as the size, in degrees. A drag shows the
-        // angle as it goes and applies it when let go: each new angle reopens the media.
+        // R, last: the same drag-or-type field as the size, in degrees, applied as it
+        // changes as the size is (mpv turns a video in place; a picture is turned on a
+        // worker, the latest angle winning). Typed angles beyond a turn wrap round.
         label(ui, "R");
         let deg = i64::from(tp.rotation_deg % 360);
-        let key = egui::Id::unique(("media rotation", m.gdi_name.as_str()));
-        let mut v: i64 = ui.data(|d| d.get_temp(key)).unwrap_or(deg);
+        let mut v: i64 = deg;
         // Videos turn only with mpv: Windows' own player can't, so without it R is off
         // for a video (a picture turns either way).
         let turns = app.mpv || video.is_none();
@@ -488,18 +488,11 @@ pub(super) fn media_section(
             .on_disabled_hover_text(t("pw-rotate-mpv-tip"));
         let turn = |v: i64| u32::try_from(v.rem_euclid(360)).unwrap_or(0);
         if r.double_clicked() {
-            ui.data_mut(|d| d.remove::<i64>(key));
             if deg != 0 {
                 out.push(Command::SetMediaRotation(0));
             }
-        } else if r.dragged() {
-            ui.data_mut(|d| d.insert_temp(key, v));
-        } else if r.drag_stopped() || r.changed() {
-            ui.data_mut(|d| d.remove::<i64>(key));
-            // Only a new angle: the same one would reopen every screen's media for nothing.
-            if i64::from(turn(v)) != deg {
-                out.push(Command::SetMediaRotation(turn(v)));
-            }
+        } else if r.changed() && i64::from(turn(v)) != deg {
+            out.push(Command::SetMediaRotation(turn(v)));
         }
     });
     ui.add_space(6.0);

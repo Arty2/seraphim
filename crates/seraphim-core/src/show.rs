@@ -1036,13 +1036,15 @@ impl Screen {
     }
 
     /// The color to draw `rgb` in over [`Self::background_rgb`]: white turns black on
-    /// a white ground, so the digits and message still show; other colors stay.
+    /// a white ground, so the digits and message still show; other colors stay. Over
+    /// media, the timer's white is its ink's choice: black digits on the picture.
     pub fn ink(&self, rgb: [u8; 3]) -> [u8; 3] {
-        if rgb == WHITE && self.background_rgb() == WHITE {
-            BLACK
+        let dark = if self.media.is_some() {
+            self.timer_white
         } else {
-            rgb
-        }
+            self.background_rgb() == WHITE
+        };
+        if rgb == WHITE && dark { BLACK } else { rgb }
     }
 
     /// Whether a section has something set (shown or held on Stage).
@@ -2542,7 +2544,18 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(media.background_rgb(), BLACK, "the media's own ground");
+        assert_eq!(
+            media.ink(WHITE),
+            BLACK,
+            "the timer's white: black digits on it"
+        );
         let media = Screen {
+            timer_white: false,
+            ..media
+        };
+        assert_eq!(media.ink(WHITE), WHITE);
+        let media = Screen {
+            timer_white: true,
             media_white: true,
             ..media
         };

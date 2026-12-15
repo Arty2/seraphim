@@ -264,8 +264,15 @@ pub(super) fn top_row(
                 "show-black-tip"
             }))
             .show(ui);
-        if resp.clicked() {
-            out.push(Command::FadeBlackout(m.gdi_name.clone()));
+        // A click fades; a double-click switches at once, as on the canvas's tiles.
+        match crate::widgets::single_or_double(ui, &resp) {
+            Some(crate::widgets::Clicks::Single) => {
+                out.push(Command::FadeBlackout(m.gdi_name.clone()));
+            }
+            Some(crate::widgets::Clicks::Double) => {
+                out.push(Command::ToggleBlackout(m.gdi_name.clone()));
+            }
+            None => {}
         }
         // Right-click: every other screen to black, as the eye's.
         let held_open = app.demo_focus == Some(crate::demo::Focus::BlackMenu);

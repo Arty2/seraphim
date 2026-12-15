@@ -387,9 +387,7 @@ impl SeraphimApp {
         });
         self.refresh_output(ctx, &pgdi);
         let after = self.show.live(&pid);
-        if (after.mask, after.mask_white) != (before.mask, before.mask_white) {
-            self.refresh_masks(&pgdi, true);
-        }
+        self.bars_changed(&pgdi, &before, &after);
         self.restack_if_changed(ctx, &before, &pid);
     }
 
