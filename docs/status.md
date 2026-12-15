@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**After v0.4.13, unreleased** (Linux-checked only: gates, fmt, clippy for Windows with the
+**v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
 default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs
 (both passed every check):
 - Noise's miniatures (pattern tiles, swatches, tiles' layers, the Show panel's pictures)

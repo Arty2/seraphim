@@ -2,6 +2,17 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.14 · 2026-12-15
+
+### New
+- Show panel: Preview is now called Next; each section's Next | Live switch has room round its labels and a line between its halves; Live under the pictures colours only its label
+- Show panel: the screen menu's ▾ sits beside the monitor's name, and the lines between sections run edge to edge
+- Timer: Start with nothing set runs a 15-minute countdown (Page Up and the Start shortcut too)
+- Patterns: Sync and Noise show a speaker beside their names; Noise's pictures in the app move, at the screen's scale
+
+### Fixed
+- `seraphim-cli timer pause`, `reset` and `lap` leave screens without a timer alone
+
 ## v0.4.13 · 2026-12-15
 
 ### New
