@@ -469,22 +469,30 @@ pub(super) fn section_head(
     let sp = ui.spacing().item_spacing.x;
     let live_w = column(ui);
     // The Preview half: what's left beside the widest title, the same in every section.
+    let title_size = theme::wordmark().size;
     let widest_title = SECTION_TITLES
         .iter()
-        .map(|id| section_title(ui, &t(id)).size().x)
+        .map(|id| section_title(ui, &t(id), title_size).size().x)
         .fold(0.0, f32::max);
+    // Never narrower than its label at the smallest size, with SECTION_EDGE either side:
+    // the label stays inside its border.
     let preview_w = (WIDTH - live_w - theme::BUTTON_H - 2.0 * sp - widest_title - TITLE_ROOM)
         .min(beside_button(ui) / 2.0)
-        // A long title (another language) can't squeeze it to nothing.
-        .max(theme::BUTTON_H);
+        .max(widest_switch_label(ui, app, SMALLEST) + 2.0 * SECTION_EDGE);
     let title_w = if show_preview {
         WIDTH - live_w - preview_w - theme::BUTTON_H - 2.0 * sp
     } else {
         column(ui)
     };
+    // The titles all at one size, smaller when the widest wouldn't fit before Clear.
+    let title_size = if widest_title + TITLE_ROOM > title_w {
+        title_size * ((title_w - TITLE_ROOM).max(0.0) / widest_title)
+    } else {
+        title_size
+    };
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(title_w, theme::BUTTON_H), egui::Sense::hover());
-        let g = section_title(ui, title);
+        let g = section_title(ui, title, title_size);
         ui.painter().galley(
             egui::pos2(r.left(), r.center().y - g.size().y / 2.0),
             g,
@@ -523,6 +531,13 @@ pub(super) fn section_head(
             egui::StrokeKind::Inside,
         );
         let split = r.left() + preview_w;
+        // The line between the halves, as the border: the lit half's outline covers it.
+        let ppp = ui.ctx().pixels_per_point();
+        let x = ((split * ppp).floor() + 0.5) / ppp;
+        ui.painter().line_segment(
+            [egui::pos2(x, r.top()), egui::pos2(x, r.bottom())],
+            egui::Stroke::new(1.0, theme::LINE),
+        );
         let left = Rect::from_min_max(r.min, egui::pos2(split, r.bottom()));
         // Both labels the size the narrower Preview half allows; the lit half outlined
         // only while the section has the focus (the pointer over it).
@@ -716,6 +731,27 @@ struct Fit {
     outline: bool,
 }
 
+/// Room kept between a section's Preview label and its half's edges, at the smallest
+/// size: clear of the border's rounded corners.
+const SECTION_EDGE: f32 = 5.0;
+
+/// The wider of the Preview and Live labels at `size`.
+fn widest_switch_label(ui: &Ui, app: &SeraphimApp, size: f32) -> f32 {
+    ["show-stage", "show-live"]
+        .iter()
+        .map(|id| {
+            ui.painter()
+                .layout_no_wrap(
+                    switch_label(app, id),
+                    egui::FontId::new(size, theme::semibold()),
+                    theme::TEXT,
+                )
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max)
+}
+
 /// The fit for halves `w` wide, from `size` down: SIDE_ROOM either side of the longer
 /// label, else the label smaller, down to SMALLEST. Outlined. Kept between frames: it
 /// changes only with the width, the size or the language.
@@ -729,23 +765,8 @@ fn fit(ui: &Ui, app: &SeraphimApp, w: f32, size: f32) -> Fit {
         return fit;
     }
     let room = w - 2.0 * SIDE_ROOM;
-    let widest = |size: f32| {
-        labels
-            .iter()
-            .map(|label| {
-                ui.painter()
-                    .layout_no_wrap(
-                        label.clone(),
-                        egui::FontId::new(size, theme::semibold()),
-                        theme::TEXT,
-                    )
-                    .size()
-                    .x
-            })
-            .fold(0.0, f32::max)
-    };
     let mut size = size;
-    while widest(size) > room && size > SMALLEST {
+    while widest_switch_label(ui, app, size) > room && size > SMALLEST {
         size = (size - SHRINK_STEP).max(SMALLEST);
     }
     let fit = Fit {
@@ -762,10 +783,10 @@ pub(super) const SWITCH_STROKE: f32 = 1.5;
 /// How strongly a half shows when it can't be clicked.
 pub(super) const DISABLED_ALPHA: f32 = 0.5;
 
-/// A section's title: in capitals, as big as the SERAPHIM wordmark, so it stands out
-/// from the controls under it.
-fn section_title(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
-    let font = egui::FontId::new(theme::wordmark().size, theme::semibold());
+/// A section's title at `size`: in capitals, as big as the SERAPHIM wordmark where it
+/// fits, so it stands out from the controls under it.
+fn section_title(ui: &Ui, text: &str, size: f32) -> std::sync::Arc<egui::Galley> {
+    let font = egui::FontId::new(size, theme::semibold());
     let mut job = egui::text::LayoutJob::default();
     job.append(
         &text.to_uppercase(),

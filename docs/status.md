@@ -5,6 +5,18 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**After v0.4.13, unreleased** (Linux-checked only: gates, fmt, clippy for Windows with the
+default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs
+(both passed every check):
+- Noise's miniatures (pattern tiles, swatches, tiles' layers, the Show panel's pictures)
+  move and are at the screen's scale: `patterns::paint_noise` lays one shared texture
+  (`NOISE_TEXTURE` square, repeated, nearest) at a texel per physical pixel, made again
+  each `NOISE_FRAME`, with a repaint asked for while one is drawn.
+- Show panel section rows: the Preview half is never narrower than its label at
+  `SMALLEST` plus `SECTION_EDGE` either side (it overlapped its border); the section
+  titles shrink together when that leaves the widest too little room. A line in
+  `theme::LINE` divides the two halves whether or not one is lit.
+
 **v0.4.12, unreleased** (Linux-checked only: gates, fmt, core and CLI tests, clippy for
 Windows with the default and all features). From the owner's v0.4.11 test runs (both
 scripts passed every check; their only warning, `screenshot not saved`, is the check that
