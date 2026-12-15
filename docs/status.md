@@ -97,6 +97,10 @@ a screenshot never replaces a file):
 - Floating Show panel: hidden from capture with Seraphim's window (Settings → Hide from
   Screen Captures; `panel_capture`); the Live picture fills its place
   (`header::panel_cover`). Not tried on Windows.
+- Test script (`seraphim-demo-test.ps1`): noise among the patterns and checked to be
+  black and white pixels about half each; media 0 and 5 refused; in the demo, places 1-4
+  go Live or are not found; checks by eye for this batch's UI. Parsed in PowerShell 7
+  here, not run (no Windows).
 - Undo ignores a whole-desktop shift (`staging::normalized` compared in `edit`): a lone
   monitor dragged and snapped back is no step.
 
