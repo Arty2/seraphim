@@ -239,6 +239,9 @@ fn icon_of(app: &SeraphimApp, cmd: &Command) -> Option<Icon> {
             .map_or(Icon::Settings, |&(_, icon, _)| icon),
         Command::WidgetMode => Icon::ShrinkScreen,
         Command::Quit => Icon::Close,
+        Command::Restart => Icon::ResetAlt,
+        Command::CheckUpdates => Icon::Renew,
+        Command::UpdateAndRestart => Icon::UpdateNow,
         Command::ToggleBlackout(g) if app.is_blacked_out(g) => Icon::View,
         Command::ToggleBlackout(_) => Icon::ViewOff,
         _ => return None,
@@ -300,6 +303,25 @@ fn entries(app: &SeraphimApp) -> Vec<Entry> {
         keys(Action::WidgetMode),
         Command::WidgetMode,
     );
+    add(t("palette-restart"), String::new(), Command::Restart);
+    // As Settings → About allows: a release, the demo aside, with update checks on.
+    let checks = app.settings.window.check_updates
+        && !app.is_demo()
+        && app
+            .settings
+            .window
+            .channel_for(seraphim_core::update::BuildKind::current())
+            .is_some();
+    if checks && !app.updater.busy() {
+        add(t("check-updates"), String::new(), Command::CheckUpdates);
+        if app.can_self_update() {
+            add(
+                t("palette-update-restart"),
+                String::new(),
+                Command::UpdateAndRestart,
+            );
+        }
+    }
     add(t("quit"), keys(Action::Quit), Command::Quit);
     for p in &app.profiles {
         let label = app

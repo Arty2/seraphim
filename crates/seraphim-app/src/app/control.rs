@@ -21,6 +21,17 @@ impl SeraphimApp {
             .store(true, std::sync::atomic::Ordering::Relaxed);
         let requests: Vec<ControlRequest> = rx.try_iter().collect();
         for (request, reply_to) in requests {
+            // An update check answers once GitHub has (`update_checked`).
+            if let seraphim_core::control::Request::UpdateCheck { install } = request {
+                tracing::info!(install, "seraphim-cli request: update");
+                match self.control_update(ctx, install) {
+                    Ok(()) => self.update_waiters.push(UpdateWaiter { install, reply_to }),
+                    Err(reply) => {
+                        let _ = reply_to.send(reply);
+                    }
+                }
+                continue;
+            }
             // A screenshot is drawn here and saved on a worker, which answers.
             if let seraphim_core::control::Request::Screenshot {
                 target,
@@ -62,6 +73,41 @@ impl SeraphimApp {
             let reply = self.control(ctx, request);
             let _ = reply_to.send(reply);
         }
+    }
+
+    /// Starts the update check for seraphim-cli's `update check` or `update`, or why it
+    /// can't be: the demo, a development build, update checks off, an update under way.
+    fn control_update(
+        &mut self,
+        ctx: &Context,
+        install: bool,
+    ) -> Result<(), seraphim_core::control::Reply> {
+        use seraphim_core::control::Reply;
+        if self.is_demo() {
+            return Err(Reply::failed("the demo doesn't check for updates"));
+        }
+        let build = seraphim_core::update::BuildKind::current();
+        if self.settings.window.channel_for(build).is_none() {
+            return Err(Reply::failed(
+                "this build is not a release: it never checks for updates",
+            ));
+        }
+        if !self.settings.window.check_updates {
+            return Err(Reply::failed(
+                "update checks are off (Settings > About > Check for Updates Automatically)",
+            ));
+        }
+        if install && !self.can_self_update() {
+            return Err(Reply::failed("this copy can't update itself"));
+        }
+        if self.updater.busy() {
+            return Err(Reply::failed("an update is under way"));
+        }
+        // One check answers every request waiting; a new one only when none runs.
+        if self.update_status != "checking" {
+            self.dispatch(ctx, Command::CheckUpdates);
+        }
+        Ok(())
     }
 
     /// The screens Black Out All Other Screens acts on for screen `keep` (a display name):
@@ -494,6 +540,15 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::State => Reply::with(self.control_state()),
+            Request::Restart => {
+                if self.updater.busy() {
+                    return Reply::failed("an update is under way");
+                }
+                self.restart_asked = true;
+                ctx.request_repaint();
+                Reply::ok()
+            }
+            Request::UpdateCheck { .. } => Reply::failed("update check taken elsewhere"),
             // Answered in `control_requests` (saved on a worker).
             Request::Screenshot { .. } => Reply::failed("screenshot taken elsewhere"),
         }
@@ -686,6 +741,15 @@ pub(super) const STARTUP_REPLY_WAIT: std::time::Duration = std::time::Duration::
 
 /// For a screenshot: an 8K screen's PNG takes a few seconds to encode and write.
 pub(super) const SCREENSHOT_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// For an update check: GitHub answers in a second or two; this covers a slow network.
+pub(super) const UPDATE_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// seraphim-cli's `update check` (or `update`: `install`), waiting for the check's answer.
+pub(super) struct UpdateWaiter {
+    pub install: bool,
+    pub reply_to: std::sync::mpsc::Sender<seraphim_core::control::Reply>,
+}
 
 /// A clock message in `state` is cut to this many characters, so the reply always fits
 /// the control pipe's message, however many screens have long messages.

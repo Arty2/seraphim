@@ -468,7 +468,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('monitors', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'update check') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'monitors as a table: a line per monitor' {
@@ -745,6 +745,11 @@ try {
         Check "media $A off is accepted" {
             $r = Invoke-Cli @('media', "$A", 'off')
             if ($r.Code -eq 0) { $true } else { "exit $($r.Code)" }
+        }
+        Check 'update check and update are refused in the demo (exit 4)' {
+            $check = (Invoke-Cli @('update', 'check')).Code
+            $update = (Invoke-Cli @('update')).Code
+            if ($check -eq 4 -and $update -eq 4) { $true } else { "exit $check, $update" }
         }
         Check 'media 9 is refused (exit 2)' {
             $r = Invoke-Cli @('media', "$A", '9')
@@ -1255,7 +1260,8 @@ foreach ($item in @(
     'Identify on a primary audience monitor: the star sits inside the red ring, as above its tile on the canvas.',
     'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
     'Hide from Screen Captures is on in a fresh install. Show panel pictures: Next outlines Seraphim''s window (with its logo) and the floating panel, as the canvas does; Live fills their places and outlines them in white.',
-    'Widget Transparent Until Hovered on (then restart): the widget shows the desktop through it, and the log has no "Transparent window was requested" warning.',
+    'Ctrl+K: Restart Seraphim saves and comes back (the show as it was); Check for Updates and Update and Restart are there in a release with update checks on. seraphim-cli restart does the same; seraphim-cli update check answers with current, latest and newer.',
+    'Widget Transparent Until Hovered sits under Settings > Application, its tip "Requires a restart."; on (then restart): the widget shows the desktop through it, and the log has no "Transparent window was requested" warning.',
     'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')

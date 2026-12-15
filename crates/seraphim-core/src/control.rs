@@ -177,6 +177,16 @@ pub enum Request {
     },
     /// What every screen shows now (for scripts and tests).
     State,
+    /// Seraphim saves, starts again and quits (answered before it does).
+    Restart,
+    /// Asks GitHub for the newest release now, and answers with it (`current`, `latest`,
+    /// `newer`). With `install`, a newer one is then downloaded, checked and installed,
+    /// and Seraphim restarts into it (`installing`), as the action search's Update and
+    /// Restart.
+    UpdateCheck {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        install: bool,
+    },
     /// One screen as Seraphim draws it, saved as a PNG at `path` (absolute). An existing
     /// file is refused unless `replace` is set.
     Screenshot {
@@ -198,7 +208,11 @@ impl Request {
     pub fn starts_seraphim(&self) -> bool {
         use Switch::Off;
         match self {
-            Self::State | Self::Screenshot { .. } | Self::Cameras | Self::Reset { .. } => false,
+            Self::State
+            | Self::Screenshot { .. }
+            | Self::Cameras
+            | Self::Reset { .. }
+            | Self::UpdateCheck { install: false } => false,
             Self::Blackout { state, .. }
             | Self::BlackoutOthers { state, .. }
             | Self::Panic { state }
@@ -218,7 +232,9 @@ impl Request {
             | Self::ProfileLoad { .. }
             | Self::SyncOffset { .. }
             | Self::Camera { .. }
-            | Self::MusicShuffle => true,
+            | Self::MusicShuffle
+            | Self::Restart
+            | Self::UpdateCheck { install: true } => true,
         }
     }
 }
@@ -433,6 +449,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             name: (*name).to_owned(),
         }),
         ["state"] => Ok(Request::State),
+        ["restart"] => Ok(Request::Restart),
+        ["update", "check"] => Ok(Request::UpdateCheck { install: false }),
+        ["update"] => Ok(Request::UpdateCheck { install: true }),
+        ["update", other, ..] => Err(format!("{other}: update, or update check")),
         ["sound", "stop", "all"] => Ok(Request::Sound {
             slot: None,
             action: SoundAction::Stop,
@@ -533,7 +553,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             })
         }
         _ => Err(
-            "panic | blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot"
+            "panic | blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot | restart | update"
                 .into(),
         ),
     }
@@ -606,6 +626,8 @@ mod tests {
             "audience 1 off",
             "profile load Desk",
             "sync offset 0.1",
+            "restart",
+            "update",
         ] {
             assert!(starts(on), "{on}");
         }
@@ -616,6 +638,7 @@ mod tests {
             "pattern 1 none",
             "media 1 off",
             "cameras",
+            "update check",
             "reset",
             "reset blackouts",
             "timer 1 off",
@@ -809,6 +832,27 @@ mod tests {
         })
         .unwrap();
         assert!(json.contains(r#""section":"mask""#), "{json}");
+    }
+
+    #[test]
+    fn parses_restart_and_update() {
+        assert_eq!(parse(&words("restart")), Ok(Request::Restart));
+        assert_eq!(
+            parse(&words("update check")),
+            Ok(Request::UpdateCheck { install: false })
+        );
+        assert_eq!(
+            parse(&words("update")),
+            Ok(Request::UpdateCheck { install: true })
+        );
+        parse(&words("update now")).unwrap_err();
+        parse(&words("restart now")).unwrap_err();
+        // `install` left out of the JSON when false: an app that doesn't know it checks only.
+        let check = serde_json::to_string(&Request::UpdateCheck { install: false }).unwrap();
+        assert_eq!(check, r#"{"command":"update_check"}"#);
+        let back: Request =
+            serde_json::from_str(r#"{"command":"update_check","install":true}"#).unwrap();
+        assert_eq!(back, Request::UpdateCheck { install: true });
     }
 
     #[test]

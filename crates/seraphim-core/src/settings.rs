@@ -1269,6 +1269,7 @@ impl Settings {
                 w.remember_geometry = dw.remember_geometry;
                 w.hide_from_capture = dw.hide_from_capture;
                 w.close_button = dw.close_button;
+                w.widget_transparent = dw.widget_transparent;
             }
             SettingsSection::Appearance => {
                 let (w, dw) = (&mut self.window, &d.window);
@@ -1281,7 +1282,6 @@ impl Settings {
             SettingsSection::Canvas => self.canvas = d.canvas,
             SettingsSection::AppWindows => {
                 self.window_actions = d.window_actions;
-                self.window.widget_transparent = d.window.widget_transparent;
             }
             SettingsSection::Show => {
                 self.test_pattern.fade_ms = d.test_pattern.fade_ms;

@@ -132,7 +132,14 @@ a screenshot never replaces a file):
   Preview outlines Seraphim's windows (`canvas::self_marker`); Live fills their places
   (when hidden from capture) and outlines them in white (`header::own_windows_live`).
   Not tried on Windows.
-- Widget Transparent Until Hovered: the windows present through a DirectComposition
+- Restart (action search, `seraphim-cli restart`): saves as a handover does, starts a
+  new copy with the same arguments (less `--tray`) and quits (`updater::restart`; the
+  CLI's is done a frame after its answer). Check for Updates and Update and Restart in
+  the action search, and `seraphim-cli update check` / `update` (`Request::UpdateCheck`,
+  answered when the check is: `update_waiters`, `update_checked`); Update and Restart
+  carries the check on to the download and install (`update_then_restart`). Refused in
+  the demo, a development build, or with update checks off. Not tried on Windows.
+- Widget Transparent Until Hovered (Settings → Application; "Requires a restart."): the windows present through a DirectComposition
   visual (`gpu_options`), as DirectX 12's HWND swapchain has no alpha (egui warned
   "Transparent window was requested…" for each window). Not tried on Windows.
 - Test script (`seraphim-demo-test.ps1`): noise among the patterns and checked to be

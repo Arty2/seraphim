@@ -88,6 +88,11 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       many display changes are queued (`queued`)
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
+  restart                             Seraphim saves, starts again and quits
+  update check                        Ask GitHub for the newest release now: current,
+                                      latest, newer (needs update checks on, in a release)
+  update                              The same; when newer, download it, check it,
+                                      install it and restart into it (installing: true)
 
 Options:
   --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
@@ -313,7 +318,7 @@ impl Args {
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
                 | "profile" | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras"
-                | "reset",
+                | "reset" | "restart" | "update",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.

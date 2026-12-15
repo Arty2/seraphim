@@ -408,6 +408,12 @@ fn page(
                 } else {
                     CloseButton::Quit
                 };
+                toggle_row(
+                    ui,
+                    &t("set-widget-transparent"),
+                    Some(&t("set-widget-transparent-sub")),
+                    &mut s.window.widget_transparent,
+                );
                 heading(ui, Section::Appearance, "nav-appearance");
                 row(ui, &t("set-accent"), Some(&t("set-accent-sub")), |ui| {
                     let opts = [
@@ -563,12 +569,6 @@ fn page(
                     &mut s.window_actions.run_on_send,
                 );
                 window_apps(ui, app, &mut s.window_actions);
-                toggle_row(
-                    ui,
-                    &t("set-widget-transparent"),
-                    Some(&t("set-widget-transparent-sub")),
-                    &mut s.window.widget_transparent,
-                );
                 heading(ui, Section::Show, "nav-show");
                 row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
                     let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
