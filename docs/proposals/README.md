@@ -40,6 +40,7 @@ Rules:
 
 | Proposal | Status | Size | In short |
 |---|---|---|---|
+| [projector-power.md](projector-power.md) | Designed | Medium | Switch a projector on from its disconnected outline and to standby (two clicks) from the Inspector, over PJLink, after authenticating in a new Authentication tab |
 | [remote-control.md](remote-control.md) | Designed | Large | The Show panel and soundboard from a phone or tablet, served by Seraphim on the local network |
 | [screen-reset.md](screen-reset.md) | Built | Small | Clear All in the Show panel: every section of one screen cleared in a click, on a top row after Blackout (the panic button) and FTB; Black stays |
 | [virtual-screens.md](virtual-screens.md) | Designed | Large | Screens with no monitor behind them, shown on the remote's Watch devices: a speaker's timer first, then an overflow room; NDI later |
