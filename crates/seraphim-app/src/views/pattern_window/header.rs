@@ -44,8 +44,24 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         let side = theme::BUTTON_H;
         // ▾, Pin and Dock; Close when floating, after the name.
         let buttons = 3.0 + f32::from(u8::from(close));
-        let name_w =
-            (ui.available_width() - side - BADGE_GAP - buttons * (theme::BUTTON_H + 8.0)).max(40.0);
+        let title = crate::specs::title(m);
+        let identity = crate::specs::identity(m);
+        let title_font = theme::title();
+        // Only as wide as the name (or what it is) needs, so ▾ follows it rather than
+        // sitting with Pin and Dock, where it would read as a window control.
+        let wanted = {
+            let width = |text: &str, font: egui::FontId| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), font, theme::TEXT)
+                    .size()
+                    .x
+            };
+            (theme::ICON_SMALL + MARK_GAP + width(&title, title_font.clone()))
+                .max(width(&identity, crate::views::inspector::sub_font()))
+        };
+        let name_w = (ui.available_width() - side - BADGE_GAP - buttons * (theme::BUTTON_H + 8.0))
+            .max(40.0)
+            .min(wanted.ceil());
         let (r, _) =
             ui.allocate_exact_size(vec2(side + BADGE_GAP + name_w, side), egui::Sense::hover());
         let badge = Rect::from_min_size(r.min, vec2(side, side));
@@ -74,14 +90,12 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             app.is_audience(&m.key),
             if m.primary { theme::TEXT } else { theme::TEXT3 },
         );
-        let title_font = theme::title();
         let cap = title_font.size * crate::widgets::CAP_HEIGHT;
         let probe = ui
             .painter()
             .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
         let title_top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
-        let title_left = marker.right() + 6.0;
-        let title = crate::specs::title(m);
+        let title_left = marker.right() + MARK_GAP;
         let tg =
             crate::widgets::truncated(ui, &title, title_font, theme::TEXT, r.right() - title_left);
         let title_rect = Rect::from_min_size(egui::pos2(title_left, title_top), tg.size());
@@ -99,7 +113,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         // What it is (`brand · size`), ending level with the badge's bottom.
         let sg = crate::widgets::truncated(
             ui,
-            &crate::specs::identity(m),
+            &identity,
             crate::views::inspector::sub_font(),
             theme::TEXT3,
             r.right() - left,
@@ -180,6 +194,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
 
 /// Between the badge and the mark, name and what it is, as in the Inspector.
 const BADGE_GAP: f32 = 10.0;
+/// Between the ☐ / ★ mark and the name.
+const MARK_GAP: f32 = 6.0;
 
 /// The header's switch labels, at most.
 const HEADER_TEXT: f32 = 12.5;
@@ -491,7 +507,7 @@ pub(super) fn section_head(
     };
     // The titles all at one size, smaller when the widest wouldn't fit before Clear.
     let title_size = if widest_title + TITLE_ROOM > title_w {
-        title_size * ((title_w - TITLE_ROOM).max(0.0) / widest_title)
+        (title_size * ((title_w - TITLE_ROOM).max(0.0) / widest_title)).max(SMALLEST)
     } else {
         title_size
     };
@@ -536,17 +552,20 @@ pub(super) fn section_head(
             egui::StrokeKind::Inside,
         );
         let split = r.left() + preview_w;
-        // The line between the halves, as the border: the lit half's outline covers it.
-        let ppp = ui.ctx().pixels_per_point();
-        let x = ((split * ppp).floor() + 0.5) / ppp;
-        ui.painter().line_segment(
-            [egui::pos2(x, r.top()), egui::pos2(x, r.bottom())],
-            egui::Stroke::new(1.0, theme::LINE),
-        );
         let left = Rect::from_min_max(r.min, egui::pos2(split, r.bottom()));
         // Both labels the size the narrower Preview half allows; the lit half outlined
         // only while the section has the focus (the pointer over it).
         let focused = super::focused_section(ui.ctx(), &m.gdi_name) == Some(section);
+        // The line between the halves, as the border; left out where a lit half's outline
+        // takes that edge, or half a pixel of grey would show beside it.
+        if !focused {
+            let ppp = ui.ctx().pixels_per_point();
+            let x = ((split * ppp).floor() + 0.5) / ppp;
+            ui.painter().line_segment(
+                [egui::pos2(x, r.top()), egui::pos2(x, r.bottom())],
+                egui::Stroke::new(1.0, theme::LINE),
+            );
+        }
         let section_fit = Fit {
             outline: focused,
             ..fit(ui, app, left.width(), SECTION_TEXT)
@@ -736,9 +755,9 @@ struct Fit {
     outline: bool,
 }
 
-/// Room kept between a section's Preview label and its half's edges, at the smallest
-/// size: clear of the border's rounded corners.
-const SECTION_EDGE: f32 = 5.0;
+/// Room kept between a section's Next label and its half's edges, at the smallest size:
+/// as much as the header's halves keep ([`SIDE_ROOM`]), so it doesn't look squeezed.
+const SECTION_EDGE: f32 = SIDE_ROOM;
 
 /// The wider of the Preview and Live labels at `size`.
 fn widest_switch_label(ui: &Ui, app: &SeraphimApp, size: f32) -> f32 {

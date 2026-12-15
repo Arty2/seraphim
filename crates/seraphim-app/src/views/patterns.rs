@@ -353,8 +353,13 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             // The dial with its hand turning once a second and the flash at 0, as on the
             // screen.
             let time = ui.input(|i| i.time);
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(1.0 / SYNC_PREVIEW_FPS));
+            // Moving only while in view.
+            if ui.is_rect_visible(r) {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(
+                        1.0 / SYNC_PREVIEW_FPS,
+                    ));
+            }
             solid(Color32::BLACK);
             painter.rect_stroke(
                 r,
@@ -385,6 +390,10 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
 /// grid so neighbouring miniatures show different dots.
 fn paint_noise(ui: &Ui, painter: &egui::Painter, r: Rect) {
     use seraphim_core::patterns::{NOISE_FRAME, noise, noise_seed};
+    // Out of view (scrolled off, or under another panel): no frames made, no repaints.
+    if !ui.is_rect_visible(r) {
+        return;
+    }
     let options = egui::TextureOptions {
         wrap_mode: egui::TextureWrapMode::Repeat,
         ..egui::TextureOptions::NEAREST

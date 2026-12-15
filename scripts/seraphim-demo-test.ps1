@@ -1239,7 +1239,7 @@ foreach ($item in @(
     'Find My Mouse (Ctrl twice, or a shake) shows its ring while Seraphim itself is in front too.',
     'The logo at the top-left turns red while something is Live on a screen.',
     'Show panel: with the mouse over a section, Ctrl+Enter puts it Live and Ctrl+Shift+Enter in Next; only that section''s Next | Live switch is outlined, the others colour only the label. Live has the dot-in-circle, Next no icon.',
-    'Show panel: the lines between sections reach the left edge but stop before the scroll bar on the right.',
+    'Show panel: the lines between sections run from edge to edge, as the line under the header.',
     'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
     'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
     'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',

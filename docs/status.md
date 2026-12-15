@@ -24,6 +24,12 @@ default and all features; not seen in `--demo` yet). From the owner's v0.4.13 te
   shortcut agree; its tip is `pw-start-new-tip`. `seraphim-cli timer pause|reset|lap`
   skips screens with no clock, so it never makes one.
 - Pattern tiles: `Pattern::sounds` (Sync, Noise) puts `Icon::VolumeUp` before the name.
+- Section rows: the Next half keeps `SECTION_EDGE` (= `SIDE_ROOM`) either side of its
+  label; the titles shrink no smaller than `SMALLEST`. The lines between sections run
+  edge to edge, under the floating scroll bar.
+- Title bar: the name takes only the width it needs, so ▾ follows it instead of sitting
+  with Pin and Dock.
+- Moving miniatures (Noise, Sync) make frames and ask for repaints only while in view.
 - The header's Live half is never outlined: lit, its label and ring are red, over its
   usual `theme::LINE` border (the Next half keeps its green outline).
 

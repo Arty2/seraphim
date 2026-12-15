@@ -463,9 +463,8 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
         if n > 0 {
             ui.add_space(8.0);
             let y = ui.cursor().top();
-            // From the panel's left edge to the content's right: the right margin is
-            // the scroll bar's.
-            let x = egui::Rangef::new(ui.max_rect().left() - PAD, ui.max_rect().right());
+            // Edge to edge, as the line under the header (under the floating scroll bar).
+            let x = egui::Rangef::new(ui.max_rect().left() - PAD, ui.max_rect().right() + PAD);
             let clip = Rect::from_x_y_ranges(x, ui.clip_rect().y_range());
             ui.painter()
                 .with_clip_rect(clip)

@@ -217,7 +217,16 @@ pub(super) fn clock_section(
                     } else {
                         t("pw-start-tip")
                     },
-                    &with_global(app, "Page Up · Space · Enter", Action::ClockStart),
+                    // With no timer, Space stays with the video (it pauses it).
+                    &with_global(
+                        app,
+                        if clock.is_none() {
+                            "Page Up"
+                        } else {
+                            "Page Up · Space · Enter"
+                        },
+                        Action::ClockStart,
+                    ),
                 ))
                 .show(ui)
                 .clicked()
