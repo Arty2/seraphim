@@ -550,7 +550,7 @@ try {
     }
 
     if ($AHeld) {
-        Skip "patterns on $A" "screen $A has something waiting in Preview ($((& $heldOf (Get-Screen $Before $A)) -join ', ')), which they'd replace; clear it in the Show panel to run them"
+        Skip "patterns on $A" "screen $A has something waiting in Next ($((& $heldOf (Get-Screen $Before $A)) -join ', ')), which they'd replace; clear it in the Show panel to run them"
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
         foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'checkerboard', 'noise') {
@@ -621,15 +621,15 @@ try {
             $r = Invoke-Cli @('preview', 'on')
             if ($r.Code -eq 0) { $script:PreviewWasOff = $true }
         }
-        Check "preview on lets sections wait in Preview" {
-            if ((Get-State).preview_on) { $true } else { 'Preview is still off' }
+        Check "preview on lets sections wait in Next" {
+            if ((Get-State).preview_on) { $true } else { 'Next is still off' }
         }
-        Check "live $A pattern off puts the pattern in Preview (the screen keeps showing it)" {
+        Check "live $A pattern off puts the pattern in Next (the screen keeps showing it)" {
             Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
             $s = Get-Screen (Get-State) $A
             if ($s.pattern -and (@($s.preview) -contains 'pattern')) { $true } else { "pattern '$($s.pattern)', preview '$(@($s.preview) -join ',')'" }
         }
-        Check "live $A pattern on takes it out of Preview" {
+        Check "live $A pattern on takes it out of Next" {
             Invoke-Cli @('live', "$A", 'pattern', 'on') | Out-Null
             $s = Get-Screen (Get-State) $A
             if ($s.pattern -and @($s.preview) -notcontains 'pattern') { $true } else { "pattern '$($s.pattern)', preview '$(@($s.preview) -join ',')'" }
@@ -638,22 +638,22 @@ try {
             Invoke-Cli @('live', "$A", 'all', 'off') | Out-Null
             $s = Get-Screen (Get-State) $A
             if (-not $s.pattern) { return 'all off: the pattern left the screen' }
-            if (@($s.preview) -notcontains 'pattern') { return 'all off: the pattern is not in Preview' }
+            if (@($s.preview) -notcontains 'pattern') { return 'all off: the pattern is not in Next' }
             Invoke-Cli @('live', "$A", 'all', 'on') | Out-Null
             $s = Get-Screen (Get-State) $A
             if (-not $s.pattern) { return 'all on: the pattern is gone' }
-            if (@($s.preview | Where-Object { $_ }).Count -gt 0) { "all on: still in Preview: $(@($s.preview) -join ',')" } else { $true }
+            if (@($s.preview | Where-Object { $_ }).Count -gt 0) { "all on: still in Next: $(@($s.preview) -join ',')" } else { $true }
         }
         Check 'an unknown section is a usage error (exit 2)' {
             $r = Invoke-Cli @('live', "$A", 'clock', 'on')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
         }
         foreach ($sec in 'timer', 'media', 'mask', 'pattern') {
-            Check "live $A $sec off puts it in Preview, toggle puts it back" {
+            Check "live $A $sec off puts it in Next, toggle puts it back" {
                 Invoke-Cli @('live', "$A", $sec, 'off') | Out-Null
-                if (@((Get-Screen (Get-State) $A).preview) -notcontains $sec) { return 'not in Preview' }
+                if (@((Get-Screen (Get-State) $A).preview) -notcontains $sec) { return 'not in Next' }
                 Invoke-Cli @('live', "$A", $sec, 'toggle') | Out-Null
-                if (@((Get-Screen (Get-State) $A).preview) -contains $sec) { 'still in Preview' } else { $true }
+                if (@((Get-Screen (Get-State) $A).preview) -contains $sec) { 'still in Next' } else { $true }
             }
         }
         Check "pattern none on $A" {
@@ -671,7 +671,7 @@ try {
             $st = Get-State
             if ($null -ne $st.PSObject.Properties['queued']) { $true } else { 'no queued field' }
         }
-        Check 'reset blackouts lifts them (the panic too) and leaves Preview alone' {
+        Check 'reset blackouts lifts them (the panic too) and leaves Next alone' {
             Invoke-Cli @('pattern', "$A", 'grid') | Out-Null
             Invoke-Cli @('live', "$A", 'pattern', 'off') | Out-Null
             Invoke-Cli @('panic', 'on') | Out-Null
@@ -681,10 +681,10 @@ try {
             $st = Get-State
             $black = @($st.screens | Where-Object { $_.blackout } | ForEach-Object { $_.number })
             if ($black.Count -gt 0) { return "still black: $($black -join ', ')" }
-            if (@(& $previewOf (Get-Screen $st $A)) -notcontains 'pattern') { return 'the pattern in Preview went too' }
+            if (@(& $previewOf (Get-Screen $st $A)) -notcontains 'pattern') { return 'the pattern in Next went too' }
             $true
         }
-        Check 'reset (all) throws away what waits in Preview and empties the Queue' {
+        Check 'reset (all) throws away what waits in Next and empties the Queue' {
             Invoke-Cli @('blackout', "$A", 'on') | Out-Null
             $r = Invoke-Cli @('reset')
             if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
@@ -692,7 +692,7 @@ try {
             $s = Get-Screen $st $A
             if ($s.blackout) { return 'still black' }
             # The pattern the screen shows stays on it; only what waited goes, and Preview empties.
-            if (@(& $previewOf $s).Count -gt 0) { return "Preview still holds '$(@(& $previewOf $s) -join ',')'" }
+            if (@(& $previewOf $s).Count -gt 0) { return "Next still holds '$(@(& $previewOf $s) -join ',')'" }
             if ($st.queued -ne 0) { return "$($st.queued) change(s) still queued" }
             $true
         }
@@ -802,7 +802,7 @@ try {
     # Timers. A countdown or message already on the screen can't be put back as it was
     # (where it had got to), so its timer checks are left out.
     if ((Get-Screen $Before $A).clock -or (Get-Screen $Before $A).message -or $AHeld) {
-        Skip "timers on $A" "screen $A has a countdown or message of its own, or something waiting in Preview; clear it in the Show panel to run them"
+        Skip "timers on $A" "screen $A has a countdown or message of its own, or something waiting in Next; clear it in the Show panel to run them"
     } else {
         Check "countdown of 15 minutes on $A runs" {
             $r = Invoke-Cli @('timer', "$A", 'start', '15m')
@@ -1098,10 +1098,10 @@ Check 'every screen touched is back as it was' {
         if ([bool]$was.clock -ne [bool]$now.clock) { return "screen $n clock differs" }
         $heldWas = (@(& $heldOf $was) | Sort-Object) -join ','
         $heldNow = (@(& $heldOf $now) | Sort-Object) -join ','
-        if ($heldWas -ne $heldNow) { return "screen $n waiting in Preview was '$heldWas', is '$heldNow'" }
+        if ($heldWas -ne $heldNow) { return "screen $n waiting in Next was '$heldWas', is '$heldNow'" }
         $switchWas = (@(& $previewOf $was) | Sort-Object) -join ','
         $switchNow = (@(& $previewOf $now) | Sort-Object) -join ','
-        if ($switchWas -ne $switchNow) { return "screen $n sections in Preview were '$switchWas', are '$switchNow'" }
+        if ($switchWas -ne $switchNow) { return "screen $n sections in Next were '$switchWas', are '$switchNow'" }
     }
     $true
 }
@@ -1235,19 +1235,22 @@ foreach ($item in @(
     'With nothing on a screen, the square above its tiles has no fill: it blends into the canvas and the Inspector.',
     'The walk-in music button has no circle around it.',
     'Playing sounds show levels: six thin bars, centred, a wave passing across them.',
-    'The timer on a screen, its tile and the Show panel pictures: no red tint at the digits'' edges, and Preview looks like Live.',
+    'The timer on a screen, its tile and the Show panel pictures: no red tint at the digits'' edges, and Next looks like Live.',
     'Find My Mouse (Ctrl twice, or a shake) shows its ring while Seraphim itself is in front too.',
     'The logo at the top-left turns red while something is Live on a screen.',
-    'Show panel: with the mouse over a section, Ctrl+Enter puts it Live and Ctrl+Shift+Enter in Preview; only that section''s Preview | Live switch is outlined, the others colour only the label. Live has the dot-in-circle, Preview no icon.',
-    'Show panel: the lines between sections reach the left edge but stop before the scroll bar on the right.',
+    'Show panel: with the mouse over a section, Ctrl+Enter puts it Live and Ctrl+Shift+Enter in Next; only that section''s Next | Live switch is outlined, the others colour only the label. Live has the dot-in-circle, Next no icon.',
+    'Show panel: the lines between sections run from edge to edge, as the line under the header.',
     'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
     'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
     'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',
     'Patterns: Checkerboard, Grid, Color Bars, Sync, White, Black, Gray, Noise, in that order, and no None tile.',
     'Noise on a screen moves like a television''s static and hisses quietly; a blackout over it (or the panic button) silences it, and it hisses again when lifted.',
+    'Patterns: Sync and Noise have a small speaker before their names; the Noise tile moves, its dots as fine as the screen''s.',
+    'Timer with nothing set: Start runs a 15-minute countdown at once (its tip says so); Page Up does the same.',
+    'Show panel: each section''s Next half holds its label inside its border, a line divides it from Live, and the titles fit before Clear. The Live button under the pictures has a grey border, only its label red when Live.',
     'Identify on a primary audience monitor: the star sits inside the red ring, as above its tile on the canvas.',
     'With a single monitor, holding its mark (the star) on the canvas marks it for the audience; dragging it and letting it snap back adds no Undo step.',
-    'With Settings > Hide from Screen Captures on, the floating Show panel is left out of the Preview pictures and its place is shown on Live.',
+    'With Settings > Hide from Screen Captures on, the floating Show panel is left out of the Next pictures and its place is shown on Live.',
     'Inspector on a laptop screen: Output says Integrated and there is no Monitor Input row; Through says Graphics Card when straight to it.'
 )) { [void]$md.AppendLine("- [ ] $item") }
 [void]$md.AppendLine('')

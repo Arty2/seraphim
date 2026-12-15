@@ -26,11 +26,10 @@ const BLANK_ARM: f32 = 0.25;
 const SYNC_PREVIEW_FPS: f64 = 20.0;
 /// Rows of squares on the Checkerboard's swatch.
 const CHECKER_SWATCH_ROWS: f32 = 4.0;
-/// Rows of dots on the Noise swatch: fine enough to read as noise, coarse enough not to
-/// shimmer.
-const NOISE_SWATCH_ROWS: usize = 12;
-/// The Noise swatch's dots, drawn the same each frame.
-const NOISE_SWATCH_SEED: u64 = 0x0D07_5EED;
+/// The Noise miniature's texture side, in texels: one per physical pixel, repeated past
+/// it. Wider than most miniatures, so the repeat is rarely in view; each new frame
+/// uploads its square (a megabyte at 512).
+const NOISE_TEXTURE: usize = 512;
 
 /// Where a swatch is drawn: each its own widget, as two sharing an id would leave the
 /// canvas's under its tile.
@@ -200,6 +199,10 @@ pub fn waiting_list(app: &SeraphimApp, m: &Monitor) -> Option<String> {
 /// plain accent.
 /// Room under a pattern tile's picture for its name, px.
 const TILE_LABEL_H: f32 = 22.0;
+/// The speaker before a sounding pattern's name: as tall as the name's letters.
+const TILE_SOUND_ICON: f32 = 12.0;
+/// Between that speaker and the name.
+const TILE_SOUND_GAP: f32 = 4.0;
 
 pub(crate) fn tile(
     ui: &mut Ui,
@@ -234,18 +237,33 @@ pub(crate) fn tile(
             StrokeKind::Inside,
         );
     }
+    // A pattern with a sound has a speaker before its name, the two centred together.
+    let speaker = p.is_some_and(Pattern::sounds);
+    let lead = if speaker {
+        TILE_SOUND_ICON + TILE_SOUND_GAP
+    } else {
+        0.0
+    };
     let g = crate::widgets::truncated(
         ui,
         label,
         egui::FontId::proportional(11.0),
         theme::TEXT2,
-        r.width(),
+        r.width() - lead,
     );
-    ui.painter().galley(
-        pos2(r.center().x - g.size().x / 2.0, preview.bottom() + 5.0),
-        g,
-        theme::TEXT2,
-    );
+    let left = r.center().x - (lead + g.size().x) / 2.0;
+    let top = preview.bottom() + 5.0;
+    if speaker {
+        crate::icons::Icon::VolumeUp.paint(
+            ui,
+            Rect::from_min_size(
+                pos2(left, top + (g.size().y - TILE_SOUND_ICON) / 2.0),
+                vec2(TILE_SOUND_ICON, TILE_SOUND_ICON),
+            ),
+            theme::TEXT2,
+        );
+    }
+    ui.painter().galley(pos2(left + lead, top), g, theme::TEXT2);
     resp
 }
 
@@ -308,25 +326,9 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
         ) => {
             solid(Color32::BLACK);
         }
-        Some(Pattern::Noise) => {
-            // White dots on black, the same ones each frame (a still, as on the screen).
-            solid(Color32::BLACK);
-            let side = r.height() / NOISE_SWATCH_ROWS as f32;
-            let cols = (r.width() / side).ceil() as usize;
-            let mut bits = vec![0u8; NOISE_SWATCH_ROWS * cols * 4];
-            seraphim_core::patterns::noise(&mut bits, NOISE_SWATCH_SEED);
-            let p = painter.with_clip_rect(r);
-            for (i, px) in bits.chunks_exact(4).enumerate() {
-                if px[0] == u8::MAX {
-                    let (row, col) = (i / cols, i % cols);
-                    let sq = Rect::from_min_size(
-                        pos2(r.left() + col as f32 * side, r.top() + row as f32 * side),
-                        vec2(side, side),
-                    );
-                    p.rect_filled(sq, CornerRadius::ZERO, Color32::WHITE);
-                }
-            }
-        }
+        // Moving, at the screen's own scale: a dot a pixel, a new frame as often as the
+        // screen draws one.
+        Some(Pattern::Noise) => paint_noise(ui, &painter, r),
         Some(Pattern::Checkerboard) => {
             // Its squares, four rows of them, in the two grays (no names: too small).
             let [lr, lg, lb] = seraphim_core::patterns::CHECKER_LIGHT;
@@ -351,8 +353,13 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             // The dial with its hand turning once a second and the flash at 0, as on the
             // screen.
             let time = ui.input(|i| i.time);
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(1.0 / SYNC_PREVIEW_FPS));
+            // Moving only while in view.
+            if ui.is_rect_visible(r) {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(
+                        1.0 / SYNC_PREVIEW_FPS,
+                    ));
+            }
             solid(Color32::BLACK);
             painter.rect_stroke(
                 r,
@@ -375,4 +382,49 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             );
         }
     }
+}
+
+/// Draws Noise in `r` as the screen shows it: black and white dots, one per physical
+/// pixel, a new frame each [`seraphim_core::patterns::NOISE_FRAME`]. Every miniature
+/// shares one texture, made again only when the frame changes, laid on the window's pixel
+/// grid so neighbouring miniatures show different dots.
+fn paint_noise(ui: &Ui, painter: &egui::Painter, r: Rect) {
+    use seraphim_core::patterns::{NOISE_FRAME, noise, noise_seed};
+    // Out of view (scrolled off, or under another panel): no frames made, no repaints.
+    if !ui.is_rect_visible(r) {
+        return;
+    }
+    let options = egui::TextureOptions {
+        wrap_mode: egui::TextureWrapMode::Repeat,
+        ..egui::TextureOptions::NEAREST
+    };
+    let ctx = ui.ctx();
+    let frame = (ui.input(|i| i.time) / NOISE_FRAME.as_secs_f64()) as u64;
+    let id = egui::Id::unique("noise preview");
+    let kept: Option<(u64, TextureHandle)> = ctx.data(|d| d.get_temp(id));
+    let tex = match kept {
+        Some((drawn, tex)) if drawn == frame => tex,
+        kept => {
+            let mut px = vec![0u8; NOISE_TEXTURE * NOISE_TEXTURE * 4];
+            noise(&mut px, noise_seed(frame));
+            // Only black and white, opaque: the BGRA bytes read the same as RGBA.
+            let img = egui::ColorImage::from_rgba_unmultiplied([NOISE_TEXTURE; 2], &px);
+            let tex = match kept {
+                Some((_, mut tex)) => {
+                    tex.set(img, options);
+                    tex
+                }
+                None => ctx.load_texture("noise preview", img, options),
+            };
+            ctx.data_mut(|d| d.insert_temp(id, (frame, tex.clone())));
+            tex
+        }
+    };
+    ctx.request_repaint_after(NOISE_FRAME);
+    let texels = ctx.pixels_per_point() / NOISE_TEXTURE as f32;
+    let uv = Rect::from_min_max(
+        pos2(r.left() * texels, r.top() * texels),
+        pos2(r.right() * texels, r.bottom() * texels),
+    );
+    painter.image(tex.id(), r, uv, Color32::WHITE);
 }

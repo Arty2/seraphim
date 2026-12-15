@@ -96,7 +96,7 @@ impl SeraphimApp {
                     .data(|d| {
                         d.get_temp(crate::views::pattern_window::timer::last_countdown_id(&gdi))
                     })
-                    .unwrap_or(ClockMode::Minutes { secs: 15 * 60 });
+                    .unwrap_or(ClockMode::DEFAULT_COUNTDOWN);
                 let next = crate::views::pattern_window::timer::next_mode(
                     clock.as_ref().map(|c| c.mode),
                     last,

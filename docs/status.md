@@ -5,6 +5,34 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.14, released as the pre-release `v0.4.14-beta`** (Linux-checked only: gates, fmt, clippy for Windows with the
+default and all features; not seen in `--demo` yet). From the owner's v0.4.13 test runs
+(both passed every check):
+- Noise's miniatures (pattern tiles, swatches, tiles' layers, the Show panel's pictures)
+  move and are at the screen's scale: `patterns::paint_noise` lays one shared texture
+  (`NOISE_TEXTURE` square, repeated, nearest) at a texel per physical pixel, made again
+  each `NOISE_FRAME`, with a repaint asked for while one is drawn.
+- Show panel section rows: the Preview half is never narrower than its label at
+  `SMALLEST` plus `SECTION_EDGE` either side (it overlapped its border); the section
+  titles shrink together when that leaves the widest too little room. A line in
+  `theme::LINE` divides the two halves whether or not one is lit.
+- The stage once called Preview reads Next in every text (`show-stage` and the tips; the
+  code, settings keys and `seraphim-cli`'s `preview` words keep their names, as scripts
+  use them). The test script's check names follow.
+- Start with no timer set starts `ClockMode::DEFAULT_COUNTDOWN` (`DEFAULT_COUNTDOWN_SECS`),
+  running: `ScreenEdit::StartPause` makes it, so the button, Page Up and the global
+  shortcut agree; its tip is `pw-start-new-tip`. `seraphim-cli timer pause|reset|lap`
+  skips screens with no clock, so it never makes one.
+- Pattern tiles: `Pattern::sounds` (Sync, Noise) puts `Icon::VolumeUp` before the name.
+- Section rows: the Next half keeps `SECTION_EDGE` (= `SIDE_ROOM`) either side of its
+  label; the titles shrink no smaller than `SMALLEST`. The lines between sections run
+  edge to edge, under the floating scroll bar.
+- Title bar: the name takes only the width it needs, so ▾ follows it instead of sitting
+  with Pin and Dock.
+- Moving miniatures (Noise, Sync) make frames and ask for repaints only while in view.
+- The header's Live half is never outlined: lit, its label and ring are red, over its
+  usual `theme::LINE` border (the Next half keeps its green outline).
+
 **v0.4.12, unreleased** (Linux-checked only: gates, fmt, core and CLI tests, clippy for
 Windows with the default and all features). From the owner's v0.4.11 test runs (both
 scripts passed every check; their only warning, `screenshot not saved`, is the check that

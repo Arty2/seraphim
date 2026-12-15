@@ -52,6 +52,12 @@ impl Pattern {
         Pattern::Noise,
     ];
 
+    /// Whether the screen plays a sound while showing it: Sync's click on the second,
+    /// Noise's hiss.
+    pub const fn sounds(self) -> bool {
+        matches!(self, Pattern::Sync | Pattern::Noise)
+    }
+
     /// UI text id of the name (your own patterns are named by their files instead).
     pub const fn text_id(self) -> &'static str {
         match self {

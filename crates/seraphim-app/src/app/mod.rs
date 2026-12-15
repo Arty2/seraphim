@@ -2304,6 +2304,23 @@ fn settle_preview(ui: &mut seraphim_core::settings::UiState, show: &mut seraphim
 mod pattern_window_tests {
     use super::*;
 
+    #[test]
+    fn start_with_no_timer_runs_the_default_countdown() {
+        use seraphim_core::show::{ClockMode, Now, Screen};
+        let now = Now {
+            unix: 1_000,
+            local_secs: 0,
+        };
+        let mut s = Screen::default();
+        ScreenEdit::StartPause.apply(&mut s, now);
+        let c = s.clock.as_ref().expect("Start made a countdown");
+        assert_eq!(c.mode, ClockMode::DEFAULT_COUNTDOWN);
+        assert!(c.running());
+        // Again, it pauses that one rather than making another.
+        ScreenEdit::StartPause.apply(&mut s, now);
+        assert!(s.clock.as_ref().is_some_and(|c| !c.running()));
+    }
+
     fn key(n: u32) -> MonitorKey {
         MonitorKey::new("DEL", 1, Some(n), None, "")
     }
@@ -2351,7 +2368,8 @@ mod pattern_window_tests {
 pub enum ScreenEdit {
     /// Show a clock or countdown (stopped), or take it away.
     Clock(Option<seraphim_core::show::ClockMode>),
-    /// Start, or pause / resume, the countdown.
+    /// Start, or pause / resume, the countdown; with no timer set, start the default
+    /// countdown (`ClockMode::DEFAULT_COUNTDOWN`).
     StartPause,
     /// Back to the full length, stopped (a stopwatch: to 0:00, its laps gone).
     Reset,
@@ -2396,11 +2414,15 @@ impl ScreenEdit {
                 }
                 s.clock = Some(c);
             }
-            ScreenEdit::StartPause => {
-                if let Some(c) = &mut s.clock {
-                    c.toggle_pause(now);
+            ScreenEdit::StartPause => match &mut s.clock {
+                Some(c) => c.toggle_pause(now),
+                // Nothing set: the default countdown, running.
+                None => {
+                    let mut c = Clock::new(seraphim_core::show::ClockMode::DEFAULT_COUNTDOWN);
+                    c.start(now);
+                    s.clock = Some(c);
                 }
-            }
+            },
             ScreenEdit::Reset => {
                 if let Some(c) = &mut s.clock {
                     c.reset();

@@ -29,6 +29,9 @@ pub const WARN_STEPS: [(i64, i64); 3] = [(60, 30), (2 * 60, 60), (10 * 60, 2 * 6
 /// Orange from five minutes left, for countdowns over ten minutes.
 pub const LONG_WARN_SECS: i64 = 5 * 60;
 
+/// [`ClockMode::DEFAULT_COUNTDOWN`]'s length, seconds.
+pub const DEFAULT_COUNTDOWN_SECS: i64 = 15 * 60;
+
 /// What the clock layer counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -44,6 +47,12 @@ pub enum ClockMode {
 }
 
 impl ClockMode {
+    /// The countdown Start makes with no timer set, and Timer's after the Clock until
+    /// one has been used: a quarter hour, a common break.
+    pub const DEFAULT_COUNTDOWN: Self = Self::Minutes {
+        secs: DEFAULT_COUNTDOWN_SECS,
+    };
+
     /// A countdown: it has a zero, a warning, Heads Up and Time's Up.
     pub fn counts_down(self) -> bool {
         matches!(self, ClockMode::Minutes { .. } | ClockMode::Until { .. })

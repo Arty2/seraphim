@@ -276,6 +276,15 @@ impl SeraphimApp {
                     )))
                     .collect();
                 for g in gdis {
+                    // Pause, reset and lap only where there's a clock: on a screen with
+                    // none, StartPause would start a countdown.
+                    if needs_clock
+                        && !self
+                            .screen_id(&g)
+                            .is_some_and(|id| self.show.screen(&id).clock.is_some())
+                    {
+                        continue;
+                    }
                     for e in &edits {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
                     }
