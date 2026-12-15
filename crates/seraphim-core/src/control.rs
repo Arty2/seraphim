@@ -285,7 +285,8 @@ pub enum Request {
     State,
     /// Seraphim saves, starts again and quits (answered before it does).
     Restart,
-    /// Seraphim saves and quits (answered before it does).
+    /// Seraphim quits (answered before it does): its settings and show saved, as on
+    /// closing; display changes waiting in the Queue are not applied.
     Quit,
     /// The big numbers on every screen, as the Identify button.
     Identify {
@@ -344,6 +345,9 @@ impl Request {
             | Self::Reset { .. }
             | Self::UpdateCheck { install: false }
             | Self::Quit
+            | Self::Window {
+                action: WindowAction::Hide,
+            }
             | Self::Setting { value: None, .. } => false,
             Self::Identify { state } => *state != Off,
             Self::Blackout { state, .. }
@@ -819,6 +823,7 @@ mod tests {
             "cameras",
             "update check",
             "quit",
+            "window hide",
             "identify off",
             "setting",
             "setting fade_ms",

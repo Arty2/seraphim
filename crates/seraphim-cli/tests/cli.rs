@@ -692,7 +692,7 @@ impl Source for Updating {
     fn control(&self, line: &str) -> Option<String> {
         if line.contains("update_check") {
             return Some(
-                r#"{"version":1,"ok":true,"data":{"current":"v1.0.0","latest":"v1.1.0","newer":true,"installing":true}}"#
+                r#"{"version":1,"ok":true,"data":{"current":"v1.0.0","latest":"v1.1.0-beta","newer":true,"installing":true}}"#
                     .into(),
             );
         }
@@ -701,6 +701,7 @@ impl Source for Updating {
         match n {
             // The old one quitting, the new one not up yet: nothing answers.
             2 => None,
+            // A test release: the tag has a suffix the version it reports doesn't.
             n if n >= self.answers => {
                 Some(r#"{"version":1,"ok":true,"data":{"version":"v1.1.0"}}"#.into())
             }

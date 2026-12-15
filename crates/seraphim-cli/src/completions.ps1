@@ -21,7 +21,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
     }
     $profiles = {
         $p = & $exe profiles 2>$null | ConvertFrom-Json
-        @($p.profiles | ForEach-Object { if ($_.name -match '\s') { "'$($_.name)'" } else { $_.name } })
+        @($p.profiles | ForEach-Object { if ($_.name -match "[\s'`$]") { "'" + ($_.name -replace "'", "''") + "'" } else { $_.name } })
     }
     $first = if ($words.Count -gt 0) { $words[0] } else { '' }
     $n = $words.Count

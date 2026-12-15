@@ -1023,6 +1023,10 @@ impl Screen {
         if s == Section::Timer {
             self.clock = None;
             self.on_air.clock = None;
+            // A message waiting in Next keeps waiting; the screen keeps its own.
+            if self.staged.timer && !self.message.is_empty() {
+                return;
+            }
         } else {
             self.take_off(s);
             self.on_air.take_off(s);
@@ -2674,6 +2678,12 @@ mod tests {
         s.switch_off(Section::Timer);
         let live = s.live();
         assert!(live.clock.is_none() && live.message == "Doors");
+        // A message waiting in Next keeps waiting: off doesn't put it on the screen.
+        s.to_preview(Section::Timer);
+        s.message = "Later".into();
+        s.switch_off(Section::Timer);
+        assert_eq!(s.live().message, "Doors");
+        assert!(s.staged.timer && s.message == "Later");
         // Live already: as before, the section emptied.
         let mut t = Screen {
             pattern: Some(Pattern::Grid),

@@ -95,7 +95,8 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
   restart                             Seraphim saves, starts again and quits
-  quit                                Seraphim saves and quits
+  quit                                Seraphim quits (settings and the show saved; changes
+                                      waiting in the Queue not applied)
   identify [on|off|toggle]            The big numbers on every screen (Identify)
   window show|hide|widget             The full window in front, into the tray, or the widget
   setting [<name> [<value>]]          Read every setting it takes, one, or set one:
@@ -550,9 +551,11 @@ pub const COMPLETIONS: &str = include_str!("completions.ps1");
 const WAIT_FOR_UPDATE: std::time::Duration = std::time::Duration::from_secs(300);
 const WAIT_STEP: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// `update --wait`: asks the running app for its version until it is `latest` (the old
-/// one quits and the installer starts the new one; in between nothing answers). The
-/// `update` reply comes back with `"installed": true`.
+/// `update --wait`: asks the running app for its version until it is no older than
+/// `latest` (the old one quits and the installer starts the new one; in between nothing
+/// answers). A release's tag and the version it reports may differ only by a test
+/// suffix (`v0.4.15-beta`, `v0.4.15`). The `update` reply comes back with
+/// `"installed": true`.
 fn wait_for(source: &dyn Source, latest: &str, mut reply: Value) -> Result<Value, CliError> {
     use seraphim_core::control::{Envelope, Request, VERSION as WIRE};
     let line = serde_json::to_string(&Envelope {
@@ -560,17 +563,21 @@ fn wait_for(source: &dyn Source, latest: &str, mut reply: Value) -> Result<Value
         request: Request::State,
     })
     .map_err(|e| CliError::Failed(e.to_string()))?;
-    let mut waited = std::time::Duration::ZERO;
-    while waited < WAIT_FOR_UPDATE {
+    // Counted in steps and in time: an ask the app is slow to answer takes time too.
+    let deadline = std::time::Instant::now() + WAIT_FOR_UPDATE;
+    let steps = WAIT_FOR_UPDATE.as_secs() / WAIT_STEP.as_secs();
+    for _ in 0..steps {
         source.pause(WAIT_STEP);
-        waited += WAIT_STEP;
         let running = source
             .control(&line)
             .and_then(|a| serde_json::from_str::<Value>(&a).ok())
             .and_then(|v| v["data"]["version"].as_str().map(str::to_owned));
-        if running.as_deref() == Some(latest) {
+        if running.is_some_and(|r| !seraphim_core::update::is_newer(latest, &r)) {
             reply["data"]["installed"] = json!(true);
             return Ok(reply);
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
         }
     }
     Err(CliError::Failed(format!(

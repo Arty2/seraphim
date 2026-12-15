@@ -169,16 +169,19 @@ impl SeraphimApp {
             .filter(|_| self.show.screens.get(id).is_some_and(|s| s.staged.media));
         match kept {
             Some(k) => {
+                let video_named = !current
+                    && (seraphim_core::video::is_video(&media.path)
+                        || seraphim_core::video::is_stream(&media.path));
+                // None kept (a show from before a restart names one not loaded now): the
+                // picked picture, as before names were kept, rather than none at all.
                 let picture = k
                     .picture
                     .as_ref()
-                    .or_else(|| self.pattern_image.as_ref().filter(|_| current));
-                let video = if current {
-                    self.pattern_video.as_deref()
+                    .or_else(|| self.pattern_image.as_ref().filter(|_| !video_named));
+                let video = if video_named {
+                    Some(media.path.as_str())
                 } else {
-                    (seraphim_core::video::is_video(&media.path)
-                        || seraphim_core::video::is_stream(&media.path))
-                    .then_some(media.path.as_str())
+                    self.pattern_video.as_deref()
                 };
                 (picture, video.filter(|_| picture.is_none()), k.look)
             }

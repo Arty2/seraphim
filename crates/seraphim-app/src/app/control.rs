@@ -581,6 +581,10 @@ impl SeraphimApp {
                             self.dispatch(ctx, Command::WidgetMode);
                         }
                     }
+                    // With no tray icon (the demo) nothing would bring it back.
+                    WindowAction::Hide if self.tray.is_none() => {
+                        return Reply::failed("no tray icon to bring Seraphim back from");
+                    }
                     WindowAction::Hide => {
                         if self.widget.is_some() {
                             self.dispatch(ctx, Command::WidgetMode);
@@ -620,6 +624,10 @@ impl SeraphimApp {
                     }
                 }
             }
+            // A build without Apply never changes the monitors.
+            #[cfg(not(feature = "apply"))]
+            Request::Ddc { .. } => Reply::failed("this build never changes the monitors"),
+            #[cfg(feature = "apply")]
             Request::Ddc {
                 target,
                 control,
@@ -735,7 +743,8 @@ impl SeraphimApp {
         json!({
             "demo": self.is_demo(),
             // The running app's version (seraphim-cli's own: `seraphim-cli version`).
-            "version": format!("v{}", seraphim_core::VERSION),
+            "version": seraphim_core::update::BUILT_FOR_TAG
+                .map_or_else(|| format!("v{}", seraphim_core::VERSION), str::to_owned),
             // The newest release the last check found when it's newer, and where the
             // updater is: idle, checking, downloading, ready, installing or failed.
             "update": {

@@ -1828,11 +1828,12 @@ pub fn percent_field<'a>(
         })
 }
 
-/// `a` turned `t` (0 to 1) of the way to `b`, channel by channel.
+/// `a` turned `t` (0 to 1) of the way to `b`, channel by channel (premultiplied, as
+/// `Color32` keeps them, so a see-through colour mixes right).
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     let ch = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
-    Color32::from_rgba_unmultiplied(
+    Color32::from_rgba_premultiplied(
         ch(a.r(), b.r()),
         ch(a.g(), b.g()),
         ch(a.b(), b.b()),
