@@ -18,8 +18,13 @@ Windows with the default and all features; not seen in `--demo` or on Windows). 
   place (the line keeps its first point and direction). The units button reads px, cm or in.
 - Profiles are called setups in every text (Manage Setups, Load Setup, Save Setup As;
   default name Setup); the code, files and `seraphim-cli`'s words keep `profile`.
-  Anticipated monitors (placed from the ruler before they're connected): a proposal,
-  docs/proposals/anticipated-monitors.md.
+- Anticipated monitors (docs/proposals/anticipated-monitors.md): the diagonal's monitor
+  button queues `Change::Plan` (a `planned` `ProfileDisplay`, Full HD in Physical); a
+  newly connected unknown monitor is matched by `profiles::planned_for` (name / nickname
+  cue first, then resolution or size): one silently (`Change::Match`, the number
+  square's dot and an Inspector note until saved), several through a dialog. Apply /
+  Save hands the placeholder's show, role and nickname over (`Show::hand_over`). Save
+  over the current setup now keeps its disconnected monitors (`keeping_disconnected`).
 - Disconnected monitors: solid number square, role mark (double-click: audience), Role
   rows, eye and Show square in the Inspector; drag by header and footer; in the widget.
   Tiles drag in Physical (canvas points converted by each monitor's px per mm).

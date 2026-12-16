@@ -700,10 +700,11 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
     let name = |k: &MonitorKey| {
         match monitors.iter().find(|m| &m.key == k) {
             Some(m) => format!("{} {}", m.number, crate::specs::title(m)),
-            // Not connected: the name the current profile keeps for it.
+            // Not connected: the name the current profile keeps for it (or will).
             None => app
                 .active_profile()
                 .and_then(|p| p.displays.iter().find(|d| &d.key == k))
+                .or_else(|| app.staging.planned().iter().find(|d| &d.key == k))
                 .map_or_else(|| k.id(), |d| d.name.clone()),
         }
     };
@@ -752,6 +753,19 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
                     .unwrap_or_default(),
             )],
         ),
+        Change::Plan { name: planned, .. } => arg(
+            "staged-plan",
+            &[
+                ("planned", planned.clone()),
+                (
+                    "profile",
+                    app.active_profile()
+                        .map(|p| p.name.clone())
+                        .unwrap_or_default(),
+                ),
+            ],
+        ),
+        Change::Match { placeholder, .. } => arg("staged-match", &[("planned", name(placeholder))]),
         Change::Forget { .. } => arg(
             "staged-forget",
             &[(

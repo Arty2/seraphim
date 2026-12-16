@@ -11,9 +11,10 @@
 
 use egui::{Align2, Color32, Id, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::layout::{self, RectF};
+use seraphim_core::model::IRect;
 use seraphim_core::settings::MeasureUnits;
 
-use crate::app::SeraphimApp;
+use crate::app::{Command, SeraphimApp};
 use crate::theme;
 
 /// Radius of a line's end points: a little larger than a grid dot.
@@ -26,6 +27,9 @@ const LABEL_PAD: egui::Vec2 = egui::Vec2::new(4.0, 1.0);
 const RECT_DASH: f32 = 4.0;
 const RECT_GAP: f32 = 3.0;
 const SIZE_DROP: f32 = 3.0;
+/// A diagonal's monitor button: its side, and its gap to the length.
+const PLAN_BOX: f32 = 20.0;
+const PLAN_GAP: f32 = 2.0;
 /// The narrowest a length's field is while typed in.
 const EDIT_MIN_W: f32 = 56.0;
 /// Millimetres in an inch.
@@ -64,6 +68,11 @@ pub(crate) struct Space<'a> {
     /// Each monitor's world rectangle and its pixels per millimetre, if known: a
     /// diagonal's inches in Pixels.
     pub densities: &'a [(RectF, Option<f64>)],
+    /// Each monitor's world rectangle and its rectangle on the staged desktop: where an
+    /// anticipated monitor drawn in Physical goes in pixels.
+    pub desktop: &'a [(RectF, IRect)],
+    /// There's a current setup to put an anticipated monitor in, and it can be changed.
+    pub can_plan: bool,
 }
 
 impl Space<'_> {
@@ -74,6 +83,40 @@ impl Space<'_> {
     fn to_world(&self, p: Pos2) -> World {
         let v = (p - self.origin) / self.scale.max(1e-6);
         (f64::from(v.x), f64::from(v.y))
+    }
+
+    /// The anticipated monitor a diagonal from `a` to `b` stands for: its rectangle on the
+    /// staged desktop and its size in mm if known. In Pixels it's the rectangle itself;
+    /// in Physical it's Full HD (turned if tall), placed by the monitor nearest it.
+    fn planned_rect(&self, a: World, b: World) -> Option<(IRect, Option<(f64, f64)>)> {
+        let (x, y) = (a.0.min(b.0), a.1.min(b.1));
+        let (w, h) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
+        if !self.physical {
+            let d = self.density_at(mid(a, b));
+            let r = IRect::new(
+                x.round() as i32,
+                y.round() as i32,
+                w.round() as i32,
+                h.round() as i32,
+            );
+            return Some((r, Some((w / d, h / d))));
+        }
+        let (fw, fh) = seraphim_core::profiles::PLANNED_PHYSICAL_MODE;
+        let (pw, ph) = if h > w { (fh, fw) } else { (fw, fh) };
+        let centre = mid(a, b);
+        let dist = |r: &RectF| (r.x + r.w / 2.0 - centre.0).hypot(r.y + r.h / 2.0 - centre.1);
+        let (world, px) = self
+            .desktop
+            .iter()
+            .min_by(|p, q| dist(&p.0).total_cmp(&dist(&q.0)))?;
+        let per_mm = f64::from(px.w) / world.w.max(1e-9);
+        let r = IRect::new(
+            px.x + ((x - world.x) * per_mm).round() as i32,
+            px.y + ((y - world.y) * per_mm).round() as i32,
+            i32::try_from(pw).unwrap_or(i32::MAX),
+            i32::try_from(ph).unwrap_or(i32::MAX),
+        );
+        Some((r, Some((w, h))))
     }
 
     /// Pixels per millimetre of the monitor under `w`, else of any that has one, else
@@ -104,7 +147,14 @@ fn snap(p: Pos2, tile: f32) -> Pos2 {
 }
 
 /// Takes clicks on the empty canvas and draws the lines, over the tiles.
-pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, space: &Space) {
+pub(crate) fn show(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    bg: &Response,
+    grid: f32,
+    space: &Space,
+    out: &mut Vec<Command>,
+) {
     let mut r: Rulers = ui
         .ctx()
         .data(|d| d.get_temp(rulers_id()))
@@ -151,7 +201,7 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
         let shape = Drawn::new(ui, app, space, a, b);
         // Its length typed in place: Enter or a click elsewhere sets it, Esc doesn't.
         if let Some((_, text, focused)) = r.editing.as_mut().filter(|(e, _, _)| *e == i) {
-            shape.paint(ui, theme::TEXT, false);
+            shape.paint(ui, theme::TEXT, false, None);
             let w = shape.label.width().max(EDIT_MIN_W);
             let at =
                 Rect::from_center_size(shape.label.center(), vec2(w, shape.label.height() + 4.0));
@@ -199,7 +249,43 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
                     theme::TEXT2
                 },
                 true,
+                None,
             );
+            continue;
+        }
+        // Over a diagonal's monitor button: an anticipated monitor where its rectangle is.
+        if let Some(button) = shape.plan
+            && r.start.is_none()
+            && r.editing.is_none()
+            && pointer.is_some_and(|p| button.contains(p))
+        {
+            let resp = ui
+                .interact(button, Id::unique(("canvas ruler plan", i)), Sense::click())
+                .on_hover_text(app.i18n.t(if space.can_plan {
+                    "measure-plan-tip"
+                } else {
+                    "measure-plan-no-setup"
+                }));
+            let resp = if space.can_plan {
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            } else {
+                resp
+            };
+            if resp.clicked()
+                && space.can_plan
+                && let Some((rect, size_mm)) = space.planned_rect(a, b)
+            {
+                out.push(Command::PlanMonitor { rect, size_mm });
+                remove = Some(i);
+            }
+            let hover = if !space.can_plan {
+                theme::TEXT3
+            } else if resp.hovered() {
+                theme::TEXT
+            } else {
+                theme::TEXT2
+            };
+            shape.paint(ui, theme::TEXT2, true, Some(hover));
             continue;
         }
         let near = pointer.filter(|&p| r.start.is_none() && r.editing.is_none() && shape.picks(p));
@@ -216,7 +302,9 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
                 remove = Some(i);
             }
         }
-        shape.paint(ui, if hot { theme::TEXT } else { theme::TEXT2 }, true);
+        let color = if hot { theme::TEXT } else { theme::TEXT2 };
+        let plan = (!space.can_plan).then_some(theme::TEXT3);
+        shape.paint(ui, color, true, plan);
     }
     if done_editing {
         r.editing = None;
@@ -245,7 +333,7 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
         match pointer.filter(|_| bg.hovered()) {
             Some(p) => {
                 let to = space.to_world(snap(p, tile));
-                Drawn::new(ui, app, space, s, to).paint(ui, theme::TEXT3, true);
+                Drawn::new(ui, app, space, s, to).paint(ui, theme::TEXT3, true, None);
             }
             None => {
                 ui.painter()
@@ -391,6 +479,8 @@ struct Drawn {
     label: Rect,
     /// The rectangle a diagonal spans, its size text and where that sits.
     rect: Option<(Rect, String, Rect)>,
+    /// A diagonal's monitor button, left of its length: an anticipated monitor there.
+    plan: Option<Rect>,
 }
 
 impl Drawn {
@@ -409,12 +499,19 @@ impl Drawn {
             let at = Rect::from_min_size(pos2(r.left(), r.bottom() + SIZE_DROP), measure(&t));
             (r, t, at)
         });
+        let plan = rect.as_ref().map(|_| {
+            Rect::from_center_size(
+                pos2(label.left() - PLAN_GAP - PLAN_BOX / 2.0, label.center().y),
+                vec2(PLAN_BOX, PLAN_BOX),
+            )
+        });
         Self {
             a: pa,
             b: pb,
             length,
             label,
             rect,
+            plan,
         }
     }
 
@@ -424,8 +521,9 @@ impl Drawn {
             || self.rect.as_ref().is_some_and(|(_, _, at)| at.contains(p))
     }
 
-    /// Draws it in `color`; its length's text too when `length` (not while it's typed).
-    fn paint(&self, ui: &Ui, color: Color32, length: bool) {
+    /// Draws it in `color` (its monitor button in `plan_color` if given); its length's
+    /// text too when `length` (not while it's typed).
+    fn paint(&self, ui: &Ui, color: Color32, length: bool, plan_color: Option<Color32>) {
         let p = ui.painter();
         if let Some((r, text, at)) = &self.rect {
             let c = [
@@ -452,6 +550,14 @@ impl Drawn {
         p.circle_filled(self.a, END_R, color);
         p.circle_filled(self.b, END_R, color);
         p.rect_filled(self.label, 2.0, theme::CANVAS);
+        if let Some(b) = self.plan {
+            p.rect_filled(b, 2.0, theme::CANVAS);
+            crate::icons::Icon::Screen.paint(
+                ui,
+                Rect::from_center_size(b.center(), vec2(theme::ICON, theme::ICON)),
+                plan_color.unwrap_or(color),
+            );
+        }
         if !length {
             return;
         }

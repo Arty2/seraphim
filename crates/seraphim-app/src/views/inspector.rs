@@ -99,6 +99,11 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     return;
                 }
+                // Taken over from an anticipated monitor, until saved: said first, with
+                // the dot its number square has for it.
+                if let Some(name) = app.matched_name(&m.key) {
+                    matched_note(ui, app, &name);
+                }
                 let sections = match app.settings.ui.inspector_tab {
                     InspectorTab::Settings => {
                         specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
@@ -552,6 +557,25 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         }
     }
 }
+
+/// "● Matched from 27″ Monitor", in the accent, above the sections.
+fn matched_note(ui: &mut Ui, app: &SeraphimApp, name: &str) {
+    let text = app
+        .i18n
+        .t_args("planned-matched", &[("name", name.to_owned().into())]);
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let (r, _) =
+            ui.allocate_exact_size(vec2(MATCHED_DOT * 2.0, MATCHED_DOT * 2.0), Sense::hover());
+        ui.painter()
+            .circle_filled(r.center(), MATCHED_DOT, theme::accent());
+        ui.label(egui::RichText::new(text).color(theme::accent()));
+    });
+    ui.add_space(4.0);
+}
+
+/// The matched note's dot's radius, as the number square's.
+const MATCHED_DOT: f32 = 4.0;
 
 /// The header's space from the panel's sides (the badge's left edge).
 pub(crate) const HEADER_INSET: f32 = 14.0;

@@ -197,12 +197,14 @@ impl SeraphimApp {
         self.staging
             .changes(self.monitors())
             .iter()
-            // Taking a disconnected monitor out of the profile changes no screen.
+            // Changes to the profile's disconnected and anticipated monitors change no screen.
             .filter(|c| {
                 !matches!(
                     c,
                     seraphim_core::staging::Change::Forget { .. }
                         | seraphim_core::staging::Change::Relocate { .. }
+                        | seraphim_core::staging::Change::Plan { .. }
+                        | seraphim_core::staging::Change::Match { .. }
                 )
             })
             .any(|c| self.show.is_audience(&c.key().id()))
@@ -229,16 +231,13 @@ impl SeraphimApp {
             .or_else(|| self.stand_ins().into_iter().find(|m| &m.key == key))
     }
 
-    /// Stand-ins for the current profile's monitors that aren't connected (but for those
-    /// staged to leave it), where the canvas shows them: their screens can be set up for
+    /// Stand-ins for the current profile's monitors that aren't connected, anticipated
+    /// ones included (but for those staged to leave it), where the canvas shows them: their screens can be set up for
     /// when they're back.
     pub fn stand_ins(&self) -> Vec<Monitor> {
-        let Some(p) = self.active_profile() else {
-            return Vec::new();
-        };
-        p.disconnected(self.monitors(), self.settings.profiles.match_by)
+        // As the canvas has them: anticipated ones staged too, matched ones gone.
+        crate::views::canvas::disconnected(self, (0, 0))
             .into_iter()
-            .filter(|(d, _)| !self.staging.is_forgotten(&d.key))
             .map(|(d, r)| {
                 let mut m = d.stand_in(r);
                 // Its own nickname only (the Inspector's): its title is the saved name

@@ -40,7 +40,7 @@ Rules:
 
 | Proposal | Status | Size | In short |
 |---|---|---|---|
-| [anticipated-monitors.md](anticipated-monitors.md) | Idea | Medium–Large | Monitors placed in a setup before they're connected, from the ruler's rectangle; matched by resolution or size when one connects |
+| [anticipated-monitors.md](anticipated-monitors.md) | Built (v0.4.17) | Medium–Large | Monitors placed in a setup before they're connected, from the ruler's rectangle; matched by name, resolution or size when one connects |
 | [borderless-windows.md](borderless-windows.md) | Idea | Small–Medium | Hide another app's title bar and frame from its window menu; taken out until it works the same across apps |
 | [device-control.md](device-control.md) | Idea | Medium–Large | Switch on projectors and screens the profile knows (PJLink, DDC/CI power), from the empty number square of a disconnected monitor |
 | [remote-control.md](remote-control.md) | Designed | Large | The Show panel and soundboard from a phone or tablet, served by Seraphim on the local network |

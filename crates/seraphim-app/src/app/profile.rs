@@ -81,6 +81,22 @@ impl SeraphimApp {
     /// Returns whether it saved.
     pub(super) fn save_profile(&mut self, name: &str) -> bool {
         let mut p = Profile::from_current(name, self.monitors()).with_joins(&self.joins);
+        // Saved over the current setup: its monitors that aren't connected (anticipated
+        // ones too) stay, but for those staged to leave it; what's staged for them is
+        // saved as Apply would.
+        let by = self.settings.profiles.match_by;
+        let mut handed = Vec::new();
+        if let Some(prev) = self.active_profile().filter(|a| a.name == name) {
+            let mut prev = prev.clone();
+            let monitors = self.monitors().to_vec();
+            let (planned, matched) = self.staging.take_planned(&monitors);
+            let forgotten = self.staging.take_forgotten(&monitors);
+            let moves = self.staging.take_relocated(&monitors);
+            prev.displays.extend(planned);
+            Self::carry_out(&mut prev, &forgotten, &moves, &matched, &monitors);
+            p = p.keeping_disconnected(&prev, &monitors, by);
+            handed = matched;
+        }
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
@@ -92,6 +108,7 @@ impl SeraphimApp {
         let saved = self.store_profile(p);
         if saved {
             self.settings.ui.profile = name.to_owned();
+            self.hand_over_matched(&handed);
         }
         saved
     }
@@ -137,14 +154,55 @@ impl SeraphimApp {
         let monitors = self.monitors().to_vec();
         let keys = self.staging.take_forgotten(&monitors);
         let moves = self.staging.take_relocated(&monitors);
-        if keys.is_empty() && moves.is_empty() {
+        let (planned, matched) = self.staging.take_planned(&monitors);
+        if keys.is_empty() && moves.is_empty() && planned.is_empty() && matched.is_empty() {
             return;
         }
         let Some(mut p) = self.active_profile().cloned() else {
             return;
         };
-        p.displays.retain(|d| !keys.contains(&d.key));
-        for (key, (dx, dy)) in &moves {
+        p.displays.extend(planned.iter().cloned());
+        Self::carry_out(&mut p, &keys, &moves, &matched, &monitors);
+        tracing::info!(
+            forgotten = keys.len(),
+            moved = moves.len(),
+            planned = planned.len(),
+            matched = matched.len(),
+            "disconnected monitors changed in the profile"
+        );
+        if self.store_profile(p) {
+            self.hand_over_matched(&matched);
+        } else {
+            for k in &keys {
+                self.staging.forget(k);
+            }
+            for (k, (dx, dy)) in &moves {
+                self.staging.relocate(k, *dx, *dy);
+            }
+            for d in planned {
+                self.staging.plan(d);
+            }
+            for (placeholder, real) in &matched {
+                self.staging.stage_match(placeholder, real);
+            }
+        }
+    }
+
+    /// Carries out in `p` what's staged for its monitors that aren't connected: takes out
+    /// `forgotten`, moves those in `moves` (with their mirrors), and turns each matched
+    /// anticipated monitor into the connected one taking it over, where it was.
+    fn carry_out(
+        p: &mut Profile,
+        forgotten: &[seraphim_core::model::MonitorKey],
+        moves: &[(seraphim_core::model::MonitorKey, (i32, i32))],
+        matched: &[(
+            seraphim_core::model::MonitorKey,
+            seraphim_core::model::MonitorKey,
+        )],
+        monitors: &[seraphim_core::model::Monitor],
+    ) {
+        p.displays.retain(|d| !forgotten.contains(&d.key));
+        for (key, (dx, dy)) in moves {
             // Its mirrors sit where it does.
             for d in p
                 .displays
@@ -155,17 +213,22 @@ impl SeraphimApp {
                 d.y += dy;
             }
         }
-        tracing::info!(
-            forgotten = keys.len(),
-            moved = moves.len(),
-            "disconnected monitors changed in the profile"
-        );
-        if !self.store_profile(p) {
-            for k in &keys {
-                self.staging.forget(k);
+        for (placeholder, real) in matched {
+            let Some(m) = monitors.iter().find(|m| &m.key == real) else {
+                continue;
+            };
+            // Already in the profile under its own key (saved since): the placeholder goes.
+            if p.displays.iter().any(|d| &d.key == real) {
+                p.displays.retain(|d| &d.key != placeholder);
+                continue;
             }
-            for (k, (dx, dy)) in &moves {
-                self.staging.relocate(k, *dx, *dy);
+            if let Some(d) = p.displays.iter_mut().find(|d| &d.key == placeholder) {
+                d.key = real.clone();
+                d.name = m.nickname.clone().unwrap_or_else(|| m.model());
+                d.mode = m.mode;
+                d.rotation = m.rotation;
+                d.planned = false;
+                d.size_mm = None;
             }
         }
     }

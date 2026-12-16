@@ -1342,6 +1342,18 @@ impl Show {
         }
     }
 
+    /// Gives screen `to` what was set up for `from` (an anticipated monitor's, taken over
+    /// by a connected one): its layers, unless `to` has its own, and its audience mark.
+    pub fn hand_over(&mut self, from: &str, to: &str) {
+        if let Some(screen) = self.screens.remove(from) {
+            self.screens.entry(to.to_owned()).or_insert(screen);
+        }
+        if self.is_audience(from) {
+            self.set_audience(from, false);
+            self.set_audience(to, true);
+        }
+    }
+
     /// Reads `seraphim.show.toml`. A missing file is an empty show. One that isn't a show (or is
     /// from a newer Seraphim) is renamed `.bad` (as `seraphim.history.toml` is) and gives an empty
     /// show. When it can't be read at all (locked by another program), or the rename
@@ -3022,5 +3034,17 @@ mod tests {
         let mid = (marks[0].x + marks[1].right()) / 2;
         assert!((mid - 960).abs() <= 1, "centred: {mid}");
         assert!(cue_marks(art.digits, area, 0).is_empty());
+    }
+
+    #[test]
+    fn a_taken_over_screen_hands_its_show_and_role_on() {
+        let mut show = Show::default();
+        show.update("planned:1", |s| s.blackout = true);
+        show.set_audience("planned:1", true);
+        show.hand_over("planned:1", "DEL-1");
+        assert!(show.screen("DEL-1").blackout);
+        assert!(!show.screens.contains_key("planned:1"));
+        assert!(show.is_audience("DEL-1"));
+        assert!(!show.is_audience("planned:1"));
     }
 }

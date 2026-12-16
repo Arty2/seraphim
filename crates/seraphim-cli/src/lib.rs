@@ -1019,6 +1019,8 @@ impl ChangeOut {
             Change::Relocate { by, .. } => {
                 ("relocate", json!(null), json!({ "x": by.0, "y": by.1 }))
             }
+            Change::Plan { name, .. } => ("plan", json!(null), json!(name)),
+            Change::Match { placeholder, .. } => ("match", json!(placeholder.id()), json!(null)),
             Change::Mirror { key, of } => (
                 "mirror",
                 json!(

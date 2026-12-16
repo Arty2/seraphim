@@ -49,6 +49,7 @@ pub mod media;
 mod min_size;
 mod mouse;
 mod outputs;
+mod planned;
 mod profile;
 mod restack;
 mod show;
@@ -356,6 +357,17 @@ pub enum Command {
     /// Disconnected monitors of the current profile moved on the canvas, by so much
     /// each (one Undo step): moved in the profile on Apply.
     RelocateDisconnected(Vec<(MonitorKey, i32, i32)>),
+    /// An anticipated monitor in the current setup, at this rectangle of the staged
+    /// desktop (its size the resolution), this big in mm if known: a queued change.
+    PlanMonitor {
+        rect: seraphim_core::model::IRect,
+        size_mm: Option<(f64, f64)>,
+    },
+    /// A connected monitor (the second) takes over an anticipated one (the first): a
+    /// queued change, and the monitor goes where the anticipated one was.
+    MatchPlanned(MonitorKey, MonitorKey),
+    /// More than one anticipated monitor fits a new one: the choice is put away.
+    ClosePlannedChoice,
     OpenStaged(bool),
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,
@@ -439,6 +451,11 @@ pub struct SeraphimApp {
     /// Where the widget's window was when it was left (its top-left corner, outer), so
     /// it comes back there; none before the first time.
     widget_pos: Option<egui::Pos2>,
+    /// Connected monitors already tried against the current setup's anticipated ones
+    /// (matched, asked about, or fitting none), so each is tried once while connected.
+    planned_seen: Vec<MonitorKey>,
+    /// A new monitor more than one anticipated one fits: (it, those it fits), asked.
+    pub planned_choice: Option<(MonitorKey, Vec<MonitorKey>)>,
     /// Whether the widget's border and shadow are shown now (`None`: not set yet).
     widget_framed: Option<bool>,
     pub profiles: Vec<Profile>,
@@ -1023,6 +1040,8 @@ impl SeraphimApp {
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
             widget_pos: None,
+            planned_seen: Vec::new(),
+            planned_choice: None,
             widget_framed: None,
             // The demo fills this in right after.
             displays: if demo || watcher.is_some() {
@@ -1948,6 +1967,7 @@ impl eframe::App for SeraphimApp {
         }
         self.keep_overlays_up(ctx);
         self.keep_pinned_on_top(ctx);
+        self.check_planned();
         self.keep_behind_tick(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
@@ -2263,6 +2283,8 @@ impl eframe::App for SeraphimApp {
         }
         if self.confirm.is_some() {
             dialogs::confirm::show(ui, self, &mut cmds);
+        } else if self.planned_choice.is_some() {
+            dialogs::planned::show(ui, self, &mut cmds);
         }
         views::pattern_window::floating(ui, self, &mut cmds);
         if self.settings_open {

@@ -238,21 +238,34 @@ pub(crate) fn disconnected(
     app: &SeraphimApp,
     shift: (i32, i32),
 ) -> Vec<(&seraphim_core::profiles::ProfileDisplay, IRect)> {
-    match app.active_profile() {
-        Some(p) => p
-            .disconnected(app.monitors(), app.settings.profiles.match_by)
-            .into_iter()
-            .filter(|(d, _)| !app.staging.is_forgotten(&d.key))
-            .map(|(d, r)| {
-                let by = app.staging.relocated_by(&d.key);
-                (
-                    d,
-                    IRect::new(r.x + shift.0 + by.0, r.y + shift.1 + by.1, r.w, r.h),
-                )
-            })
-            .collect(),
-        None => Vec::new(),
-    }
+    let Some(p) = app.active_profile() else {
+        return Vec::new();
+    };
+    let by = app.settings.profiles.match_by;
+    // Anticipated monitors staged to be added sit where the profile will keep them.
+    let (ox, oy) = p.offset(app.monitors(), by);
+    let staged = app.staging.planned().iter().map(|d| {
+        let r = IRect::new(
+            d.x + ox,
+            d.y + oy,
+            i32::try_from(d.mode.width).unwrap_or(i32::MAX),
+            i32::try_from(d.mode.height).unwrap_or(i32::MAX),
+        );
+        (d, r)
+    });
+    p.disconnected(app.monitors(), by)
+        .into_iter()
+        .chain(staged)
+        // Taken out, or taken over by a monitor now connected: no outline.
+        .filter(|(d, _)| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
+        .map(|(d, r)| {
+            let moved = app.staging.relocated_by(&d.key);
+            (
+                d,
+                IRect::new(r.x + shift.0 + moved.0, r.y + shift.1 + moved.1, r.w, r.h),
+            )
+        })
+        .collect()
 }
 
 fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
@@ -336,7 +349,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             let input: Vec<_> = monitors
                 .iter()
                 .map(|m| (m.rect, m.size_mm()))
-                .chain(gone.iter().map(|(_, r)| (*r, None)))
+                // An anticipated monitor drawn in Physical keeps its size.
+                .chain(gone.iter().map(|(d, r)| (*r, d.size_mm)))
                 .collect();
             let mut world = layout::physical(&input);
             // Duplicates at their own physical size, from their source's top-left corner.
@@ -812,13 +826,22 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             (*w, d)
         })
         .collect();
+    // Each monitor's world and staged desktop rectangles, for an anticipated monitor
+    // drawn in Physical.
+    let desktop: Vec<(RectF, IRect)> = monitors
+        .iter()
+        .zip(&world)
+        .map(|(m, w)| (*w, m.rect))
+        .collect();
     let space = views::measure::Space {
         scale,
         origin,
         physical: !pixels,
         densities: &densities,
+        desktop: &desktop,
+        can_plan: app.active_profile().is_some() && !app.read_only(),
     };
-    views::measure::show(ui, app, &ruler_bg, GRID, &space);
+    views::measure::show(ui, app, &ruler_bg, GRID, &space, out);
 }
 
 /// A tile's border, on its edge, half in and half out: where two tiles touch, their
@@ -1321,15 +1344,17 @@ fn header(
         stroke,
         link.is_dock_or_adapter(),
     );
-    // Something held on Stage for this screen: a small accent dot on the number's corner.
-    if let Some(what) = super::patterns::waiting_list(app, m) {
+    // Taken over from an anticipated monitor, until saved: a small accent dot on the
+    // number's corner.
+    if let Some(name) = app.matched_name(&m.key) {
+        let what = app.i18n.t_args("planned-matched", &[("name", name.into())]);
         let dot = Rect::from_center_size(badge.right_top() + vec2(-1.0, 1.0), vec2(9.0, 9.0));
         ui.painter()
             .circle_filled(dot.center(), 4.0, theme::accent());
         ui.painter()
             .circle_stroke(dot.center(), 4.0, Stroke::new(1.5, theme::CANVAS));
         let _ = ui
-            .interact(dot, Id::unique(("waiting", &m.key)), Sense::hover())
+            .interact(dot, Id::unique(("matched", &m.key)), Sense::hover())
             .on_hover_text(what);
     }
 

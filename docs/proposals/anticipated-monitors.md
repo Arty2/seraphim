@@ -1,6 +1,6 @@
 # Anticipated monitors
 
-| Status | Idea (asked for on 2026-12-16, after the canvas ruler's diagonal shipped in v0.4.17) |
+| Status | Built (v0.4.17; asked for on 2026-12-16) |
 |---|---|
 | Size | Medium–Large (a placeholder in the setup's file, matching on connect, the Inspector's Match With) |
 | Depends on | The canvas ruler's diagonal (v0.4.17); disconnected monitors in a setup (v0.4.15–v0.4.17) |
@@ -35,7 +35,14 @@ plugged in.
   walks a setup's displays (canvas, table, Inspector, Apply, CLI) learns a second list.
 
 ## Decided
-(nothing yet)
+1. Until it's matched, an anticipated monitor placed in Physical is Full HD (1920 × 1080);
+   placed in Pixels, it has the rectangle's resolution. (2026-12-16)
+2. A match isn't confirmed when one placeholder fits; it is when more than one does.
+   (2026-12-16)
+3. Once matched it's a standard monitor of the setup, with an indicator that it was
+   matched from a placeholder. (2026-12-16)
+4. Placeholders are made only from the ruler's rectangle, not from the Inspector or the
+   table. (2026-12-16)
 
 ## How it fits the code
 `core/profiles.rs` (`ProfileDisplay` or a new list; `match_monitors` must skip
@@ -50,7 +57,36 @@ disconnected outlines and the Inspector (Match With), hot-plug handling in the a
 | 2 | The ruler's monitor button adds one (queued, Apply saves it) | by eye |
 | 3 | Matching on connect, and Match With in the Inspector | core matching tests; on Windows with a real monitor |
 
+5. The matched indicator: a note in the Inspector, and the accent dot on the number
+   square's corner, repurposed (it no longer marks "something waits in Next"). It stays
+   until the setup is saved (Save or Apply), then the monitor is plain. No Unmatch: the
+   Queue's Discard and Undo take a match back. (2026-12-16)
+6. A placeholder is named by its size (its diagonal, e.g. 27″ Monitor), renamable.
+   (2026-12-16)
+7. A single fitting match happens silently; the indicator is the only sign. (2026-12-16)
+8. A placeholder's name and nickname are cues: when a word of either is the new
+   monitor's brand or maker, or the start of its model ("Dell", "U2723" for
+   U2723QE), that placeholder fits whatever its size, and placeholders named so win
+   over ones that only fit by size. For a monitor known by name before its details.
+   (2026-12-16)
+
+## As built
+- A placeholder is a `ProfileDisplay` with `planned: true`, a `planned:n` key and an
+  optional `size_mm`; both fields default, so no `PROFILE_SCHEMA` bump. It never pairs
+  in `match_monitors` and isn't counted as missing.
+- Placing one, and a match, are queued changes (`Change::Plan`, `Change::Match`);
+  Apply or Save writes them, and the placeholder's show, role and nickname go to the
+  real monitor (`Show::hand_over`). The real monitor is queued to move to its place.
+- Matching (`profiles::planned_for`) runs once per newly connected monitor no setup
+  knows. Several candidates: a dialog asks which, or none. No candidate: nothing, and
+  there is no manual Match With yet.
+- Saving over the current setup now keeps its disconnected and anticipated monitors.
+
+## Later: remote displays
+A remote device (remote-control.md, virtual-screens.md) could be placed as an
+anticipated monitor that duplicates a real screen, with the size and resolution the
+device's browser reports, so a setup can be designed with the lectern tablet in it
+before the event. Not designed yet.
+
 ## Still open
-- In Physical, which resolution does an anticipated monitor get until it's matched?
-- Does a match need confirming, or only when there's more than one candidate?
-- Can an anticipated monitor be made from the Inspector or the table too, not only the ruler?
+(nothing)

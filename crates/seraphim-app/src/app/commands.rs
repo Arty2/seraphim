@@ -890,6 +890,12 @@ impl SeraphimApp {
                     s.relocate(k, *dx, *dy);
                 }
             }),
+            Command::PlanMonitor { rect, size_mm } => self.plan_monitor(rect, size_mm),
+            Command::MatchPlanned(placeholder, real) => {
+                self.planned_choice = None;
+                self.match_planned(&placeholder, &real);
+            }
+            Command::ClosePlannedChoice => self.planned_choice = None,
             Command::DiscardStaged => {
                 let monitors = match &self.displays {
                     Displays::Ready(m) => m.as_slice(),
