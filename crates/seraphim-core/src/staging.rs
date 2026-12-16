@@ -1083,9 +1083,12 @@ impl Staging {
     /// Monitors it doesn't mention keep their staged settings, moved clear if the
     /// profile's layout lands on them. Returns how many profile displays are missing.
     pub fn stage_profile(&mut self, profile: &Profile, current: &[Monitor], by: MatchBy) -> usize {
-        // Monitors staged to leave (or move in) the profile that was current: not this one's.
+        // Monitors staged to leave, move in, join or be taken over in the profile that was
+        // current: not this one's (an anticipated monitor's key and place are its own).
         self.forgotten.clear();
         self.relocated.clear();
+        self.planned.clear();
+        self.matched.clear();
         let m = match_monitors(profile, current, by);
         let key_of = |pi: usize| {
             m.pairs
@@ -1508,6 +1511,32 @@ mod tests {
         assert!(s.is_empty(&cur));
         assert!(s.undo());
         assert!(!s.is_empty(&cur));
+    }
+
+    #[test]
+    fn loading_another_profile_drops_what_was_staged_for_the_last_one() {
+        let now = setup();
+        let mut s = Staging::new(&now);
+        let placeholder = crate::profiles::planned_key(1);
+        s.edit(|s| {
+            s.plan(ProfileDisplay::planned(
+                placeholder.clone(),
+                "x",
+                IRect::new(3840, 0, 1920, 1080),
+                None,
+            ));
+            s.stage_match(&placeholder, &now[1].key);
+        });
+        assert!(!s.planned().is_empty() && s.is_matched(&placeholder));
+        // Another profile's own `planned:1` must not be taken over by the last one's match.
+        let other = Profile::from_current("Other", &now);
+        s.edit(|s| s.stage_profile(&other, &now, MatchBy::ModelAndSerial));
+        assert!(
+            s.planned().is_empty(),
+            "the last profile's plan isn't this one's"
+        );
+        assert!(!s.is_matched(&placeholder));
+        assert_eq!(s.take_planned(&now), (Vec::new(), Vec::new()));
     }
 
     #[test]

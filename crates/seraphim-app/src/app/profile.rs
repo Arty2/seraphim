@@ -86,16 +86,19 @@ impl SeraphimApp {
         // saved as Apply would.
         let by = self.settings.profiles.match_by;
         let mut handed = Vec::new();
+        // What was taken off the staging, put back if the save fails.
+        let mut taken = None;
         if let Some(prev) = self.active_profile().filter(|a| a.name == name) {
             let mut prev = prev.clone();
             let monitors = self.monitors().to_vec();
             let (planned, matched) = self.staging.take_planned(&monitors);
             let forgotten = self.staging.take_forgotten(&monitors);
             let moves = self.staging.take_relocated(&monitors);
-            prev.displays.extend(planned);
+            prev.displays.extend(planned.iter().cloned());
             Self::carry_out(&mut prev, &forgotten, &moves, &matched, &monitors);
             p = p.keeping_disconnected(&prev, &monitors, by);
-            handed = matched;
+            handed.clone_from(&matched);
+            taken = Some((forgotten, moves, planned, matched));
         }
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
@@ -109,8 +112,36 @@ impl SeraphimApp {
         if saved {
             self.settings.ui.profile = name.to_owned();
             self.hand_over_matched(&handed);
+        } else if let Some((forgotten, moves, planned, matched)) = taken {
+            self.restage(&forgotten, &moves, planned, &matched);
         }
         saved
+    }
+
+    /// Stages again what was taken off the staging for a profile that couldn't be saved:
+    /// monitors to forget, moves, anticipated monitors and matches.
+    fn restage(
+        &mut self,
+        forgotten: &[seraphim_core::model::MonitorKey],
+        moves: &[(seraphim_core::model::MonitorKey, (i32, i32))],
+        planned: Vec<seraphim_core::profiles::ProfileDisplay>,
+        matched: &[(
+            seraphim_core::model::MonitorKey,
+            seraphim_core::model::MonitorKey,
+        )],
+    ) {
+        for k in forgotten {
+            self.staging.forget(k);
+        }
+        for (k, (dx, dy)) in moves {
+            self.staging.relocate(k, *dx, *dy);
+        }
+        for d in planned {
+            self.staging.plan(d);
+        }
+        for (placeholder, real) in matched {
+            self.staging.stage_match(placeholder, real);
+        }
     }
 
     /// Quits without asking again.
@@ -173,18 +204,7 @@ impl SeraphimApp {
         if self.store_profile(p) {
             self.hand_over_matched(&matched);
         } else {
-            for k in &keys {
-                self.staging.forget(k);
-            }
-            for (k, (dx, dy)) in &moves {
-                self.staging.relocate(k, *dx, *dy);
-            }
-            for d in planned {
-                self.staging.plan(d);
-            }
-            for (placeholder, real) in &matched {
-                self.staging.stage_match(placeholder, real);
-            }
+            self.restage(&keys, &moves, planned, &matched);
         }
     }
 
