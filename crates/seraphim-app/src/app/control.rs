@@ -149,7 +149,7 @@ impl SeraphimApp {
                 .collect(),
         };
         if found.is_empty() {
-            return Err(Reply::not_found(format!("no screen {target:?}")));
+            return Err(Reply::not_found(format!("no display {target:?}")));
         }
         Ok(found)
     }
@@ -626,7 +626,7 @@ impl SeraphimApp {
             }
             // A build without Apply never changes the monitors.
             #[cfg(not(feature = "apply"))]
-            Request::Ddc { .. } => Reply::failed("this build never changes the screens"),
+            Request::Ddc { .. } => Reply::failed("this build never changes the displays"),
             #[cfg(feature = "apply")]
             Request::Ddc {
                 target,
@@ -653,7 +653,7 @@ impl SeraphimApp {
                     .collect();
                 if keys.is_empty() {
                     return Reply::failed(
-                        "no DDC/CI answer from that screen (or it has no such control)",
+                        "no DDC/CI answer from that display (or it has no such control)",
                     );
                 }
                 for k in keys {

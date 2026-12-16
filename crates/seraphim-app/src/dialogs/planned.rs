@@ -1,4 +1,4 @@
-//! Match Screens: which anticipated monitor a new one is, when more than one of the
+//! Match Displays: which anticipated monitor a new one is, when more than one of the
 //! current setup's fits it (docs/proposals/anticipated-monitors.md). One that fits alone
 //! is matched without asking.
 
@@ -18,7 +18,7 @@ const ROW_PAD: f32 = 10.0;
 /// From the checkbox to the row's text.
 const CHECK_GAP: f32 = 12.0;
 
-/// Shows Match Screens while `app.planned_choice` is set.
+/// Shows Match Displays while `app.planned_choice` is set.
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let Some((real, fits)) = &app.planned_choice else {
         return;

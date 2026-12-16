@@ -5,23 +5,23 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ## v0.4.17 · unreleased
 
 ### New
-- Groups are now called setups (Manage Setups, Load Setup, Save Setup As), and monitors screens everywhere. `seraphim-cli screens` replaces `monitors`, and its JSON (version 2) says `screens`, `screen` and `screen_input`. Nicknames and physical sizes set before aren't read any more (the settings file now keeps them under `screens`): set them again
+- Groups are now called setups (Manage Setups, Load Setup, Save Setup As), and monitors displays; in Role, Main Display (Operator) and Audience
+- `seraphim-cli displays` replaces `monitors`; JSON version 2 says `displays`, `display` and `display_input`. Nicknames and sizes set before are not read any more (settings file `[displays]`): set them again
 - The panic button is the canvas's bottom-left corner, Pixels / Physical its top-left (reading px, cm or in); the Show toggle tops the soundboard; the canvas corners sit in as far as the Inspector's content
 - Click two grid dots on the canvas to measure between them: in Physical in centimetres or inches (Settings → Canvas → Measure In), in Pixels in pixels; a diagonal reads in inches and draws its rectangle with its size; click a length to type an exact one, or the line to remove it
-- Disconnected screens: a plain number square, the audience mark and the Role rows, the eye and Show square in the Inspector; they drag by their header and resolution, show in the widget, and Remove from Setup sits beside their DISCONNECTED word
-- Screens drag in Physical too; the Show panel floats over where it was docked, or where you last put it; the widget keeps its place
+- Disconnected displays: a plain number square, the audience mark and the Role rows, the eye and Show square in the Inspector; they drag by their header and resolution, show in the widget, and Remove from Setup sits beside their DISCONNECTED word
+- Displays drag in Physical too; the Show panel floats over where it was docked, or where you last put it; the widget keeps its place
 - Windows kept on top get a thin outline in the On Top colour (Settings → Appearance); a pinned widget stays above them
 - The window menu lists Maximize or Restore, F11 and only the keystrokes that match the app; Borderless is taken out for now
-- Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit), in the main window and the widget
-- Fade to Black is instant in the previews and fades out as the button does
-- Plan a screen before it's connected: a diagonal ruler line's screen button adds it to the setup; when a new screen connects it takes the plan's place, by name (give it the brand or model as a nickname), resolution or size; when more than one fits, Match Screens asks which
-- Set a disconnected or planned screen's resolution, refresh rate, orientation, scale, duplicate, HDR and primary in the Inspector: applied once it connects, at the nearest mode it offers
-- A click on a screen's mark makes it an audience screen; a double-click or a hold makes it the primary
+- Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit), in the main window and the widget; Fade to Black is instant in the previews
+- Plan a display before it's connected: a diagonal ruler line's display button adds it to the setup; when a new display connects it takes the plan's place, by name (give it the brand or model as a nickname), resolution or size; when more than one fits, Match Displays asks which
+- Set a disconnected or planned display's resolution, refresh rate, orientation, scale, duplicate, HDR and main display in the Inspector: applied once it connects, at the nearest mode it offers
+- A click on a display's mark marks it for the audience; a double-click or a hold makes it the main display
 
 ### Fixed
 - Ctrl+Shift+0 stops every sound again, playlists included
 - Find My Mouse works over Seraphim's own window, and previews no longer draw the small pointer over its big arrow
-- Saving over the current setup keeps its disconnected screens
+- Saving over the current setup keeps its disconnected displays
 
 ## v0.4.16 · 2026-12-15
 

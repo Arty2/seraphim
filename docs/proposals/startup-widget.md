@@ -24,7 +24,7 @@ in a known corner, instead of only in the tray.
   `WindowSettings`, its writer, reader and round-trip test.
 
 ## Decided
-1. The widget appears on the primary screen's work area. (2026-12-16)
+1. The widget appears on the primary display's work area. (2026-12-16)
 2. No "Where It Was" option: Off and the eight places only. (2026-12-16)
 3. Corners and edges keep a small gap from the work area's edge (the canvas corners'
    14 px), so the frame and shadow aren't cut off. (2026-12-16)

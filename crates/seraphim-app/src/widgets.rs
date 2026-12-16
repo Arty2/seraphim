@@ -907,6 +907,11 @@ const TOGGLE_SLIDE_S: f64 = 0.5;
 
 /// An on/off switch (`.tog`), 34 × 18.
 pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
+    toggle_worded(ui, on, enabled, None)
+}
+
+/// [`toggle`], saying `on_word` instead of "On" when on ("On (Scheduled)").
+pub fn toggle_worded(ui: &mut Ui, on: bool, enabled: bool, custom_on: Option<&str>) -> Response {
     let sense = if enabled {
         Sense::click()
     } else {
@@ -914,7 +919,10 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     };
     // Its state in words left of the switch, as Windows Settings has it ("On", "Off");
     // as wide as the longer word, so the switch doesn't move. A click there toggles too.
-    let (on_word, off_word) = toggle_words(ui.ctx());
+    let (mut on_word, off_word) = toggle_words(ui.ctx());
+    if let Some(w) = custom_on {
+        w.clone_into(&mut on_word);
+    }
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
     let word = |w: &str| {
         ui.painter()

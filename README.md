@@ -12,11 +12,11 @@ talks, events, classrooms and anywhere a computer drives a projector or a second
 [Project page](https://heracl.es/seraphim) ·
 [What's new](CHANGELOG.md)
 
-<p align="center"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Layout view: five screens arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected screen's settings in the Inspector on the right"></p>
+<p align="center"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Layout view: five displays arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected display's settings in the Inspector on the right"></p>
 
 | Table | Setups | Widget |
 | --- | --- | --- |
-| <img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view: one row per screen with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Setups: saved setups, what each one stores, and its displays"> | <img src="./docs/screenshots/23-widget.png" width="200" alt="The widget: small live previews of every screen, always on top"> |
+| <img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view: one row per display with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Setups: saved setups, what each one stores, and its displays"> | <img src="./docs/screenshots/23-widget.png" width="200" alt="The widget: small live previews of every display, always on top"> |
 
 The pictures are from demo mode.
 
@@ -30,12 +30,12 @@ double-click `seraphim.exe--demo.bat`). Seraphim needs Windows 11 24H2 or later.
 
 ### See every screen
 
-The Layout view draws your screens as they sit on the desk, to
+The Layout view draws your displays as they sit on the desk, to
 scale in pixels or in real size, each with a live preview of what it shows. The Table
-view lists them one row each. The Inspector shows what a screen reports about itself:
+view lists them one row each. The Inspector shows what a display reports about itself:
 model, size, port, graphics card, resolutions, HDR and color, brightness and contrast.
-<kbd>Identify</kbd> puts each screen's number on it. A cut corner on a number means the
-screen is connected through a dock or an adapter.
+<kbd>Identify</kbd> puts each display's number on its screen. A cut corner on a number means the
+display is connected through a dock or an adapter.
 
 ### Run the show
 
@@ -77,12 +77,12 @@ that put it full screen. Right-click a preview to move the pointer straight to t
 
 ### Arrange screens and save setups
 
-Drag screens into place and change resolution,
+Drag displays into place and change resolution,
 refresh rate, orientation, scale, HDR and duplicates. Changes are queued to look at first,
 with <kbd>Undo</kbd> and <kbd>Redo</kbd>, then applied with <kbd>Apply</kbd>. Each applied change is undone after a short
-countdown unless you choose to keep it. Setups save every screen's settings, and find each one by its serial
-number whichever port it's on. Two screens or projectors can be joined into one screen,
-with an overlap for projectors that blend their edges. Screens that answer DDC/CI
+countdown unless you choose to keep it. Setups save every display's settings, and find each one by its serial
+number whichever port it's on. Two displays or projectors can be joined into one screen,
+with an overlap for projectors that blend their edges. Displays that answer DDC/CI
 can be put in standby, woken, or switched to another input from the Inspector.
 
 ### Stay out of the way
@@ -95,13 +95,13 @@ changed, and each action can have up to three. They are saved in their own file,
 
 ### Script it
 
-`seraphim-cli.exe` lists screens, setups and EDIDs as JSON, and drives
+`seraphim-cli.exe` lists displays, setups and EDIDs as JSON, and drives
 a running Seraphim (blackouts, timers, media, patterns, sounds, setups) from a script
 or a Stream Deck. `seraphim-cli help` lists the commands.
 
 ## Limitations
 
-- **Changing display settings is new and has not been tested on many screens.** <kbd>Apply</kbd>
+- **Changing display settings is new and has not been tested on many displays.** <kbd>Apply</kbd>
   sets the arrangement, scale, setups, brightness and contrast. See
   [what works](docs/status.md).
 - Windows only, 11 24H2 or later, x64.

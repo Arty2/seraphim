@@ -7,11 +7,11 @@ It lists only what still needs a person: what the test scripts check (section 4,
 Everything is built and checked by the compiler and clippy for Windows, the logic in
 `seraphim-core` is unit-tested, CI runs the app's tests on
 Windows, and the test scripts have passed on a real PC (2026-11-25). Changing displays
-(Apply) has **never been tried on real screens**.
+(Apply) has **never been tried on real displays**.
 
 What the build can and can't change on your PC:
 - **Displays:** editing only *stages* changes; Apply (in every build since v0.4.0)
-  changes the display settings, scale and, over DDC/CI, the screens' brightness and
+  changes the display settings, scale and, over DDC/CI, the displays' brightness and
   contrast; each Apply asks you to keep it and goes back by itself after 15 s otherwise.
   Start with section 4, "Apply".
 - **Audio:** volume, mute and the default sound output, and, while Seraphim's window is in
@@ -50,7 +50,7 @@ the log. Settings → Debug leaves out names, serials, ids and paths, so it's sa
 
 ### Demo mode (try this first)
 
-`seraphim.exe --demo` opens Seraphim with five made-up screens (4K, ultrawide, portrait,
+`seraphim.exe --demo` opens Seraphim with five made-up displays (4K, ultrawide, portrait,
 laptop panel and a projector mirroring the 4K), drawn desktops instead of live previews,
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
@@ -221,12 +221,12 @@ Tick what works; note what doesn't.
 - [ ] **Show panel from the widget**: widget mode, hover: Pin, Show, exit at the top right;
       Show opens the panel floating beside the widget, unpinned too; Show again closes it.
       From the full window (Show button, a tile's square, Ctrl+K) it opens docked.
-- [ ] **A tile's square**: with the panel open for screen 1, click screen 2's square:
-      screen 2 is selected and the panel shows it. The selected screen's own square, with
+- [ ] **A tile's square**: with the panel open for display 1, click display 2's square:
+      display 2 is selected and the panel shows it. The selected display's own square, with
       the floating panel behind Seraphim's window: the panel comes to the front.
 - [ ] **Resizing the floating panel**: drag its top and bottom edges: it gets taller and
       shorter, never a thin strip, and stays clickable.
-- [ ] **Menus**: the panel's screen menu (▾), the camera and camera-size menus, and
+- [ ] **Menus**: the panel's display menu (▾), the camera and camera-size menus, and
       Debug's right-click menu are only as wide as their longest line.
 - [ ] **Tooltips in the Show panel**: hover the buttons near the panel's right edge,
       floating and docked: the tip wraps inside the panel, with room round its text.
@@ -238,9 +238,9 @@ Tick what works; note what doesn't.
       Here. Dragging the desktop still moves the widget; double-click returns to the window.
 - [ ] **Widget tips**: hover Pin, Show, exit, the eye and a number: their own tips, not
       "Drag to move it"; the empty background still says it.
-- [ ] **Apps kept behind Seraphim**: a browser on Seraphim's screen (Seraphim not
+- [ ] **Apps kept behind Seraphim**: a browser on Seraphim's display (Seraphim not
       maximized); its window menu → F11, and Maximize: it fills the screen behind Seraphim,
-      and its keys still work. Seraphim maximized on that screen: the browser comes in front.
+      and its keys still work. Seraphim maximized on that display: the browser comes in front.
 - [ ] **Blackouts over patterns**: a pattern Live, then the eye (and the panic button): the
       black stays over the pattern; change the pattern with ← → or the panel: still black.
 - [ ] **Stop, then Play**: a video Live, Stop: the screen fades to black; Play (or Space):
@@ -275,8 +275,8 @@ saves screenshots of what needs a look, and writes `results.md`:
 - `.\seraphim-demo-test.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
   changes) and also saves each of the app's views.
 - `.\seraphim-real-test.ps1` (or `.\seraphim-demo-test.ps1 -Mode Real`) runs it on the real
-  Seraphim and screens. It uses the screens least in use (not for the audience, nothing
-  on them; with a single screen, the one there is), without asking, and puts every
+  Seraphim and displays. It uses the screens least in use (not for the audience, nothing
+  on them; with a single display, the one there is), without asking, and puts every
   screen it touched back as it was at the end (even after a failure or Ctrl+C).
 Each run goes in its own folder (`seraphim-test-<mode>-<date-time>` in the script's
 folder, or `-Out <folder>`): the report, a log of every CLI call, the state before and
@@ -292,16 +292,16 @@ Enter, so the screens can be looked at first (`-NoPause` skips that):
   looked wrong).
 
 What the scripts check, so the lists below leave it out: Seraphim starts and answers;
-`version`, `monitors` and `state` agree, and `state` has every field; the CLI on its own:
-`help` lists every command, `monitors` as a table, `edid` (decoded, checksum right, the
-same by number and by id; an unknown screen refused), `profiles`, `queue` and `validate`
+`version`, `displays` and `state` agree, and `state` has every field; the CLI on its own:
+`help` lists every command, `displays` as a table, `edid` (decoded, checksum right, the
+same by number and by id; an unknown display refused), `profiles`, `queue` and `validate`
 of the first saved profile (skipped with none; an unknown one refused), `watch`'s first
-line, and in real mode `monitors --ddc`; blackout on and off and `toggle` twice (the screen is black); the
+line, and in real mode `displays --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the screen keeps the pattern, `state` lists it under `preview`, and `on` takes it out again; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
-screen, profile or command is refused with the right exit code; audience on and off
+display, profile or command is refused with the right exit code; audience on and off
 (demo); `live <monitor> timer|media|mask|pattern off` then `toggle`; the timer's typed
 forms (`7m30`, `start 2m`, `pause` twice, `stopwatch`, a nonsense one refused); the
 soundboard and the waiting music, aloud for a few seconds (skipped on real screens while
@@ -335,7 +335,7 @@ screens, Identify side by side) need a second extended screen.
 
 #### v0.4.10: whole sounds, the update row, the layout (built, not yet tried on Windows)
 
-- [ ] **Whole sounds**: with sound on a screen's speakers (HDMI or DisplayPort) or a USB or
+- [ ] **Whole sounds**: with sound on a display's speakers (HDMI or DisplayPort) or a USB or
       Bluetooth output, wait a minute in silence, then press the ding: heard from its first
       strike (it may start a moment late). Again at once: at once, whole. The bells at a
       countdown's zero after minutes of quiet: whole.
@@ -368,12 +368,12 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Panic with Shift**: Shift+click the panic button: the screens fade to black, the
       sound plays on; Shift+double-click: at once, sound untouched. Again with Shift:
       back, the sound as it was.
-- [ ] **Selection**: select a screen, close the Inspector: unselected; clicks on tiles
+- [ ] **Selection**: select a display, close the Inspector: unselected; clicks on tiles
       select nothing. Its border over its neighbours'; its Show square opens the panel.
 - [ ] **At start**: with fresh settings (or Inspector closed in the last run): the Show
-      panel open docked on the primary screen; the Inspector closed. Its header: the number
+      panel open docked on the primary display; the Inspector closed. Its header: the number
       as big as the tile's, the model and size under the name, both lines centred on it.
-- [ ] **Rename**: Inspector → rename a screen: while typing, the tabs and the rest stay put.
+- [ ] **Rename**: Inspector → rename a display: while typing, the tabs and the rest stay put.
 - [ ] **Show panel grid**: Start, the video's Mute and the bars' black / white end on the
       same right edge as the rows above; black / white flip their icon, no accent.
 - [ ] **Settings**: the pages read Application and Interactive.
@@ -476,9 +476,9 @@ screens, Identify side by side) need a second extended screen.
       Opaque makes them solid); Pointer in Previews: Larger draws the arrow over the
       tile at its real size.
 - [ ] **Eyes**: a click fades, a double-click switches at once; the panic button too.
-- [ ] **Windows on previews**: a window across two screens is outlined on both; its
+- [ ] **Windows on previews**: a window across two displays is outlined on both; its
       menu has Always on Top (and one Maximize or Restore); a double-click maximizes it
-      without bringing it forward; dragged onto Seraphim's screen it lands behind
+      without bringing it forward; dragged onto Seraphim's display it lands behind
       Seraphim (Seraphim maximized there: in front, not maximized).
 - [ ] **Show button** at the top of the soundboard opens the Show panel, in both views.
 - [ ] **Bottom bar**: Queue + Apply as wide as the Inspector, above it; with no profile:
@@ -516,11 +516,11 @@ screens, Identify side by side) need a second extended screen.
       the window stops short of that strip. Seraphim's own pattern / clock on the pair
       still covers it. Toggle off: the plain desktop again. Note where the pointer and
       clicks land on the right projector (expected: the overlap's width off).
-- [ ] **Gap** (two screens with frames, joined side by side): Gap 40 px (or measure
+- [ ] **Gap** (two displays with frames, joined side by side): Gap 40 px (or measure
       your frames): a Grid pattern's diagonal carries straight across the two
       frames; turn it up and down until it does. Setting Overlap clears Gap and back.
       Desktop Too with a gap: a window across the seam lines up across the frames; the
-      right screen's last strip is black.
+      right display's last strip is black.
 - [ ] **Interactive tip**: turn Interactive on: the tip shows in the middle of the canvas
       for about three seconds, then fades; nothing in the corners is covered.
 
@@ -542,7 +542,7 @@ screens, Identify side by side) need a second extended screen.
       desktop again. (Screen sharing apps now see the video too; say if that's unwanted.)
 - [ ] **Patterns pane** (F6): docked and floating, scroll to the end: the last row of
       patterns and their names show whole, with room under them.
-- [ ] **Previews toggle** (B11): switch Preview off and on: the screens stay exactly
+- [ ] **Previews toggle** (B11): switch Preview off and on: the displays stay exactly
       where they were (labels move inside the tiles and back).
 - [ ] **Duplicate audience** (Q10): with a duplicate, double-click its floating number
       to mark it as audience: red border; again: it's unmarked. Say if it can't be.
@@ -687,7 +687,7 @@ Apply for these (see "Apply" below for that).
       recent tiles.
 - [ ] **Show panel layout**: float it: no Windows title bar, a thin line round it; drag
       its title row (the name, the number, the empty space; not ▾ or the buttons) to move
-      it, also to another screen; its top and bottom edges make it taller or shorter, not
+      it, also to another display; its top and bottom edges make it taller or shorter, not
       wider. The taskbar still names it (the timer first while one runs). The buttons all
       fit (Mute and the volume, the size field, the mask color). Its own × in the title
       row closes it. Docked in the Layout view, no ×: the canvas's Show button
@@ -697,7 +697,7 @@ Apply for these (see "Apply" below for that).
       section's name (TIMER, MEDIA, MASKS, PATTERNS) has its narrower Preview | Live and
       Clear (the reset-alt arrow) on the right of the same row. A line runs under the header; the
       sections scroll right under it, down to the window's bottom edge with no gap. The
-      ▾ beside the screen's name is centered on the line. Pin it, then Ctrl+W (widget):
+      ▾ beside the display's name is centered on the line. Pin it, then Ctrl+W (widget):
       the panel stays up and pinned. With a blackout or pattern on Seraphim's screen, the
       floating panel stays above it.
 - [ ] **Preview / Live**: with nothing set, a section's Live half is greyed and can't be
@@ -769,8 +769,8 @@ Apply for these (see "Apply" below for that).
       over it, ← → still step the patterns.
 - [ ] **Timer fades**: Clear the timer, or Hide the message, when nothing else is on the
       screen: it fades out over the Fade Time instead of vanishing.
-- [ ] **Show panel**: open it, select other screens: it follows; ▾ in its title bar
-      picks another screen (and selects it). Floating, Pin keeps it above other windows;
+- [ ] **Show panel**: open it, select other displays: it follows; ▾ in its title bar
+      picks another display (and selects it). Floating, Pin keeps it above other windows;
       unpinned, other windows can cover it; docked, there's no Pin. The content has the
       same room left and right (the scroll bar in the right margin). Scrolling the
       sections leaves the header (title bar with Black, the Preview and Live pictures,
@@ -786,7 +786,7 @@ Apply for these (see "Apply" below for that).
       it. Masks: the presets and your own shape the same width; the contrast button turns the bars white and back. `seraphim-cli pattern` and
       `timer` put their section Live.
 - [ ] **No crash while displays change**: with Seraphim open, Win+P → Duplicate, then
-      Extend, then unplug and replug a screen (and, in an Apply build, Apply a duplicate
+      Extend, then unplug and replug a display (and, in an Apply build, Apply a duplicate
       turned into extend): Seraphim stays open; no crash report at the next start.
 - [ ] **What wins**: black out a screen, then start a countdown, show media, then a
       pattern on it: it stays black. Blackout off: the pattern shows, over the countdown
@@ -798,7 +798,7 @@ Apply for these (see "Apply" below for that).
 - [ ] **Clock message**: a countdown with a message: the message stays steady (no
       flicker as the seconds change, over a video too), about two thirds the digits'
       height; a long one (a full sentence) gets smaller to fit, not cut off. The
-      screen's tile and the widget show the message too.
+      display's tile and the widget show the message too.
 - [ ] **Checkerboard swatch**: the Show panel's Checkerboard swatch shows its squares in
       the two grays.
 - [ ] **Borderless**: right-click a window on a preview → Borderless: the menu item says
@@ -815,18 +815,18 @@ Apply for these (see "Apply" below for that).
       `seraphim-cli --version`), a description, copyright, language English (United
       States); `seraphim-cli.exe` shows the ꙮ icon in Explorer.
 
-### Joined screens (new; needs two screens side by side with the same height)
-Two identical screens or projectors next to each other (or one above the other, the same
+### Joined displays (new; needs two displays side by side with the same height)
+Two identical displays or projectors next to each other (or one above the other, the same
 width). Demo mode has no such pair. Nothing here changes Windows' display settings.
-- [ ] **Join**: select one, Inspector → Mode → Join With lists only the screen touching
+- [ ] **Join**: select one, Inspector → Mode → Join With lists only the display touching
       it (others don't fit: say if one you expected is missing); pick it. Both tiles say
       "JOINED @ n", a dashed seam between them. The bottom bar says the profile has
       unsaved changes; Save keeps the join; quitting asks first. Restart: still joined.
       Join With → None splits; load the saved profile: joined again.
 - [ ] **Windows**: a window on either half, right-click → Maximize (or double-click it on
       the preview): it covers both screens, not the taskbar; again: back where it was.
-      Right-click a joined screen's number → Bring All Windows Here: windows from other
-      screens land on the pair; Minimize All / Restore All take both halves.
+      Right-click a joined display's number → Bring All Windows Here: windows from other
+      displays land on the pair; Minimize All / Restore All take both halves.
 - [ ] **One picture**: Color Bars, Grid on one half: both halves show their
       part of one picture, lines meeting at the seam. A countdown with a message: one
       clock centred across both, the message under it; the tiles and widget show each
@@ -842,13 +842,13 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       With an overlap: two lines on each screen, at the overlap's two edges; on the
       projected picture both pairs fall on the same two places (the canvas tiles show
       the same two).
-- [ ] **Out of line**: move one screen (Windows Settings, or in an Apply build) so they no
+- [ ] **Out of line**: move one display (Windows Settings, or in an Apply build) so they no
       longer touch: each shows its own picture again; Join With still shows the partner
       so you can split. Unplug one: the other carries on alone; plug it back: joined.
 - [ ] Not yet across a join: video (each screen plays it whole) and Sync (each screen
       its own).
 
-### Apply (Apply builds only; never tried on real screens)
+### Apply (Apply builds only; never tried on real displays)
 Before you start: note your setup (Windows Settings → Display: each screen's resolution,
 refresh, scale, orientation, arrangement, duplicates), close anything important, and have
 Win+P at hand. If a screen goes dark and doesn't come back, wait 15 s (it reverts), or press
@@ -875,38 +875,38 @@ Win+P → PC screen only, or Win+Ctrl+Shift+B (restarts the graphics driver). Se
 - [ ] **Quit during the countdown**: Apply, then quit Seraphim before answering: the old
       setup comes back.
 - [ ] **Profiles**: save a profile, change the setup, load it, Apply: the saved setup comes
-      back. Unplug and replug a screen of the active profile: the profile's setup is
+      back. Unplug and replug a display of the active profile: the profile's setup is
       applied by itself (no countdown) and History lists it, so Undo can take it back.
 - [ ] **Refusals**: something Windows won't take (a duplicate across two graphics cards, if
       you have two): an error says why, and nothing changes.
-- [ ] **Brightness and contrast** (DDC/CI screens): the Inspector's sliders change the
-      screen (its own menu agrees); a laptop screen or TV says "Not available".
+- [ ] **Brightness and contrast** (DDC/CI displays): the Inspector's sliders change the
+      display (its own menu agrees); a laptop screen or TV says "Not available".
 
 ### New in v0.2.0 (test these first)
 What changed for v0.2.0 , in rough order of risk. Each item says
 where in the rest of the checklist its details are.
 - [ ] **Z-order** (*Window and toolbar*): the full window is never above other apps; Pin
-      in the widget keeps the widget on top. Black out a screen, click another app on it:
+      in the widget keeps the widget on top. Black out a display, click another app on it:
       the app comes above the blackout; click Seraphim: it's above the blackout again.
       Same with a test pattern and a mask. Seraphim is never stuck behind its own overlay.
 - [ ] **Screenshots**: Win+Shift+S, Snipping Tool and Print Screen include Seraphim; the
       tile shows a solid marker where Seraphim is (no endless mirror). Settings → Window
       & Tray → Hide from Screen Captures leaves it out again (and the tile outlines it).
       Blackouts, patterns and masks never appear in screenshots.
-- [ ] **Staging** (*Editing*): rotate a screen to portrait and back without applying:
+- [ ] **Staging** (*Editing*): rotate a display to portrait and back without applying:
       nothing staged, the neighbour back where it was. A smaller resolution on the left
-      screen: the right one moves left and still touches.
+      display: the right one moves left and still touches.
 - [ ] **Undo / Redo**: each staged edit (drag, mode, rotation, Discard) undoes and redoes
       with the buttons and Ctrl+Z / Ctrl+Y; past them, Undo stages the last applied change.
       History shows "Not applied yet" and a dated divider per apply.
 - [ ] **Window menu** (*Interactive mode*): right-click a window on a preview: front, back,
       Maximize / Restore, F11, Shift+F5 (try PowerPoint), Ctrl+L, Minimize, Close. The box
       makes it the double-click action for that app; it's remembered after a restart. An
-      app run as administrator has the keystrokes greyed out. Send a window to a screen
-      with another scale: same size on screen, comes to the front; moved within a screen
+      app run as administrator has the keystrokes greyed out. Send a window to a display
+      with another scale: same size on screen, comes to the front; moved within a display
       it stays where it is in the stack.
-- [ ] **Windows menu**: right-click a screen's number, title or subtitle: Bring All Windows Here, Minimize
-      All, Restore All (restores minimized windows on that screen), the window list.
+- [ ] **Windows menu**: right-click a display's number, title or subtitle: Bring All Windows Here, Minimize
+      All, Restore All (restores minimized windows on that display), the window list.
 - [ ] **Video**: choose an MP4 in the Show panel's Media section and click its tile:
       it plays on the screen, looping and muted. Without mpv: Windows plays it (the log
       says "playing with Windows"); a WebM or MKV without its codec extension says it
@@ -937,7 +937,7 @@ where in the rest of the checklist its details are.
       0 % goes to 10 % (button and the Mute key). The volume menu fades over the Fade
       Time. Dragging the slider while muted unmutes. In `--demo`, every audio control
       works.
-- [ ] **Show panel**: click a swatch. Move it; select other screens (it follows). Clock: the time with a blinking colon. Countdown 2 min: orange
+- [ ] **Show panel**: click a swatch. Move it; select other displays (it follows). Clock: the time with a blinking colon. Countdown 2 min: orange
       at once, red + after zero. Countdown 15 min: orange at 5:00. Until 24:00 near
       midnight. A message under the numbers doesn't move them. Masks: 16:9 on a 16:10
       screen leaves bars, click through them. Patterns: click again to take one away;
@@ -975,15 +975,15 @@ request #3, in rough order of risk.
 - [ ] **Previews** (*Previews*): live and clean while typing, during a video, dragging
       windows; the cursor leaves no trails; anything odd clears within 2 s. CPU and memory
       in Task Manager next to an older build if you have one.
-- [ ] **Hot-plug** (*Displays*): unplug and replug a screen; previews come back (none
-      frozen), blackouts stay on their own screen, the active profile's layout comes back
+- [ ] **Hot-plug** (*Displays*): unplug and replug a display; previews come back (none
+      frozen), blackouts stay on their own display, the active profile's layout comes back
       staged.
 - [ ] **Audio** (*Audio*): changes from the Windows flyout show at once; volume keys with
       Seraphim in front step 1 % and Windows' flyout doesn't show; with another app in
       front they work as usual; a Bluetooth headset reconnecting keeps working.
 - [ ] **Profiles** (*Profiles*): the "unsaved changes" warning, the save prompt on quit,
       two-click Delete, Manage Profiles from the profile button.
-- [ ] **Canvas** (*Canvas*): screens touch; labels above, below or inside; duplicates.
+- [ ] **Canvas** (*Canvas*): displays touch; labels above, below or inside; duplicates.
 - [ ] **Toolbar, inspector, Table** (*Window and toolbar*, *Table editing*): crisp icons,
       nothing overlapping, aligned values and dropdown arrows.
 - [ ] **Scale** (*Editing*): the dropdown in the inspector and Table view lists the
@@ -992,16 +992,16 @@ request #3, in rough order of risk.
       Windows offers there (compare after applying), and a bigger staged scale goes back.
 - [ ] **Send a window** (*Interactive mode*): drag a window from one preview onto another
       tile; right-click a tile → Bring All Windows Here. Also in the widget.
-- [ ] **Sync pattern** (*Test patterns*): the rate matches the screen's refresh, the
+- [ ] **Sync pattern** (*Test patterns*): the rate matches the display's refresh, the
       hand moves smoothly, missed frames stay near 0 when nothing else is busy.
-- [ ] **Docks and dongles** (*Displays*): a screen on a USB dock (DisplayLink), a
+- [ ] **Docks and dongles** (*Displays*): a display on a USB dock (DisplayLink), a
       USB-C / Thunderbolt dock or a DisplayPort-to-HDMI adapter has a cut-corner number
-      box, and Specs → Connection → Through names the dock or adapter; screens plugged
+      box, and Specs → Connection → Through names the dock or adapter; displays plugged
       straight in keep the square box. Note what each of yours shows.
-- [ ] **Mouse between screens** (*Find My Mouse*): with two screens offset (one lower,
+- [ ] **Mouse between screens** (*Find My Mouse*): with two displays offset (one lower,
       or a smaller one beside a bigger one) and Settings → Shortcuts → Mouse Between
       Screens on Carry across, push the pointer sideways past the end of the shorter
-      edge: it lands on the other screen's nearest point. With wrap, off the outer edges
+      edge: it lands on the other display's nearest point. With wrap, off the outer edges
       it comes back on the far side. Off: Windows' usual stop. Dragging a window across
       works too; games and remote desktop aren't disturbed.
 - [ ] **Start with Windows** (*Settings window*) and **the download** (*Demo mode*).
@@ -1024,7 +1024,7 @@ request #3, in rough order of risk.
       opens Settings → Debug.
 - [ ] Version label opens the changelog popover; click elsewhere or Esc closes it.
 - [ ] Quit and reopen: size, position, view and toggles are restored
-      (on another screen too, and with mixed scaling if you have it).
+      (on another display too, and with mixed scaling if you have it).
 
 ### Tray and close button
 - [ ] Tray icon is there; left-click restores; right-click → Open Seraphim / Exit.
@@ -1034,7 +1034,7 @@ request #3, in rough order of risk.
       and × quits.
 
 ### Displays (M1)
-- [ ] Every screen appears with the right number, model, brand, size, port and graphics
+- [ ] Every display appears with the right number, model, brand, size, port and graphics
       card; the primary has the ★.
 - [ ] Pixels ↔ Physical changes the layout sensibly (physical sizes match reality).
 - [ ] Click a tile: inspector shows it. Settings tab values match Windows Settings → Display
@@ -1045,14 +1045,14 @@ request #3, in rough order of risk.
 - [ ] The launch icon opens a DuckDuckGo search in your browser.
 - [ ] Identify shows a blue number box in the top-left of each screen for 2 s; boxes don't
       steal focus and clicks go through them.
-- [ ] Previews and blackouts after hot-plug: black out a screen, unplug another one (so
+- [ ] Previews and blackouts after hot-plug: black out a display, unplug another one (so
       Windows renumbers the displays), plug it back: the blackout stays on the same
-      screen, and every preview is live again (none frozen).
-- [ ] Hot-plug: unplug / plug a screen, change resolution, scale, orientation or HDR in
+      display, and every preview is live again (none frozen).
+- [ ] Hot-plug: unplug / plug a display, change resolution, scale, orientation or HDR in
       Windows Settings, or switch Win+P modes — Seraphim updates within about a second.
 
 ### Canvas
-- [ ] Screens touch on the canvas exactly as in Windows (no gaps between rows). Each
+- [ ] Displays touch on the canvas exactly as in Windows (no gaps between rows). Each
       tile's header and spec lines sit above / below it where there's room, else beside
       it (right, then left), else inside the tile on a dark band. Nothing overlaps.
 - [ ] Numbers are centred in their boxes; the ☐ / ★ is centred on the name.
@@ -1062,15 +1062,15 @@ request #3, in rough order of risk.
 - [ ] Interactive on: one line "Drag to move / Click to focus / Double-Click to maximize"
       top-left, fading out after 5 s; it comes back only when Interactive is switched on
       again.
-- [ ] "AUDIO" label left of the slider. With the output on a screen whose EDID says it has
+- [ ] "AUDIO" label left of the slider. With the output on a display whose EDID says it has
       no audio, the cable, arrow and mute button turn orange, and the mute tip says why.
 
 ### Previews (M2)
 - [ ] Each tile shows its live screen at the chosen fps; Preview off shows specs inside the boxes.
 - [ ] No yellow capture border (Windows may ask once to allow borderless capture).
-- [ ] Seraphim's own window shows in its screen's preview as an outline with ꙮ (black or
+- [ ] Seraphim's own window shows in its display's preview as an outline with ꙮ (black or
       white depending on the background), not as itself.
-- [ ] An HDR screen's preview is recognisable (colours may look a little flat and
+- [ ] An HDR display's preview is recognisable (colours may look a little flat and
       highlights may clip: previews are 8-bit on purpose).
 - [ ] Previews follow changes cleanly: type in a window, play a video, drag a window
       around. No stale patches or trails; anything odd clears within 2 s.
@@ -1083,7 +1083,7 @@ request #3, in rough order of risk.
       integrated GPU (GPU 0), and the discrete GPU isn't woken by it.
 
 ### Duplicating (read-only)
-- [ ] Win+P → Duplicate (or duplicate one screen in Windows Settings): the duplicate
+- [ ] Win+P → Duplicate (or duplicate one display in Windows Settings): the duplicate
       shows as a bordered header above its source, with a cable (behind the tiles) between
       badges; the source header reads "Name · DUPLICATE @ N"; Table's Duplicate column
       shows N; Identify shows both numbers side by side. In Physical units the
@@ -1097,14 +1097,14 @@ request #3, in rough order of risk.
       10 %) and unmute, Mute toggles mute, and Windows' volume flyout doesn't show. With
       another app in front, the keys work as usual.
 - [ ] Mute greys the slider and menu, makes the link dashed.
-- [ ] Output menu lists screens with speakers under Screens (with their number) and
+- [ ] Output menu lists displays with speakers under Displays (with their number) and
       other devices under Other Devices; picking one switches Windows' default output.
-- [ ] With a screen as output: a link runs from that tile (arrowhead) to the mute button,
-      accent when that screen is selected. With another device: a round badge above mute,
+- [ ] With a display as output: a link runs from that tile (arrowhead) to the mute button,
+      accent when that display is selected. With another device: a round badge above mute,
       bars move while something plays, flat dots when silent.
 - [ ] Laptop: the built-in speakers are under Other Devices, not the built-in screen.
-- [ ] Table: Audio bar above the bottom bar; Sound column marks the output screen and
-      screens that have speakers.
+- [ ] Table: Audio bar above the bottom bar; Sound column marks the output display and
+      displays that have speakers.
 - [ ] Bluetooth headphones show with the Bluetooth icon (if you have them).
 
 ### Profiles
@@ -1112,7 +1112,7 @@ request #3, in rough order of risk.
       file appears in `%APPDATA%\Seraphim\profiles\`.
 - [ ] + (Save As) makes a second profile; the profile button's menu lists both.
 - [ ] Status line: "matches profile" right after saving; "N unsaved changes" after changing
-      something in Windows Settings; "N missing" with a screen unplugged.
+      something in Windows Settings; "N missing" with a display unplugged.
 - [ ] Manage Profiles…: rename (Enter or click away), Save (the current setup into the
       selected profile), Duplicate, Delete, Save as New Profile, each display's Extend
       and position or Duplicate of, Import / Export (round-trip a bundle).
@@ -1125,10 +1125,10 @@ request #3, in rough order of risk.
       something in Windows Settings, "N unsaved changes". Quitting then (×, tray Exit, or
       from widget mode) asks to save: Save updates the profile (or asks for a name) and
       quits, Quit without saving quits, Cancel or Esc stays.
-- [ ] Unplug a screen that's in the active profile, move things around in Windows, plug it
+- [ ] Unplug a display that's in the active profile, move things around in Windows, plug it
       back in: the profile's layout comes back staged (applied at once in an Apply build).
       With your own staged edits, nothing is touched. Also on another port or cable.
-- [ ] Two identical screens: each keeps its own nickname and profile position, also after
+- [ ] Two identical displays: each keeps its own nickname and profile position, also after
       swapping their cables.
 
 ### Nicknames, size, copy
@@ -1140,37 +1140,37 @@ request #3, in rough order of risk.
 
 ### Test patterns
 - [ ] Sync (in the pattern picker, or ← → on a pattern): the hand sweeping smoothly,
-      digits under the dial with the screen's refresh rate (60, 144…) and missed frames
-      (amber when not zero). On a second screen at a different rate, its own rate shows.
-- [ ] Swatch at the top right of the inspector: pick a pattern; it fills that screen
+      digits under the dial with the display's refresh rate (60, 144…) and missed frames
+      (amber when not zero). On a second display at a different rate, its own rate shows.
+- [ ] Swatch at the top right of the inspector: pick a pattern; it fills that display
       (not shown in Seraphim's preview of it). ← → cycle, Esc closes.
 - [ ] Image: Choose… a picture; Tile / Fit / Cover change how it's drawn; Folder opens
       `images\`.
 - [ ] Identify's global shortcut works too.
 
 ### Editing (staged; Apply is in "Apply" above)
-- [ ] Pixels canvas: drag a screen; it snaps to touch the others, dashed accent guides
+- [ ] Pixels canvas: drag a display; it snaps to touch the others, dashed accent guides
       show aligned edges and centres; it never overlaps. Settings → Canvas → Snap off:
       it still ends touching, without alignment.
 - [ ] Release: the Queue count goes up and a dashed BEFORE outline shows where it was.
       Drag it back: the change disappears.
-- [ ] Select a screen, arrow keys nudge by 1 px, Shift+arrow by the Canvas step; it stays
+- [ ] Select a display, arrow keys nudge by 1 px, Shift+arrow by the Canvas step; it stays
       in contact (stops rather than detaching). Not while typing a nickname.
 - [ ] Physical canvas: tiles can't be dragged.
-- [ ] Inspector → Resolution lists the screen's modes, largest first, "native" marked;
+- [ ] Inspector → Resolution lists the display's modes, largest first, "native" marked;
       Refresh Rate lists the rates for the chosen resolution (59.94 shows as 59.94).
       Compare with Windows Settings → Display → Advanced display.
 - [ ] Orientation → Portrait: the tile turns tall at once, the preview turns with it,
       specs turn accent, BEFORE outline shows the old shape, neighbours stay touching.
-- [ ] Duplicate → another screen: the tile collapses to a floating header over that one.
+- [ ] Duplicate → another display: the tile collapses to a floating header over that one.
       Back to None: it gets its tile again. A screen duplicating now and set to None shows
       its picture dimmed until Apply (it still copies its source).
-- [ ] HDR switch (HDR screens only) stages HDR on / off. Scale offers the steps Windows allows for that screen and stages the pick; a custom
+- [ ] HDR switch (HDR displays only) stages HDR on / off. Scale offers the steps Windows allows for that display and stages the pick; a custom
       scale shows without a dropdown.
-- [ ] Click ☐ next to a non-primary screen's name: it shows ★, the old one ☐.
+- [ ] Click ☐ next to a non-primary display's name: it shows ★, the old one ☐.
 - [ ] Queue: lists each change ("Display 2 → Portrait"); × removes just that one; Apply
       reads Confirm while the list is open (still disabled); Esc or a click outside closes.
-- [ ] Discard drops everything. Unplug a screen with staged changes: they're dropped
+- [ ] Discard drops everything. Unplug a display with staged changes: they're dropped
       (logged), others stay.
 
 ### History (fills only in an Apply build)
@@ -1190,12 +1190,12 @@ request #3, in rough order of risk.
 - [ ] Inspector and table agree on the staged values.
 
 ### DDC/CI (read-only)
-- [ ] Inspector → Settings → Screen: brightness and contrast meters match the screen's
-      own menu; Input shows the right input; hovering it lists the screen's inputs.
-- [ ] Change brightness with the screen's buttons: Seraphim follows within ~10 s.
+- [ ] Inspector → Settings → Display: brightness and contrast meters match the display's
+      own menu; Input shows the right input; hovering it lists the display's inputs.
+- [ ] Change brightness with the display's buttons: Seraphim follows within ~10 s.
 - [ ] Laptop screen / TV / dock: "Not available" with an explanation.
 - [ ] Table brightness and contrast columns fill in. Settings → Debug → [DDC/CI] lists each.
-- [ ] Nothing about the screen changes (Seraphim only reads).
+- [ ] Nothing about the display changes (Seraphim only reads).
 
 ### Widget mode
 - [ ] Widget button (close slot) → small window of previews, no taskbar button, near where
@@ -1295,30 +1295,30 @@ request #3, in rough order of risk.
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
       `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
       "built" and the date, and the build; it has a HOW TO USE section.
-- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): five screens, the projector as a mirror of 1; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): five displays, the projector as a mirror of 1; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 
 ### Blackout
-- [ ] Eye on a canvas header (or inspector, table, widget): that screen goes black; clicks
+- [ ] Eye on a canvas header (or inspector, table, widget): that display goes black; clicks
       pass through to what's under it; its preview shows the content dimmed.
-- [ ] Seraphim stays above the black. Black out the screen Seraphim is on: Minimize is
+- [ ] Seraphim stays above the black. Black out the display Seraphim is on: Minimize is
       disabled (tooltip says why).
 - [ ] Open Task Manager: all blackouts disappear and the eyes say they're paused; close it:
-      they come back. Quit Seraphim: none remain. Change the screen's resolution: the
+      they come back. Quit Seraphim: none remain. Change the display's resolution: the
       blackout follows.
 
 ### Interactive mode
-- [ ] Drag a window from one preview onto another screen's tile: it lands where you drop
+- [ ] Drag a window from one preview onto another display's tile: it lands where you drop
       it, scaled to the same share of that screen, fully on it; a maximized window ends
       up maximized there. Dragging within one preview still just moves it.
-- [ ] Right-click a tile → Bring All Windows Here: windows from the other screens move
+- [ ] Right-click a tile → Bring All Windows Here: windows from the other displays move
       there at their relative places (administrator windows stay put).
 - [ ] Interactive on (Layout, Preview on): a one-line tip top-left that fades after 5 s. Hover a window in a preview:
       accent outline + title. Click: it comes to the front. Double-click: maximize/restore.
-- [ ] Drag a window within a preview and onto another screen's preview: an outline follows;
-      release moves it there. A maximized window ends up maximized on the new screen.
+- [ ] Drag a window within a preview and onto another display's preview: an outline follows;
+      release moves it there. A maximized window ends up maximized on the new display.
 - [ ] An admin window (e.g. an elevated terminal): tooltip says Seraphim can't move it.
-- [ ] The screen tile itself still drags by its header.
+- [ ] The display tile itself still drags by its header.
 
 ### Settings window
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.
@@ -1329,7 +1329,7 @@ request #3, in rough order of risk.
       Manager → Startup apps, and Seraphim starts after signing out and back in.
 - [ ] Open Folder opens `%APPDATA%\Seraphim`.
 - [ ] Debug shows a full report; the copy button copies it. Check it has no user or
-      computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no screen serial (EDID
+      computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no display serial (EDID
       bytes 12–15 are 00), no device paths or endpoint ids; warnings and errors listed.
 
 ### Problems indicator

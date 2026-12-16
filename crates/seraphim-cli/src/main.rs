@@ -39,7 +39,7 @@ fn main() -> ExitCode {
             None => {
                 return fail(
                     &CliError::Usage(
-                        "real screens are only readable on Windows; use --demo".into(),
+                        "real displays are only readable on Windows; use --demo".into(),
                     ),
                     out,
                 );

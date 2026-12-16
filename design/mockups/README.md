@@ -10,7 +10,7 @@ what `seraphim.exe --demo --screenshots <dir>` saves. Remove a sketch when its f
 | `remote-control-join.html` | The remote's HTTPS and joining: Devices with the QR code and PIN, a phone scanning or typing. Self-contained. |
 | `virtual-screens.html` | Screens with no monitor, sent to a browser or as NDI ([docs/proposals/virtual-screens.md](../../docs/proposals/virtual-screens.md)). Self-contained. |
 | `screen-reset.html` | Blackout, FTB and Clear All in the Show panel ([docs/proposals/screen-reset.md](../../docs/proposals/screen-reset.md)). Self-contained. |
-| `screen-settings.html` | Proposal (v0.4.17): settings for a disconnected or anticipated screen applied when it connects, the matched note where DISCONNECTED was, the header mark's click and double-click swapped, and the Match Screens dialog. Self-contained. |
+| `screen-settings.html` | Proposal (v0.4.17): settings for a disconnected or anticipated screen applied when it connects, the matched note where DISCONNECTED was, the header mark's click and double-click swapped, and the Match Displays dialog. Self-contained. |
 | `anticipated-monitors.html` | [Anticipated monitors](../../docs/proposals/anticipated-monitors.md) (built in v0.4.17): a placeholder on the canvas and in the Inspector, a matched monitor with its dot and note, and the question when more than one fits. Self-contained. |
 | `canvas-dimensions.html` | The canvas ruler's diagonal (built in v0.4.17): its rectangle, its length in inches (″) and its size; the base for [anticipated monitors](../../docs/proposals/anticipated-monitors.md). Self-contained. |
 | `v030-icons.js` | The app's own icons for `show.html`, built by `node v030-icons.build.js`. |

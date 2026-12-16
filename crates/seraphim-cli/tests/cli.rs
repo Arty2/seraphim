@@ -38,10 +38,10 @@ fn args(words: &[&str]) -> Result<Args, CliError> {
 }
 
 #[test]
-fn screens_lists_the_demo_setup() {
+fn displays_lists_the_demo_setup() {
     let v = run(&Command::Monitors { ddc: false }, &Demo, None).unwrap();
     assert_eq!(v["version"], 2);
-    let list = v["screens"].as_array().unwrap();
+    let list = v["displays"].as_array().unwrap();
     assert_eq!(list.len(), seraphim_core::demo::monitors().len());
     let primary: Vec<&Value> = list.iter().filter(|m| m["primary"] == true).collect();
     assert_eq!(primary.len(), 1, "exactly one primary");
@@ -54,7 +54,7 @@ fn screens_lists_the_demo_setup() {
     // The demo's projector mirrors display 1, through a USB-C to HDMI dongle.
     let projector = list.iter().find(|m| m["mirror_of"] == 1).unwrap();
     assert_eq!(projector["through"]["kind"], "converter");
-    assert_eq!(projector["through"]["screen_input"], "hdmi");
+    assert_eq!(projector["through"]["display_input"], "hdmi");
     // One monitor hangs off a USB dock, by name; the primary is direct.
     assert!(list.iter().any(|m| {
         m["through"]["kind"] == "usb-graphics"
@@ -173,7 +173,7 @@ fn arguments() {
     ));
     for bad in [
         &["stage"][..],
-        &["screens", "x"],
+        &["displays", "x"],
         &["--data"],
         &["--nope"],
         &["fly"],
@@ -217,7 +217,7 @@ fn exe() -> &'static Path {
 #[test]
 fn the_binary_prints_json_and_exits_with_the_codes() {
     let out = Process::new(exe())
-        .args(["--demo", "screens"])
+        .args(["--demo", "displays"])
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -300,9 +300,9 @@ fn version_needs_no_system() {
 #[test]
 fn ddc_values_only_when_asked() {
     let plain = run(&Command::Monitors { ddc: false }, &Demo, None).unwrap();
-    assert!(plain["screens"][0].get("ddc").is_none());
+    assert!(plain["displays"][0].get("ddc").is_none());
     let v = run(&Command::Monitors { ddc: true }, &Demo, None).unwrap();
-    let list = v["screens"].as_array().unwrap();
+    let list = v["displays"].as_array().unwrap();
     assert!(
         list.iter().all(|m| m.get("ddc").is_some()),
         "present for every monitor"
@@ -342,14 +342,14 @@ fn watch_reports_once_for_the_demo_and_skips_repeats() {
         true
     });
     assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["event"], "screens");
+    assert_eq!(lines[0]["event"], "displays");
     let mut lines = Vec::new();
     seraphim_cli::watch(&Repeats, None, &mut |v| {
         lines.push(v);
         true
     });
     assert_eq!(lines.len(), 2, "unchanged reports are skipped");
-    assert_eq!(lines[1]["screens"].as_array().unwrap().len(), 1);
+    assert_eq!(lines[1]["displays"].as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn tables_for_people() {
     let lines: Vec<&str> = t.lines().collect();
     assert!(lines[0].starts_with("#  Name"), "{t}");
     assert!(lines[0].contains("Bright"), "DDC columns");
-    assert_eq!(lines.len(), 1 + v["screens"].as_array().unwrap().len());
+    assert_eq!(lines.len(), 1 + v["displays"].as_array().unwrap().len());
     let dir = data_dir("table");
     let s = run(&Command::Stage("Desk".into()), &Demo, Some(&dir)).unwrap();
     let t = seraphim_cli::table::render(&Command::Stage("Desk".into()), &s);
@@ -371,12 +371,12 @@ fn tables_for_people() {
 
 #[test]
 fn format_and_ddc_arguments() {
-    let a = args(&["--format", "table", "screens", "--ddc"]).unwrap();
+    let a = args(&["--format", "table", "displays", "--ddc"]).unwrap();
     assert_eq!(a.format, seraphim_cli::Format::Table);
     assert_eq!(a.command, Command::Monitors { ddc: true });
     assert_eq!(args(&["watch"]).unwrap().command, Command::Watch);
     for bad in [
-        &["--format", "xml", "screens"][..],
+        &["--format", "xml", "displays"][..],
         &["--ddc", "profiles"],
         &["watch", "x"],
     ] {
@@ -394,9 +394,9 @@ fn the_binary_streams_watch_and_prints_tables() {
     let text = String::from_utf8(out.stdout).unwrap();
     assert_eq!(text.lines().count(), 1, "one JSON line for the demo");
     let v: Value = serde_json::from_str(text.trim()).unwrap();
-    assert_eq!(v["event"], "screens");
+    assert_eq!(v["event"], "displays");
     let out = Process::new(exe())
-        .args(["--demo", "--format", "table", "screens"])
+        .args(["--demo", "--format", "table", "displays"])
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("#  Name"));
@@ -444,7 +444,7 @@ fn control_commands_reach_the_app_and_map_its_answers() {
     assert_eq!(sent["version"], 1);
 
     let missing = FakeApp {
-        reply: Some(r#"{"version":1,"ok":false,"error":["not_found","no screen 9"]}"#),
+        reply: Some(r#"{"version":1,"ok":false,"error":["not_found","no display 9"]}"#),
         sent: std::cell::RefCell::default(),
     };
     let e = run(&args(&["blackout", "9"]).unwrap().command, &missing, None).unwrap_err();
@@ -531,7 +531,7 @@ fn control_commands_start_seraphim() {
         );
     }
     // --start goes with control commands only.
-    assert_eq!(args(&["screens", "--start"]).unwrap_err().exit_code(), 2);
+    assert_eq!(args(&["displays", "--start"]).unwrap_err().exit_code(), 2);
 
     let app = asleep(Ok(false));
     let e = run(&panic, &app, None).unwrap_err();
@@ -758,7 +758,7 @@ fn new_commands_and_near_misses() {
         CliError::Usage(m) => m,
         other => panic!("{other:?}"),
     };
-    assert!(near("screns").contains("did you mean screens?"));
+    assert!(near("displys").contains("did you mean displays?"));
     assert!(near("screensh").contains("did you mean screenshot?"));
     assert!(near("brightnes").contains("did you mean brightness?"));
     assert_eq!(near("fly"), "unknown command fly");

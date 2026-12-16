@@ -29,14 +29,16 @@ Windows with the default and all features; not seen in `--demo` or on Windows). 
   `Change::Prepare` (`Staging::prepare`, a copy of the setup's entry), written by Apply
   with `apply_on_connect`; when it connects, `stage_prepared_on_connect` stages them
   (`Staging::stage_prepared`, mode by `model::nearest_mode`, also used by Load Setup)
-  and applies at once if nothing else was queued. Match Screens dialog
+  and applies at once if nothing else was queued. Match Displays dialog
   (design/mockups/screen-settings.html); the matched line takes DISCONNECTED's place.
   Mark clicks (`widgets::mark_clicks`): click = audience, double-click / hold = primary.
-- Monitor → screen in every word users read (UI, README, TESTING, PLAN, proposals, CLI
-  help); `seraphim-cli screens`, JSON contract version 2 (`screens`, `screen`,
-  `screen_input`, watch event `screens`); settings file `[screens."…"]`, not migrated (owner's
+- Monitor → display in every word users read (UI, README, TESTING, PLAN, proposals, CLI
+  help); `seraphim-cli displays`, JSON contract version 2 (`displays`, `display`,
+  `display_input`, watch event `displays`); settings file `[displays."…"]`, not migrated (owner's
   call). Code keeps `Monitor` / `show::Screen` (AGENTS.md "Words"); this file and
-  architecture.md stay in code terms. Inspector sections: Picture (was Display), Hardware.
+  architecture.md stay in code terms. Inspector sections: Scale & Layout (`sec-display`),
+  Hardware; Role rows Main Display (Operator), Audience; a scheduled main display reads
+  On (Scheduled).
 - Disconnected monitors: solid number square, role mark (double-click: audience), Role
   rows, eye and Show square in the Inspector; drag by header and footer; in the widget.
   Tiles drag in Physical (canvas points converted by each monitor's px per mm).

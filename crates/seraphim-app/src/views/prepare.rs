@@ -194,13 +194,15 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
 
     caps_heading(ui, &t("sec-role"));
     edit_row(ui, &t("k-primary"), now.primary != original.primary, |ui| {
-        let resp = toggle(ui, now.primary, can).on_hover_text(t("prepare-primary-tip"));
+        // On: it becomes the main display when it connects.
+        let scheduled = t("prepare-primary-on");
+        let resp = crate::widgets::toggle_worded(ui, now.primary, can, Some(&scheduled))
+            .on_hover_text(t("prepare-primary-tip"));
         if resp.clicked() {
             let mut d = now.clone();
             d.primary = !now.primary;
             stage(out, d);
         }
-        ui.label(egui::RichText::new(t("prepare-primary-when")).color(theme::TEXT2));
     });
     let audience = app.is_audience(&m.key);
     edit_row(ui, &t("k-audience"), false, |ui| {
