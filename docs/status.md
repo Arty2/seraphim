@@ -32,7 +32,11 @@ Windows with the default and all features; not seen in `--demo` or on Windows). 
   and applies at once if nothing else was queued. Match Screens dialog
   (design/mockups/screen-settings.html); the matched line takes DISCONNECTED's place.
   Mark clicks (`widgets::mark_clicks`): click = audience, double-click / hold = primary.
-- Next: monitor → screen in every word, code and files included (asked; plan first).
+- Monitor → screen in every word users read (UI, README, TESTING, PLAN, proposals, CLI
+  help); `seraphim-cli screens`, JSON contract version 2 (`screens`, `screen`,
+  `screen_input`, watch event `screens`); settings file `[screens."…"]`, not migrated (owner's
+  call). Code keeps `Monitor` / `show::Screen` (AGENTS.md "Words"); this file and
+  architecture.md stay in code terms. Inspector sections: Picture (was Display), Hardware.
 - Disconnected monitors: solid number square, role mark (double-click: audience), Role
   rows, eye and Show square in the Inspector; drag by header and footer; in the widget.
   Tiles drag in Physical (canvas points converted by each monitor's px per mm).

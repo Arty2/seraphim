@@ -120,7 +120,7 @@ fn columns(header: &[&str], rows: &[Vec<String>]) -> String {
 }
 
 fn monitors(v: &Value) -> String {
-    let list = v["monitors"].as_array().map_or(&[][..], Vec::as_slice);
+    let list = v["screens"].as_array().map_or(&[][..], Vec::as_slice);
     let with_ddc = list.iter().any(|m| m.get("ddc").is_some());
     let mut header = vec![
         "#", "Name", "Mode", "Position", "Scale", "Primary", "HDR", "Mirrors",
@@ -177,7 +177,7 @@ fn monitors(v: &Value) -> String {
         let _ = writeln!(out, "error: {}", text(&v["message"]));
         return out;
     }
-    if v["event"] == "displays" {
+    if v["event"] == "screens" {
         out.push_str("Displays:\n");
     }
     out.push_str(&columns(&header, &rows));
@@ -192,7 +192,7 @@ fn profiles(v: &Value) -> String {
         .map(|p| {
             vec![
                 text(&p["name"]),
-                text(&p["displays"]),
+                text(&p["screens"]),
                 text(&p["connected"]),
                 text(&p["missing"]),
                 text(&p["differences"]),
@@ -224,7 +224,7 @@ fn profiles(v: &Value) -> String {
 fn stage(v: &Value) -> String {
     let changes = v["changes"].as_array().map_or(&[][..], Vec::as_slice);
     let mut out = format!(
-        "Profile {}: {} change(s), {} of its monitor(s) missing.\n",
+        "Profile {}: {} change(s), {} of its screen(s) missing.\n",
         text(&v["profile"]),
         changes.len(),
         text(&v["missing"])

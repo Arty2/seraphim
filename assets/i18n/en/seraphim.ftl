@@ -2,7 +2,7 @@
 # Other languages are drop-in files at assets/i18n/<lang>/seraphim.ftl with the same ids.
 
 app-name = Seraphim
-app-tagline = See every connected monitor live, and what each one says about itself.
+app-tagline = See every connected screen live, and what each one says about itself.
 app-tagline-2 = A show-control app for Windows 11 that embraces the desktop. Easy to use, yet capable.
 
 ## Toolbar
@@ -19,8 +19,8 @@ fps-adaptive-value = { $fps } FPS ~
 widget-fps-tip = How many times a second the widget's previews update
 fps-tip = How many times a second the previews update. Adaptive slows down screens that don't change, and speeds up as soon as they do.
 session-problems-tip = Since Seraphim started: { $errors } error(s) and { $warnings } warning(s). See them in Settings → Debug.
-blackout-on-tip = Fade this monitor to black. Clicks still reach the windows under it. Double-click to do it at once.
-blackout-off-tip = Fade this monitor back in. Double-click to do it at once.
+blackout-on-tip = Fade this screen to black. Clicks still reach the windows under it. Double-click to do it at once.
+blackout-off-tip = Fade this screen back in. Double-click to do it at once.
 blackout-others = Black Out All Other Screens
 blackout-others-off = Show All Other Screens
 blackout-paused-tip = Blackouts are hidden while Task Manager is open.
@@ -95,8 +95,8 @@ quit = Quit
 ## Bottom bar
 
 identify = Identify
-identify-tip = Show each display's number on its screen. Click again or press Esc to hide them.
-identify-off-tip = Hide the display numbers (Esc)
+identify-tip = Show each screen's number on it. Click again or press Esc to hide them.
+identify-off-tip = Hide the screen numbers (Esc)
 # Under the name on a duplicate queued to extend, over a map of where it goes.
 identify-extends = Extends here after Apply
 profile-placeholder = Setup
@@ -117,25 +117,25 @@ discard = Discard
 staged = Queue
 apply = Apply
 apply-tip = Apply the queued changes. You then have a few seconds to keep them or go back.
-keep-title = Keep these display settings?
+keep-title = Keep these screen settings?
 exit-title = Save before quitting?
 exit-body-changes = { $count ->
     [one] 1 change to “{ $name }” isn't saved.
    *[other] { $count } changes to “{ $name }” aren't saved.
 }
-exit-body-setup = These monitor settings aren't saved in a setup yet.
+exit-body-setup = These screen settings aren't saved in a setup yet.
 exit-discard = Quit without saving
 keep-body = Going back to the old settings in { $seconds } s.
 keep = Keep Changes
 revert = Revert
-apply-off-tip = Applying is turned off in this version until it has been tested on real monitors. Queued changes are only shown in the preview.
+apply-off-tip = Applying is turned off in this version until it has been tested on real screens. Queued changes are only shown in the preview.
 staged-tip = See the queued changes
 discard-tip = Throw away all queued changes
 apply-will-change = Apply will change
 staged-empty = Nothing queued
 unstage-tip = Remove this change
 staged-position = { $n } → position { $x }, { $y }
-staged-primary = { $n } → primary display
+staged-primary = { $n } → primary screen
 staged-mode = { $n } → { $mode }
 staged-orientation = { $n } → { $orientation }
 staged-scale = { $n } → { $scale } %
@@ -150,10 +150,10 @@ staged-match = { $n } → takes the place of { $planned }
 staged-prepare = { $n } → settings for when it connects
 prepare-note = Applied when it connects, at the nearest mode it offers.
 prepare-primary-when = When It Connects
-prepare-primary-tip = Make it the primary display when it connects
+prepare-primary-tip = Make it the primary screen when it connects
 before = MOVED
     POSITION
-scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.
+scale-fixed-tip = Windows doesn't offer other scales for this screen, or a custom scale is set.
 
 ## Canvas, table and inspector
 
@@ -162,32 +162,32 @@ units-physical = Physical
 units-px-short = px
 units-cm-short = cm
 units-in-short = in
-units-tip = Draw the monitors by their pixels or by their real size
-canvas-reading = Reading displays…
-canvas-none = No active displays found.
-canvas-error = Couldn't read the displays: { $error }
+units-tip = Draw the screens by their pixels or by their real size
+canvas-reading = Reading screens…
+canvas-none = No active screens found.
+canvas-error = Couldn't read the screens: { $error }
 tab-settings = Settings
 tab-specs = Specs
-inspector-empty = Select a monitor to see its settings.
+inspector-empty = Select a screen to see its settings.
 copy = Copy
 copied = Copied
 select-all = Select All
-copy-settings-tip = Copy this monitor's settings as Markdown text
-copy-specs-tip = Copy all of this monitor's details as Markdown text
+copy-settings-tip = Copy this screen's settings as Markdown text
+copy-specs-tip = Copy all of this screen's details as Markdown text
 spec-search-tip = Search for this model's details on DuckDuckGo
-primary-tip = Primary display
+primary-tip = Primary screen
 sec-role = Role
-k-primary = Primary Display
+k-primary = Primary Screen
 k-audience = Audience Screen
-primary-toggle-tip = Make this the primary display. The change is queued, the same as ticking the box before its name.
-primary-toggle-on-tip = This is the primary display. To change that, make another monitor the primary.
-primary-toggle-pass-tip = This is the primary display. Switch this off to make the other monitor the primary.
+primary-toggle-tip = Make this the primary screen. The change is queued, the same as ticking the box before its name.
+primary-toggle-on-tip = This is the primary screen. To change that, make another screen the primary.
+primary-toggle-pass-tip = This is the primary screen. Switch this off to make the other screen the primary.
 audience-toggle-tip = The audience sees this screen. It gets a red border, and Seraphim asks before risky changes to it. Clicking the mark before its name does the same.
-make-primary-tip = Not the primary display
+make-primary-tip = Not the primary screen
 status-unsaved-setup = Unsaved setup
 status-displays = { $count ->
-    [one] 1 display
-   *[other] { $count } displays
+    [one] 1 screen
+   *[other] { $count } screens
 }
 
 toggle-on = On
@@ -197,7 +197,7 @@ col-name = Name
 col-mirror = Duplicate
 col-model = Model
 col-sound = Sound
-copy-all-tip = Copy all monitors' specs
+copy-all-tip = Copy all screens' specs
 copy-as-text = Copy as Text
 copy-as-markdown = Copy as Markdown
 col-brand = Brand
@@ -219,26 +219,26 @@ col-graphics-card = Graphics Card
 
 sec-connection = Connection
 sec-mode = Mode
-sec-display = Display
+sec-display = Picture
 sec-physical-size = Physical Size
 sec-color = Color
-sec-monitor-hw = Monitor
+sec-monitor-hw = Hardware
 k-ddc = DDC/CI
 k-brightness = Brightness
 k-contrast = Contrast
 k-input = Input
 ddc-none = Not available
-ddc-none-tip = This monitor doesn't answer DDC/CI, the way Seraphim talks to a monitor. This is normal for laptop screens and some TVs, docks and USB display adapters. It can also be turned off in the monitor's own menu.
-ddc-readonly-tip = Read from the monitor over DDC/CI. Changing it from Seraphim will come later.
-ddc-write-tip = Drag to change it on the monitor (over DDC/CI)
+ddc-none-tip = This screen doesn't answer DDC/CI, the way Seraphim talks to a screen. This is normal for laptop screens and some TVs, docks and USB display adapters. It can also be turned off in the screen's own menu.
+ddc-readonly-tip = Read from the screen over DDC/CI. Changing it from Seraphim will come later.
+ddc-write-tip = Drag to change it on the screen (over DDC/CI)
 inputs-tip = Inputs: { $list }
-input-tip = Switch the monitor to another input (over DDC/CI). With no signal there the screen goes black until something is connected. Afterwards the monitor may stop answering until you change the input back with its own buttons, and not every monitor lists all its inputs.
+input-tip = Switch the screen to another input (over DDC/CI). With no signal there the screen goes black until something is connected. Afterwards the screen may stop answering until you change the input back with its own buttons, and not every screen lists all its inputs.
 k-power = Power
 power-on = On
 power-standby = Standby
 power-suspend = Suspend
 power-off = Off
-power-tip = Put the monitor in standby or wake it (over DDC/CI). On wakes a monitor from Standby, Suspend or Off; some don't wake from software, and then need their power button or the cable plugged in again, and some don't come back as they were.
+power-tip = Put the screen in standby or wake it (over DDC/CI). On wakes a screen from Standby, Suspend or Off; some don't wake from software, and then need their power button or the cable plugged in again, and some don't come back as they were.
 input-vga = VGA
 input-dvi = DVI
 input-composite = Composite
@@ -281,7 +281,7 @@ k-luminance = Luminance
 k-gamut = Gamut
 k-hdr-formats = HDR Formats
 k-adapter = Adapter
-k-monitor-input = Monitor Input
+k-monitor-input = Screen Input
 k-through = Through
 link-direct = Graphics Card
 link-usb-graphics = USB Graphics
@@ -370,10 +370,10 @@ overlays-translucent = Translucent
 overlays-opaque = Opaque
 set-widget-fps = Widget Mode Frame Rate
 set-snap = Snap to Edges and Centers
-set-snap-sub = Monitors always touch. This also lines up their edges and centers.
+set-snap-sub = Screens always touch. This also lines up their edges and centers.
 set-guides = Show Alignment Guides While Dragging
 set-nudge = Nudge Step with Shift
-set-nudge-sub = Arrow keys move a monitor 1 pixel; with Shift, this far.
+set-nudge-sub = Arrow keys move a screen 1 pixel; with Shift, this far.
 px-value = { $px } px
 set-measure = Measure In
 set-measure-sub = Click two dots on the canvas grid to measure between them: in Physical in this unit, in Pixels in pixels. A diagonal reads in inches. Click a length to type it; click the line to remove it.
@@ -382,10 +382,10 @@ measure-unit-in = Inches
 measure-cm = { $n } cm
 measure-inches = { $n }″
 measure-edit-tip = Click to type the length
-measure-plan-tip = Plan a monitor here: it waits in the setup, disconnected, until a monitor that fits is connected
-measure-plan-no-setup = Save a setup first to plan monitors in it
-planned-name = { $n }″ Monitor
-planned-name-plain = Planned Monitor
+measure-plan-tip = Plan a screen here: it waits in the setup, disconnected, until a screen that fits is connected
+measure-plan-no-setup = Save a setup first to plan screens in it
+planned-name = { $n }″ Screen
+planned-name-plain = Planned Screen
 planned-choice-title = Match Screens
 planned-choice-label = Takes the Place Of
 planned-matched = Matched from { $name }
@@ -397,7 +397,7 @@ set-countdown-sub = At least 15 seconds.
 seconds-value = { $s } s
 set-confirm-scale = Confirm Before Changing Scale
 set-confirm-scale-sub = Scale changes use an undocumented Windows feature.
-set-confirm-disable = Confirm Before Turning a Monitor Off or Switching Its Input
+set-confirm-disable = Confirm Before Turning a Screen Off or Switching Its Input
 set-history = Keep Applied Changes for Undo
 history-last = Last { $n }
 history-off = Off
@@ -415,11 +415,11 @@ set-video-preview-sub = The Media picture plays the video, muted. Uses some proc
 confirm-send-title = Onto an audience screen?
 confirm-send-body = The audience will see this window.
 confirm-send = Move It There
-confirm-power-title = Turn the monitor off?
-confirm-power-body = Some monitors don't wake from software: you may need their power button, or to plug the cable in again.
+confirm-power-title = Turn the screen off?
+confirm-power-body = Some screens don't wake from software: you may need their power button, or to plug the cable in again.
 confirm-power = Turn Off
-confirm-input-title = Switch the monitor's input?
-confirm-input-body = With no signal there the screen goes black. The monitor may not answer again until you switch back with its own buttons.
+confirm-input-title = Switch the screen's input?
+confirm-input-body = With no signal there the screen goes black. It may not answer again until you switch back with its own buttons.
 confirm-input = Switch
 confirm-apply-title = Change an audience screen?
 confirm-apply-body = This changes a screen the audience sees. It may go blank for a moment, or move.
@@ -459,7 +459,7 @@ set-folder-sub = Where your saved setups are kept.
 open-folder = Open Folder
 import = Import…
 export-all = Export All…
-set-match-by = Match Monitors By
+set-match-by = Match Screens By
 match-model-serial = Model + Serial
 match-model = Model Only
 shortcuts-global = Global
@@ -475,14 +475,14 @@ set-app-folder-sub = Where this instance is.
 set-config-folder = Configuration Folder
 set-config-folder-sub = Settings and setups.
 sc-toggle-widget = Toggle Widget Mode
-sc-identify = Identify Displays
+sc-identify = Identify Screens
 sc-find-mouse = Find My Mouse
 sc-panic = Black Out the Audience Screens and Mute
 sc-blackout-here = Black Out the Screen Under the Pointer
 sc-clock-start = Start / Pause the Countdown
 sc-clock-reset = Reset the Countdown
 sc-clear-screen = Clear the Screen
-sc-clock-sub = Works from any app, on the Show panel's monitor.
+sc-clock-sub = Works from any app, on the Show panel's screen.
 shortcut-clash-tip = Another app already uses this shortcut, so it does not work in Seraphim. Choose different keys.
 find-mouse = Find My Mouse
 find-mouse-sub = A big arrow shows where the pointer is. Click or press a key to hide it.
@@ -501,14 +501,14 @@ find-mouse-always = Always
 find-mouse-when-hidden = When Seraphim is hidden
 find-mouse-never = Never (previews only)
 mouse-edges = Mouse Assist
-mouse-edges-sub = Stops the pointer sticking where monitor edges don't line up.
+mouse-edges-sub = Stops the pointer sticking where screen edges don't line up.
 mouse-edges-off = Default (Windows)
 mouse-edges-bridge = Carry across
 mouse-edges-wrap = Carry across and wrap around
 window-keys = More Keystrokes
 window-keys-sub = Listed in a window's right-click menu.
 window-keys-bad = These aren't keystrokes: { $keys }
-window-run-on-send = Run It When Sent to Another Monitor
+window-run-on-send = Run It When Sent to Another Screen
 window-run-on-send-sub = Also sends the app's double-click key when you drop a window on a tile.
 window-apps = Maximize Apps
 window-apps-sub = What double-clicking each app's window does: a key (like F11) or maximize.
@@ -517,7 +517,7 @@ window-apps-add = Add
 window-apps-presets = Add Presets
 window-apps-presets-tip = Add back the known apps you removed. Your own keystrokes stay.
 sc-palette = Search Actions
-sc-select = Select Monitor 1 … 9
+sc-select = Select Screen 1 … 9
 sc-deselect = Clear the Selection
 sc-view = Layout / Table
 sc-preview = Toggle Previews
@@ -572,8 +572,8 @@ status-unsaved-changes = { $count ->
    *[other] { $count } unsaved changes
 }
 status-profile-missing = { $count ->
-    [one] 1 monitor of “{ $name }” isn't connected
-   *[other] { $count } monitors of “{ $name }” aren't connected
+    [one] 1 screen of “{ $name }” isn't connected
+   *[other] { $count } screens of “{ $name }” aren't connected
 }
 save-profile-as = Save Setup As
 profile-name = Name
@@ -586,24 +586,24 @@ duplicate = Duplicate
 delete = Delete
 delete-again = Click again to delete
 save-as-new = Save as New Setup
-profile-save-tip = Save the monitors as they are now into this setup
+profile-save-tip = Save the screens as they are now into this setup
 load-profile = Load Setup
-load-profile-current = Already how the monitors are
+load-profile-current = Already how the screens are
 profile-all-connected = { $count ->
-    [one] The monitor in this setup is connected
-   *[other] All { $count } monitors in this setup are connected
+    [one] The screen in this setup is connected
+   *[other] All { $count } screens in this setup are connected
 }
 profile-n-missing = { $count ->
-    [one] 1 monitor in this setup isn't connected
-   *[other] { $count } monitors in this setup aren't connected
+    [one] 1 screen in this setup isn't connected
+   *[other] { $count } screens in this setup aren't connected
 }
 profile-desc = { $count ->
-    [one] 1 display
-   *[other] { $count } displays
+    [one] 1 screen
+   *[other] { $count } screens
 }
 profile-desc-current = current
 profile-desc-missing = { $count } missing
-displays = Displays
+displays = Screens
 col-arrangement = Arrangement
 profile-extend-at = Extend · { $x }, { $y }
 profile-duplicate-of = Duplicate of { $name }
@@ -614,20 +614,20 @@ canvas-disconnected = DISCONNECTED
 canvas-disconnected-move-tip = Drag to move it in the setup: Apply puts it there for when it's connected again
 canvas-forget-tip = Remove from Setup (in the Queue until you Apply)
 inspector-disconnected = DISCONNECTED
-no-profiles-yet = No saved setups yet. To save the monitors as they are now, click Save in the bottom bar.
+no-profiles-yet = No saved setups yet. To save the screens as they are now, click Save in the bottom bar.
 
 ## Nicknames and physical size
 
 nickname-tip = Set a nickname
 nickname-hint = Nickname (leave empty for the model name)
-size-reset-tip = Go back to the size the monitor reports
+size-reset-tip = Go back to the size the screen reports
 
 ## Test patterns
 pattern-window-title = { $timer }{ $n } { $name }
 pattern-pin-tip = Keep the Show panel above other windows
 pattern-unpin-tip = Let other windows cover the Show panel
 pattern-pin-docked-tip = Float the Show panel in its own window, above other windows
-show-panel-pick-tip = Choose another monitor. It gets selected, and the panel follows it.
+show-panel-pick-tip = Choose another screen. It gets selected, and the panel follows it.
 show-stage = Next
 show-live = Live
 show-waiting-tip = Up next: { $what }
@@ -845,12 +845,12 @@ fit-cover = Cover
 
 ## Audio
 
-speakerless-tip = This monitor says it has no speakers, so the sound may not be heard.
+speakerless-tip = This screen says it has no speakers, so the sound may not be heard.
 audio = Audio
 audience-tip = Mark this as a screen the audience sees: click its mark
 audience-on-tip = The audience sees this screen. Click its mark to unmark it.
-audience-hold-tip = Click to mark it as a screen the audience sees. Double-click or hold to make it the primary display.
-audience-hold-off-tip = An audience screen. Click to unmark it. Double-click or hold to make it the primary display.
+audience-hold-tip = Click to mark it as a screen the audience sees. Double-click or hold to make it the primary screen.
+audience-hold-off-tip = An audience screen. Click to unmark it. Double-click or hold to make it the primary screen.
 audience-hold-primary-tip = Click to mark it as a screen the audience sees.
 audience-hold-primary-off-tip = An audience screen. Click to unmark it.
 panic-all-tip = Fade every screen to black and mute the sound. Double-click to do it at once. With Shift, the screens only: the sound stays as it is.
@@ -876,11 +876,11 @@ volume-value = { $pct } %
 output-tip = Sound output
 mute-tip = Mute
 unmute-tip = Unmute
-out-monitors = Monitors with Speakers
+out-monitors = Screens with Speakers
 out-others = Other Audio Devices
-monitor-speakers = Monitor speakers
+monitor-speakers = Screen speakers
 bluetooth = Bluetooth
-monitor-output-tip = Sound plays on this monitor
+monitor-output-tip = Sound plays on this screen
 monitor-has-speakers-tip = Has speakers, but isn't the current sound output
 
 ## Duplicating
@@ -899,10 +899,10 @@ k-overlap = Overlap
 k-gap = Gap
 k-seam = Seam Line
 k-desktop-overlap = Desktop Too
-join-tip = Treat this monitor and the one beside it as one screen. Windows then maximize across both, and patterns, pictures, clocks and masks cover both. Only monitors that touch along a whole edge are listed: the same height side by side, or the same width one above the other. Windows itself still sees two monitors.
-join-none-tip = No monitor touches this one along a whole edge, with the same height side by side or the same width one above the other.
+join-tip = Treat this screen and the one beside it as one screen. Windows then maximize across both, and patterns, pictures, clocks and masks cover both. Only screens that touch along a whole edge are listed: the same height side by side, or the same width one above the other. Windows itself still sees two screens.
+join-none-tip = No screen touches this one along a whole edge, with the same height side by side or the same width one above the other.
 overlap-tip = For projectors that blend their edges: how much of the picture both of them show at the seam. In pixels, or as a percentage of the two screens together. Use 0 for a plain join.
-gap-tip = For monitors with frames: how much of the picture is hidden behind the two frames at the seam, so lines carry on straight across them. In pixels, or as a percentage of the two screens together. Measure the frames, or turn it up until a line across the seam looks straight. Use 0 for a plain join.
+gap-tip = For screens with frames: how much of the picture is hidden behind the two frames at the seam, so lines carry on straight across them. In pixels, or as a percentage of the two screens together. Measure the frames, or turn it up until a line across the seam looks straight. Use 0 for a plain join.
 seam-tip = Draw a dashed line at the seam on the screens themselves. The canvas always shows it. It's off by default, because the audience would see it.
 desktop-overlap-tip = The desktop and apps also carry across the seam, as Seraphim's own pictures do. The second screen (the right or lower one) shows a live copy of the desktop, moved over by the overlap or the gap. Its far strip is not seen, or is black. Apps still run only once. On that screen, the pointer and clicks are where Windows places them, which is off from the picture by the width of the overlap or gap.
 joined-with = JOINED @ { $n }
@@ -938,16 +938,16 @@ filter-profiles = Seraphim setups
 err-profile-json = This isn't a Seraphim setup ({ $detail }).
 err-profile-newer = A newer version of Seraphim made this setup. Update Seraphim to open it.
 err-profile-in-the-way = A file with this setup name is already there, and Seraphim can't read it (it may be from a newer version). Move it away, or choose another name.
-err-apply-query = Couldn't read the display setup ({ $detail }).
+err-apply-query = Couldn't read the screen setup ({ $detail }).
 err-apply-invalid = Windows can't use this setup (error { $code }).
 err-apply-failed = Windows couldn't apply the setup (error { $code }).
-err-apply-missing = A display is no longer connected.
-err-apply-topology = This duplicate setup isn't possible. A display can't duplicate a duplicate, and there may be no free output.
-err-apply-cross-adapter = Windows can't duplicate a display across two graphics cards.
+err-apply-missing = A screen is no longer connected.
+err-apply-topology = This duplicate setup isn't possible. A screen can't duplicate a duplicate, and there may be no free output.
+err-apply-cross-adapter = Windows can't duplicate a screen across two graphics cards.
 bits-value = { $n }-bit
 
 # Ctrl+K action search
-palette-hint = Search actions: a monitor, a pattern, a setup, a setting…
+palette-hint = Search actions: a screen, a pattern, a setup, a setting…
 palette-none = Nothing matches
 palette-forget-tip = Forget this one
 palette-more = { $n } more: type to narrow them down
@@ -965,7 +965,7 @@ palette-settings = Settings: { $section }
 # What differs from the active profile (the bottom bar status's tip)
 diff-title = Differs from { $name }:
 diff-position = { $screen }: position
-diff-primary = { $screen }: primary display
+diff-primary = { $screen }: primary screen
 diff-duplicate = { $screen }: Duplicate
 diff-mode = { $screen }: resolution or refresh rate
 diff-orientation = { $screen }: orientation

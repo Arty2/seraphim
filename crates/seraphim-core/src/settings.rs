@@ -1422,7 +1422,7 @@ impl Settings {
             Some(_) => fixes.push(Fix::new("shortcuts", "not a table; defaults")),
             None => {}
         }
-        if let Some(v) = table.get("monitors") {
+        if let Some(v) = table.get("screens") {
             settings.monitors = read_monitors(v, &mut fixes);
         }
         if let Some(v) = table.get("window_apps") {
@@ -1430,8 +1430,7 @@ impl Settings {
         }
         const KEPT: &str = "unknown; kept in [unknown]";
         for (section, value) in &table {
-            if ["schema_version", "monitors", "window_apps", "shortcuts"]
-                .contains(&section.as_str())
+            if ["schema_version", "screens", "window_apps", "shortcuts"].contains(&section.as_str())
             {
                 continue;
             }
@@ -1488,7 +1487,7 @@ impl Settings {
         if !monitors.is_empty() {
             writer
                 .table
-                .insert("monitors".into(), Value::Table(monitors));
+                .insert("screens".into(), Value::Table(monitors));
         }
         if !self.unknown.is_empty() {
             writer
@@ -1631,20 +1630,20 @@ fn read_window_apps(
         .collect()
 }
 
-/// `[monitors."DEL-A1D2-7F2K3J3"]` tables → preferences, fixing what it can.
+/// `[screens."DEL-A1D2-7F2K3J3"]` tables → preferences, fixing what it can.
 fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPrefs> {
     let mut out = BTreeMap::new();
     let Some(t) = v.as_table() else {
-        fixes.push(Fix::new("monitors", "expected a table; ignored"));
+        fixes.push(Fix::new("screens", "expected a table; ignored"));
         return out;
     };
     for (id, entry) in t {
         // Fixes show in Settings → Debug, so they name the monitor without its serial.
         let shown = redacted_id(id);
-        let at = |k: &str| format!("monitors.{shown}.{k}");
+        let at = |k: &str| format!("screens.{shown}.{k}");
         let Some(e) = entry.as_table() else {
             fixes.push(Fix::new(
-                format!("monitors.{shown}"),
+                format!("screens.{shown}"),
                 "expected a table; ignored",
             ));
             continue;
@@ -2767,8 +2766,8 @@ mod tests {
     fn monitor_prefs_are_checked() {
         let long = "x".repeat(60);
         let (s, fixes) = read(&format!(
-            "schema_version = 1\n[monitors.A]\nnickname = \"  {long}  \"\n[monitors.B]\nwidth_mm = 5\nheight_mm = 300\n\
-             [monitors.C]\nnickname = \"\"\ncolour = 3\n[monitors.D]\nwidth_mm = 600\nheight_mm = 340.5\n"
+            "schema_version = 1\n[screens.A]\nnickname = \"  {long}  \"\n[screens.B]\nwidth_mm = 5\nheight_mm = 300\n\
+             [screens.C]\nnickname = \"\"\ncolour = 3\n[screens.D]\nwidth_mm = 600\nheight_mm = 340.5\n"
         ));
         assert_eq!(
             s.monitors["A"].nickname.as_deref().map(str::len),
@@ -2783,8 +2782,8 @@ mod tests {
     #[test]
     fn monitor_fixes_never_show_the_serial() {
         let (_, fixes) = read(
-            "schema_version = 1\n[monitors.\"DEL-A1D2-7F2K3J3\"]\nwidth_mm = 5\n\
-             [monitors.\"my own name\"]\nnickname = 3\n",
+            "schema_version = 1\n[screens.\"DEL-A1D2-7F2K3J3\"]\nwidth_mm = 5\n\
+             [screens.\"my own name\"]\nnickname = 3\n",
         );
         let text = format!("{fixes:?}");
         assert!(text.contains("DEL-A1D2-<serial>"), "{text}");
@@ -2873,7 +2872,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("seraphim.conf.toml");
-        let bytes = b"schema_version = 1\n[monitors.A]\nnickname = \"B\xFCro\"\n";
+        let bytes = b"schema_version = 1\n[screens.A]\nnickname = \"B\xFCro\"\n";
         fs::write(&path, bytes).unwrap();
         let loaded = Settings::load(&path);
         let LoadOutcome::Corrupt {

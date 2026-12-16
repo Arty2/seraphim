@@ -17,16 +17,16 @@ switch it on, and the screen then connects and takes its place in the profile.
 
 ## Where it goes
 
-A disconnected monitor's header has, where a connected tile has its number, an empty
+A disconnected screen's header has, where a connected tile has its number, an empty
 square: its border only, no number (v0.4.17; dashed before). That square becomes the device's **power button** when
 Seraphim can reach it: on a disconnected projector, a click switches it on; the square
-shows it warming up, then the monitor connects and gets its number. A connected device
+shows it warming up, then the screen connects and gets its number. A connected device
 Seraphim can reach gets the same power control in the Inspector (and, off, its tile goes
 back to the dashed outline).
 
 ## Ways to reach a device (to weigh)
 
-- **DDC/CI power mode** (VCP 0xD6): monitors that are connected but asleep or in standby.
+- **DDC/CI power mode** (VCP 0xD6): screens that are connected but asleep or in standby.
   Seraphim already reads and writes DDC/CI. Doesn't reach one Windows can't see.
 - **PJLink** (class 1, TCP 4352, optional password): most business and install
   projectors; on, off, input, lamp hours, errors. Needs the projector's address,

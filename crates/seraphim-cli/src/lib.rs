@@ -24,10 +24,10 @@ use serde_json::{Value, json};
 pub mod table;
 
 /// The JSON contract's version; bumped when a field changes meaning or goes away.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 pub const USAGE: &str = "\
-seraphim-cli: Seraphim's monitors and setups as JSON. Changes nothing itself; the
+seraphim-cli: Seraphim's screens and setups as JSON. Changes nothing itself; the
 control commands ask the running Seraphim to act, and start it in the tray (no window)
 when it isn't running. One that only asks (state, screenshot), takes something away
 (off, none, stop) or acts on what runs (pause, reset, lap, back) doesn't start it, as
@@ -37,14 +37,14 @@ Usage: seraphim-cli [--demo] [--data <dir>] [--pretty] [--format json|table] [--
                     <command>
 
 Commands:
-  monitors [--ddc]   Connected monitors: ids, modes, positions, color, sizes; with --ddc
+  screens [--ddc]    Connected screens: ids, modes, positions, color, sizes; with --ddc
                      also brightness, contrast and input over DDC/CI (slow: seconds)
-  watch              One line per display change (plug, unplug, mode), until stopped
-  profiles           Saved setups, how many of their monitors are connected, how many
-                     display settings differ, and whether one is the current setup
+  watch              One line per screen change (plug, unplug, mode), until stopped
+  profiles           Saved setups, how many of their screens are connected, how many
+                     screen settings differ, and whether one is the current setup
   queue <setup>      What loading the setup would change (the Queue)
   validate <setup>   Ask Windows whether it would accept that setup (changes nothing)
-  edid <monitor>     A monitor's EDID (by id or display number): hex and decoded
+  edid <screen>      A screen's EDID (by id or screen number): hex and decoded
   version            seraphim-cli's version (-V; plain with --format table); the
                      running app's: `state`
   completions powershell
@@ -53,22 +53,22 @@ Commands:
                      to your $PROFILE
   help               This text
 
-Control (the running Seraphim acts; <monitor> is a number, an id, all or audience):
+Control (the running Seraphim acts; <screen> is a number, an id, all or audience):
   panic [on|off|toggle]               The panic button: the audience screens (all when none
                                       is marked) to black and the sound muted
-  blackout <monitor> [on|off|toggle]
-  blackout others <monitor> [on|off|toggle]
+  blackout <screen> [on|off|toggle]
+  blackout others <screen> [on|off|toggle]
                                       Every screen but this one to black, or back
-  pattern <monitor> <name|none>       grid, checkerboard, color_bars, sync, black, white, gray, noise,
+  pattern <screen> <name|none>        grid, checkerboard, color_bars, sync, black, white, gray, noise,
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
-  media <monitor> <1-4|off>           The media in place 1-4 of the Show panel on the
+  media <screen> <1-4|off>            The media in place 1-4 of the Show panel on the
                                       screen, Live; off takes it off
-  media <monitor> camera [<name>]     A camera as the media, Live; part of its name will
+  media <screen> camera [<name>]      A camera as the media, Live; part of its name will
                                       do when only one camera has it (\"usb\"); no name:
                                       the only camera there is
   cameras                             The cameras Windows has, and the one in use
-  audience <monitor> [on|off|toggle]
-  timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
+  audience <screen> [on|off|toggle]
+  timer <screen> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
                   | pause | reset | message <text> | off   (0: a stopwatch; lap: its lap)
   sound <n> [back|stop|loop [on|off|toggle]]
                                       Soundboard button n (1-99): play it (a playlist:
@@ -78,7 +78,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   sound stop all                      Stop every sound, the music too (Ctrl+Shift+0)
   sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
                                       12 hundredths earlier)
-  live <monitor> <timer|media|mask|pattern|all> [on|off|toggle]
+  live <screen> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live; off: in Preview (the screen keeps what it shows)
   preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
                                       and throws away what waited in Preview
@@ -91,8 +91,8 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       something: `waiting`), what the soundboard plays and
                                       loops, the music, the Sync offset, whether
                                       Preview is on (`preview_on`), how
-                                      many display changes are queued (`queued`)
-  screenshot <monitor> <file.png>     That screen as Seraphim draws it, to a new file
+                                      many screen changes are queued (`queued`)
+  screenshot <screen> <file.png>      That screen as Seraphim draws it, to a new file
              [--replace]              (--replace: over a file already there)
   restart                             Seraphim saves, starts again and quits
   quit                                Seraphim quits (settings and the show saved; changes
@@ -103,8 +103,8 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       hide_from_capture, check_updates, start_with_windows,
                                       remember_geometry, widget_transparent (on|off),
                                       update_channel (stable|prerelease), fade_ms
-  brightness <monitor> <0-100>        Over DDC/CI, as the Inspector's sliders (monitors
-  contrast <monitor> <0-100>          that don't answer DDC/CI: failed)
+  brightness <screen> <0-100>         Over DDC/CI, as the Inspector's sliders (screens
+  contrast <screen> <0-100>           that don't answer DDC/CI: failed)
   update check                        Ask GitHub for the newest release now: current,
                                       latest, newer (needs update checks on, in a release)
   update [--wait]                     The same; when newer, download it, check it,
@@ -112,7 +112,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       --wait: return once the new version answers
 
 Options:
-  --demo        Made-up monitors (as `seraphim.exe --demo`), no system access
+  --demo        Made-up screens (as `seraphim.exe --demo`), no system access
   --data <dir>  Folder holding seraphim.conf.toml and profiles\\ (default: Seraphim's own)
   --pretty      Indented JSON
   --format      json (default) or table, for people at a terminal
@@ -338,12 +338,12 @@ impl Args {
         let command = match words.first().map(String::as_str) {
             None | Some("help") => Command::Help,
             Some("version") => Command::Version,
-            Some("monitors") if words.len() == 1 => Command::Monitors { ddc },
+            Some("screens") if words.len() == 1 => Command::Monitors { ddc },
             Some("watch") if words.len() == 1 => Command::Watch,
             Some("profiles") if words.len() == 1 => Command::Profiles,
             Some("queue") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
-            Some("edid") => Command::Edid(arg(&words, "monitor id or number")?),
+            Some("edid") => Command::Edid(arg(&words, "screen id or number")?),
             Some("completions") => match arg(&words, "shell (powershell)")?.as_str() {
                 "powershell" | "pwsh" => Command::Completions,
                 other => {
@@ -373,7 +373,7 @@ impl Args {
                     wait,
                 }
             }
-            Some(w @ ("monitors" | "profiles" | "watch")) => {
+            Some(w @ ("screens" | "profiles" | "watch")) => {
                 return Err(CliError::Usage(format!("{w} takes no arguments")));
             }
             Some(other) => {
@@ -384,7 +384,7 @@ impl Args {
             }
         };
         if ddc && !matches!(command, Command::Monitors { .. }) {
-            return Err(CliError::Usage("--ddc goes with monitors".into()));
+            return Err(CliError::Usage("--ddc goes with screens".into()));
         }
         if start && !matches!(command, Command::Control { .. }) {
             return Err(CliError::Usage(
@@ -423,7 +423,7 @@ impl Args {
 
 /// Every command `seraphim-cli` takes, first word only.
 pub const COMMANDS: &[&str] = &[
-    "monitors",
+    "screens",
     "watch",
     "profiles",
     "queue",
@@ -625,7 +625,7 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
                     );
                     json!({
                         "name": p.name,
-                        "displays": p.displays.len(),
+                        "screens": p.displays.len(),
                         "connected": m.pairs.len(),
                         "missing": m.missing.len(),
                         "differences": differences,
@@ -693,7 +693,7 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
             let m = monitors
                 .iter()
                 .find(|m| m.key.id() == *which || m.number.to_string() == *which)
-                .ok_or_else(|| CliError::NotFound(format!("no connected monitor {which}")))?;
+                .ok_or_else(|| CliError::NotFound(format!("no connected screen {which}")))?;
             Ok(json!({
                 "version": VERSION,
                 "id": m.key.id(),
@@ -707,7 +707,7 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
 
 /// `watch`: a `monitors` reply now and after every display change that changes it.
 ///
-/// Each goes to `emit` with `"event": "displays"`, or `"event": "error"` when the system
+/// Each goes to `emit` with `"event": "screens"`, or `"event": "error"` when the system
 /// can't be read; until `emit` returns false.
 pub fn watch(source: &dyn Source, data: Option<&Path>, emit: &mut dyn FnMut(Value) -> bool) {
     let settings = data.map(read_settings).unwrap_or_default();
@@ -717,7 +717,7 @@ pub fn watch(source: &dyn Source, data: Option<&Path>, emit: &mut dyn FnMut(Valu
             Ok(mut monitors) => {
                 with_prefs(&mut monitors, &settings);
                 let mut v = monitors_reply(&monitors, None);
-                v["event"] = json!("displays");
+                v["event"] = json!("screens");
                 v
             }
             Err(e) => json!({ "version": VERSION, "event": "error", "message": e }),
@@ -741,7 +741,7 @@ fn monitors_reply(monitors: &[Monitor], ddc: Option<&HashMap<String, DdcState>>)
             out
         })
         .collect();
-    json!({ "version": VERSION, "monitors": list })
+    json!({ "version": VERSION, "screens": list })
 }
 
 /// The monitors, with the user's nicknames and size overrides as in the app.
@@ -892,6 +892,7 @@ struct ThroughOut {
     device: Option<String>,
     /// Converter: the monitor input its EDID belongs to (the computer sends `output`).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "screen_input")]
     monitor_input: Option<&'static str>,
 }
 
@@ -987,6 +988,7 @@ fn output_name(o: OutputTech) -> &'static str {
 struct ChangeOut {
     /// position, primary, mode, orientation, scale, hdr, mirror
     kind: &'static str,
+    #[serde(rename = "screen")]
     monitor: String,
     number: Option<u32>,
     from: Value,

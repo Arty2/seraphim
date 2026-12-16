@@ -1,7 +1,7 @@
 # Agent instructions
 
 Seraphim is a Windows 11 app, in Rust and egui, that shows, arranges and tunes connected
-monitors. Read this file, [`docs/status.md`](docs/status.md) and the part
+screens. Read this file, [`docs/status.md`](docs/status.md) and the part
 of [`docs/architecture.md`](docs/architecture.md) for the code you're changing before you
 edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); big features for later are
 proposals in [`docs/proposals/`](docs/proposals/README.md), one file each. The UI as built is
@@ -23,6 +23,8 @@ README's pictures are the `views\` PNGs a person's real-PC run of
   (docs/proposals/remote-control.md, not built yet) listens on the local network only while switched
   on. No HTTP/TLS crates (`deny.toml`). No telemetry.
 - Find where to start for common changes in docs/architecture.md, "Where to start".
+- Words: users read **screen** for a physical display, never monitor or display (README, UI,
+  CLI, files). Code keeps `Monitor` for one and `show::Screen` for its show; don't rename.
 
 ## Data
 

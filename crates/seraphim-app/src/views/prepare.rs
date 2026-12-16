@@ -29,7 +29,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
     ui.label(egui::RichText::new(t("prepare-note")).color(theme::TEXT3));
     ui.add_space(8.0);
 
-    caps_heading(ui, &t("sec-mode"));
+    caps_heading(ui, &t("sec-display"));
     let portrait = now.rotation.is_portrait();
     let (w, h) = (now.mode.width, now.mode.height);
     // In desktop orientation, as the setup keeps the mode.
@@ -130,7 +130,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
     );
     ui.add_space(8.0);
 
-    caps_heading(ui, &t("sec-display"));
+    caps_heading(ui, &t("sec-mode"));
     // Duplicate: none (it extends), or another monitor of the setup that isn't a
     // duplicate itself, by its index in the list.
     let setup: Vec<ProfileDisplay> = app
