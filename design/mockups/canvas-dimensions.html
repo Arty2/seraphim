@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Seraphim canvas ruler: dimensions of a diagonal</title>
+<!-- Proposal: a diagonal ruler line on the canvas also draws the rectangle it spans, with
+     its diagonal in inches (″) at the line's middle and the rectangle's size in its
+     bottom-right corner. Self-contained. Colours as theme.rs: CANVAS #181818, dots #2c2c2c,
+     TEXT2 #a8a8a8 (line), TEXT3 #8c8c8c (rectangle and size). -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:#e4e4e4;background:#101318;padding:24px;width:1500px}
+h1{font:600 15px Inter,sans-serif;color:#fff;margin-bottom:4px}h1+p{color:#b8c0cc;font-size:12px;margin-bottom:16px;max-width:1100px;line-height:1.5}
+.pair{display:flex;gap:24px}
+.panel{width:710px}
+.panel h2{font:600 13px Inter,sans-serif;color:#fff;margin-bottom:8px}
+.canvas{position:relative;width:710px;height:440px;border:1px solid #3a3a3a;border-radius:8px;overflow:hidden;
+ background:radial-gradient(circle,#2c2c2c .9px,transparent 1px) 8px 8px/16px 16px,#181818}
+.btn{position:absolute;left:14px;top:14px;width:34px;height:34px;border-radius:6px;border:1px solid #363636;background:#2b2b2b;display:flex;align-items:center;justify-content:center;color:#e4e4e4;font-size:11px}
+svg{position:absolute;inset:0}
+.note{position:absolute;z-index:3;max-width:250px;background:#fde68a;color:#3a2a00;font:600 11px Inter,sans-serif;padding:3px 7px;border-radius:4px;box-shadow:0 2px 6px #0008;line-height:1.35}
+.note b{background:#3a2a00;color:#fde68a;border-radius:3px;padding:0 4px;margin-right:5px}
+.rules{margin-top:18px;color:#c8d0dc;font-size:12.5px;line-height:1.6;max-width:1440px}
+.rules td{padding:3px 14px 3px 0;vertical-align:top}.rules th{text-align:left;color:#fff;padding:3px 14px 3px 0}
+</style></head><body>
+<h1>Canvas ruler: a diagonal draws its rectangle (proposal)</h1>
+<p>A diagonal line also draws the rectangle from its top-left to its bottom-right point. Its length reads in inches with the ″ mark, in both modes. The rectangle's size sits inside its bottom-right corner: the resolution in Pixels, or the physical size in Settings → Canvas → Measure In (centimetres by default) in Physical. Horizontal and vertical lines draw no rectangle and read as they do now.</p>
+<div class="pair">
+ <div class="panel"><h2>Pixels</h2><div class="canvas">
+  <div class="btn">px</div>
+  <svg width="710" height="440" font-family="Segoe UI,Inter,sans-serif">
+   <!-- rectangle -->
+   <rect x="72.5" y="88.5" width="307" height="173" fill="none" stroke="#8c8c8c" stroke-width="1" stroke-dasharray="4 3"/>
+   <!-- diagonal -->
+   <line x1="72" y1="88" x2="379" y2="261" stroke="#a8a8a8" stroke-width="1"/>
+   <circle cx="72" cy="88" r="2.5" fill="#a8a8a8"/><circle cx="379" cy="261" r="2.5" fill="#a8a8a8"/>
+   <rect x="204" y="165.5" width="44" height="18" rx="2" fill="#181818"/>
+   <text x="226" y="178.5" fill="#a8a8a8" font-size="12" text-anchor="middle">27.0″</text>
+   <!-- size, bottom-right inside -->
+   <rect x="296" y="238" width="78" height="18" rx="2" fill="#181818"/>
+   <text x="370" y="251" fill="#8c8c8c" font-size="12" text-anchor="end">2560 × 1440</text>
+   <!-- vertical: no rectangle -->
+   <line x1="520" y1="88" x2="520" y2="365" stroke="#a8a8a8"/><circle cx="520" cy="88" r="2.5" fill="#a8a8a8"/><circle cx="520" cy="365" r="2.5" fill="#a8a8a8"/>
+   <rect x="497" y="217.5" width="46" height="18" rx="2" fill="#181818"/><text x="520" y="230.5" fill="#a8a8a8" font-size="12" text-anchor="middle">2304 px</text>
+   <!-- horizontal: no rectangle -->
+   <line x1="72" y1="360" x2="392" y2="360" stroke="#a8a8a8"/><circle cx="72" cy="360" r="2.5" fill="#a8a8a8"/><circle cx="392" cy="360" r="2.5" fill="#a8a8a8"/>
+   <rect x="206" y="351" width="52" height="18" rx="2" fill="#181818"/><text x="232" y="364" fill="#a8a8a8" font-size="12" text-anchor="middle">2667 px</text>
+  </svg>
+  <div class="note" style="left:400px;top:26px"><b>1</b>Diagonal: inches with ″, not "in", in both modes</div>
+  <div class="note" style="left:400px;top:270px;max-width:110px"><b>2</b>Size: the resolution, in Pixels</div>
+  <div class="note" style="left:560px;top:170px;max-width:140px"><b>3</b>Straight lines: no rectangle, pixels as now</div>
+ </div></div>
+ <div class="panel"><h2>Physical (Measure In: Centimeters, the default)</h2><div class="canvas">
+  <div class="btn">mm</div>
+  <svg width="710" height="440" font-family="Segoe UI,Inter,sans-serif">
+   <rect x="72.5" y="88.5" width="305" height="171" fill="none" stroke="#8c8c8c" stroke-width="1" stroke-dasharray="4 3"/>
+   <line x1="72" y1="88" x2="377" y2="259" stroke="#a8a8a8"/>
+   <circle cx="72" cy="88" r="2.5" fill="#a8a8a8"/><circle cx="377" cy="259" r="2.5" fill="#a8a8a8"/>
+   <rect x="203" y="164.5" width="44" height="18" rx="2" fill="#181818"/>
+   <text x="225" y="177.5" fill="#a8a8a8" font-size="12" text-anchor="middle">27.0″</text>
+   <rect x="276" y="236" width="96" height="18" rx="2" fill="#181818"/>
+   <text x="368" y="249" fill="#8c8c8c" font-size="12" text-anchor="end">59.7 × 33.6 cm</text>
+   <line x1="72" y1="360" x2="392" y2="360" stroke="#a8a8a8"/><circle cx="72" cy="360" r="2.5" fill="#a8a8a8"/><circle cx="392" cy="360" r="2.5" fill="#a8a8a8"/>
+   <rect x="208" y="351" width="48" height="18" rx="2" fill="#181818"/><text x="232" y="364" fill="#a8a8a8" font-size="12" text-anchor="middle">62.7 cm</text>
+  </svg>
+  <div class="note" style="left:400px;top:26px;max-width:260px"><b>4</b>Same diagonal in inches; the size in the Measure In unit (Inches: 23.5 × 13.2″)</div>
+  <div class="note" style="left:420px;top:330px;max-width:200px"><b>5</b>Straight lines in the Measure In unit, as now</div>
+ </div></div>
+</div>
+<table class="rules">
+ <tr><th>Line</th><th>Pixels</th><th>Physical</th></tr>
+ <tr><td>Horizontal or vertical</td><td>pixels (2667 px)</td><td>Measure In: 62.7 cm or 24.7″</td></tr>
+ <tr><td>Diagonal, at its middle</td><td>inches, from the pixels and the density of the monitor under it (96 dpi off a monitor)</td><td>inches, from the millimetres</td></tr>
+ <tr><td>Diagonal, its rectangle's corner</td><td>the resolution: 2560 × 1440</td><td>Measure In: 59.7 × 33.6 cm or 23.5 × 13.2″</td></tr>
+ <tr><td colspan="3">The rectangle is dashed in the muted text colour (TEXT3), under the line. The corner size, like the length, sits on a cleared patch: the diagonal runs into that corner. Inches in Physical are written with ″ too (one mark for every inch value), so "in" goes. Click the line or its rectangle's size to remove both.</td></tr>
+</table>
+</body></html>
