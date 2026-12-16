@@ -1,8 +1,8 @@
 //! The Graphical canvas (mockup `.canvas`): monitors drawn to scale on a dot grid,
 //! touching as they do on the desktop, each with a header (number, primary marker, title,
 //! subtitle) and spec lines above, below or inside the tile, wherever its neighbours
-//! leave room (inside when previews are off). Pixels / Physical sits in the
-//! bottom-left corner, the Show panel's toggle top left (by the Show panel), the Inspector's
+//! leave room (inside when previews are off). The panic button sits in the
+//! bottom-left corner, Pixels / Physical top left, the Inspector's
 //! toggle top right (by the Inspector). Each box
 //! shows the monitor's live preview while Preview is on.
 
@@ -61,9 +61,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 None => tiles(ui, app, rect, out),
             }
             interactive_hints(ui, app, rect);
-            units_button(ui, app, rect, out);
+            panic_corner(ui, app, rect, out);
             inspector_toggle(ui, app, rect, out);
-            show_corner(ui, app, rect, out);
+            units_button(ui, app, rect, out);
         });
 }
 
@@ -109,20 +109,24 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
     }
 }
 
-/// The Show panel's toggle, top left of the canvas (by the Show panel), across from the
-/// Inspector's.
-fn show_corner(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+/// The panic button, bottom left of the canvas (none while there's no monitor).
+fn panic_corner(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    if app.monitors().is_empty() {
+        return;
+    }
     let at = Rect::from_min_size(
-        rect.min + vec2(CORNER, CORNER_TOP),
+        pos2(
+            rect.left() + CORNER,
+            rect.bottom() - CORNER - theme::BUTTON_H,
+        ),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-        show_button(ui, app, out);
+        panic_button(ui, app, out);
     });
 }
 
-/// The Show panel's toggle where `ui` places it (the canvas's corner; the soundboard's top
-/// in the Tabular view): opens the panel for the selected monitor (or the primary when
+/// The Show panel's toggle where `ui` places it (the soundboard's top): opens the panel for the selected monitor (or the primary when
 /// none is selected); lit while it's open.
 pub(crate) fn show_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let open = app.pattern_window.is_some();
@@ -135,8 +139,8 @@ pub(crate) fn show_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>
     }
 }
 
-/// The panic button where `ui` places it (the soundboard's top, the Show panel's top
-/// row): the warning hexagon, solid red while on. A click fades the audience screens
+/// The panic button where `ui` places it (the canvas's bottom-left corner, the Show
+/// panel's top row, the soundboard's top in the Tabular view): the warning hexagon, solid red while on. A click fades the audience screens
 /// (or every screen) to black and mutes the sound; a double-click switches at once; with
 /// Shift, the screens only.
 pub(crate) fn panic_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -337,7 +341,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         margin: 28.0,
         max_scale,
     };
-    // Keep the bottom strip (Pixels / Physical, audio controls) clear, and room above
+    // Keep the bottom strip (the panic button, audio controls) clear, and room above
     // the tiles for floating mirror headers.
     let mirror_room = if all.iter().any(|m| m.mirror_of.is_some()) {
         MIRROR_RISE
@@ -364,8 +368,19 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let mut gone_rects = rects.split_off(monitors.len() + before.len());
     let before_rects = rects.split_off(monitors.len());
     let scale = fitted.scale as f32;
-    // Dragging a disconnected one (Pixels only): it follows the pointer, snapped to touch
-    // the monitors and the other disconnected ones.
+    // Canvas points per desktop pixel of the `i`th rectangle in `world`: the scale in
+    // Pixels; in Physical, the scale over that monitor's pixels per mm (a drag there
+    // moves it by as many pixels as it covers mm, then the layout reorders).
+    let px_scale = |i: usize, px_w: i32| -> f32 {
+        match world.get(i) {
+            Some(w) if !pixels && w.w > 0.0 && px_w > 0 => {
+                (f64::from(scale) * w.w / f64::from(px_w)) as f32
+            }
+            _ => scale,
+        }
+    };
+    // Dragging a disconnected one: it follows the pointer, snapped to touch the monitors
+    // and the other disconnected ones.
     let mut guides: Vec<(Rect, layout::Guide)> = Vec::new();
     if !ui.input(|i| i.pointer.any_down()) {
         ui.ctx().data_mut(|d| d.remove::<Drag>(gone_drag_id()));
@@ -374,6 +389,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     if let Some(d) = &gone_drag
         && let Some(i) = gone.iter().position(|(g, _)| g.key == d.key)
     {
+        let scale = px_scale(monitors.len() + before.len() + i, d.start.w);
         let pointer = ui.ctx().pointer_latest_pos().unwrap_or(d.grab);
         let delta = (pointer - d.grab) / scale.max(1e-6);
         let proposed = IRect::new(
@@ -396,7 +412,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 (live.y - d.start.y) as f32 * scale,
             ))
             .round_to_pixels(ppp);
-        if app.settings.canvas.guides {
+        // In Physical the others aren't where their pixels say: no guides.
+        if pixels && app.settings.canvas.guides {
             let frame = Rect::from_min_size(
                 r0.min - vec2(d.start.x as f32 * scale, d.start.y as f32 * scale),
                 vec2(scale, scale),
@@ -410,7 +427,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             .data_mut(|m| m.insert_temp(Id::unique("canvas_gone_drop"), (live.x, live.y)));
     }
     for (r, (d, at)) in gone_rects.iter().zip(&gone) {
-        let resp = disconnected_outline(ui, app, *r, d, *at, pixels, out);
+        let resp = disconnected_outline(ui, app, *r, d, *at, out);
         if let Some(resp) = resp {
             if resp.drag_started()
                 && let Some(grab) = resp.interact_pointer_pos()
@@ -440,7 +457,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (r, m) in before_rects.iter().zip(&before_of) {
         before_outline(ui, *r, &app.i18n.t("before"), m);
     }
-    // Dragging (Pixels only): the tile follows the pointer, snapped to touch the others.
+    // Dragging: the tile follows the pointer, snapped to touch the others.
     // A drag left over from a release this view didn't see (view switched mid-drag).
     if !ui.input(|i| i.pointer.any_down()) {
         ui.ctx().data_mut(|d| d.remove::<Drag>(drag_id()));
@@ -451,6 +468,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     if let Some(d) = &drag
         && let Some(i) = monitors.iter().position(|m| m.key == d.key)
     {
+        let scale = px_scale(i, d.start.w);
         let pointer = ui.ctx().pointer_latest_pos().unwrap_or(d.grab);
         let delta = (pointer - d.grab) / scale.max(1e-6);
         let proposed = IRect::new(
@@ -471,7 +489,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             (live.y - d.start.y) as f32 * scale,
         );
         rects[i] = r0.translate(moved).round_to_pixels(ppp);
-        if app.settings.canvas.guides {
+        // In Physical the others aren't where their pixels say: no guides.
+        if pixels && app.settings.canvas.guides {
             // Desktop → canvas through the dragged tile's own frame.
             let frame = Rect::from_min_size(
                 r0.min - vec2(d.start.x as f32 * scale, d.start.y as f32 * scale),
@@ -665,8 +684,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             );
             ui.ctx().request_repaint();
         }
-        if pixels
-            && resp.drag_started()
+        if resp.drag_started()
             && let Some(grab) = resp.interact_pointer_pos()
         {
             let d = Drag {
@@ -753,7 +771,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         if let Some((_, r)) = output_tile {
             views::audio::link_arrow(ui, r, highlight, warn);
         }
-        // Everything right of the Pixels / Physical button (about 120 px) is available,
+        // Everything right of the panic button is available,
         // less room for the AUDIO label.
         let row = Rect::from_min_max(pos2(rect.left() + AUDIO_ROW_LEFT, mute.top()), mute.max);
         let at = views::audio::controls(ui, app, s, row, out);
@@ -791,11 +809,13 @@ fn tile_border(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
 pub(crate) const TRANSLUCENT_OVERLAYS: f32 = 0.6;
 
 /// Where the canvas's audio row may start, from the canvas's left: right of the
-/// Pixels / Physical button (about 120 px) and the AUDIO label before the controls.
+/// panic button and the AUDIO label before the controls.
 const AUDIO_ROW_LEFT: f32 = 200.0;
-/// What the Pixels / Physical button takes from the canvas's left (its 12 px margin, its
-/// width at the longer label, and a gap): the AUDIO label stays right of it.
+/// What the panic button takes from the canvas's left (its margin, its
+/// width, and a gap): the AUDIO label stays right of it.
 const UNITS_ROOM: f32 = 136.0;
+/// How dark a blacked-out screen's preview is (of 255): what's under it still shows.
+pub(crate) const BLACKOUT_DIM: f32 = 170.0;
 /// The dark band behind labels drawn over a preview: dark enough for TEXT2 on any picture.
 const LABEL_BACKDROP: Color32 = Color32::from_black_alpha(170);
 /// The tile's own fill laid over the preview of a duplicate staged to extend: the picture
@@ -1101,10 +1121,18 @@ fn tile(
         }
         super::layers::paint(&layers, app, now, inner);
     }
-    // Blacked out: the preview still shows what's under the overlay, dimmed.
-    if app.is_blacked_out(&m.gdi_name) {
-        ui.painter()
-            .rect_filled(inner, CornerRadius::ZERO, Color32::from_black_alpha(170));
+    // Blacked out: the preview still shows what's under the overlay, dimmed, in step
+    // with the screen's fade.
+    let level = app.blackout_level(&m.gdi_name);
+    if level > 0.0 {
+        if level < 1.0 {
+            ui.ctx().request_repaint();
+        }
+        ui.painter().rect_filled(
+            inner,
+            CornerRadius::ZERO,
+            Color32::from_black_alpha((BLACKOUT_DIM * level).round() as u8),
+        );
     } else if unmirrored {
         ui.painter()
             .rect_filled(inner, CornerRadius::ZERO, STAGED_EXTEND_DIM);
@@ -1136,10 +1164,8 @@ fn tile(
     // Read-only (Inspector closed): monitors can't be picked or moved; windows still can.
     let sense = if app.read_only() {
         Sense::hover()
-    } else if app.settings.ui.canvas_units == CanvasUnits::Pixels {
-        Sense::click_and_drag()
     } else {
-        Sense::click()
+        Sense::click_and_drag()
     };
     let resp = ui.interact(hit, Id::unique(("tile", &m.key)), sense);
     if resp.clicked() {
@@ -1494,8 +1520,8 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         return;
     }
     let alpha = ((HINT_SHOW - age) / HINT_FADE).clamp(0.0, 1.0) as f32;
-    // At the top middle of the canvas, level with the corners' buttons (the panic button,
-    // the Show button), on a dark pill readable over any preview.
+    // At the top middle of the canvas, level with the corners' buttons (Pixels / Physical,
+    // the Inspector's), on a dark pill readable over any preview.
     let g = ui
         .painter()
         .layout_no_wrap(app.i18n.t("hint-interactive"), theme::body(), theme::TEXT);
@@ -1515,7 +1541,7 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         .request_repaint_after(std::time::Duration::from_millis(50));
 }
 
-/// Pixels / Physical, bottom left: the icon alone; the tip names both and which is on.
+/// Pixels / Physical, top left: the icon alone; the tip names both and which is on.
 fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let (icon, label) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (Icon::Thumbnail2, app.i18n.t("units-pixels")),
@@ -1523,8 +1549,8 @@ fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comman
     };
     let tip = format!("{label}\n{}", app.i18n.t("units-tip"));
     let corner = Rect::from_min_size(
-        pos2(rect.left() + 12.0, rect.bottom() - 12.0 - theme::BUTTON_H),
-        vec2(200.0, theme::BUTTON_H),
+        rect.min + vec2(CORNER, CORNER_TOP),
+        vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     let clicked = ui
         .scope_builder(
@@ -2009,26 +2035,25 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
 
 /// A monitor of the current profile that isn't connected, where the profile has it: a
 /// dashed outline with "DISCONNECTED" in its middle, under the tiles, and above it a
-/// header as a tile's, without a number: its nickname (or model), then the model (when
-/// nicknamed) and brand. A click selects it (the Inspector shows what's known of it), but
-/// its settings can't be changed; in Pixels, it can be dragged (`movable`), to stage
-/// moving it in the profile. Above its
-/// right corner, where a tile has its Show square, a button stages taking it out of the
-/// profile. Neither while the Queue is hidden (the Inspector closed). The drag's
-/// response, when it can be dragged.
+/// header as a tile's, without a number: its role mark, its nickname (or model), then
+/// the model (when nicknamed) and brand. A click selects it (the Inspector shows what's
+/// known of it), but its settings can't be changed; it can be dragged by its outline,
+/// header or resolution, to stage moving it in the profile. Outside
+/// its bottom-right corner a button stages taking it out of the profile. Neither while
+/// the Queue is hidden (the Inspector closed). The drag's response, when it can be
+/// dragged.
 fn disconnected_outline(
     ui: &mut Ui,
     app: &SeraphimApp,
     r: Rect,
     d: &seraphim_core::profiles::ProfileDisplay,
     at: IRect,
-    movable: bool,
     out: &mut Vec<Command>,
 ) -> Option<egui::Response> {
     let editable = !app.read_only();
-    // Drag to move it (in Pixels); double-click to mark it as a screen the audience
-    // sees, or not, as a tile's number.
-    let drags = editable && movable;
+    // Drag to move it; double-click to mark it as a screen the audience sees, or not, as
+    // a tile's number.
+    let drags = editable;
     let audience = app.is_audience(&d.key);
     let mut tip = app.i18n.t(if audience {
         "audience-on-tip"
@@ -2038,22 +2063,6 @@ fn disconnected_outline(
     if drags {
         tip = format!("{}\n{tip}", app.i18n.t("canvas-disconnected-move-tip"));
     }
-    let whole = ui.interact(
-        r,
-        Id::unique(("move disconnected", &d.key)),
-        if drags {
-            Sense::click_and_drag()
-        } else {
-            Sense::click()
-        },
-    );
-    if whole.double_clicked() {
-        out.push(Command::ToggleAudience(d.key.clone()));
-    } else if whole.clicked() || whole.drag_started() {
-        out.push(Command::Select(d.key.clone()));
-    }
-    let whole = whole.on_hover_text(tip);
-    let resp = drags.then(|| whole.on_hover_cursor(egui::CursorIcon::Grab));
     // As a tile's header: the Show square and the eye at the right, for its screen when
     // it's back (a stand-in takes the commands: they set up its saved show).
     let m = d.stand_in(at);
@@ -2069,6 +2078,32 @@ fn disconnected_outline(
         let inner = r.shrink2(vec2(12.0, 10.0));
         Rect::from_min_size(inner.min, vec2(inner.width(), HEADER_H))
     };
+    // As a tile's specs, under it (or under the header inside it): only its resolution
+    // (the rest waits for the monitor).
+    let spec_at = if preview {
+        pos2(r.left() + 2.0, r.bottom() + SPEC_GAP)
+    } else {
+        pos2(head.left(), head.bottom() + 8.0)
+    };
+    let footer = Rect::from_min_size(spec_at, vec2(r.width() - 2.0, SPEC_LINE_H));
+    // The outline, its header and its resolution line take the drag (the header's
+    // controls, made after, keep their clicks).
+    let whole = ui.interact(
+        r.union(head).union(footer),
+        Id::unique(("move disconnected", &d.key)),
+        if drags {
+            Sense::click_and_drag()
+        } else {
+            Sense::click()
+        },
+    );
+    if whole.double_clicked() {
+        out.push(Command::ToggleAudience(d.key.clone()));
+    } else if whole.clicked() || whole.drag_started() {
+        out.push(Command::Select(d.key.clone()));
+    }
+    let whole = whole.on_hover_text(tip);
+    let resp = drags.then(|| whole.on_hover_cursor(egui::CursorIcon::Grab));
     let line_y = head.center().y;
     let (show_square, show_eye) = header_controls(head.width());
     let mut right = head.right() - EYE_MARGIN;
@@ -2100,19 +2135,25 @@ fn disconnected_outline(
         theme::TEXT3
     };
     disconnected_marks(ui, r, &word, color);
-    disconnected_header(ui, app, head, right, d);
-    // In the dashed number square.
+    disconnected_header(ui, app, head, right, d, out);
+    // Outside the outline's bottom-right corner, level with its resolution.
     if editable {
-        let badge = Rect::from_center_size(pos2(head.left() + 15.0, line_y), vec2(30.0, 30.0));
-        forget_button(ui, app, badge, &d.key, out);
+        let at = Rect::from_min_size(
+            pos2(
+                r.right() - BADGE,
+                spec_at.y + SPEC_LINE_H / 2.0 - BADGE / 2.0,
+            ),
+            vec2(BADGE, BADGE),
+        );
+        forget_button(
+            ui,
+            app,
+            at,
+            Id::unique(("forget display", &d.key)),
+            &d.key,
+            out,
+        );
     }
-    // As a tile's specs, under it (or under the header inside it): only its resolution
-    // (the rest waits for the monitor).
-    let spec_at = if preview {
-        pos2(r.left() + 2.0, r.bottom() + SPEC_GAP)
-    } else {
-        pos2(head.left(), head.bottom() + 8.0)
-    };
     ui.painter().with_clip_rect(ui.clip_rect()).text(
         spec_at,
         Align2::LEFT_TOP,
@@ -2124,15 +2165,17 @@ fn disconnected_outline(
 }
 
 /// The header of a disconnected monitor's outline, in `head` up to `right`: as a
-/// tile's, in the muted colour, with a dashed square where the number goes and no
-/// number. (That square is where a device Seraphim can switch on, a projector, gets
-/// its power button: docs/proposals/device-control.md.)
+/// tile's, in the muted colour, with an empty number square (the role's colour while
+/// selected) and the role mark before its name. (That square is where a device
+/// Seraphim can switch on, a projector, gets its power button:
+/// docs/proposals/device-control.md.)
 fn disconnected_header(
-    ui: &Ui,
+    ui: &mut Ui,
     app: &SeraphimApp,
     head: Rect,
     right: f32,
     d: &seraphim_core::profiles::ProfileDisplay,
+    out: &mut Vec<Command>,
 ) {
     let id = d.key.id();
     let nickname = app
@@ -2150,50 +2193,80 @@ fn disconnected_header(
     };
     let under: Vec<String> = model.into_iter().chain([brand]).collect();
     let header = Rect::from_min_max(head.min, pos2(right - 6.0, head.bottom()));
-    // As a tile's number badge.
+    // As a tile's number badge: its border, in the role's colour while selected.
     let badge = Rect::from_min_size(
         pos2(header.left(), header.center().y - 15.0),
         vec2(30.0, 30.0),
     );
-    // Red for a screen the audience sees, dashed all the same.
-    dashed_rect(
-        ui,
-        badge.shrink(0.75),
-        if app.is_audience(&d.key) {
-            theme::DANGER
-        } else {
-            theme::TEXT3
-        },
+    let audience = app.is_audience(&d.key);
+    let stroke = match (app.selected.as_ref() == Some(&d.key), audience) {
+        (true, true) => theme::DANGER,
+        (true, false) => theme::accent(),
+        (false, _) => Color32::from_rgb(0x4a, 0x4a, 0x4a),
+    };
+    ui.painter().rect_stroke(
+        badge,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, stroke),
+        StrokeKind::Inside,
     );
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
     if w < 30.0 {
         return;
     }
-    let p = ui.painter().with_clip_rect(band);
+    // The role mark, as a tile's: double-clicked, it marks the screen as one the
+    // audience sees, or not.
+    let marker = Rect::from_min_size(
+        pos2(band.left(), badge.top() + MARKER_DROP),
+        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+    );
+    let resp = ui
+        .interact(marker, Id::unique(("gone marker", &d.key)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let color = if resp.hovered() {
+        theme::TEXT
+    } else {
+        theme::TEXT3
+    };
+    crate::widgets::monitor_marker(ui, marker, false, audience, color);
+    if resp.double_clicked() {
+        out.push(Command::ToggleAudience(d.key.clone()));
+    }
+    resp.on_hover_text(app.i18n.t(if audience {
+        "audience-on-tip"
+    } else {
+        "audience-tip"
+    }));
+    let text = Rect::from_min_max(pos2(marker.right() + 6.0, band.top()), band.max);
+    let w = text.width();
+    if w < 20.0 {
+        return;
+    }
+    let p = ui.painter().with_clip_rect(text);
     let tg = truncated(ui, &title, theme::title(), theme::TEXT3, w);
     let sg = truncated(ui, &under.join(" · "), theme::small(), theme::TEXT3, w);
     let total = tg.size().y + sg.size().y;
-    let top = band.center().y - total / 2.0;
+    let top = text.center().y - total / 2.0;
     let title_h = tg.size().y;
-    p.galley(pos2(band.left(), top), tg, theme::TEXT3);
-    p.galley(pos2(band.left(), top + title_h), sg, theme::TEXT3);
+    p.galley(pos2(text.left(), top), tg, theme::TEXT3);
+    p.galley(pos2(text.left(), top + title_h), sg, theme::TEXT3);
 }
 
-/// The screen-off button in a disconnected monitor's dashed number square (`badge`):
-/// stages taking it out of the current profile. No background, as the eye over a tile.
+/// The Remove from Group button in `at` (`id` its own in each place): stages taking a disconnected monitor out of
+/// the current profile. No background, as the eye over a tile.
 pub(crate) fn forget_button(
     ui: &mut Ui,
     app: &SeraphimApp,
-    badge: Rect,
+    at: Rect,
+    id: Id,
     key: &MonitorKey,
     out: &mut Vec<Command>,
 ) {
-    let square = Rect::from_center_size(badge.center(), vec2(BADGE, BADGE));
+    let square = Rect::from_center_size(at.center(), vec2(BADGE, BADGE));
     let resp = ui
-        .interact(square, Id::unique(("forget display", key)), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(app.i18n.t("canvas-forget-tip"));
+        .interact(square, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     let color = if resp.hovered() {
         theme::TEXT
     } else {
@@ -2203,6 +2276,7 @@ pub(crate) fn forget_button(
     if resp.clicked() {
         out.push(Command::ForgetDisplay(key.clone()));
     }
+    resp.on_hover_text(app.i18n.t("canvas-forget-tip"));
 }
 
 /// The dashed outline and its word in `color`, for [`disconnected_outline`].

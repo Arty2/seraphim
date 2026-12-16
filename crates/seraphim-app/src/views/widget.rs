@@ -216,9 +216,16 @@ fn tiles(
         ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
             .on_hover_text(tip);
         let blacked = app.is_blacked_out(&m.gdi_name);
-        if blacked {
-            ui.painter()
-                .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(170));
+        let level = app.blackout_level(&m.gdi_name);
+        if level > 0.0 {
+            if level < 1.0 {
+                ui.ctx().request_repaint();
+            }
+            ui.painter().rect_filled(
+                r,
+                CornerRadius::ZERO,
+                Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
+            );
         }
         // At the right of the badge row: the Show square (what the screen shows; a click
         // opens the Show panel for it), where the tile is wide enough for the number, the

@@ -244,6 +244,9 @@ fn icon_of(app: &SeraphimApp, cmd: &Command) -> Option<Icon> {
         Command::UpdateAndRestart => Icon::UpdateNow,
         Command::ToggleBlackout(g) if app.is_blacked_out(g) => Icon::View,
         Command::ToggleBlackout(_) => Icon::ViewOff,
+        // What it does: mutes, or brings the sound back.
+        Command::SetMute(true) => Icon::VolumeMute,
+        Command::SetMute(false) => Icon::VolumeUp,
         _ => return None,
     })
 }
@@ -260,6 +263,13 @@ fn entries(app: &SeraphimApp) -> Vec<Entry> {
         add(t("discard"), String::new(), Command::DiscardStaged);
         add(t("sc-undo"), keys(Action::Undo), Command::Undo);
         add(t("sc-redo"), keys(Action::Redo), Command::Redo);
+    }
+    if let Some(s) = app
+        .audio_state
+        .as_ref()
+        .filter(|s| s.default_output().is_some())
+    {
+        add(t("sc-mute"), keys(Action::Mute), Command::SetMute(!s.muted));
     }
     add(t("sc-view"), keys(Action::SwitchView), Command::ToggleView);
     add(

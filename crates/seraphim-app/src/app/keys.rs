@@ -212,6 +212,13 @@ impl SeraphimApp {
                 }
             }
         });
+        // Mute, as the audio row's button: only with an output to mute.
+        if let Some(s) = &self.audio_state
+            && s.default_output().is_some()
+            && ctx.input_mut(|i| take(i, keys.keys(Action::Mute)))
+        {
+            out.push(Command::SetMute(!s.muted));
+        }
         // Apply's and Undo's keys belong to a text field while one is being typed in,
         // and there's no staging while read-only.
         // Over a Show panel section, Ctrl+Enter is the section's (Live).

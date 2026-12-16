@@ -522,6 +522,7 @@ shortcut-none = None
 sc-apply = Apply Queued Changes
 sc-undo = Undo
 sc-redo = Redo
+sc-mute = Mute or Unmute the Sound
 about-changelog = Changelog
 about-licences = GNU GPL v3 · IBM Carbon Icons (Apache-2.0)
 about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
@@ -583,8 +584,8 @@ not-connected = not connected
 # A dashed placeholder on the canvas: the current profile's monitor that isn't connected.
 canvas-disconnected = DISCONNECTED
 canvas-disconnected-move-tip = Drag to move it in the group: Apply puts it there for when it's connected again
-canvas-forget-tip = Take it out of this group (in the Queue until you Apply)
-inspector-disconnected = Not connected: its settings wait until it's back
+canvas-forget-tip = Remove from Group (in the Queue until you Apply)
+inspector-disconnected = DISCONNECTED
 no-profiles-yet = No saved groups yet. To save the current setup, click Save in the bottom bar.
 
 ## Nicknames and physical size
@@ -723,7 +724,7 @@ popup-loop-all = Loop: the whole list
 popup-loop-music = The music loops its piece until you change it.
 popup-keys-music = Ctrl+0 on or off · Ctrl+Shift+0 stops every sound
 popup-keys-sound = Ctrl+{ $n } plays · Ctrl+Shift+{ $n } stops
-popup-keys-playlist = Ctrl+{ $n } next · Ctrl+Shift+{ $n } back
+popup-keys-playlist = Ctrl+{ $n } next · Ctrl+Shift+{ $n } back · Ctrl+Shift+0 stops every sound
 sound-volume-tip = The soundboard's volume
 pw-masks = Masks
 pattern-file-not-svg = { $name } isn't an SVG drawing. It's a { $found } file inside. This pattern shows black until the file is replaced.

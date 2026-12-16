@@ -1249,6 +1249,7 @@ pub fn action_label(app: &SeraphimApp, a: Action) -> String {
         Action::Apply => "sc-apply",
         Action::Undo => "sc-undo",
         Action::Redo => "sc-redo",
+        Action::Mute => "sc-mute",
         Action::WidgetMode => "sc-widget-toggle",
         Action::Quit => "sc-quit",
     };

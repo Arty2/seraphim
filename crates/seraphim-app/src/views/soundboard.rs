@@ -11,8 +11,8 @@
 //! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. Hovering the music or one of your own sounds, or
 //! right-clicking it, opens its popup ([`super::sound_popup`]): its tracks, transport,
-//! Loop and Replace; the others show a tip. The panic button sits at the top (the Tabular
-//! view, which has no canvas corner for it, adds the Show panel's toggle under it), with
+//! Loop and Replace; the others show a tip. The Show panel's toggle sits at the top (the
+//! Tabular view, which has no canvas corner for it, adds the panic button under it), with
 //! an em dash under them; the volume menu at the bottom, level with the canvas's audio
 //! row; the buttons scroll between them when the window is short.
 
@@ -88,22 +88,22 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     super::sound_popup::show(ui.ctx(), app, out);
 }
 
-/// The panic button, centred at the top of the bar (in the Tabular view the Show panel's
-/// toggle under it), and an em dash under them. Where the buttons below may start.
+/// The Show panel's toggle, centred at the top of the bar (in the Tabular view, which has
+/// no canvas, the panic button under it), and an em dash under them. Where the buttons
+/// below may start.
 fn top_buttons(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
     let mut at = Rect::from_center_size(
         pos2(full.center().x, full.top() + theme::BUTTON_H / 2.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
-    if !app.monitors().is_empty() {
-        ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            super::canvas::panic_button(ui, app, out);
-        });
-    }
-    if app.settings.ui.view == seraphim_core::settings::View::Tabular {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+        super::canvas::show_button(ui, app, out);
+    });
+    if app.settings.ui.view == seraphim_core::settings::View::Tabular && !app.monitors().is_empty()
+    {
         at = at.translate(vec2(0.0, theme::BUTTON_H + 6.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            super::canvas::show_button(ui, app, out);
+            super::canvas::panic_button(ui, app, out);
         });
     }
     // An em dash, semibold in the line's colour: a short mark, a little heavier than

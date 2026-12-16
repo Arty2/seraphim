@@ -518,21 +518,32 @@ fn cells(
     let normal = theme::TEXT;
 
     // The number, in its box, as on the canvas (the accent when selected). Not connected:
-    // a dashed square with the button that takes it out of the profile.
+    // an empty square with the button that takes it out of the profile.
     row.col(|ui| {
         let (r, resp) = ui.allocate_exact_size(vec2(40.0, ui.available_height()), Sense::click());
         let badge = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
         if gone {
-            let color = if app.is_audience(&m.key) {
-                theme::DANGER
-            } else if selected {
-                theme::accent()
-            } else {
-                dim
+            // Its square's border alone, in the role's colour while selected.
+            let color = match (selected, app.is_audience(&m.key)) {
+                (true, true) => theme::DANGER,
+                (true, false) => theme::accent(),
+                (false, _) => Color32::from_rgb(0x4a, 0x4a, 0x4a),
             };
-            super::canvas::dashed_rect(ui, badge.shrink(0.75), color);
+            ui.painter().rect_stroke(
+                badge,
+                egui::CornerRadius::ZERO,
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
             if !app.read_only() {
-                super::canvas::forget_button(ui, app, badge, &m.key, out);
+                super::canvas::forget_button(
+                    ui,
+                    app,
+                    badge,
+                    egui::Id::unique(("table forget", &m.key)),
+                    &m.key,
+                    out,
+                );
             }
             if resp.clicked() {
                 out.push(Command::Select(m.key.clone()));

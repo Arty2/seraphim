@@ -5,6 +5,10 @@
 //! (its volume flyout and 2 % steps). While Seraphim's window is the foreground window it
 //! swallows them and hands them to the app; otherwise it passes them on untouched. The app
 //! runs it only while its window has focus, so it costs nothing the rest of the time.
+//!
+//! It also takes Ctrl+Shift+0 (the soundboard's Stop All) while Seraphim is in front:
+//! Windows' input-language hotkeys often hold that combination and swallow it before any
+//! window sees it.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,7 +19,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VIRTUAL_KEY, VK_SHIFT, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    GetAsyncKeyState, VIRTUAL_KEY, VK_0, VK_CONTROL, VK_MENU, VK_SHIFT, VK_VOLUME_DOWN,
+    VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE,
@@ -42,6 +47,8 @@ struct Shared {
     /// Seraphim's window, as the integer `GetForegroundWindow` is compared with.
     window: isize,
     pending: Mutex<Vec<VolumeKey>>,
+    /// Ctrl+Shift+0 presses not taken yet.
+    stops: AtomicUsize,
     /// How many swallowed key-downs still wait for their key-up.
     held: AtomicUsize,
     wake: Box<dyn Fn() + Send + Sync>,
@@ -79,6 +86,7 @@ impl VolumeKeys {
         let shared = Arc::new(Shared {
             window: window.0,
             pending: Mutex::new(Vec::new()),
+            stops: AtomicUsize::new(0),
             held: AtomicUsize::new(0),
             wake: Box::new(wake),
         });
@@ -116,6 +124,13 @@ impl VolumeKeys {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner),
         )
+    }
+}
+
+impl VolumeKeys {
+    /// Whether Ctrl+Shift+0 was pressed since the last call.
+    pub fn take_stop_all(&self) -> bool {
+        self.shared.stops.swap(0, Ordering::Relaxed) > 0
     }
 }
 
@@ -169,10 +184,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let is = |vk: VIRTUAL_KEY| k.vkCode == u32::from(vk.0);
-        if is(VK_VOLUME_UP) || is(VK_VOLUME_DOWN) || is(VK_VOLUME_MUTE) {
+        let volume = is(VK_VOLUME_UP) || is(VK_VOLUME_DOWN) || is(VK_VOLUME_MUTE);
+        if volume || is(VK_0) {
             let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-            let taken = if down {
+            let taken = if down && volume {
                 take_down(k.vkCode)
+            } else if down {
+                take_stop_all(k.vkCode)
             } else {
                 // The key-up of a swallowed key-down, wherever the focus is now.
                 with_held(|h| {
@@ -188,6 +206,35 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     }
     // SAFETY: passing the event on, as every hook must.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// The 0 key went down: with Ctrl and Shift (and no Alt) held and Seraphim's window in
+/// front, counts a Stop All and returns true (swallow it).
+fn take_stop_all(vk: u32) -> bool {
+    // SAFETY: plain queries; the high bit means the key is down.
+    let held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
+    if !(held(VK_CONTROL) && held(VK_SHIFT) && !held(VK_MENU)) {
+        return false;
+    }
+    SHARED.with(|s| {
+        let s = s.borrow();
+        let Some(shared) = s.as_ref() else {
+            return false;
+        };
+        // SAFETY: a plain query.
+        let front = unsafe { GetForegroundWindow() };
+        if front != HWND(shared.window as *mut std::ffi::c_void) {
+            return false;
+        }
+        shared.stops.fetch_add(1, Ordering::Relaxed);
+        (shared.wake)();
+        with_held(|h| {
+            if !h.contains(&vk) {
+                h.push(vk);
+            }
+        });
+        true
+    })
 }
 
 /// Changes the held keys and publishes how many there are.
