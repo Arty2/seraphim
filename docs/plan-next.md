@@ -39,6 +39,38 @@ CI checks to add with the new work
   attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
   and with the network faked.
 
+## 0b. Review of 2026-12-16: monitors, canvas, Show panel (logged, not started)
+
+Owner's notes, to do next session. Not built; check each against the code first.
+
+### Manage setups / monitors
+- "Remove not connected" tip: keep just the item, but with the disconnected-monitor
+  icon instead of the broken link.
+- Anticipated monitors: match the anticipated resolution to the aspect ratio. When one is
+  created, adjust the ratio to fit our list of resolutions; add lower ones too (800x600
+  and similar); default to around Full HD.
+- Physical size (cm/in) is also available for disconnected and anticipated monitors.
+- When an anticipated monitor's nickname is still the default, update the inches in it
+  when its size changes.
+- Once a monitor is matched with an anticipated one, refresh its details from what the
+  real monitor reports (size, capabilities, ...).
+- Inspector: show the matched indicator below the port and graphics card (there is room,
+  so drop the tooltip).
+- Scheduled (On) indicator for the Main Monitor: reuse the connected-monitor icon
+  combinations, but in the nickname text color (not the audience color etc).
+- Settings log: `monitors.BNQ-7955-EBK01805019: unknown; kept in [unknown]` warns on
+  load; find out why the key is unknown and whether it should warn.
+
+### Canvas
+- Rename the Layout button to Canvas; update the terminology in the docs.
+- Snap guides also work in unit mode (cm/in).
+- The px / cm button is square, the same width as the Panic button.
+
+### Show panel
+- The Live button (top right) gets a colored border when active.
+- FTB button: no opaque background, only icon/label and border, in the same color as the
+  Panic and Blackout buttons (matches the Live color).
+
 ## A. v0.4.9: the updater (release 2 of 3)
 
 Built (2026-12-14), Linux-checked only; needs checking on Windows with two published
