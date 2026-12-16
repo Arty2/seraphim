@@ -200,6 +200,10 @@ choice!(
     CanvasUnits { Pixels = "pixels", Physical = "physical" } default Pixels
 );
 choice!(
+    /// Settings → Canvas → Measure In: the canvas ruler's unit.
+    MeasureUnits { Centimeters = "cm", Inches = "in", Pixels = "px" } default Centimeters
+);
+choice!(
     /// Inspector tab.
     InspectorTab { Settings = "settings", Specs = "specs" } default Settings
 );
@@ -782,6 +786,8 @@ pub struct CanvasSettings {
     pub guides: bool,
     pub snap_threshold_px: u32,
     pub nudge_shift_px: u32,
+    /// The unit of the lines measured on the canvas.
+    pub measure_units: MeasureUnits,
 }
 
 /// Settings → History.
@@ -1009,6 +1015,7 @@ impl Default for Settings {
                 guides: true,
                 snap_threshold_px: 8,
                 nudge_shift_px: 10,
+                measure_units: MeasureUnits::default(),
             },
             safety: SafetySettings {
                 revert_seconds: 15,
@@ -1096,6 +1103,7 @@ impl Settings {
             &mut c.nudge_shift_px,
             NUDGE_STEPS,
         );
+        v.choice("canvas", "measure_units", &mut c.measure_units);
 
         let s = &mut self.safety;
         v.range(
@@ -2576,6 +2584,7 @@ mod tests {
         s.window.preview_color = Rgb([0, 0xff, 0]);
         s.window.live_color = Rgb([0xee, 0, 0x10]);
         s.window.on_top_color = Rgb([0x80, 0x20, 0xc0]);
+        s.canvas.measure_units = MeasureUnits::Inches;
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = false;

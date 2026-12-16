@@ -32,8 +32,9 @@ const BUTTON: f32 = 38.0;
 /// Egui memory key where the bar leaves each slot's rectangle, for a dropped file.
 pub const SLOT_RECTS_KEY: &str = "soundboard_slot_rects";
 
-/// The bar's padding above and below, points.
-const MARGIN_Y: i8 = 10;
+/// The bar's padding above and below, points: its first button level with the canvas's
+/// top corner buttons.
+const MARGIN_Y: i8 = 14;
 /// The volume control's height, at the bar's bottom.
 const VOLUME_H: f32 = 30.0;
 /// Room kept round the volume field for its hover and focus outline, points: egui draws

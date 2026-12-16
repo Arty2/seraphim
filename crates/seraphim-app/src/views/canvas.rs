@@ -70,10 +70,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// Egui memory key where the canvas leaves each tile's rectangle, by display name.
 pub const TILE_RECTS_KEY: &str = "canvas_tile_rects";
 
-/// How far the canvas's corner buttons sit in from its sides and bottom.
-pub const CORNER: f32 = 12.0;
-/// How far its top corner buttons sit down from its top.
-const CORNER_TOP: f32 = 10.0;
+/// How far the canvas's corner buttons sit in from its sides and bottom: as far as the
+/// Inspector's content from its sides.
+pub const CORNER: f32 = crate::views::inspector::HEADER_INSET;
+/// How far its top corner buttons sit down from its top: as the Inspector's number
+/// square and the soundboard's first button.
+const CORNER_TOP: f32 = CORNER;
 
 /// The Inspector's toggle, top right of the canvas (by the Inspector).
 fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
@@ -254,6 +256,8 @@ pub(crate) fn disconnected(
 }
 
 fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    // The ruler's clicks on the empty grid: first, so every tile wins over it.
+    let ruler_bg = views::measure::background(ui, rect);
     let current = app.monitors();
     // Tiles show the staged setup; what's connected now shows as BEFORE outlines.
     let staged = app.staging.overlay(current);
@@ -379,6 +383,25 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let mut gone_rects = rects.split_off(monitors.len() + before.len());
     let before_rects = rects.split_off(monitors.len());
     let scale = fitted.scale as f32;
+    // The canvas point of the world's origin, for the ruler.
+    let origin = match (world.first(), fitted.rects.first()) {
+        (Some(w), Some(f)) => pos2(
+            (f.x - w.x * fitted.scale) as f32,
+            (f.y - w.y * fitted.scale) as f32,
+        ),
+        _ => rect.min,
+    };
+    let densities: Vec<(RectF, Option<f64>)> = monitors
+        .iter()
+        .zip(&world)
+        .map(|(m, w)| {
+            let d = m
+                .size_mm()
+                .filter(|(mm, _)| *mm > 0.0)
+                .map(|(mm, _)| f64::from(m.rect.w) / mm);
+            (*w, d)
+        })
+        .collect();
     // Canvas points per desktop pixel of the `i`th rectangle in `world`: the scale in
     // Pixels; in Physical, the scale over that monitor's pixels per mm (a drag there
     // moves it by as many pixels as it covers mm, then the layout reorders).
@@ -788,6 +811,13 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         let at = views::audio::controls(ui, app, s, row, out);
         views::audio::label(ui, app, at.left, rect.left() + UNITS_ROOM, row.center().y);
     }
+    let space = views::measure::Space {
+        scale,
+        origin,
+        physical: !pixels,
+        densities: &densities,
+    };
+    views::measure::show(ui, app, &ruler_bg, GRID, &space);
 }
 
 /// A tile's border, on its edge, half in and half out: where two tiles touch, their
@@ -1536,7 +1566,10 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
     let g = ui
         .painter()
         .layout_no_wrap(app.i18n.t("hint-interactive"), theme::body(), theme::TEXT);
-    let top = pos2(rect.center().x, rect.top() + 12.0 + theme::BUTTON_H / 2.0);
+    let top = pos2(
+        rect.center().x,
+        rect.top() + CORNER_TOP + theme::BUTTON_H / 2.0,
+    );
     let pill = Rect::from_center_size(top, g.size() + vec2(28.0, 14.0));
     ui.painter().rect_filled(
         pill,

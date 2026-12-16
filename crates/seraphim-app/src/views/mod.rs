@@ -9,6 +9,7 @@ pub mod edit;
 pub mod find_mouse;
 pub mod inspector;
 pub mod layers;
+pub mod measure;
 pub mod pattern_window;
 pub mod patterns;
 pub mod sound_popup;

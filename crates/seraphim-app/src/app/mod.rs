@@ -569,6 +569,8 @@ pub struct SeraphimApp {
     last_foreground: Option<seraphim_win::Hwnd>,
     /// When the overlays were last put back in order by the once-a-second check.
     last_restack: Option<std::time::Instant>,
+    /// When the pinned widget last checked nothing was put over it.
+    pinned_checked: Option<std::time::Instant>,
     /// A window that was just maximized or sent a full-screen key on Seraphim's screen,
     /// kept behind Seraphim until then ([`Self::keep_behind_tick`]).
     keep_behind: Option<(isize, std::time::Instant)>,
@@ -1172,6 +1174,7 @@ impl SeraphimApp {
             black_fades: std::collections::HashMap::new(),
             last_foreground: None,
             last_restack: None,
+            pinned_checked: None,
             keep_behind: None,
             task_manager: false,
             task_manager_checked: None,
@@ -1944,6 +1947,7 @@ impl eframe::App for SeraphimApp {
             self.restack(ctx);
         }
         self.keep_overlays_up(ctx);
+        self.keep_pinned_on_top(ctx);
         self.keep_behind_tick(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);

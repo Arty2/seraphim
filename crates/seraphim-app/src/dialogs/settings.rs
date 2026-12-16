@@ -552,6 +552,17 @@ fn page(
                         s.canvas.nudge_shift_px = v;
                     }
                 });
+                row(ui, &t("set-measure"), Some(&t("set-measure-sub")), |ui| {
+                    use seraphim_core::settings::MeasureUnits;
+                    let opts = [
+                        (MeasureUnits::Centimeters, t("measure-unit-cm")),
+                        (MeasureUnits::Inches, t("measure-unit-in")),
+                        (MeasureUnits::Pixels, t("measure-unit-px")),
+                    ];
+                    if let Some(v) = dropdown(ui, s.canvas.measure_units, &opts, CONTROL_W) {
+                        s.canvas.measure_units = v;
+                    }
+                });
 
                 heading(ui, Section::AppWindows, "nav-app-windows");
                 let bad = s.window_actions.bad_custom();

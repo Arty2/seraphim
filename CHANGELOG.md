@@ -2,6 +2,22 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.17 · unreleased
+
+### New
+- The panic button is the canvas's bottom-left corner, Pixels / Physical its top-left; the Show toggle tops the soundboard; the canvas corners sit in as far as the Inspector's content
+- Pixels and Physical: click two grid dots to measure between them, in centimetres, inches or pixels (Settings → Canvas → Measure In); click the line to remove it
+- Disconnected monitors: a plain number square, the audience mark and the Role rows, the eye and Show square in the Inspector; they drag by their header and resolution, show in the widget, and Remove from Group sits outside their outline
+- Monitors drag in Physical too; the Show panel floats over where it was docked, or where you last put it; the widget keeps its place
+- Windows kept on top get a thin outline in the On Top colour (Settings → Appearance); a pinned widget stays above them
+- The window menu lists Maximize or Restore, F11 and only the keystrokes that match the app; Borderless is taken out for now
+- Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit)
+- Fade to Black is instant in the previews and fades out as the button does
+
+### Fixed
+- Ctrl+Shift+0 stops every sound again, playlists included
+- Find My Mouse works over Seraphim's own window, and previews no longer draw the small pointer over its big arrow
+
 ## v0.4.16 · 2026-12-15
 
 ### New

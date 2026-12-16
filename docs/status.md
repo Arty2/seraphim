@@ -5,6 +5,25 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.4.17, unreleased** (Linux-checked only: gates, fmt, core and CLI tests, clippy for
+Windows with the default and all features; not seen in `--demo` or on Windows). Since v0.4.16:
+- Canvas corners: panic bottom-left (`panic_corner`), Pixels / Physical top-left, all
+  `CORNER` (= the Inspector's `HEADER_INSET`, 14) in; the soundboard's top margin matches.
+- Ruler (`views/measure.rs`): background clicks snap to grid dots; lines kept in egui
+  memory in world units (never saved, cleared on a Pixels / Physical switch); length by
+  `layout::measured` in `canvas.measure_units` (cm / in / px, 96 dpi when no size is known).
+- Disconnected monitors: solid number square, role mark (double-click: audience), Role
+  rows, eye and Show square in the Inspector; drag by header and footer; in the widget.
+  Tiles drag in Physical (canvas points converted by each monitor's px per mm).
+- On Top colour (`window.on_top_color`) for topmost-window outlines; `covered_by_others`
+  restacks a pinned widget every 500 ms. Borderless removed (docs/proposals/borderless-windows.md).
+- Keys: Ctrl+Shift+0 (stop sounds) caught by the volume-key hook while focused; `Action::Mute`
+  (Ctrl+Shift+Alt+0, in-app). Ctrl+Shift held shows × on the widget button.
+- Find My Mouse ring on screen when the pointer is over Seraphim; previews skip the
+  Larger pointer while its arrow shows. FTB in previews follows `blackout_level`.
+- Settings' red / yellow fringes round text (seen in demo too, so not a capture write):
+  preview pixels in the font atlas, suspected wgpu / DX12 driver; not fixed.
+
 **v0.4.15, released as the pre-release `v0.4.15-beta`** (Linux-checked only: gates, fmt, core and CLI
 tests, clippy for Windows with the default and all features and a `--no-default-features`
 check; not seen in `--demo` yet). Since v0.4.14:
