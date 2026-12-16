@@ -62,7 +62,7 @@ Owner's notes, to do next session. Not built; check each against the code first.
   load; find out why the key is unknown and whether it should warn.
 
 ### Canvas
-- Rename the Layout button to Canvas; update the terminology in the docs.
+- Keep the Layout button named "Layout" (the earlier idea to rename it to Canvas is dropped).
 - Snap guides also work in unit mode (cm/in).
 - The px / cm button is square, the same width as the Panic button.
 
@@ -70,6 +70,39 @@ Owner's notes, to do next session. Not built; check each against the code first.
 - The Live button (top right) gets a colored border when active.
 - FTB button: no opaque background, only icon/label and border, in the same color as the
   Panic and Blackout buttons (matches the Live color).
+
+## 0c. Second review of 2026-12-16 (logged, not started)
+
+Owner's notes, to do next session. Check each against the code first.
+
+### Inspector / monitors
+- Move "Native Mode" below Refresh Rate, and set its label in italics.
+- "Matched from" becomes just "Matched".
+- Any setting changed after a monitor was matched to a real monitor gets the dot indicator.
+- Best fit the monitors in cm mode too.
+- The role comes above Scale & Layout.
+- Disconnected monitors: the size may start below the circle, as it does for real monitors.
+- Esc with the Inspector focused does not unselect the selected monitor.
+
+### Canvas
+- Measuring happens on right click, not left click.
+- Widget mode: disconnected monitors get the widget's dark opaque background, not a
+  transparent one.
+- Bug: the widget still has a shadow.
+- The big pointer (find my mouse) is drawn above every overlay.
+
+### Show panel
+- Shortcut hint "Ctrl+Shift+0 stops every sound" becomes "Ctrl+Shift+0 stops" (fits better).
+- Ctrl+Shift+Enter doesn't work in the Show panel; also add Alt+Enter for Clear.
+- A live camera can't be previewed (looks frozen): fix.
+- Media: color the muted icon red only when the selected media has sound.
+- Tile preview for Grid is too blurry (no text is fine).
+- Tile preview for Check has the same number of squares as the real one (no text is fine).
+- Esc with the Show panel focused does not unselect the selected monitor.
+- Disconnected monitors appear in the Show panel's monitor dropdown (it has a odd gap of
+  padding on the left).
+- In the Show panel, a disconnected monitor's square shows the disconnected-monitor icon,
+  not the number 0.
 
 ## A. v0.4.9: the updater (release 2 of 3)
 
