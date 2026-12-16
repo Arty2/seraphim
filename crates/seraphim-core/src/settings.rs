@@ -200,8 +200,9 @@ choice!(
     CanvasUnits { Pixels = "pixels", Physical = "physical" } default Pixels
 );
 choice!(
-    /// Settings → Canvas → Measure In: the canvas ruler's unit.
-    MeasureUnits { Centimeters = "cm", Inches = "in", Pixels = "px" } default Centimeters
+    /// Settings → Canvas → Measure In: the canvas ruler's unit in Physical (in Pixels it
+    /// measures pixels).
+    MeasureUnits { Centimeters = "cm", Inches = "in" } default Centimeters
 );
 choice!(
     /// Inspector tab.

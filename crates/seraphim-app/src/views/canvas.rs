@@ -391,17 +391,6 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         ),
         _ => rect.min,
     };
-    let densities: Vec<(RectF, Option<f64>)> = monitors
-        .iter()
-        .zip(&world)
-        .map(|(m, w)| {
-            let d = m
-                .size_mm()
-                .filter(|(mm, _)| *mm > 0.0)
-                .map(|(mm, _)| f64::from(m.rect.w) / mm);
-            (*w, d)
-        })
-        .collect();
     // Canvas points per desktop pixel of the `i`th rectangle in `world`: the scale in
     // Pixels; in Physical, the scale over that monitor's pixels per mm (a drag there
     // moves it by as many pixels as it covers mm, then the layout reorders).
@@ -815,7 +804,6 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         scale,
         origin,
         physical: !pixels,
-        densities: &densities,
     };
     views::measure::show(ui, app, &ruler_bg, GRID, &space);
 }
@@ -2030,7 +2018,7 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
 /// tile's header, greyed).
 fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
     let p = ui.painter();
-    outline_word(ui, r, label, true, theme::TEXT3);
+    outline_word(ui, r, label, true, theme::TEXT3, 0.0);
     let word_h = 14.0;
     if r.height() < word_h + 8.0 || r.width() < 70.0 {
         return;
@@ -2171,15 +2159,17 @@ fn disconnected_outline(
     } else {
         theme::TEXT3
     };
-    disconnected_marks(ui, r, &word, color);
+    let lead = if editable {
+        theme::ICON + FORGET_GAP
+    } else {
+        0.0
+    };
+    let word_at = outline_word(ui, r, &word, false, color, lead);
     disconnected_header(ui, app, head, right, d, out);
-    // Outside the outline's bottom-right corner, level with its resolution.
-    if editable {
-        let at = Rect::from_min_size(
-            pos2(
-                r.right() - BADGE,
-                spec_at.y + SPEC_LINE_H / 2.0 - BADGE / 2.0,
-            ),
+    // Left of the word, in its colour.
+    if editable && let Some(w) = word_at {
+        let at = Rect::from_center_size(
+            pos2(w.left() - FORGET_GAP - theme::ICON / 2.0, w.center().y),
             vec2(BADGE, BADGE),
         );
         forget_button(
@@ -2188,6 +2178,7 @@ fn disconnected_outline(
             at,
             Id::unique(("forget display", &d.key)),
             &d.key,
+            color,
             out,
         );
     }
@@ -2290,25 +2281,26 @@ fn disconnected_header(
     p.galley(pos2(text.left(), top + title_h), sg, theme::TEXT3);
 }
 
-/// The Remove from Group button in `at` (`id` its own in each place): stages taking a disconnected monitor out of
-/// the current profile. No background, as the eye over a tile.
+/// Between Remove from Group's icon and the DISCONNECTED word beside it.
+const FORGET_GAP: f32 = 5.0;
+
+/// The Remove from Group button in `at` (`id` its own in each place), in `color`:
+/// stages taking a disconnected monitor out of the current profile. No background, as
+/// the eye over a tile.
 pub(crate) fn forget_button(
     ui: &mut Ui,
     app: &SeraphimApp,
     at: Rect,
     id: Id,
     key: &MonitorKey,
+    color: Color32,
     out: &mut Vec<Command>,
 ) {
     let square = Rect::from_center_size(at.center(), vec2(BADGE, BADGE));
     let resp = ui
         .interact(square, id, Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let color = if resp.hovered() {
-        theme::TEXT
-    } else {
-        theme::TEXT2
-    };
+    let color = if resp.hovered() { theme::TEXT } else { color };
     Icon::ScreenOff.paint(ui, square.shrink((BADGE - theme::ICON) / 2.0), color);
     if resp.clicked() {
         out.push(Command::ForgetDisplay(key.clone()));
@@ -2316,12 +2308,17 @@ pub(crate) fn forget_button(
     resp.on_hover_text(app.i18n.t("canvas-forget-tip"));
 }
 
-/// The dashed outline and its word in `color`, for [`disconnected_outline`].
-fn disconnected_marks(ui: &Ui, r: Rect, word: &str, color: Color32) {
-    outline_word(ui, r, word, false, color);
-}
-
-pub(crate) fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {
+/// A dashed (or `dotted`) outline with `word` in its middle, in `color`, and `lead`
+/// points kept clear before the word (the word and that room centred together).
+/// Returns where the word went, if the outline had room for it.
+pub(crate) fn outline_word(
+    ui: &Ui,
+    r: Rect,
+    word: &str,
+    dotted: bool,
+    color: Color32,
+    lead: f32,
+) -> Option<Rect> {
     let p = ui.painter();
     let c = [
         r.left_top(),
@@ -2340,16 +2337,16 @@ pub(crate) fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Co
             4.0,
         ));
     }
-    if r.width() < 70.0 || r.height() < 24.0 {
-        return;
+    if r.width() < 70.0 + lead || r.height() < 24.0 {
+        return None;
     }
-    p.text(
-        r.center(),
+    Some(p.text(
+        r.center() + vec2(lead / 2.0, 0.0),
         Align2::CENTER_CENTER,
         word,
         egui::FontId::new(10.5, theme::semibold()),
         color,
-    );
+    ))
 }
 
 /// Points between a MOVED outline's dots: sparse, against DISCONNECTED's dashes.

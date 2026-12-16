@@ -4,7 +4,7 @@
 //!   left/right and above/below relationships, never overlapping.
 //! - [`fit`]: scales a set of world rectangles (pixels or mm) into the canvas, leaving a
 //!   header band above and a specs band below each row of tiles.
-//! - [`measured`]: a ruler line's length on the canvas, in the unit the user picked.
+//! - [`measured`]: a ruler line's length on the Physical canvas, in centimetres or inches.
 
 use crate::model::IRect;
 use crate::settings::MeasureUnits;
@@ -567,26 +567,12 @@ pub fn pack_row(prefs: &[f64], width: f64, gap: f64, lo: f64, hi: f64) -> Vec<f6
 /// Millimetres in an inch.
 const MM_PER_INCH: f64 = 25.4;
 
-/// A ruler line's length in `unit`.
-///
-/// `len` is in the canvas's world units: millimetres when `world_mm` (Physical), desktop
-/// pixels otherwise. `px_per_mm` converts between the two (the monitor's density under
-/// the line); one that isn't positive and finite counts as 96 dpi.
-pub fn measured(len: f64, world_mm: bool, px_per_mm: f64, unit: MeasureUnits) -> f64 {
-    let density = if px_per_mm.is_finite() && px_per_mm > 0.0 {
-        px_per_mm
-    } else {
-        1.0 / MM_PER_PX_96DPI
-    };
-    let (mm, px) = if world_mm {
-        (len, len * density)
-    } else {
-        (len / density, len)
-    };
+/// A ruler line's length in `unit`, from its length in millimetres (the Physical canvas's
+/// world units).
+pub fn measured(mm: f64, unit: MeasureUnits) -> f64 {
     match unit {
         MeasureUnits::Centimeters => mm / 10.0,
         MeasureUnits::Inches => mm / MM_PER_INCH,
-        MeasureUnits::Pixels => px,
     }
 }
 
@@ -1037,24 +1023,8 @@ mod tests {
     }
 
     #[test]
-    fn measured_converts_between_mm_and_pixels() {
-        // 4 px per mm: 254 mm is 25.4 cm, 10 in, 1016 px.
-        let cases = [
-            (MeasureUnits::Centimeters, 25.4),
-            (MeasureUnits::Inches, 10.0),
-            (MeasureUnits::Pixels, 1016.0),
-        ];
-        for (unit, want) in cases {
-            assert!(
-                (measured(254.0, true, 4.0, unit) - want).abs() < 1e-9,
-                "{unit:?}"
-            );
-            assert!(
-                (measured(1016.0, false, 4.0, unit) - want).abs() < 1e-9,
-                "{unit:?}"
-            );
-        }
-        // No density: 96 dpi, so 96 px is an inch.
-        assert!((measured(96.0, false, 0.0, MeasureUnits::Inches) - 1.0).abs() < 1e-9);
+    fn measured_in_centimetres_and_inches() {
+        assert!((measured(254.0, MeasureUnits::Centimeters) - 25.4).abs() < 1e-9);
+        assert!((measured(254.0, MeasureUnits::Inches) - 10.0).abs() < 1e-9);
     }
 }

@@ -6,12 +6,12 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - The panic button is the canvas's bottom-left corner, Pixels / Physical its top-left; the Show toggle tops the soundboard; the canvas corners sit in as far as the Inspector's content
-- Pixels and Physical: click two grid dots to measure between them, in centimetres, inches or pixels (Settings → Canvas → Measure In); click the line to remove it
-- Disconnected monitors: a plain number square, the audience mark and the Role rows, the eye and Show square in the Inspector; they drag by their header and resolution, show in the widget, and Remove from Group sits outside their outline
+- Click two grid dots on the canvas to measure between them: in Physical in centimetres or inches (Settings → Canvas → Measure In), in Pixels in pixels; click the line to remove it
+- Disconnected monitors: a plain number square, the audience mark and the Role rows, the eye and Show square in the Inspector; they drag by their header and resolution, show in the widget, and Remove from Group sits beside their DISCONNECTED word
 - Monitors drag in Physical too; the Show panel floats over where it was docked, or where you last put it; the widget keeps its place
 - Windows kept on top get a thin outline in the On Top colour (Settings → Appearance); a pinned widget stays above them
 - The window menu lists Maximize or Restore, F11 and only the keystrokes that match the app; Borderless is taken out for now
-- Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit)
+- Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit), in the main window and the widget
 - Fade to Black is instant in the previews and fades out as the button does
 
 ### Fixed

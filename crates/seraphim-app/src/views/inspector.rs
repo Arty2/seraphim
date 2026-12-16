@@ -333,6 +333,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
             at,
             Id::unique(("inspector forget", &m.key)),
             &m.key,
+            // As the DISCONNECTED beside it.
+            theme::TEXT3,
             out,
         );
         conn_left = badge.left() + theme::ICON + 6.0;

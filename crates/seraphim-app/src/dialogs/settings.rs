@@ -557,7 +557,6 @@ fn page(
                     let opts = [
                         (MeasureUnits::Centimeters, t("measure-unit-cm")),
                         (MeasureUnits::Inches, t("measure-unit-in")),
-                        (MeasureUnits::Pixels, t("measure-unit-px")),
                     ];
                     if let Some(v) = dropdown(ui, s.canvas.measure_units, &opts, CONTROL_W) {
                         s.canvas.measure_units = v;

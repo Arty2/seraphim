@@ -542,6 +542,7 @@ fn cells(
                     badge,
                     egui::Id::unique(("table forget", &m.key)),
                     &m.key,
+                    theme::TEXT2,
                     out,
                 );
             }

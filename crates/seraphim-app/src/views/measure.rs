@@ -1,12 +1,13 @@
 //! The canvas ruler: click one grid dot, then another, and a line between them shows the
-//! distance in Settings → Canvas → Measure In. Click a line to remove it.
+//! distance: in Physical, in Settings → Canvas → Measure In (centimetres or inches); in
+//! Pixels, in desktop pixels. Click a line to remove it.
 //!
 //! The lines are kept in egui's memory, in the canvas's world units (desktop pixels or
 //! millimetres), so they stay with the monitors as the window resizes. They're never saved
 //! and are cleared when the canvas switches between Pixels and Physical.
 
 use egui::{Align2, Color32, Id, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
-use seraphim_core::layout::{self, RectF};
+use seraphim_core::layout;
 use seraphim_core::settings::MeasureUnits;
 
 use crate::app::SeraphimApp;
@@ -37,18 +38,16 @@ fn rulers_id() -> Id {
 }
 
 /// How the canvas maps its world (pixels or millimetres) onto the screen.
-pub(crate) struct Space<'a> {
+pub(crate) struct Space {
     /// Canvas points per world unit.
     pub scale: f32,
     /// The canvas point of the world's origin.
     pub origin: Pos2,
     /// The world is millimetres (Physical), not desktop pixels.
     pub physical: bool,
-    /// Each monitor's world rectangle and its pixels per millimetre, if known.
-    pub densities: &'a [(RectF, Option<f64>)],
 }
 
-impl Space<'_> {
+impl Space {
     fn to_canvas(&self, w: World) -> Pos2 {
         self.origin + vec2(w.0 as f32, w.1 as f32) * self.scale
     }
@@ -56,18 +55,6 @@ impl Space<'_> {
     fn to_world(&self, p: Pos2) -> World {
         let v = (p - self.origin) / self.scale.max(1e-6);
         (f64::from(v.x), f64::from(v.y))
-    }
-
-    /// Pixels per millimetre of the monitor under `w`, else of any that has one.
-    fn density_at(&self, w: World) -> f64 {
-        let under = self
-            .densities
-            .iter()
-            .find(|(r, _)| w.0 >= r.x && w.0 <= r.x + r.w && w.1 >= r.y && w.1 <= r.y + r.h)
-            .and_then(|(_, d)| *d);
-        under
-            .or_else(|| self.densities.iter().find_map(|(_, d)| *d))
-            .unwrap_or(0.0)
     }
 }
 
@@ -99,7 +86,8 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
     let ppp = ui.pixels_per_point();
     // Dots repeat every whole number of pixels (see the canvas's dot grid).
     let tile = (grid * ppp).round().max(1.0) / ppp;
-    let unit = app.settings.canvas.measure_units;
+    // Pixels measures pixels; Physical the unit picked.
+    let unit = space.physical.then_some(app.settings.canvas.measure_units);
 
     if r.start.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         r.start = None;
@@ -167,20 +155,23 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
 }
 
 /// The length's text, as it reads in `unit`.
-fn length_text(app: &SeraphimApp, space: &Space, a: World, b: World, unit: MeasureUnits) -> String {
+/// The length's text: in `unit` (Physical, the world in mm), or pixels (`None`).
+fn length_text(app: &SeraphimApp, a: World, b: World, unit: Option<MeasureUnits>) -> String {
     let len = (b.0 - a.0).hypot(b.1 - a.1);
-    let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-    let v = layout::measured(len, space.physical, space.density_at(mid), unit);
     match unit {
-        MeasureUnits::Centimeters => app
+        Some(MeasureUnits::Centimeters) => {
+            let v = layout::measured(len, MeasureUnits::Centimeters);
+            app.i18n
+                .t_args("measure-cm", &[("n", format!("{v:.1}").into())])
+        }
+        Some(MeasureUnits::Inches) => {
+            let v = layout::measured(len, MeasureUnits::Inches);
+            app.i18n
+                .t_args("measure-in", &[("n", format!("{v:.2}").into())])
+        }
+        None => app
             .i18n
-            .t_args("measure-cm", &[("n", format!("{v:.1}").into())]),
-        MeasureUnits::Inches => app
-            .i18n
-            .t_args("measure-in", &[("n", format!("{v:.2}").into())]),
-        MeasureUnits::Pixels => app
-            .i18n
-            .t_args("px-value", &[("px", format!("{v:.0}").into())]),
+            .t_args("px-value", &[("px", format!("{len:.0}").into())]),
     }
 }
 
@@ -191,9 +182,9 @@ fn label_rect(
     space: &Space,
     a: World,
     b: World,
-    unit: MeasureUnits,
+    unit: Option<MeasureUnits>,
 ) -> Rect {
-    let text = length_text(app, space, a, b, unit);
+    let text = length_text(app, a, b, unit);
     let g = ui
         .painter()
         .layout_no_wrap(text, theme::small(), theme::TEXT);
@@ -208,7 +199,7 @@ fn line(
     space: &Space,
     a: World,
     b: World,
-    unit: MeasureUnits,
+    unit: Option<MeasureUnits>,
     color: Color32,
 ) {
     let p = ui.painter();
@@ -221,7 +212,7 @@ fn line(
     p.text(
         label.center(),
         Align2::CENTER_CENTER,
-        length_text(app, space, a, b, unit),
+        length_text(app, a, b, unit),
         theme::small(),
         color,
     );

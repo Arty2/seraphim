@@ -10,15 +10,15 @@ Windows with the default and all features; not seen in `--demo` or on Windows). 
 - Canvas corners: panic bottom-left (`panic_corner`), Pixels / Physical top-left, all
   `CORNER` (= the Inspector's `HEADER_INSET`, 14) in; the soundboard's top margin matches.
 - Ruler (`views/measure.rs`): background clicks snap to grid dots; lines kept in egui
-  memory in world units (never saved, cleared on a Pixels / Physical switch); length by
-  `layout::measured` in `canvas.measure_units` (cm / in / px, 96 dpi when no size is known).
+  memory in world units (never saved, cleared on a Pixels / Physical switch); Physical
+  measures in `canvas.measure_units` (cm / in, `layout::measured`), Pixels in pixels.
 - Disconnected monitors: solid number square, role mark (double-click: audience), Role
   rows, eye and Show square in the Inspector; drag by header and footer; in the widget.
   Tiles drag in Physical (canvas points converted by each monitor's px per mm).
 - On Top colour (`window.on_top_color`) for topmost-window outlines; `covered_by_others`
   restacks a pinned widget every 500 ms. Borderless removed (docs/proposals/borderless-windows.md).
 - Keys: Ctrl+Shift+0 (stop sounds) caught by the volume-key hook while focused; `Action::Mute`
-  (Ctrl+Shift+Alt+0, in-app). Ctrl+Shift held shows × on the widget button.
+  (Ctrl+Shift+Alt+0, in-app). Ctrl+Shift held shows × on the widget button (main window and widget).
 - Find My Mouse ring on screen when the pointer is over Seraphim; previews skip the
   Larger pointer while its arrow shows. FTB in previews follows `blackout_level`.
 - Settings' red / yellow fringes round text (seen in demo too, so not a capture write):

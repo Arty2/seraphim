@@ -185,7 +185,7 @@ fn tiles(
         } else {
             theme::TEXT3
         };
-        super::canvas::outline_word(ui, *r, &word, false, color);
+        super::canvas::outline_word(ui, *r, &word, false, color, 0.0);
     }
     // Interactive mode, as on the canvas: each preview and the desktop area it shows.
     let interactive = app.interactive_active() && app.widget.is_some();
@@ -413,23 +413,37 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             }
         },
     );
-    let exit_tip = crate::dialogs::settings::tip_with_keys(
-        app,
-        &t("widget-exit-tip"),
-        seraphim_core::keymap::Action::WidgetMode,
-    );
+    // Ctrl+Shift+click quits instead: while they're held, the button shows an ×.
+    let quit = ui.input(|i| i.modifiers.command && i.modifiers.shift);
+    let (exit_icon, exit_tip) = if quit {
+        (
+            Icon::Close,
+            crate::dialogs::settings::tip_with_keys(
+                app,
+                &t("quit"),
+                seraphim_core::keymap::Action::Quit,
+            ),
+        )
+    } else {
+        (
+            Icon::ShrinkScreen,
+            crate::dialogs::settings::tip_with_keys(
+                app,
+                &t("widget-exit-tip"),
+                seraphim_core::keymap::Action::WidgetMode,
+            ),
+        )
+    };
     place(
         ui,
         pos2(rect.right() - s - 6.0, rect.top() + 6.0),
         &mut |ui| {
-            if Btn::icon(Icon::ShrinkScreen)
-                .on(true)
+            if Btn::icon(exit_icon)
+                .on(!quit)
                 .tip(&exit_tip)
                 .show(ui)
                 .clicked()
             {
-                // Ctrl+Shift+click quits instead.
-                let quit = ui.input(|i| i.modifiers.command && i.modifiers.shift);
                 out.push(if quit {
                     Command::Quit
                 } else {
