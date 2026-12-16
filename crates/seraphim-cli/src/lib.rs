@@ -1021,6 +1021,7 @@ impl ChangeOut {
             }
             Change::Plan { name, .. } => ("plan", json!(null), json!(name)),
             Change::Match { placeholder, .. } => ("match", json!(placeholder.id()), json!(null)),
+            Change::Prepare { .. } => ("prepare", json!(null), json!(null)),
             Change::Mirror { key, of } => (
                 "mirror",
                 json!(

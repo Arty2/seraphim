@@ -14,7 +14,9 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - The window menu lists Maximize or Restore, F11 and only the keystrokes that match the app; Borderless is taken out for now
 - Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit), in the main window and the widget
 - Fade to Black is instant in the previews and fades out as the button does
-- Plan a monitor before it's connected: a diagonal ruler line's monitor button adds it to the setup; when a new monitor connects it takes the plan's place, by name (give it the brand or model as a nickname), resolution or size
+- Plan a monitor before it's connected: a diagonal ruler line's monitor button adds it to the setup; when a new monitor connects it takes the plan's place, by name (give it the brand or model as a nickname), resolution or size; when more than one fits, Match Screens asks which
+- Set a disconnected or planned monitor's resolution, refresh rate, orientation, scale, duplicate, HDR and primary in the Inspector: applied once it connects, at the nearest mode it offers
+- A click on a monitor's mark makes it an audience screen; a double-click or a hold makes it the primary
 
 ### Fixed
 - Ctrl+Shift+0 stops every sound again, playlists included

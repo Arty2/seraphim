@@ -147,6 +147,10 @@ staged-forget = { $n } → out of “{ $profile }”
 staged-relocate = { $n } → moved in “{ $profile }”
 staged-plan = { $planned } → planned in “{ $profile }”
 staged-match = { $n } → takes the place of { $planned }
+staged-prepare = { $n } → settings for when it connects
+prepare-note = Applied when it connects, at the nearest mode it offers.
+prepare-primary-when = When It Connects
+prepare-primary-tip = Make it the primary display when it connects
 before = MOVED
     POSITION
 scale-fixed-tip = Windows doesn't offer other scales for this display, or a custom scale is set.

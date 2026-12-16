@@ -368,6 +368,9 @@ pub enum Command {
     MatchPlanned(MonitorKey, MonitorKey),
     /// More than one anticipated monitor fits a new one: the choice is put away.
     ClosePlannedChoice,
+    /// New settings for a monitor of the current setup that isn't connected (its entry
+    /// with them): a queued change, applied when it connects.
+    PrepareDisplay(Box<seraphim_core::profiles::ProfileDisplay>),
     OpenStaged(bool),
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,
@@ -454,6 +457,9 @@ pub struct SeraphimApp {
     /// Connected monitors already tried against the current setup's anticipated ones
     /// (matched, asked about, or fitting none), so each is tried once while connected.
     planned_seen: Vec<MonitorKey>,
+    /// Connected monitors whose settings saved while they weren't connected were staged,
+    /// so it happens once while connected (even if the setup can't be saved after).
+    prepared_seen: Vec<MonitorKey>,
     /// A new monitor more than one anticipated one fits: (it, those it fits), asked.
     pub planned_choice: Option<(MonitorKey, Vec<MonitorKey>)>,
     /// Whether the widget's border and shadow are shown now (`None`: not set yet).
@@ -1041,6 +1047,7 @@ impl SeraphimApp {
             widget_size: egui::vec2(420.0, 200.0),
             widget_pos: None,
             planned_seen: Vec::new(),
+            prepared_seen: Vec::new(),
             planned_choice: None,
             widget_framed: None,
             // The demo fills this in right after.
@@ -1968,6 +1975,9 @@ impl eframe::App for SeraphimApp {
         self.keep_overlays_up(ctx);
         self.keep_pinned_on_top(ctx);
         self.check_planned();
+        if self.stage_prepared_on_connect() {
+            self.dispatch(ctx, Command::Apply);
+        }
         self.keep_behind_tick(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);

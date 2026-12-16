@@ -205,6 +205,7 @@ impl SeraphimApp {
                         | seraphim_core::staging::Change::Relocate { .. }
                         | seraphim_core::staging::Change::Plan { .. }
                         | seraphim_core::staging::Change::Match { .. }
+                        | seraphim_core::staging::Change::Prepare { .. }
                 )
             })
             .any(|c| self.show.is_audience(&c.key().id()))

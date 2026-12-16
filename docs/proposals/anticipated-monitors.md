@@ -70,6 +70,13 @@ disconnected outlines and the Inspector (Match With), hot-plug handling in the a
    over ones that only fit by size. For a monitor known by name before its details.
    (2026-12-16)
 
+9. Match Screens (2026-12-16): the connected screen on top, the anticipated ones that
+   fit below with one checkbox checked at a time (the best fit first), Cancel and OK.
+10. A disconnected or anticipated screen's resolution, refresh rate, orientation,
+    scale, duplicate, HDR and primary can be set before it connects; they're applied
+    at once when it connects, at the nearest mode it offers (only when nothing else
+    waits in the Queue; otherwise they wait there with it). (2026-12-16)
+
 ## As built
 - A placeholder is a `ProfileDisplay` with `planned: true`, a `planned:n` key and an
   optional `size_mm`; both fields default, so no `PROFILE_SCHEMA` bump. It never pairs
@@ -77,6 +84,7 @@ disconnected outlines and the Inspector (Match With), hot-plug handling in the a
 - Placing one, and a match, are queued changes (`Change::Plan`, `Change::Match`);
   Apply or Save writes them, and the placeholder's show, role and nickname go to the
   real monitor (`Show::hand_over`). The real monitor is queued to move to its place.
+  Settings set on it beforehand go with it (`apply_on_connect`) and are applied after.
 - Matching (`profiles::planned_for`) runs once per newly connected monitor no setup
   knows. Several candidates: a dialog asks which, or none. No candidate: nothing, and
   there is no manual Match With yet.

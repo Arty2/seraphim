@@ -260,9 +260,18 @@ pub(crate) fn disconnected(
         .filter(|(d, _)| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
         .map(|(d, r)| {
             let moved = app.staging.relocated_by(&d.key);
+            // Settings staged for when it connects: its new resolution's size.
+            let (d, w, h) = match app.staging.prepared_for(&d.key) {
+                Some(e) => (
+                    e,
+                    i32::try_from(e.mode.width).unwrap_or(r.w),
+                    i32::try_from(e.mode.height).unwrap_or(r.h),
+                ),
+                None => (d, r.w, r.h),
+            };
             (
                 d,
-                IRect::new(r.x + shift.0 + moved.0, r.y + shift.1 + moved.1, r.w, r.h),
+                IRect::new(r.x + shift.0 + moved.0, r.y + shift.1 + moved.1, w, h),
             )
         })
         .collect()

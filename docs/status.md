@@ -25,6 +25,14 @@ Windows with the default and all features; not seen in `--demo` or on Windows). 
   square's dot and an Inspector note until saved), several through a dialog. Apply /
   Save hands the placeholder's show, role and nickname over (`Show::hand_over`). Save
   over the current setup now keeps its disconnected monitors (`keeping_disconnected`).
+- Settings for a disconnected or anticipated monitor (`views/prepare.rs`): staged as
+  `Change::Prepare` (`Staging::prepare`, a copy of the setup's entry), written by Apply
+  with `apply_on_connect`; when it connects, `stage_prepared_on_connect` stages them
+  (`Staging::stage_prepared`, mode by `model::nearest_mode`, also used by Load Setup)
+  and applies at once if nothing else was queued. Match Screens dialog
+  (design/mockups/screen-settings.html); the matched line takes DISCONNECTED's place.
+  Mark clicks (`widgets::mark_clicks`): click = audience, double-click / hold = primary.
+- Next: monitor → screen in every word, code and files included (asked; plan first).
 - Disconnected monitors: solid number square, role mark (double-click: audience), Role
   rows, eye and Show square in the Inspector; drag by header and footer; in the widget.
   Tiles drag in Physical (canvas points converted by each monitor's px per mm).

@@ -76,6 +76,10 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 bottom: 14,
             })
             .show(ui, |ui| {
+                if gone && app.settings.ui.inspector_tab == InspectorTab::Settings {
+                    crate::views::prepare::show(ui, app, m, out);
+                    return;
+                }
                 if gone {
                     let sections = match app.settings.ui.inspector_tab {
                         InspectorTab::Settings => {
@@ -772,7 +776,7 @@ fn ycbcr_note(app: &SeraphimApp, m: &Monitor) -> Option<String> {
 
 /// A settings row with a control at the right; the label turns accent when staged.
 /// Where its label was drawn.
-fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) -> Rect {
+pub(crate) fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
     let color = if changed {
         theme::accent()

@@ -763,6 +763,7 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
             ],
         ),
         Change::Match { placeholder, .. } => arg("staged-match", &[("planned", name(placeholder))]),
+        Change::Prepare { .. } => arg("staged-prepare", &[]),
         Change::Forget { .. } => arg(
             "staged-forget",
             &[(

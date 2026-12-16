@@ -57,6 +57,10 @@ pub struct ProfileDisplay {
     /// drawn in Physical or its density was known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_mm: Option<(f64, f64)>,
+    /// Its settings were set while it wasn't connected: applied once when it connects
+    /// (its resolution the nearest it offers), then this goes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub apply_on_connect: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -116,6 +120,30 @@ pub fn planned_fits(d: &ProfileDisplay, m: &Monitor) -> bool {
     let shape = |w: f64, h: f64| w.max(h) / w.min(h).max(1e-9);
     near(aw.hypot(ah), bw.hypot(bh)) && near(shape(aw, ah), shape(bw, bh))
 }
+
+/// Resolutions offered for a monitor that isn't connected (landscape; turned for a
+/// portrait one), besides its own.
+pub const COMMON_RESOLUTIONS: [(u32, u32); 12] = [
+    (1280, 720),
+    (1280, 1024),
+    (1366, 768),
+    (1600, 900),
+    (1920, 1080),
+    (1920, 1200),
+    (2560, 1080),
+    (2560, 1440),
+    (2560, 1600),
+    (3440, 1440),
+    (3840, 2160),
+    (5120, 2880),
+];
+
+/// Refresh rates (Hz) offered for a monitor that isn't connected, besides its own.
+pub const COMMON_REFRESH_HZ: [u32; 11] = [24, 30, 50, 60, 75, 100, 120, 144, 165, 240, 360];
+
+/// Scales (%) offered for a monitor that isn't connected; when it connects, one it
+/// doesn't offer is left as it is.
+pub const COMMON_SCALES: [u16; 9] = [100, 125, 150, 175, 200, 225, 250, 300, 350];
 
 /// Words in an anticipated monitor's name that say nothing of which monitor it is.
 const GENERIC_WORDS: [&str; 8] = [
@@ -211,6 +239,7 @@ impl ProfileDisplay {
             mirror_of: None,
             planned: true,
             size_mm,
+            apply_on_connect: false,
         }
     }
 
@@ -302,6 +331,7 @@ impl Profile {
                     .map(|o| o.key.clone()),
                 planned: false,
                 size_mm: None,
+                apply_on_connect: false,
             })
             .collect();
         Self {
@@ -1464,6 +1494,7 @@ mod tests {
             IRect::new(7680, 0, 1920, 1080),
             Some((597.0, 336.0)),
         ));
+        p.displays[1].apply_on_connect = true;
         let one = vec![mon(1, 10, 0, true)];
         let saved = Profile::from_current("Desk", &one).keeping_disconnected(
             &p,
@@ -1477,5 +1508,10 @@ mod tests {
         assert_eq!(back, saved);
         assert!(!back.displays[0].planned);
         assert_eq!(back.displays[2].size_mm, Some((597.0, 336.0)));
+        assert!(
+            back.displays[1].apply_on_connect,
+            "settings waiting for it are kept"
+        );
+        assert!(!back.displays[0].apply_on_connect);
     }
 }

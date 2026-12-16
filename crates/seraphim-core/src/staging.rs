@@ -102,6 +102,12 @@ pub enum Change {
         key: MonitorKey,
         placeholder: MonitorKey,
     },
+    /// Settings for a monitor of the current profile that isn't connected (its mode,
+    /// orientation, scale, HDR, duplicate, primary): saved in the profile on Apply and
+    /// applied once when it connects.
+    Prepare {
+        key: MonitorKey,
+    },
 }
 
 impl Change {
@@ -118,7 +124,8 @@ impl Change {
             | Change::Forget { key }
             | Change::Relocate { key, .. }
             | Change::Plan { key, .. }
-            | Change::Match { key, .. } => key,
+            | Change::Match { key, .. }
+            | Change::Prepare { key } => key,
         }
     }
 
@@ -155,6 +162,9 @@ pub struct Staging {
     /// (anticipated monitor of the current profile, the connected monitor taking it over),
     /// done in the profile on Apply.
     matched: Vec<(MonitorKey, MonitorKey)>,
+    /// Monitors of the current profile that aren't connected, with settings changed for
+    /// when they connect: written over the profile's entries on Apply.
+    prepared: Vec<ProfileDisplay>,
 }
 
 /// One state of the staged setup, for Undo and Redo.
@@ -166,6 +176,7 @@ struct Snapshot {
     relocated: Vec<(MonitorKey, (i32, i32))>,
     planned: Vec<ProfileDisplay>,
     matched: Vec<(MonitorKey, MonitorKey)>,
+    prepared: Vec<ProfileDisplay>,
 }
 
 /// How many steps Undo keeps: far more than anyone clicks back through, and a few
@@ -200,6 +211,7 @@ impl Staging {
             relocated: Vec::new(),
             planned: Vec::new(),
             matched: Vec::new(),
+            prepared: Vec::new(),
         }
     }
 
@@ -211,6 +223,7 @@ impl Staging {
             relocated: self.relocated.clone(),
             planned: self.planned.clone(),
             matched: self.matched.clone(),
+            prepared: self.prepared.clone(),
         }
     }
 
@@ -221,6 +234,7 @@ impl Staging {
         self.relocated = s.relocated;
         self.planned = s.planned;
         self.matched = s.matched;
+        self.prepared = s.prepared;
     }
 
     /// Makes an edit (a drag, a new mode, Unstage, ...) one step for Undo: when `f`
@@ -236,6 +250,7 @@ impl Staging {
             || self.relocated != before.relocated
             || self.planned != before.planned
             || self.matched != before.matched
+            || self.prepared != before.prepared
         {
             self.undo.push(before);
             if self.undo.len() > UNDO_STEPS {
@@ -297,6 +312,7 @@ impl Staging {
             s.relocated.clear();
             s.planned.clear();
             s.matched.clear();
+            s.prepared.clear();
         });
     }
 
@@ -352,6 +368,7 @@ impl Staging {
     /// staged for it goes: there's nothing left to move).
     pub fn forget(&mut self, key: &MonitorKey) {
         self.relocated.retain(|(k, _)| k != key);
+        self.prepared.retain(|d| &d.key != key);
         // Only staged to be added: it's simply not added.
         if self.planned.iter().any(|d| &d.key == key) {
             self.planned.retain(|d| &d.key != key);
@@ -360,6 +377,99 @@ impl Staging {
         if !self.forgotten.contains(key) {
             self.forgotten.push(key.clone());
         }
+    }
+
+    /// Stages new settings for a monitor of the current profile that isn't connected:
+    /// `edited` is the profile's entry (`original`) with them. One staged to be added is
+    /// changed where it waits; back as the profile has it, nothing is left staged.
+    pub fn prepare(&mut self, original: &ProfileDisplay, mut edited: ProfileDisplay) {
+        if let Some(d) = self.planned.iter_mut().find(|d| d.key == edited.key) {
+            edited.apply_on_connect = true;
+            *d = edited;
+            return;
+        }
+        self.prepared.retain(|d| d.key != edited.key);
+        edited.apply_on_connect = original.apply_on_connect;
+        if &edited != original {
+            edited.apply_on_connect = true;
+            self.prepared.push(edited);
+        }
+    }
+
+    /// Queues settings taken off by [`Self::take_prepared`] again (they couldn't be saved).
+    pub fn requeue_prepared(&mut self, d: ProfileDisplay) {
+        self.prepared.retain(|p| p.key != d.key);
+        self.prepared.push(d);
+    }
+
+    /// The settings staged for a monitor that isn't connected, if any.
+    pub fn prepared_for(&self, key: &MonitorKey) -> Option<&ProfileDisplay> {
+        self.prepared.iter().find(|d| &d.key == key)
+    }
+
+    /// Takes the settings staged for monitors that aren't connected off the list (Apply
+    /// writes them in the profile), as [`Staging::take_relocated`]. Those of a monitor
+    /// that connected meanwhile come too: they're applied to it then.
+    pub fn take_prepared(&mut self) -> Vec<ProfileDisplay> {
+        let all = std::mem::take(&mut self.prepared);
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.prepared
+                .retain(|d| !all.iter().any(|a| a.key == d.key));
+        }
+        all
+    }
+
+    /// Stages a profile's settings for the connected monitor `m` (an entry saved while it
+    /// wasn't connected, or one of a profile being loaded): its orientation, the nearest
+    /// mode it offers, a scale it offers, HDR if it has it. Its place, duplicate and
+    /// primary are left to the caller.
+    fn stage_settings(&mut self, d: &ProfileDisplay, m: &Monitor) {
+        let key = m.key.clone();
+        self.change_rotation(&key, d.rotation, false);
+        let rotated_ok =
+            d.rotation.is_portrait() == self.target(&key).is_some_and(|t| t.rotation.is_portrait());
+        let wanted = if rotated_ok {
+            d.mode
+        } else {
+            Mode {
+                width: d.mode.height,
+                height: d.mode.width,
+                ..d.mode
+            }
+        };
+        // Only a mode it offers: a setting saved before it was seen may not be one.
+        let mode = crate::model::nearest_mode(wanted, &m.modes).unwrap_or(wanted);
+        self.change_mode(&key, mode, false);
+        // Only a scale Windows offers this display at the staged resolution: Apply
+        // can't set any other, so it would sit in the Staged list and never happen.
+        if let Some(pct) = d.scale_pct
+            && self.scale_choices(&key).contains(&pct)
+        {
+            self.set_scale(&key, pct);
+        }
+        if let Some(on) = d.hdr {
+            self.set_hdr(&key, on);
+        }
+    }
+
+    /// Stages the settings saved for `m` while it wasn't connected: as
+    /// [`Self::stage_settings`], then duplicating `mirror_of` (a connected monitor) or
+    /// extending, and the primary if it was to be. Kept clear of the others.
+    pub fn stage_prepared(
+        &mut self,
+        d: &ProfileDisplay,
+        m: &Monitor,
+        mirror_of: Option<MonitorKey>,
+    ) {
+        self.stage_settings(d, m);
+        let now = self.target(&m.key).and_then(|t| t.mirror_of.clone());
+        if now != mirror_of && !self.stage_mirror(&m.key, mirror_of) {
+            self.stage_mirror(&m.key, None);
+        }
+        if d.primary && self.target(&m.key).is_some_and(|t| t.mirror_of.is_none()) {
+            self.set_primary(&m.key);
+        }
+        self.resolve(&m.key);
     }
 
     /// Stages moving a monitor that isn't connected by `dx`, `dy` more, in the current
@@ -456,7 +566,10 @@ impl Staging {
             .filter(|c| {
                 !matches!(
                     c,
-                    Change::Forget { .. } | Change::Plan { .. } | Change::Match { .. }
+                    Change::Forget { .. }
+                        | Change::Plan { .. }
+                        | Change::Match { .. }
+                        | Change::Prepare { .. }
                 )
             })
             .collect();
@@ -683,6 +796,11 @@ impl Staging {
                     key: k.clone(),
                     by: *by,
                 }),
+        );
+        out.extend(
+            self.prepared
+                .iter()
+                .map(|d| Change::Prepare { key: d.key.clone() }),
         );
         out.extend(self.planned.iter().map(|d| Change::Plan {
             key: d.key.clone(),
@@ -950,6 +1068,10 @@ impl Staging {
             self.matched.retain(|(_, r)| r != key);
             return;
         }
+        if let Change::Prepare { key } = change {
+            self.prepared.retain(|d| &d.key != key);
+            return;
+        }
         let Some(m) = current.iter().find(|m| &m.key == change.key()) else {
             return;
         };
@@ -983,7 +1105,8 @@ impl Staging {
             Change::Forget { .. }
             | Change::Relocate { .. }
             | Change::Plan { .. }
-            | Change::Match { .. } => {}
+            | Change::Match { .. }
+            | Change::Prepare { .. } => {}
         }
     }
 
@@ -1089,6 +1212,7 @@ impl Staging {
         self.relocated.clear();
         self.planned.clear();
         self.matched.clear();
+        self.prepared.clear();
         let m = match_monitors(profile, current, by);
         let key_of = |pi: usize| {
             m.pairs
@@ -1111,29 +1235,7 @@ impl Staging {
                 t.mirror_of = of;
             }
             // Positions come from the profile: nothing reflows.
-            self.change_rotation(&key, d.rotation, false);
-            let rotated_ok = d.rotation.is_portrait()
-                == self.target(&key).is_some_and(|t| t.rotation.is_portrait());
-            let mode = if rotated_ok {
-                d.mode
-            } else {
-                Mode {
-                    width: d.mode.height,
-                    height: d.mode.width,
-                    ..d.mode
-                }
-            };
-            self.change_mode(&key, mode, false);
-            // Only a scale Windows offers this display at the staged resolution: Apply
-            // can't set any other, so it would sit in the Staged list and never happen.
-            if let Some(pct) = d.scale_pct
-                && self.scale_choices(&key).contains(&pct)
-            {
-                self.set_scale(&key, pct);
-            }
-            if let Some(on) = d.hdr {
-                self.set_hdr(&key, on);
-            }
+            self.stage_settings(d, &current[mi]);
         }
         for &(pi, mi) in &m.pairs {
             let d = &profile.displays[pi];
@@ -2033,5 +2135,78 @@ mod tests {
         // Gone from Undo too: done, it isn't queued again.
         s.undo();
         assert!(!s.is_matched(&key));
+    }
+
+    #[test]
+    fn settings_for_a_disconnected_monitor_are_queued_then_applied_when_it_connects() {
+        let now = vec![mon(1, 0, 1920, 1080)];
+        let mut s = Staging::new(&now);
+        let gone = mon(2, 1920, 1920, 1080);
+        let saved = crate::profiles::Profile::from_current("Desk", &[now[0].clone(), gone.clone()]);
+        let original = saved.displays[1].clone();
+        let mut edited = original.clone();
+        edited.mode = Mode {
+            width: 2560,
+            height: 1440,
+            refresh_mhz: 144_000,
+        };
+        edited.primary = true;
+        s.edit(|s| s.prepare(&original, edited.clone()));
+        assert_eq!(
+            s.changes(&now),
+            vec![Change::Prepare {
+                key: gone.key.clone()
+            }]
+        );
+        assert!(
+            s.prepared_for(&gone.key)
+                .is_some_and(|d| d.apply_on_connect)
+        );
+        // Set back as the profile has it: nothing queued.
+        s.edit(|s| s.prepare(&original, original.clone()));
+        assert!(s.changes(&now).is_empty());
+        s.edit(|s| s.prepare(&original, edited.clone()));
+        s.revert(
+            &Change::Prepare {
+                key: gone.key.clone(),
+            },
+            &now,
+        );
+        assert!(s.changes(&now).is_empty());
+        s.edit(|s| s.prepare(&original, edited.clone()));
+        assert_eq!(s.take_prepared().len(), 1);
+        assert!(s.changes(&now).is_empty());
+
+        // It connects, offering 1440p at 60 Hz only: that, and it's the primary.
+        let mut back = gone.clone();
+        back.modes = vec![
+            Mode {
+                width: 1920,
+                height: 1080,
+                refresh_mhz: 60_000,
+            },
+            Mode {
+                width: 2560,
+                height: 1440,
+                refresh_mhz: 60_000,
+            },
+        ];
+        let both = vec![now[0].clone(), back.clone()];
+        let mut s = Staging::new(&both);
+        s.stage_prepared(&edited, &back, None);
+        let t = s.target(&back.key).expect("staged");
+        assert_eq!(
+            (t.mode.width, t.mode.height, t.mode.refresh_mhz),
+            (2560, 1440, 60_000)
+        );
+        assert!(t.primary);
+        assert!(!s.target(&now[0].key).expect("staged").primary);
+        // Duplicating the other monitor.
+        let mut s = Staging::new(&both);
+        s.stage_prepared(&original, &back, Some(now[0].key.clone()));
+        assert_eq!(
+            s.target(&back.key).and_then(|t| t.mirror_of.clone()),
+            Some(now[0].key.clone())
+        );
     }
 }

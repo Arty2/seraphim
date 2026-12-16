@@ -172,4 +172,93 @@ impl SeraphimApp {
             .find(|d| &d.key == key)
             .map(|d| d.name.clone())
     }
+
+    /// A monitor of the current setup that isn't connected (an anticipated one staged
+    /// to be added too): its entry as the setup has it, and as staged now.
+    pub fn gone_entry(&self, key: &MonitorKey) -> Option<(ProfileDisplay, ProfileDisplay)> {
+        if let Some(d) = self.staging.planned().iter().find(|d| &d.key == key) {
+            return Some((d.clone(), d.clone()));
+        }
+        let d = self
+            .active_profile()?
+            .displays
+            .iter()
+            .find(|d| &d.key == key)?
+            .clone();
+        let now = self
+            .staging
+            .prepared_for(key)
+            .cloned()
+            .unwrap_or_else(|| d.clone());
+        Some((d, now))
+    }
+
+    /// Stages `edited` as the settings of a monitor of the current setup that isn't
+    /// connected (one Undo step).
+    pub(super) fn prepare_display(&mut self, edited: ProfileDisplay) {
+        if self.read_only() {
+            return;
+        }
+        let Some((original, _)) = self.gone_entry(&edited.key) else {
+            return;
+        };
+        self.staging.edit(|s| s.prepare(&original, edited));
+    }
+
+    /// Stages the settings the current setup saved for its monitors while they weren't
+    /// connected, once each connects (its resolution the nearest it offers), and the
+    /// setup forgets them. Whether to apply them now: only when nothing else waited in
+    /// the Queue, so nothing the user staged is applied with them.
+    pub(super) fn stage_prepared_on_connect(&mut self) -> bool {
+        let monitors = self.monitors().to_vec();
+        self.prepared_seen
+            .retain(|k| monitors.iter().any(|m| &m.key == k));
+        if self.read_only() || self.planned_choice.is_some() {
+            return false;
+        }
+        let Some(p) = self.active_profile().cloned() else {
+            return false;
+        };
+        let by = self.settings.profiles.match_by;
+        let m = profiles::match_monitors(&p, &monitors, by);
+        let due: Vec<(usize, usize)> = m
+            .pairs
+            .iter()
+            .copied()
+            .filter(|&(pi, mi)| {
+                p.displays[pi].apply_on_connect && !self.prepared_seen.contains(&monitors[mi].key)
+            })
+            .collect();
+        if due.is_empty() {
+            return false;
+        }
+        let was_empty = self.staging.changes(&monitors).is_empty();
+        // The monitor a setup's entry is, if connected.
+        let connected = |k: &MonitorKey| {
+            let pi = p.displays.iter().position(|d| &d.key == k)?;
+            m.pairs
+                .iter()
+                .find(|(a, _)| *a == pi)
+                .map(|&(_, mi)| monitors[mi].key.clone())
+        };
+        self.staging.edit(|s| {
+            for &(pi, mi) in &due {
+                let d = &p.displays[pi];
+                let of = d.mirror_of.as_ref().and_then(connected);
+                s.stage_prepared(d, &monitors[mi], of);
+            }
+        });
+        let mut done = p.clone();
+        for &(pi, mi) in &due {
+            done.displays[pi].apply_on_connect = false;
+            self.prepared_seen.push(monitors[mi].key.clone());
+        }
+        tracing::info!(
+            monitors = due.len(),
+            apply = was_empty,
+            "settings saved for disconnected monitors staged"
+        );
+        let _ = self.store_profile(done);
+        was_empty
+    }
 }

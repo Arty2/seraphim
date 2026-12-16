@@ -3,7 +3,7 @@
 
 use egui::{Context, ViewportCommand};
 use seraphim_core::profiles;
-use seraphim_core::profiles::Profile;
+use seraphim_core::profiles::{Profile, ProfileDisplay};
 
 use super::{Displays, SeraphimApp, apply_prefs};
 
@@ -91,14 +91,12 @@ impl SeraphimApp {
         if let Some(prev) = self.active_profile().filter(|a| a.name == name) {
             let mut prev = prev.clone();
             let monitors = self.monitors().to_vec();
-            let (planned, matched) = self.staging.take_planned(&monitors);
-            let forgotten = self.staging.take_forgotten(&monitors);
-            let moves = self.staging.take_relocated(&monitors);
-            prev.displays.extend(planned.iter().cloned());
-            Self::carry_out(&mut prev, &forgotten, &moves, &matched, &monitors);
+            let t = self.take_for_setup();
+            prev.displays.extend(t.planned.iter().cloned());
+            Self::carry_out(&mut prev, &t, &monitors);
             p = p.keeping_disconnected(&prev, &monitors, by);
-            handed.clone_from(&matched);
-            taken = Some((forgotten, moves, planned, matched));
+            handed.clone_from(&t.matched);
+            taken = Some(t);
         }
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
@@ -112,35 +110,42 @@ impl SeraphimApp {
         if saved {
             self.settings.ui.profile = name.to_owned();
             self.hand_over_matched(&handed);
-        } else if let Some((forgotten, moves, planned, matched)) = taken {
-            self.restage(&forgotten, &moves, planned, &matched);
+        } else if let Some(t) = taken {
+            self.restage(t);
         }
         saved
     }
 
-    /// Stages again what was taken off the staging for a profile that couldn't be saved:
-    /// monitors to forget, moves, anticipated monitors and matches.
-    fn restage(
-        &mut self,
-        forgotten: &[seraphim_core::model::MonitorKey],
-        moves: &[(seraphim_core::model::MonitorKey, (i32, i32))],
-        planned: Vec<seraphim_core::profiles::ProfileDisplay>,
-        matched: &[(
-            seraphim_core::model::MonitorKey,
-            seraphim_core::model::MonitorKey,
-        )],
-    ) {
-        for k in forgotten {
+    /// Takes off the staging what's staged for the current setup's monitors that aren't
+    /// connected (Apply or Save writes it in the setup).
+    fn take_for_setup(&mut self) -> ForSetup {
+        let monitors = self.monitors().to_vec();
+        let (planned, matched) = self.staging.take_planned(&monitors);
+        ForSetup {
+            forgotten: self.staging.take_forgotten(&monitors),
+            moves: self.staging.take_relocated(&monitors),
+            planned,
+            matched,
+            prepared: self.staging.take_prepared(),
+        }
+    }
+
+    /// Stages again what was taken off the staging for a setup that couldn't be saved.
+    fn restage(&mut self, t: ForSetup) {
+        for k in &t.forgotten {
             self.staging.forget(k);
         }
-        for (k, (dx, dy)) in moves {
+        for (k, (dx, dy)) in &t.moves {
             self.staging.relocate(k, *dx, *dy);
         }
-        for d in planned {
+        for d in t.planned {
             self.staging.plan(d);
         }
-        for (placeholder, real) in matched {
+        for (placeholder, real) in &t.matched {
             self.staging.stage_match(placeholder, real);
+        }
+        for d in t.prepared {
+            self.staging.requeue_prepared(d);
         }
     }
 
@@ -183,46 +188,53 @@ impl SeraphimApp {
     /// staged to move in it, and saves it (Apply). Left staged if it can't be saved.
     pub(super) fn forget_staged(&mut self) {
         let monitors = self.monitors().to_vec();
-        let keys = self.staging.take_forgotten(&monitors);
-        let moves = self.staging.take_relocated(&monitors);
-        let (planned, matched) = self.staging.take_planned(&monitors);
-        if keys.is_empty() && moves.is_empty() && planned.is_empty() && matched.is_empty() {
+        let t = self.take_for_setup();
+        if t.is_empty() {
             return;
         }
         let Some(mut p) = self.active_profile().cloned() else {
             return;
         };
-        p.displays.extend(planned.iter().cloned());
-        Self::carry_out(&mut p, &keys, &moves, &matched, &monitors);
+        p.displays.extend(t.planned.iter().cloned());
+        Self::carry_out(&mut p, &t, &monitors);
         tracing::info!(
-            forgotten = keys.len(),
-            moved = moves.len(),
-            planned = planned.len(),
-            matched = matched.len(),
+            forgotten = t.forgotten.len(),
+            moved = t.moves.len(),
+            planned = t.planned.len(),
+            matched = t.matched.len(),
+            prepared = t.prepared.len(),
             "disconnected monitors changed in the profile"
         );
         if self.store_profile(p) {
-            self.hand_over_matched(&matched);
+            self.hand_over_matched(&t.matched);
         } else {
-            self.restage(&keys, &moves, planned, &matched);
+            self.restage(t);
         }
     }
 
     /// Carries out in `p` what's staged for its monitors that aren't connected: takes out
-    /// `forgotten`, moves those in `moves` (with their mirrors), and turns each matched
-    /// anticipated monitor into the connected one taking it over, where it was.
-    fn carry_out(
-        p: &mut Profile,
-        forgotten: &[seraphim_core::model::MonitorKey],
-        moves: &[(seraphim_core::model::MonitorKey, (i32, i32))],
-        matched: &[(
-            seraphim_core::model::MonitorKey,
-            seraphim_core::model::MonitorKey,
-        )],
-        monitors: &[seraphim_core::model::Monitor],
-    ) {
-        p.displays.retain(|d| !forgotten.contains(&d.key));
-        for (key, (dx, dy)) in moves {
+    /// the forgotten ones, writes the settings prepared for them, moves those to move
+    /// (with their mirrors), and turns each matched anticipated monitor into the
+    /// connected one taking it over, where it was.
+    fn carry_out(p: &mut Profile, t: &ForSetup, monitors: &[seraphim_core::model::Monitor]) {
+        p.displays.retain(|d| !t.forgotten.contains(&d.key));
+        for e in &t.prepared {
+            // To be the primary when it connects: the setup's only one.
+            if e.primary {
+                for d in &mut p.displays {
+                    d.primary = false;
+                }
+            }
+            if let Some(d) = p.displays.iter_mut().find(|d| d.key == e.key) {
+                // Its place is the setup's (moves follow).
+                *d = ProfileDisplay {
+                    x: d.x,
+                    y: d.y,
+                    ..e.clone()
+                };
+            }
+        }
+        for (key, (dx, dy)) in &t.moves {
             // Its mirrors sit where it does.
             for d in p
                 .displays
@@ -233,7 +245,7 @@ impl SeraphimApp {
                 d.y += dy;
             }
         }
-        for (placeholder, real) in matched {
+        for (placeholder, real) in &t.matched {
             let Some(m) = monitors.iter().find(|m| &m.key == real) else {
                 continue;
             };
@@ -245,8 +257,12 @@ impl SeraphimApp {
             if let Some(d) = p.displays.iter_mut().find(|d| &d.key == placeholder) {
                 d.key = real.clone();
                 d.name = m.nickname.clone().unwrap_or_else(|| m.model());
-                d.mode = m.mode;
-                d.rotation = m.rotation;
+                // Settings set for it beforehand are applied once it's saved (it's
+                // connected); else it keeps what it has.
+                if !d.apply_on_connect {
+                    d.mode = m.mode;
+                    d.rotation = m.rotation;
+                }
                 d.planned = false;
                 d.size_mm = None;
             }
@@ -487,5 +503,29 @@ impl SeraphimApp {
         if let Displays::Ready(monitors) = &mut self.displays {
             apply_prefs(&self.settings, monitors);
         }
+    }
+}
+
+/// What's staged for the current setup's monitors that aren't connected, taken off the
+/// staging to be written in the setup (Apply, Save).
+pub(super) struct ForSetup {
+    forgotten: Vec<seraphim_core::model::MonitorKey>,
+    moves: Vec<(seraphim_core::model::MonitorKey, (i32, i32))>,
+    planned: Vec<ProfileDisplay>,
+    matched: Vec<(
+        seraphim_core::model::MonitorKey,
+        seraphim_core::model::MonitorKey,
+    )>,
+    prepared: Vec<ProfileDisplay>,
+}
+
+impl ForSetup {
+    /// Whether nothing was staged.
+    fn is_empty(&self) -> bool {
+        self.forgotten.is_empty()
+            && self.moves.is_empty()
+            && self.planned.is_empty()
+            && self.matched.is_empty()
+            && self.prepared.is_empty()
     }
 }

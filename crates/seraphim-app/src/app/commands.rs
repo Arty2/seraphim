@@ -844,6 +844,13 @@ impl SeraphimApp {
                     self.staging.edit(|s| s.nudge(&key, dx, dy));
                 }
             }
+            // Not connected: the primary once it connects.
+            Command::StagePrimary(key) if !self.monitors().iter().any(|m| m.key == key) => {
+                if let Some((_, mut d)) = self.gone_entry(&key) {
+                    d.primary = true;
+                    self.prepare_display(d);
+                }
+            }
             Command::StagePrimary(key) => self.staging.edit(|s| s.set_primary(&key)),
             Command::StageMode(key, mode) => self.staging.edit(|s| s.set_mode(&key, mode)),
             Command::StageRotation(key, r) => self.staging.edit(|s| s.set_rotation(&key, r)),
@@ -896,6 +903,7 @@ impl SeraphimApp {
                 self.match_planned(&placeholder, &real);
             }
             Command::ClosePlannedChoice => self.planned_choice = None,
+            Command::PrepareDisplay(d) => self.prepare_display(*d),
             Command::DiscardStaged => {
                 let monitors = match &self.displays {
                     Displays::Ready(m) => m.as_slice(),
