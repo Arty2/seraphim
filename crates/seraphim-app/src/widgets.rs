@@ -1317,8 +1317,40 @@ pub fn single_or_double(ui: &Ui, resp: &Response) -> Option<Clicks> {
     step.clicks
 }
 
-/// The hint under a monitor mark's tooltip: a double-click marks it as an audience
-/// screen; a hold makes it the primary, or, on the primary, marks it too.
+/// What a click on a monitor's mark asks for ([`mark_clicks`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkClick {
+    /// Mark it as a screen the audience sees, or not.
+    Audience,
+    /// Make it the primary display.
+    Primary,
+}
+
+/// A monitor mark's clicks: a click marks it as an audience screen (or not); a
+/// double-click or a hold makes it the primary.
+pub fn mark_clicks(ui: &Ui, resp: &Response, rect: Rect) -> Option<MarkClick> {
+    let held_id = resp.id.with("mark_held");
+    if long_press(ui, resp, rect) {
+        ui.ctx().data_mut(|d| d.insert_temp(held_id, true));
+        return Some(MarkClick::Primary);
+    }
+    // The release that ends a hold isn't also a click.
+    if ui.input(|i| i.pointer.any_released())
+        && ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(held_id))
+            .is_some()
+    {
+        return None;
+    }
+    match single_or_double(ui, resp)? {
+        Clicks::Single => Some(MarkClick::Audience),
+        Clicks::Double => Some(MarkClick::Primary),
+    }
+}
+
+/// The hint under a monitor mark's tooltip: a click marks it as an audience screen; a
+/// double-click or a hold makes it the primary ([`mark_clicks`]).
 pub fn audience_hold_tip(primary: bool, audience: bool) -> &'static str {
     match (primary, audience) {
         (true, true) => "audience-hold-primary-off-tip",

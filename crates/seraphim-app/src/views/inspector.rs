@@ -99,11 +99,6 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     }
                     return;
                 }
-                // Taken over from an anticipated monitor, until saved: said first, with
-                // the dot its number square has for it.
-                if let Some(name) = app.matched_name(&m.key) {
-                    matched_note(ui, app, &name);
-                }
                 let sections = match app.settings.ui.inspector_tab {
                     InspectorTab::Settings => {
                         specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
@@ -318,10 +313,21 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
 
     // Under the badge: the port, then the graphics card (they can't be changed here),
     // cut with … when the panel is narrow, in full on hover.
+    // Taken over from an anticipated monitor, until saved: "● Matched from …" in the
+    // accent, where DISCONNECTED was (the port and card on hover).
+    let matched = (!gone).then(|| app.matched_name(&m.key)).flatten();
     let conn = if gone {
         app.i18n.t("inspector-disconnected")
+    } else if let Some(name) = &matched {
+        app.i18n
+            .t_args("planned-matched", &[("name", name.clone().into())])
     } else {
         specs::connection_line(&app.i18n, m)
+    };
+    let conn_color = if matched.is_some() {
+        theme::accent()
+    } else {
+        theme::TEXT3
     };
     // Gone: the Remove from Setup button first, its icon's left on the badge's.
     let mut conn_left = badge.left();
@@ -344,23 +350,34 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
         );
         conn_left = badge.left() + theme::ICON + 6.0;
     }
+    if matched.is_some() {
+        let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
+        ui.painter().circle_filled(
+            pos2(badge.left() + MATCHED_DOT, line_y),
+            MATCHED_DOT,
+            theme::accent(),
+        );
+        conn_left = badge.left() + MATCHED_DOT * 2.0 + 6.0;
+    }
     let conn_w = rect.right() - conn_left;
     let font = sub_font();
     let full_w = ui
         .painter()
-        .layout_no_wrap(conn.clone(), font.clone(), theme::TEXT3)
+        .layout_no_wrap(conn.clone(), font.clone(), conn_color)
         .size()
         .x;
     let cut = full_w > conn_w;
-    let cg = truncated(ui, &conn, font, theme::TEXT3, conn_w);
+    let cg = truncated(ui, &conn, font, conn_color, conn_w);
     let conn_rect = Rect::from_min_size(pos2(conn_left, badge.bottom() + 8.0), cg.size());
-    ui.painter().galley(conn_rect.min, cg, theme::TEXT3);
+    ui.painter().galley(conn_rect.min, cg, conn_color);
     let hover = ui.interact(
         conn_rect,
         Id::unique(("inspector_conn", &m.key)),
         Sense::hover(),
     );
-    if cut {
+    if matched.is_some() {
+        hover.on_hover_text(specs::connection_line(&app.i18n, m));
+    } else if cut {
         hover.on_hover_text(conn);
     }
 }
@@ -558,23 +575,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     }
 }
 
-/// "● Matched from 27″ Monitor", in the accent, above the sections.
-fn matched_note(ui: &mut Ui, app: &SeraphimApp, name: &str) {
-    let text = app
-        .i18n
-        .t_args("planned-matched", &[("name", name.to_owned().into())]);
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        let (r, _) =
-            ui.allocate_exact_size(vec2(MATCHED_DOT * 2.0, MATCHED_DOT * 2.0), Sense::hover());
-        ui.painter()
-            .circle_filled(r.center(), MATCHED_DOT, theme::accent());
-        ui.label(egui::RichText::new(text).color(theme::accent()));
-    });
-    ui.add_space(4.0);
-}
-
-/// The matched note's dot's radius, as the number square's.
+/// The matched line's dot's radius, as the number square's.
 const MATCHED_DOT: f32 = 4.0;
 
 /// The header's space from the panel's sides (the badge's left edge).

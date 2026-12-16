@@ -1385,15 +1385,15 @@ fn header(
     let title = specs::title(m);
     let subtitle = specs::subtitle(&app.i18n, m);
     let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::click());
-    // Right-click the number: the Windows menu for this monitor. Double-click: mark it
-    // as a screen the audience sees, or not.
+    // Right-click the number: the Windows menu for this monitor. Double-click: make it
+    // the primary, as its mark does.
     badge_resp.context_menu(|ui| windows_menu(ui, app, m, out));
     // A click selects it, as its title does.
     if badge_resp.clicked() && !app.read_only() {
         out.push(Command::Select(m.key.clone()));
     }
-    if badge_resp.double_clicked() {
-        out.push(Command::ToggleAudience(m.key.clone()));
+    if badge_resp.double_clicked() && !m.primary && m.mirror_of.is_none() && !app.read_only() {
+        out.push(Command::StagePrimary(m.key.clone()));
     }
     let audience = app.is_audience(&m.key);
     let badge_resp = badge_resp.on_hover_text(if audience {
@@ -1437,9 +1437,8 @@ fn header(
         app.i18n
             .t(crate::widgets::audience_hold_tip(m.primary, audience))
     );
-    // The mark: a click does nothing; double-clicked, it marks the screen as one the
-    // audience sees, or not; held, it stages this monitor as the primary (mirrors can't
-    // be).
+    // The mark: a click marks the screen as one the audience sees, or not; double-clicked
+    // or held, it stages this monitor as the primary (mirrors can't be).
     let can_stage = !m.primary && m.mirror_of.is_none() && !app.read_only();
     let resp = ui.interact(
         marker,
@@ -1452,19 +1451,19 @@ fn header(
         color
     };
     crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
-    let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
+    let clicks = crate::widgets::mark_clicks(ui, &resp, marker.expand(3.0));
     // It's clicked (double-clicked, held): the hand says so.
-    let resp = resp
+    let _ = resp
         .on_hover_text(tip)
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if held && can_stage {
-        out.push(Command::StagePrimary(m.key.clone()));
-    } else if held && m.primary {
-        // Already the primary (always so with one monitor): holding marks it instead.
-        out.push(Command::ToggleAudience(m.key.clone()));
-    }
-    if resp.double_clicked() {
-        out.push(Command::ToggleAudience(m.key.clone()));
+    match clicks {
+        Some(crate::widgets::MarkClick::Audience) => {
+            out.push(Command::ToggleAudience(m.key.clone()));
+        }
+        Some(crate::widgets::MarkClick::Primary) if can_stage => {
+            out.push(Command::StagePrimary(m.key.clone()));
+        }
+        _ => {}
     }
 
     // "· DUPLICATE @ 2" after the title when other monitors duplicate this one (staged).
@@ -2310,8 +2309,14 @@ fn disconnected_header(
         theme::TEXT3
     };
     crate::widgets::monitor_marker(ui, marker, false, audience, color);
-    if resp.double_clicked() {
-        out.push(Command::ToggleAudience(d.key.clone()));
+    match crate::widgets::mark_clicks(ui, &resp, marker.expand(3.0)) {
+        Some(crate::widgets::MarkClick::Audience) => {
+            out.push(Command::ToggleAudience(d.key.clone()));
+        }
+        Some(crate::widgets::MarkClick::Primary) if !app.read_only() => {
+            out.push(Command::StagePrimary(d.key.clone()));
+        }
+        _ => {}
     }
     resp.on_hover_text(app.i18n.t(if audience {
         "audience-on-tip"
