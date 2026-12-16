@@ -1,6 +1,6 @@
 # Start in widget mode
 
-| Status | Idea (asked for on 2026-12-16) |
+| Status | Designed (asked for on 2026-12-16) |
 |---|---|
 | Size | Small (a setting, a dropdown, the widget placed once at start) |
 | Depends on | Start with Windows (`window.start_with_windows`, the `--tray` start) |
@@ -23,9 +23,12 @@ in a known corner, instead of only in the tray.
 - In the saved settings: a `choice!` (`off`, `center`, `top_center`, …) in
   `WindowSettings`, its writer, reader and round-trip test.
 
+## Decided
+1. The widget appears on the primary monitor's work area. (2026-12-16)
+2. No "Where It Was" option: Off and the eight places only. (2026-12-16)
+3. Corners and edges keep a small gap from the work area's edge (the canvas corners'
+   14 px), so the frame and shadow aren't cut off. (2026-12-16)
+4. Pin is as last set; starting from Windows doesn't change it. (2026-12-16)
+
 ## Still open
-- Which monitor: the primary's work area (suggested), or the one the widget was last on.
-- A further option **Where It Was** (the widget keeps its place already), after Off.
-- The gap from the screen's edge for the corners and edges: the snap gap Windows uses,
-  or none.
-- Whether a pinned widget (always on top) starts pinned.
+(nothing)
