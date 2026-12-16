@@ -150,12 +150,26 @@ impl SeraphimApp {
 
     /// The anticipated monitor `real` is staged to take over, by its name.
     pub fn matched_name(&self, real: &MonitorKey) -> Option<String> {
-        let placeholder = self.staging.matched_from(real)?;
+        let placeholder = self.staging.matched_from(real)?.clone();
+        self.disconnected_title(&placeholder)
+    }
+
+    /// A monitor of the current setup that isn't connected (an anticipated one too), as
+    /// its tile titles it: its nickname, else the name the setup keeps for it.
+    pub fn disconnected_title(&self, key: &MonitorKey) -> Option<String> {
+        if let Some(nick) = self
+            .settings
+            .monitors
+            .get(&key.id())
+            .and_then(|p| p.nickname.clone())
+        {
+            return Some(nick);
+        }
         self.active_profile()
             .into_iter()
             .flat_map(|p| p.displays.iter())
             .chain(self.staging.planned())
-            .find(|d| &d.key == placeholder)
+            .find(|d| &d.key == key)
             .map(|d| d.name.clone())
     }
 }

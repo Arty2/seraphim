@@ -238,7 +238,8 @@ impl ProfileDisplay {
             scale_options: Vec::new(),
             mirror_of: None,
             nickname: Some(self.name.clone()),
-            size_override_mm: None,
+            // An anticipated monitor's size, as drawn; others' is in the prefs.
+            size_override_mm: self.size_mm,
             modes: Vec::new(),
             color: ColorState::default(),
             edid_raw: None,

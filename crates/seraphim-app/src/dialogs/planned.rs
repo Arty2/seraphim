@@ -26,16 +26,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .map_or_else(|| real.id(), crate::specs::title);
     let names: Vec<(&MonitorKey, String)> = fits
         .iter()
-        .map(|k| {
-            let name = app
-                .active_profile()
-                .into_iter()
-                .flat_map(|p| p.displays.iter())
-                .chain(app.staging.planned())
-                .find(|d| &d.key == k)
-                .map_or_else(|| k.id(), |d| d.name.clone());
-            (k, name)
-        })
+        .map(|k| (k, app.disconnected_title(k).unwrap_or_else(|| k.id())))
         .collect();
     let modal = Modal::new(Id::unique("planned_choice_modal"))
         .backdrop_color(Color32::from_black_alpha(140))

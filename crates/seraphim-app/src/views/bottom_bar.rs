@@ -700,12 +700,9 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
     let name = |k: &MonitorKey| {
         match monitors.iter().find(|m| &m.key == k) {
             Some(m) => format!("{} {}", m.number, crate::specs::title(m)),
-            // Not connected: the name the current profile keeps for it (or will).
-            None => app
-                .active_profile()
-                .and_then(|p| p.displays.iter().find(|d| &d.key == k))
-                .or_else(|| app.staging.planned().iter().find(|d| &d.key == k))
-                .map_or_else(|| k.id(), |d| d.name.clone()),
+            // Not connected: its nickname, else the name the current setup keeps for it
+            // (or will).
+            None => app.disconnected_title(k).unwrap_or_else(|| k.id()),
         }
     };
     let n = name(c.key());

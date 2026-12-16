@@ -5,7 +5,7 @@
 | Size | Medium–Large (a placeholder in the setup's file, matching on connect, the Inspector's Match With) |
 | Depends on | The canvas ruler's diagonal (v0.4.17); disconnected monitors in a setup (v0.4.15–v0.4.17) |
 | Related | [device-control.md](device-control.md) (the empty number square) |
-| Mockups | [canvas-dimensions.html](../../design/mockups/canvas-dimensions.html) shows the diagonal without the button |
+| Mockups | [anticipated-monitors.html](../../design/mockups/anticipated-monitors.html); [canvas-dimensions.html](../../design/mockups/canvas-dimensions.html) for the diagonal |
 | Breaks a rule | none |
 
 ## Why

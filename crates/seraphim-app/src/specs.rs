@@ -225,6 +225,8 @@ pub fn identity(m: &Monitor) -> String {
     }
     parts.push(m.brand());
     parts.extend(inches(m));
+    // An anticipated monitor has no make.
+    parts.retain(|p| !p.is_empty());
     parts.join(" · ")
 }
 
