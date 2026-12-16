@@ -260,7 +260,26 @@ fn reset_button(ui: &mut Ui, app: &SeraphimApp, nav: Rect, out: &mut Vec<Command
     }
 }
 
+/// The search field and the section list, scrolling above Reset Defaults when the window
+/// is too short to show them all.
 fn nav_list(ui: &mut Ui, app: &SeraphimApp, rect: Rect, state: &mut PageState) {
+    /// Room kept under the list for Reset Defaults: its margin, height and the margin above.
+    const FOOT: f32 = 8.0 + theme::BUTTON_H + 8.0;
+    /// The search field's top margin, its height and the gap under it, as `nav_items` lays out.
+    const HEAD: f32 = 10.0 + theme::BUTTON_H + 8.0;
+    /// One section's row.
+    const ROW: f32 = 36.0;
+    let list = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOT));
+    ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let height = HEAD + ROW * SECTIONS.len() as f32;
+            let (area, _) = ui.allocate_exact_size(vec2(list.width(), height), Sense::hover());
+            nav_items(ui, app, area, state);
+        });
+    });
+}
+
+fn nav_items(ui: &mut Ui, app: &SeraphimApp, rect: Rect, state: &mut PageState) {
     // The search field first, above the sections.
     let field = Rect::from_min_size(
         pos2(rect.left() + 8.0, rect.top() + 10.0),

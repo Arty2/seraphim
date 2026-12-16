@@ -39,7 +39,14 @@ CI checks to add with the new work
   attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
   and with the network faked.
 
-## 0b. Review of 2026-12-16: monitors, canvas, Show panel (logged, not started)
+## 0b. Review of 2026-12-16: monitors, canvas, Show panel (partly done)
+
+Done (Linux type-check and clippy only; not run on Windows): the Live button's outline when
+lit; FTB with no fill, only its outline and label in the Live colour.
+Not built, because the code has no such feature yet: everything about anticipated and
+matched monitors and "Remove not connected" (Manage setups). Not started: the
+`monitors.…: unknown; kept in [unknown]` warning, snap guides in cm / in, the square px / cm
+button.
 
 Owner's notes, to do next session. Not built; check each against the code first.
 
@@ -71,7 +78,14 @@ Owner's notes, to do next session. Not built; check each against the code first.
 - FTB button: no opaque background, only icon/label and border, in the same color as the
   Panic and Blackout buttons (matches the Live color).
 
-## 0c. Second review of 2026-12-16 (logged, not started)
+## 0c. Second review of 2026-12-16 (partly done)
+
+Done (type-checked and clippy only; not run on Windows): Native Mode below Refresh Rate and
+in italics; the Show panel's stop hint; Alt+Enter for Clear Everything; Esc deselects the
+monitor with a button focused in the Inspector or Show panel (only a text field keeps it).
+Already so: the role above Display. Not built: measuring (the canvas has none), "Matched from".
+Not started: the other items above. Ctrl+Shift+Enter in the Show panel was read but not
+reproduced here; `section_keys` consumes it, so find what takes it first on Windows.
 
 Owner's notes, to do next session. Check each against the code first.
 
@@ -104,7 +118,14 @@ Owner's notes, to do next session. Check each against the code first.
 - In the Show panel, a disconnected monitor's square shows the disconnected-monitor icon,
   not the number 0.
 
-## 0d. Third review of 2026-12-16 (logged, not started)
+## 0d. Third review of 2026-12-16 (partly done)
+
+Done (type-checked and clippy only; not run on Windows): the Settings tab list scrolls above
+Reset Defaults when the window is short; the window is taken off topmost after maximize and
+restore (`restack` clears the Win32 topmost it set); "Clear All" is "Clear Everything"; the
+Panic button uses Carbon `cube-view`. The "Applied when it connects ..." tip is no longer in
+the code. Not started: the app icon, thinner tile borders, the copy button's hover, the
+panel's width when snapped, its transparency over the widget, the Next / Live buttons.
 
 Owner's notes, to do next session. Check each against the code first.
 

@@ -157,7 +157,7 @@ pub(crate) fn panic_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command
     } else {
         crate::widgets::Kind::Normal
     };
-    let resp = crate::widgets::Btn::icon(Icon::WarningHexFilled)
+    let resp = crate::widgets::Btn::icon(Icon::CubeView)
         .kind(kind)
         .tip(&tip)
         .show(ui);

@@ -12,7 +12,8 @@ use seraphim_core::settings::InspectorTab;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::widgets::{
-    Btn, Kind, caps_heading, dropdown, kv_row, kv_row_strong, truncated, warning_mark,
+    Btn, Kind, caps_heading, dropdown, kv_row, kv_row_native, kv_row_strong, truncated,
+    warning_mark,
 };
 use crate::{specs, theme};
 
@@ -913,20 +914,19 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
             out.push(edit::stage_resolution(m, t, r));
         }
     });
-    if let Some(n) = m.native_mode() {
-        kv_row_strong(
-            ui,
-            // Marked as the dropdowns mark the native resolution and rate.
-            &format!("{} {}", edit::NATIVE_MARK, i18n.t("k-native-mode")),
-            &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
-            true,
-        );
-    }
     edit_row(ui, &i18n.t("k-refresh-rate"), f.refresh.changed, |ui| {
         if let Some(r) = dropdown(ui, f.refresh.value, &f.refresh.options, W) {
             out.push(edit::stage_refresh(m, t, r));
         }
     });
+    if let Some(n) = m.native_mode() {
+        kv_row_native(
+            ui,
+            // Marked as the dropdowns mark the native resolution and rate.
+            &format!("{} {}", edit::NATIVE_MARK, i18n.t("k-native-mode")),
+            &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
+        );
+    }
     edit_row(ui, &i18n.t("k-orientation"), f.rotation.changed, |ui| {
         if let Some(r) = dropdown(ui, f.rotation.value, &f.rotation.options, W) {
             out.push(Command::StageRotation(m.key.clone(), r));

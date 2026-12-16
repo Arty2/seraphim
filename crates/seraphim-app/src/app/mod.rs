@@ -654,6 +654,8 @@ pub struct SeraphimApp {
     stop_blackouts: Vec<String>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
+    /// Whether `restack` set the window topmost directly (Win32), so it clears it again.
+    topmost_set: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
     identify: Option<seraphim_win::overlay::Identify>,
     /// Identify on in demo mode: the canvas tiles show it.
@@ -1223,6 +1225,7 @@ impl SeraphimApp {
             identify: None,
             identify_demo: false,
             above_overlays: false,
+            topmost_set: false,
             video_stopping: None,
             stop_blackouts: Vec::new(),
             bells_checked: None,
