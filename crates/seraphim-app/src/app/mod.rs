@@ -436,6 +436,9 @@ pub struct SeraphimApp {
     pub widget: Option<WidgetRestore>,
     /// The widget's last size (points), for next time in this session.
     widget_size: egui::Vec2,
+    /// Where the widget's window was when it was left (its top-left corner, outer), so
+    /// it comes back there; none before the first time.
+    widget_pos: Option<egui::Pos2>,
     /// Whether the widget's border and shadow are shown now (`None`: not set yet).
     widget_framed: Option<bool>,
     pub profiles: Vec<Profile>,
@@ -736,7 +739,7 @@ pub struct SeraphimApp {
     /// The accent the style was last built with.
     accent_applied: Option<(
         seraphim_core::settings::Accent,
-        [seraphim_core::settings::Rgb; 3],
+        [seraphim_core::settings::Rgb; 4],
     )>,
     /// Output windows fading out before they close: when they're done, and their screen.
     closing_outputs: Vec<(std::time::Instant, String, Output)>,
@@ -1017,6 +1020,7 @@ impl SeraphimApp {
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
+            widget_pos: None,
             widget_framed: None,
             // The demo fills this in right after.
             displays: if demo || watcher.is_some() {
@@ -1388,13 +1392,21 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
-    /// Applies Settings → Appearance → Accent, Preview and Live Color when they
+    /// Applies Settings → Appearance → Accent, Preview, Live and On Top Color when they
     /// changed: the accent is Seraphim's cyan, Windows' own (cyan when it can't be read,
     /// and in demo mode), or your own.
     fn accent_setting(&mut self, ctx: &Context) {
         use seraphim_core::settings::Accent;
         let w = &self.settings.window;
-        let want = (w.accent, [w.accent_custom, w.preview_color, w.live_color]);
+        let want = (
+            w.accent,
+            [
+                w.accent_custom,
+                w.preview_color,
+                w.live_color,
+                w.on_top_color,
+            ],
+        );
         if self.accent_applied == Some(want) {
             return;
         }
@@ -1409,6 +1421,7 @@ impl SeraphimApp {
         };
         theme::set_accent(accent);
         theme::set_show_colors(rgb(w.preview_color), rgb(w.live_color));
+        theme::set_on_top_color(rgb(w.on_top_color));
         theme::apply(ctx);
         self.accent_applied = Some(want);
     }

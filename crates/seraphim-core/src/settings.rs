@@ -156,6 +156,8 @@ impl Rgb {
     pub const PREVIEW_GREEN: Rgb = Rgb([0x42, 0xbe, 0x65]);
     /// Live, as vision mixers mark Program: red, light to read on dark.
     pub const LIVE_RED: Rgb = Rgb([0xff, 0x6b, 0x72]);
+    /// Windows kept on top: Carbon's Purple 50, apart from the accent and the warnings.
+    pub const ON_TOP_PURPLE: Rgb = Rgb([0xa5, 0x6e, 0xff]);
 }
 
 impl std::fmt::Display for Rgb {
@@ -823,6 +825,8 @@ pub struct WindowSettings {
     pub preview_color: Rgb,
     /// What's Live (on the screen): its switch, picture and outlines.
     pub live_color: Rgb,
+    /// Windows kept on top of the others: their outline in the previews.
+    pub on_top_color: Rgb,
     pub geometry: Option<WindowGeometry>,
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
     /// its own previews. On by default.
@@ -1027,6 +1031,7 @@ impl Default for Settings {
                 accent_custom: Rgb::CYAN,
                 preview_color: Rgb::PREVIEW_GREEN,
                 live_color: Rgb::LIVE_RED,
+                on_top_color: Rgb::ON_TOP_PURPLE,
                 geometry: None,
                 hide_from_capture: true,
                 widget_transparent: false,
@@ -1126,6 +1131,7 @@ impl Settings {
         v.color("window", "accent_custom", &mut w.accent_custom);
         v.color("window", "preview_color", &mut w.preview_color);
         v.color("window", "live_color", &mut w.live_color);
+        v.color("window", "on_top_color", &mut w.on_top_color);
         v.geometry("window", "geometry", &mut w.geometry);
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
         v.bool("window", "widget_transparent", &mut w.widget_transparent);
@@ -1279,6 +1285,7 @@ impl Settings {
                 w.accent_custom = dw.accent_custom;
                 w.preview_color = dw.preview_color;
                 w.live_color = dw.live_color;
+                w.on_top_color = dw.on_top_color;
             }
             SettingsSection::Preview => self.preview = d.preview,
             SettingsSection::Canvas => self.canvas = d.canvas,
@@ -2568,6 +2575,7 @@ mod tests {
         s.window.accent_custom = Rgb([0x12, 0xab, 0xef]);
         s.window.preview_color = Rgb([0, 0xff, 0]);
         s.window.live_color = Rgb([0xee, 0, 0x10]);
+        s.window.on_top_color = Rgb([0x80, 0x20, 0xc0]);
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = false;

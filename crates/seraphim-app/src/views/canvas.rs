@@ -228,6 +228,31 @@ fn snap_threshold(app: &SeraphimApp, scale: f32) -> i32 {
     }
 }
 
+/// The current profile's monitors that aren't connected, where it has them beside the
+/// connected ones, in the staged setup's coordinates (`shift`: the staged setup's offset
+/// from now). Those staged to leave it are gone already; those staged to move in it are
+/// where they're going.
+pub(crate) fn disconnected(
+    app: &SeraphimApp,
+    shift: (i32, i32),
+) -> Vec<(&seraphim_core::profiles::ProfileDisplay, IRect)> {
+    match app.active_profile() {
+        Some(p) => p
+            .disconnected(app.monitors(), app.settings.profiles.match_by)
+            .into_iter()
+            .filter(|(d, _)| !app.staging.is_forgotten(&d.key))
+            .map(|(d, r)| {
+                let by = app.staging.relocated_by(&d.key);
+                (
+                    d,
+                    IRect::new(r.x + shift.0 + by.0, r.y + shift.1 + by.1, r.w, r.h),
+                )
+            })
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
 fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let current = app.monitors();
     // Tiles show the staged setup; what's connected now shows as BEFORE outlines.
@@ -284,21 +309,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // Physical units they're placed by that order, at the size their pixels would be at
     // the others' density (a profile keeps no physical size). Those staged to leave it
     // are gone already; those staged to move in it are where they're going.
-    let gone: Vec<(&seraphim_core::profiles::ProfileDisplay, IRect)> = match app.active_profile() {
-        Some(p) => p
-            .disconnected(current, app.settings.profiles.match_by)
-            .into_iter()
-            .filter(|(d, _)| !app.staging.is_forgotten(&d.key))
-            .map(|(d, r)| {
-                let by = app.staging.relocated_by(&d.key);
-                (
-                    d,
-                    IRect::new(r.x + shift.0 + by.0, r.y + shift.1 + by.1, r.w, r.h),
-                )
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
+    let gone = disconnected(app, shift);
     // The only monitor left (with others of the profile disconnected) moves against
     // them: what's staged is the others moving the other way.
     let alone = monitors.len() == 1 && !gone.is_empty();
@@ -1630,6 +1641,20 @@ pub(crate) fn interactive(
     if !map.iter().any(|(t, _)| *t == inner) {
         return;
     }
+    // Windows kept on top: a thin line in the On Top colour round each, on this tile
+    // (hovered, the outline below is thicker).
+    if let Some((_, screen)) = map.iter().find(|(t, _)| *t == inner) {
+        for w in app.windows.iter().filter(|w| w.topmost) {
+            if let Some(r) = to_canvas(inner, *screen, w.rect) {
+                ui.painter().with_clip_rect(inner).rect_stroke(
+                    r,
+                    CornerRadius::ZERO,
+                    Stroke::new(1.0, theme::on_top()),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+    }
     // `empty_passes`: away from any window, a drag is left to what's under it (the
     // widget moves), unless a window drag is under way; clicks still come here, for
     // Move Pointer Here, and a double-click there does the widget's own (back to the
@@ -1755,10 +1780,10 @@ pub(crate) fn interactive(
     let Some(w) = app.windows.iter().find(|w| contains(&w.rect, at)) else {
         return;
     };
-    // Outlined on every preview it's on (a window across two monitors, on both). Purple
-    // for a borderless window, as its menu item.
-    let colour = if w.borderless {
-        theme::BORDERLESS
+    // Outlined on every preview it's on (a window across two monitors, on both). One
+    // kept on top: in its colour, as its menu item.
+    let colour = if w.topmost {
+        theme::on_top()
     } else {
         theme::accent()
     };
@@ -1790,9 +1815,9 @@ pub(crate) fn interactive(
     }
 }
 
-/// A window's menu: front / back; the full-screen keystrokes and Maximize / Restore, each
-/// with a box to make it what a double-click does for this app; then Windows' own
-/// Restore, Maximize, Minimize and Close.
+/// A window's menu: front / back, Always on Top; Maximize (or Restore) and the
+/// full-screen keystrokes that fit this app, each with a box to make it what a
+/// double-click does for it; then Minimize and Close.
 fn window_menu(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -1813,13 +1838,13 @@ fn window_menu(
     if menu_row(ui, Some(Icon::ArrowDown), &t("win-back"), None, true).clicked() {
         act(ui, out, WindowCommand::SendToBack);
     }
-    // Always on Top: the pin, filled and in the accent while on.
+    // Always on Top: the pin, filled and in the On Top colour while on.
     let pin = if w.topmost {
         Icon::PinFilled
     } else {
         Icon::Pin
     };
-    let tint = w.topmost.then(theme::accent);
+    let tint = w.topmost.then(theme::on_top);
     if crate::widgets::menu_row_tinted(ui, Some(pin), &t("win-on-top"), None, !w.elevated, tint)
         .clicked()
     {
@@ -1830,10 +1855,15 @@ fn window_menu(
     let can_type = !w.elevated && !w.exe.is_empty();
     let preferred = app.settings.window_actions.preferred(&w.exe);
     let check_tip = t("win-preferred-tip");
+    // Maximize, or Restore while it's maximized: what a click does now.
     let (pick, run) = menu_check_row(
         ui,
         preferred == Preferred::MaximizeRestore,
-        &t("win-maximize-restore"),
+        &t(if w.maximized {
+            "win-restore"
+        } else {
+            "win-maximize"
+        }),
         &check_tip,
         !w.exe.is_empty(),
     );
@@ -1868,32 +1898,6 @@ fn window_menu(
         }
     }
     menu_separator(ui);
-    // Borderless: just the content, no title bar or frame (a picture in a viewer, say).
-    // A toggle: purple while on.
-    let tint = w.borderless.then_some(theme::BORDERLESS);
-    if crate::widgets::menu_row_tinted(
-        ui,
-        Some(Icon::OpenPanelTop),
-        &t("win-borderless"),
-        None,
-        !w.elevated,
-        tint,
-    )
-    .clicked()
-    {
-        act(ui, out, WindowCommand::Borderless);
-    }
-    menu_separator(ui);
-    // One item by the window's state: Restore (two squares) while maximized, else
-    // Maximize.
-    let (icon, label, cmd) = if w.maximized {
-        (Icon::Copy, t("win-restore"), WindowCommand::Restore)
-    } else {
-        (Icon::Maximize, t("win-maximize"), WindowCommand::Maximize)
-    };
-    if menu_row(ui, Some(icon), &label, None, true).clicked() {
-        act(ui, out, cmd);
-    }
     if menu_row(ui, Some(Icon::Subtract), &t("win-minimize"), None, true).clicked() {
         act(ui, out, WindowCommand::Minimize);
     }
@@ -2284,7 +2288,7 @@ fn disconnected_marks(ui: &Ui, r: Rect, word: &str, color: Color32) {
     outline_word(ui, r, word, false, color);
 }
 
-fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {
+pub(crate) fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {
     let p = ui.painter();
     let c = [
         r.left_top(),

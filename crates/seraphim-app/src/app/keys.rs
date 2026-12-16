@@ -272,8 +272,8 @@ impl SeraphimApp {
         }
     }
 
-    /// Widget mode (PLAN.md §1): previews only, no taskbar button, small; the window keeps
-    /// its bottom-right corner where it was.
+    /// Widget mode (PLAN.md §1): previews only, no taskbar button, small; where the widget
+    /// was last time, else the window keeps its bottom-right corner where it was.
     pub(super) fn enter_widget(&mut self, ctx: &Context) {
         // The widget has no Keep dialog: while one counts down, stay in the full window.
         #[cfg(feature = "apply")]
@@ -300,7 +300,8 @@ impl SeraphimApp {
         let size = self.widget_size;
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(WIDGET_MIN));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
-        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(outer.max - size));
+        let at = self.widget_pos.unwrap_or(outer.max - size);
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(at));
         if let Some(h) = self.hwnd {
             seraphim_win::shell::set_taskbar_button(h, false);
         }
@@ -321,6 +322,9 @@ impl SeraphimApp {
         self.widget_framed = None;
         if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
             self.widget_size = r.size();
+        }
+        if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
+            self.widget_pos = Some(r.min);
         }
         // The full window's own smallest size, set again on the next frame.
         self.min_size = None;

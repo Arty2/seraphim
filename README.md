@@ -72,7 +72,7 @@ list.
 
 In Interactive mode, the previews work like the screens
 themselves: click to focus a window, drag it, even onto another screen, double-click to
-maximize. Right-click a window to bring it forward, make it borderless or send it the keys
+maximize. Right-click a window to bring it forward, keep it on top or send it the keys
 that put it full screen. Right-click a preview to move the pointer straight to that spot.
 
 ### Arrange screens and save setups

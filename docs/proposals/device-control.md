@@ -17,8 +17,8 @@ switch it on, and the screen then connects and takes its place in the profile.
 
 ## Where it goes
 
-A disconnected monitor's header has, where a connected tile has its number, a dashed
-square with no number (v0.4.15). That square becomes the device's **power button** when
+A disconnected monitor's header has, where a connected tile has its number, an empty
+square: its border only, no number (v0.4.17; dashed before). That square becomes the device's **power button** when
 Seraphim can reach it: on a disconnected projector, a click switches it on; the square
 shows it warming up, then the monitor connects and gets its number. A connected device
 Seraphim can reach gets the same power control in the Inspector (and, off, its tile goes

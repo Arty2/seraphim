@@ -54,15 +54,12 @@ impl SeraphimApp {
     }
 
     /// After a window command that can make `hwnd` fill its screen (maximize, a
-    /// keystroke such as F11, borderless, its double-click action): on Seraphim's own
+    /// keystroke such as F11, its double-click action): on Seraphim's own
     /// screen, the window is kept behind Seraphim for a moment, as the app may go full
     /// screen a little after the key, so it doesn't cover Seraphim.
     pub(super) fn guard_behind(&mut self, hwnd: isize, cmd: seraphim_win::winlist::WindowCommand) {
         use seraphim_win::winlist::WindowCommand;
-        let fills = matches!(
-            cmd,
-            WindowCommand::Maximize | WindowCommand::Keys(_) | WindowCommand::Borderless
-        );
+        let fills = matches!(cmd, WindowCommand::Maximize | WindowCommand::Keys(_));
         if !fills || self.is_demo() || self.hidden {
             return;
         }
@@ -123,9 +120,6 @@ impl SeraphimApp {
                 self.demo_restore.remove(&hwnd);
                 self.demo_redraw = true;
                 return;
-            }
-            WindowCommand::Borderless => {
-                self.windows[i].borderless = !self.windows[i].borderless;
             }
             WindowCommand::OnTop(on) => self.windows[i].topmost = on,
             WindowCommand::Maximize => {
