@@ -1,0 +1,136 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Seraphim: settings for a screen before it connects, and Match Displays</title>
+<!-- Proposal (v0.4.17): settings for a disconnected or anticipated screen, applied when
+     it connects; the matched note where DISCONNECTED was; a plain Remove from Setup
+     icon; the header mark's click and double-click swapped; the Match Displays dialog.
+     docs/proposals/anticipated-monitors.md. Self-contained.
+     Colours as theme.rs: CANVAS #181818, BG #1c1c1c / #232323, TEXT #e4e4e4, TEXT2 #a8a8a8,
+     TEXT3 #8c8c8c, accent #33b1ff. -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--cv:#181818;--ln:#363636;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#8c8c8c;--acc:#33b1ff}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:#101318;padding:24px;width:1520px}
+h1{font:600 15px Inter,sans-serif;color:#fff;margin-bottom:4px}h1+p{color:#b8c0cc;font-size:12px;margin-bottom:14px;max-width:1300px;line-height:1.5}
+h3{font:600 13px Inter,sans-serif;color:#fff;margin:26px 0 10px}
+.win{width:1460px;height:640px;background:var(--bg);border:1px solid #3a3a3a;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;position:relative;box-shadow:0 18px 50px #0009}
+.btn{height:34px;padding:0 12px;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--tx);background:var(--bg3);border:1px solid var(--ln);white-space:nowrap}
+.btn.ico{width:34px;padding:0}.btn.q{background:transparent;border-color:transparent;color:var(--tx2)}
+.btn.on{color:var(--acc);border-color:var(--acc);background:#33b1ff14}.btn.dis{opacity:.45}
+.btn.panic{background:transparent;border-color:transparent}
+.body{flex:1;display:flex;min-height:0}
+.canvas{flex:1;position:relative;background:radial-gradient(circle,#2c2c2c .9px,transparent 1px) 8px 8px/16px 16px,var(--cv);overflow:hidden}
+.insp{width:380px;background:var(--bg2);border-left:1px solid var(--ln);flex:none;position:relative}
+.bb{height:60px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--bg2);border-top:1px solid var(--ln);flex:none}
+.abs{position:absolute}
+.nb{width:26px;height:26px;display:flex;align-items:center;justify-content:center;font:600 14px Inter;color:#fff;background:#3a3a3a;border:1px solid #4a4a4a;position:relative;flex:none}
+.nb.empty{background:transparent}
+.dot{position:absolute;right:-5px;top:-4px;width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 1.5px var(--cv)}
+.ring{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--tx2);flex:none}
+.ttl{font:600 15px Inter,sans-serif}.sub{font-size:12px;color:var(--tx2)}
+.tile{position:absolute;border:1px solid #555;background:linear-gradient(160deg,#1d3b5c,#0f2236)}
+.tile .w{position:absolute;background:#e9edf2}.tile .bar{position:absolute;left:0;right:0;bottom:0;height:7%;background:#0b1520cc}
+.spec{position:absolute;font-size:12px;color:var(--tx3);line-height:17px}
+.head{position:absolute;display:flex;align-items:center;gap:8px;height:38px}
+.gone{position:absolute;border:1.5px dashed var(--tx3)}.gone.sel{border-color:var(--acc)}
+.word{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:5px;font:600 10.5px Inter;letter-spacing:.02em}
+.sq{width:18px;height:18px;border:1.5px solid var(--tx2);border-radius:2px}
+.note{position:absolute;z-index:30;max-width:270px;background:#fde68a;color:#3a2a00;font:600 11px Inter,sans-serif;padding:3px 7px;border-radius:4px;box-shadow:0 2px 6px #0008;line-height:1.35}
+.note b{background:#3a2a00;color:#fde68a;border-radius:3px;padding:0 4px;margin-right:5px}
+.k{font:600 11px Inter;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase}
+.row{display:flex;align-items:center;justify-content:space-between;height:40px;color:var(--tx)}
+.tog{width:40px;height:22px;border-radius:11px;background:#555;position:relative}.tog:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#ddd}
+.strip{display:flex;gap:18px}
+.card{background:var(--bg);border:1px solid #3a3a3a;border-radius:8px;padding:14px;position:relative}
+.card h2{font:600 12px Inter;color:#fff;margin-bottom:12px}
+.matched{display:flex;align-items:center;gap:8px;color:var(--acc);font-size:13px}
+.matched i{width:8px;height:8px;border-radius:50%;background:var(--acc);display:block}
+.modal{background:#202020;border:1px solid #444;border-radius:10px;padding:18px;width:396px;box-shadow:0 18px 40px #000a}
+.flow{color:#c8d0dc;font-size:12.5px;line-height:1.6}.flow li{margin:0 0 6px 18px}
+
+.dd{height:30px;min-width:170px;padding:0 10px;border:1px solid var(--ln);background:var(--bg3);border-radius:5px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.seg{display:flex;border:1px solid var(--ln);border-radius:5px;overflow:hidden}.seg span{padding:5px 9px;color:var(--tx2);border-right:1px solid var(--ln)}.seg span:last-child{border:0}.seg .on{background:#33b1ff22;color:var(--acc)}
+.tog.on{background:var(--acc)}.tog.on:after{left:auto;right:3px}
+.cb{width:16px;height:16px;border:1.5px solid var(--tx2);border-radius:3px;flex:none;display:flex;align-items:center;justify-content:center}
+.cb.on{background:var(--acc);border-color:var(--acc)}
+.li{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:6px}
+.li.on{background:#33b1ff12;outline:1px solid #33b1ff55}
+.li .t{font-weight:600}.li .s{color:var(--tx2);font-size:12px;margin-top:2px}
+.insp2{width:380px;height:760px;background:var(--bg2);border:1px solid var(--ln);border-radius:4px;position:relative}
+.sect{position:absolute;left:14px;right:14px}
+</style></head><body>
+<h1>Settings before a screen connects, and Match Displays (proposal, v0.4.17)</h1>
+<p>Drawn to match the app; not a screenshot. Words as they'd read after the rename from monitor to screen. Yellow notes number what changes.</p>
+<div class="strip" style="align-items:flex-start">
+ <div class="card"><h2>Inspector: an anticipated screen (a disconnected one is the same)</h2>
+  <div class="insp2">
+   <div class="abs" style="left:14px;top:14px;width:40px;height:40px;border:1px solid var(--acc)"></div>
+   <div class="abs" style="left:66px;top:16px;display:flex;align-items:center;gap:8px"><div class="ring"></div><span class="ttl" style="font-size:16px">Dell</span><span style="color:var(--tx3)"><svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M4 23H12V25H4z"/><path d="M24.5232,14H4v2H24.5a3.5,3.5,0,0,1,0,7H18.8281l2.586-2.5859L20,19l-5,5,5,5,1.4141-1.4141L18.8281,25H24.533a5.5,5.5,0,0,0-.01-11Z"/><path d="M4 5H28V7H4z"/></svg></span></div>
+   <div class="abs sub" style="left:66px;top:40px">27″ Screen · 27″</div>
+   <div class="abs" style="right:14px;top:24px;display:flex;gap:16px;color:var(--tx2)"><svg viewBox="0 0 32 32" width="20" height="20" style="fill:currentColor;flex:none;"><path d="M30.94,15.66A16.69,16.69,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A16.69,16.69,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM16,25c-5.3,0-10.9-3.93-12.93-9C5.1,10.93,10.7,7,16,7s10.9,3.93,12.93,9C26.9,21.07,21.3,25,16,25Z"/><path d="M16,10a6,6,0,1,0,6,6A6,6,0,0,0,16,10Zm0,10a4,4,0,1,1,4-4A4,4,0,0,1,16,20Z"/></svg><div class="sq" style="width:20px;height:20px"></div></div>
+   <div class="abs" style="left:14px;top:64px;display:flex;align-items:center;gap:6px;color:var(--tx3);font-size:12px"><svg viewBox="0 0 32 32" width="16" height="16" style="fill:#8c8c8c;flex:none;"><path d="M28,22H11.41L30,3.41,28.59,2l-2,2H4A2,2,0,0,0,2,6V22H4V6H24.59L2,28.59,3.41,30l6-6H12v4H8v2H24V28H20V24h8a2,2,0,0,0,2-2V9H28ZM18,28H14V24h4Z"/></svg> DISCONNECTED</div>
+   <div class="abs" style="left:14px;top:98px;display:flex;gap:22px"><span style="border-bottom:2px solid var(--acc);padding-bottom:8px">Settings</span><span style="color:var(--tx2)">Specs</span></div>
+   <div class="abs" style="left:0;right:0;top:130px;border-top:1px solid var(--ln)"></div>
+   <div class="sect" style="top:142px">
+    <div style="color:var(--tx3);font-size:12px;line-height:1.45;margin-bottom:8px">Applied when it connects, at the nearest mode it supports.</div>
+    <div class="k">Mode</div>
+    <div class="row"><span style="color:var(--tx2)">Resolution</span><span class="dd">2560 × 1440 <svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></svg></span></div>
+    <div class="row"><span style="color:var(--tx2)">Refresh Rate</span><span class="dd">60 Hz <svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></svg></span></div>
+    <div class="row"><span style="color:var(--tx2)">Orientation</span><span class="dd">Landscape <svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></svg></span></div>
+    <div class="row"><span style="color:var(--tx2)">Scale</span><span class="dd">125 % <svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></svg></span></div>
+    <div class="k" style="margin-top:12px">Display</div>
+    <div class="row"><span style="color:var(--tx2)">Duplicate</span><span class="dd">None (Extend) <svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></svg></span></div>
+    <div class="k" style="margin-top:12px">Color</div>
+    <div class="row"><span style="color:var(--tx2)">HDR</span><span style="display:flex;gap:10px;align-items:center;color:var(--tx2)">Off <span class="tog"></span></span></div>
+    <div class="k" style="margin-top:12px">Role</div>
+    <div class="row"><span>Primary Screen</span><span style="display:flex;gap:10px;align-items:center;color:var(--tx2)">When It Connects <span class="tog on"></span></span></div>
+    <div class="row"><span>Audience Screen</span><span style="display:flex;gap:10px;align-items:center;color:var(--tx2)">Off <span class="tog"></span></span></div>
+   </div>
+   <div class="note" style="left:170px;top:52px;max-width:200px"><b>1</b>Plain icon: no background or border</div>
+   <div class="note" style="left:20px;top:610px;max-width:340px"><b>2</b>Mode, Display, Color and Role are editable now: queued, saved in the setup on Apply</div>
+   <div class="note" style="left:20px;top:652px;max-width:340px"><b>3</b>Duplicate: None (Extend), or a screen of the setup to duplicate</div>
+   <div class="note" style="left:20px;top:694px;max-width:340px"><b>4</b>Anticipated: any common resolution. Known screen: the modes it reported last time. Primary waits until it connects</div>
+  </div>
+ </div>
+ <div style="display:flex;flex-direction:column;gap:18px">
+  <div class="card"><h2>Inspector: once matched (until saved)</h2>
+   <div class="insp2" style="height:200px">
+    <div class="abs" style="left:14px;top:14px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;font:600 18px Inter;background:#3a3a3a;border:1px solid #4a4a4a">3<span class="dot" style="box-shadow:0 0 0 1.5px var(--bg2)"></span></div>
+    <div class="abs" style="left:66px;top:16px;display:flex;align-items:center;gap:8px"><div class="ring"></div><span class="ttl" style="font-size:16px">U2723QE</span></div>
+    <div class="abs sub" style="left:66px;top:40px">Dell · 27″ · DisplayPort</div>
+    <div class="abs matched" style="left:14px;top:62px;font-size:12px"><i></i>Matched from Dell</div>
+    <div class="abs" style="left:14px;top:98px;display:flex;gap:22px"><span style="border-bottom:2px solid var(--acc);padding-bottom:8px">Settings</span><span style="color:var(--tx2)">Specs</span></div>
+    <div class="abs" style="left:0;right:0;top:130px;border-top:1px solid var(--ln)"></div>
+    <div class="sect" style="top:142px"><div class="k">Mode</div></div>
+    <div class="note" style="left:170px;top:150px;max-width:200px"><b>5</b>Where DISCONNECTED was, in the accent</div>
+   </div>
+  </div>
+  <div class="card" style="width:410px"><h2>Canvas: a tile's header mark</h2>
+   <div style="position:relative;height:150px;background:radial-gradient(circle,#2c2c2c .9px,transparent 1px) 8px 8px/16px 16px,var(--cv);border-radius:4px">
+    <div class="head" style="left:16px;top:10px"><div class="nb">2</div><div class="ring" style="border-color:var(--tx)"></div><div><div class="ttl">WIDE 34</div><div class="sub">LG · 34.1″ · HDMI</div></div></div>
+    <div class="abs" style="left:40px;top:52px;background:#2b2b2b;border:1px solid #444;border-radius:4px;padding:5px 8px;font-size:12px;line-height:1.45">Click: an audience screen, or not<br>Double-click or hold: the primary screen</div>
+    <div class="gone" style="left:16px;top:100px;width:370px;height:40px;border-bottom:0"><div class="word" style="color:var(--tx3)"><svg viewBox="0 0 32 32" width="16" height="16" style="fill:#8c8c8c;flex:none;"><path d="M28,22H11.41L30,3.41,28.59,2l-2,2H4A2,2,0,0,0,2,6V22H4V6H24.59L2,28.59,3.41,30l6-6H12v4H8v2H24V28H20V24h8a2,2,0,0,0,2-2V9H28ZM18,28H14V24h4Z"/></svg> DISCONNECTED</div></div>
+    <div class="note" style="left:230px;top:14px;max-width:160px"><b>6</b>Swapped: a click marks the audience</div>
+   </div>
+  </div>
+ </div>
+ <div class="card" style="width:470px"><h2>Match Displays (when more than one fits)</h2>
+  <div style="background:#0009;border-radius:4px;padding:22px 16px">
+   <div class="modal" style="width:100%">
+    <div style="font:600 14.5px Inter;margin-bottom:12px">Match Displays</div>
+    <div style="display:flex;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--ln);border-radius:6px;background:var(--bg2)">
+     <svg viewBox="0 0 32 32" width="20" height="20" style="fill:#e4e4e4;flex:none;"><path d="M28,4H4A2,2,0,0,0,2,6V22a2,2,0,0,0,2,2h8v4H8v2H24V28H20V24h8a2,2,0,0,0,2-2V6A2,2,0,0,0,28,4ZM18,28H14V24h4Zm10-6H4V6H28Z"/></svg><div><div style="font-weight:600">DELL U2723QE</div><div class="sub">Dell U2723QE · 27″ · 3840 × 2160</div></div>
+    </div>
+    <div class="k" style="margin:14px 0 6px">Takes the place of</div>
+    <div class="li on"><span class="cb on"><svg viewBox="0 0 32 32" width="12" height="12" style="fill:#101318;flex:none;"><path d="M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z"/></svg></span><div><div class="t">Dell</div><div class="s">27″ Screen · 27″ · 1920 × 1080</div></div></div>
+    <div class="li"><span class="cb"></span><div><div class="t">Dell left</div><div class="s">24″ Screen · 23.8″ · 2560 × 1440</div></div></div>
+    <div class="li"><span class="cb"></span><div><div class="t">Projector</div><div class="s">Epson EB-L200F · 1920 × 1080</div></div></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><div class="btn">Cancel</div><div class="btn" style="background:var(--acc);border-color:var(--acc);color:#101318;font-weight:600;min-width:80px">OK</div></div>
+   </div>
+  </div>
+  <ol class="flow" style="margin-top:12px">
+   <li><b>Top:</b> the screen that connected: name, brand and model, inches, resolution.</li>
+   <li><b>List:</b> the setup's anticipated screens that fit; name or nickname, then what's known (brand and model, inches, resolution). One checked at a time; the best fit starts checked.</li>
+   <li><b>Cancel</b> leaves it unmatched; <b>OK</b> queues the match.</li>
+  </ol>
+ </div>
+</div>
+</body></html>

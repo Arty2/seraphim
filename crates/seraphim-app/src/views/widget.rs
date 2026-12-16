@@ -1,7 +1,7 @@
 //! Widget mode (mockups 10, 11): the monitors' live previews to scale in a small window
-//! with no taskbar button. On hover, Interactive sits top-left; Pin, Show (the Show
-//! panel, floating beside it) and "exit widget mode" top-right, on a band kept clear of
-//! the tiles. Each tile has its number, its Show square and, on hover, its eye; an
+//! with no taskbar button. On hover, Show (the Show panel, floating beside it) and
+//! Interactive sit top-left; Pin and "exit widget mode" top-right, on a band kept clear
+//! of the tiles. Each tile has its number, its Show square and, on hover, its eye; an
 //! audience screen's tile has a red border. With Interactive on, the
 //! previews work as on the canvas: hover outlines a window, click focuses, drag moves
 //! (onto another tile: sends it there), double-click maximizes. Drag the background to
@@ -98,12 +98,18 @@ const BANDS: Bands = Bands {
     max_scale: 1.0,
 };
 
-/// The monitors the widget shows, on the desktop.
+/// The monitors the widget shows, on the desktop: the connected ones, then the current
+/// profile's disconnected ones where it has them.
 fn world(app: &SeraphimApp) -> Vec<RectF> {
     app.monitors()
         .iter()
         .filter(|m| m.mirror_of.is_none())
         .map(|m| RectF::from(m.rect))
+        .chain(
+            super::canvas::disconnected(app, (0, 0))
+                .into_iter()
+                .map(|(_, r)| RectF::from(r)),
+        )
         .collect()
 }
 
@@ -144,7 +150,12 @@ fn tiles(
     hovered: bool,
     out: &mut Vec<Command>,
 ) -> Vec<Rect> {
-    let world: Vec<RectF> = monitors.iter().map(|m| RectF::from(m.rect)).collect();
+    let gone = super::canvas::disconnected(app, (0, 0));
+    let world: Vec<RectF> = monitors
+        .iter()
+        .map(|m| RectF::from(m.rect))
+        .chain(gone.iter().map(|(_, r)| RectF::from(*r)))
+        .collect();
     // The widget under the buttons' band: they show only while hovered, but never over
     // a tile or its badge row.
     let area = RectF::new(
@@ -156,7 +167,7 @@ fn tiles(
     let fitted = layout::fit(&world, area, BANDS);
     let ppp = ui.pixels_per_point();
     let mut tile_px: HashMap<String, u32> = HashMap::new();
-    let rects: Vec<Rect> = fitted
+    let mut rects: Vec<Rect> = fitted
         .rects
         .iter()
         .map(|r| {
@@ -164,6 +175,18 @@ fn tiles(
                 .round_to_pixels(ppp)
         })
         .collect();
+    let gone_rects = rects.split_off(monitors.len());
+    // Disconnected: their dashed outline and DISCONNECTED, red for an audience screen,
+    // under the tiles.
+    let word = app.i18n.t("canvas-disconnected");
+    for ((d, _), r) in gone.iter().zip(&gone_rects) {
+        let color = if app.is_audience(&d.key) {
+            theme::DANGER
+        } else {
+            theme::TEXT3
+        };
+        super::canvas::outline_word(ui, *r, &word, false, color, 0.0);
+    }
     // Interactive mode, as on the canvas: each preview and the desktop area it shows.
     let interactive = app.interactive_active() && app.widget.is_some();
     let map: Vec<(Rect, seraphim_core::model::IRect)> = monitors
@@ -216,9 +239,16 @@ fn tiles(
         ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
             .on_hover_text(tip);
         let blacked = app.is_blacked_out(&m.gdi_name);
-        if blacked {
-            ui.painter()
-                .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(170));
+        let level = app.blackout_level(&m.gdi_name);
+        if level > 0.0 {
+            if level < 1.0 {
+                ui.ctx().request_repaint();
+            }
+            ui.painter().rect_filled(
+                r,
+                CornerRadius::ZERO,
+                Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
+            );
         }
         // At the right of the badge row: the Show square (what the screen shows; a click
         // opens the Show panel for it), where the tile is wide enough for the number, the
@@ -254,8 +284,8 @@ fn tiles(
         .collect()
 }
 
-/// Hover controls over a dark gradient: Interactive, the frame rate and the readout
-/// (left), Pin, Show and exit (right). No visible grip: the widget resizes from its edges and
+/// Hover controls over a dark gradient: Show, Interactive, the frame rate and the
+/// readout (left), Pin and exit (right). No visible grip: the widget resizes from its edges and
 /// corners, as the full window does.
 fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
@@ -283,7 +313,25 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
         &t("interactive-tip"),
         seraphim_core::keymap::Action::Interactive,
     );
+    // Show: the Show panel, floating beside the widget. Docked (in the full window), it
+    // isn't shown here: off, and a click floats it.
+    let show_tip = t("show-button-tip");
+    let floating = app.pattern_window.as_ref().is_some_and(|w| !w.docked);
     place(ui, rect.min + vec2(6.0, 6.0), &mut |ui| {
+        if Btn::icon(Icon::FitToScreen)
+            .on(floating)
+            .tip(&show_tip)
+            .show(ui)
+            .clicked()
+        {
+            out.push(if app.patterns_docked() {
+                Command::DockPatternWindow(false)
+            } else {
+                Command::OpenPatternWindow(super::canvas::show_toggle(app))
+            });
+        }
+    });
+    place(ui, rect.min + vec2(12.0 + s, 6.0), &mut |ui| {
         if Btn::icon(Icon::Cursor1)
             .on(app.settings.ui.interactive)
             .tip(&interactive_tip)
@@ -300,7 +348,7 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
     let fps_right = ui
         .scope_builder(
             egui::UiBuilder::new().max_rect(Rect::from_min_size(
-                rect.min + vec2(12.0 + s, 6.0),
+                rect.min + vec2(18.0 + 2.0 * s, 6.0),
                 vec2(90.0, s),
             )),
             |ui| {
@@ -349,11 +397,11 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
         pos2(fps_right + 8.0, rect.top() + 6.0 + s / 2.0),
         Align2::LEFT_CENTER,
     );
-    // Right to left: exit, Show, Pin.
+    // Right to left: exit, Pin.
     let pin_tip = t("sc-pin");
     place(
         ui,
-        pos2(rect.right() - 3.0 * s - 18.0, rect.top() + 6.0),
+        pos2(rect.right() - 2.0 * s - 12.0, rect.top() + 6.0),
         &mut |ui| {
             if Btn::icon(Icon::Pin)
                 .on(app.settings.ui.pinned)
@@ -365,39 +413,37 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
             }
         },
     );
-    // Show: the Show panel, floating beside the widget.
-    let show_tip = t("show-button-tip");
-    place(
-        ui,
-        pos2(rect.right() - 2.0 * s - 12.0, rect.top() + 6.0),
-        &mut |ui| {
-            if Btn::icon(Icon::FitToScreen)
-                .on(app.pattern_window.is_some())
-                .tip(&show_tip)
-                .show(ui)
-                .clicked()
-            {
-                out.push(Command::OpenPatternWindow(super::canvas::show_toggle(app)));
-            }
-        },
-    );
-    let exit_tip = crate::dialogs::settings::tip_with_keys(
-        app,
-        &t("widget-exit-tip"),
-        seraphim_core::keymap::Action::WidgetMode,
-    );
+    // Ctrl+Shift+click quits instead: while they're held, the button shows an ×.
+    let quit = ui.input(|i| i.modifiers.command && i.modifiers.shift);
+    let (exit_icon, exit_tip) = if quit {
+        (
+            Icon::Close,
+            crate::dialogs::settings::tip_with_keys(
+                app,
+                &t("quit"),
+                seraphim_core::keymap::Action::Quit,
+            ),
+        )
+    } else {
+        (
+            Icon::ShrinkScreen,
+            crate::dialogs::settings::tip_with_keys(
+                app,
+                &t("widget-exit-tip"),
+                seraphim_core::keymap::Action::WidgetMode,
+            ),
+        )
+    };
     place(
         ui,
         pos2(rect.right() - s - 6.0, rect.top() + 6.0),
         &mut |ui| {
-            if Btn::icon(Icon::ShrinkScreen)
-                .on(true)
+            if Btn::icon(exit_icon)
+                .on(!quit)
                 .tip(&exit_tip)
                 .show(ui)
                 .clicked()
             {
-                // Ctrl+Shift+click quits instead.
-                let quit = ui.input(|i| i.modifiers.command && i.modifiers.shift);
                 out.push(if quit {
                     Command::Quit
                 } else {

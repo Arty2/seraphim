@@ -184,7 +184,6 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
                 maximized: false,
                 elevated: false,
                 exe: kind.exe().to_owned(),
-                borderless: false,
                 topmost: false,
             });
         }
@@ -387,7 +386,6 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
             Kind::from_hwnd(win.hwnd),
             [*x0, *y0, *x1, *y1],
             i == 0,
-            win.borderless,
         );
         c.clip = None;
     }
@@ -468,20 +466,10 @@ const TASKBAR_STEP: i32 = 15;
 const TRAY_CLOCK_W: i32 = 16;
 
 /// One window: frame, title bar with its caption buttons at the top right (minimize,
-/// maximize, close), and the app's page. Borderless: the page alone, edge to edge.
-fn draw_window(
-    c: &mut Canvas,
-    kind: Kind,
-    [x0, y0, x1, y1]: [i32; 4],
-    front: bool,
-    borderless: bool,
-) {
+/// maximize, close), and the app's page.
+fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bool) {
     use win11::{FRAME, INK, INK_SOFT, PAGE, TITLE_BACK, TITLE_FRONT};
     c.fill(x0, y0, x1, y1, PAGE);
-    if borderless {
-        app_page(c, kind, [x0, y0, x1, y1], [x0, y0, x1]);
-        return;
-    }
     let bar = if front { TITLE_FRONT } else { TITLE_BACK };
     let ink = if front { INK } else { INK_SOFT };
     c.fill(x0, y0, x1, y0 + TITLE_H, bar);

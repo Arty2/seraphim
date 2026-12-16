@@ -240,7 +240,9 @@ pub(super) fn action_row(
         if level > 0.0 && level < 1.0 {
             ui.ctx().request_repaint();
         }
-        let resp = Btn::new(Icon::ViewOff, &t("show-ftb"))
+        // The open eye while the screen shows, as the tiles' eye; crossed out once black.
+        let icon = if black { Icon::ViewOff } else { Icon::View };
+        let resp = Btn::new(icon, &t("show-ftb"))
             .blend(theme::live(), level)
             .min_width(w)
             .max_width(w)
@@ -395,7 +397,10 @@ pub(super) fn composite(
     let h = (w * aspect).min(w * COMPOSITE_TALLEST);
     let preview = app.settings.ui.show_preview;
     let everything = s.preview();
-    let black = app.is_blacked_out(&m.gdi_name);
+    let level = app.blackout_level(&m.gdi_name);
+    if level > 0.0 && level < 1.0 {
+        ui.ctx().request_repaint();
+    }
     ui.horizontal(|ui| {
         for (screen, live) in [(&everything, false), (&s.live(), true)] {
             // A click does what the button under it does: Preview puts every section in
@@ -435,8 +440,13 @@ pub(super) fn composite(
                     p.image(tex.id(), r, uv, egui::Color32::WHITE);
                 }
                 crate::views::layers::paint_screen(ui, app, m, screen, r, live);
-                if live && black {
-                    p.rect_filled(r, egui::CornerRadius::ZERO, egui::Color32::BLACK);
+                // Black as the screen goes, in the fade's time.
+                if live && level > 0.0 {
+                    p.rect_filled(
+                        r,
+                        egui::CornerRadius::ZERO,
+                        egui::Color32::from_black_alpha((255.0 * level).round() as u8),
+                    );
                 }
                 // Where Seraphim's own windows sit: Preview outlines them, as the canvas
                 // does; Live shows them as the audience sees them, outlined in white.

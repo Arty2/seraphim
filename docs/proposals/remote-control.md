@@ -273,3 +273,6 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
 - The desktop still: every 5 s, about 640 px wide, only while a device looks at that
   screen (decided for now); its rate and size to be measured on a 4-screen PC.
+- A device placed in a setup as an anticipated monitor that duplicates a real screen,
+  sized from what its browser reports (anticipated-monitors.md, "Later: remote
+  displays"): to be designed with Watch.

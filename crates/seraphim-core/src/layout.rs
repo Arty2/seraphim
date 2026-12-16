@@ -4,8 +4,10 @@
 //!   left/right and above/below relationships, never overlapping.
 //! - [`fit`]: scales a set of world rectangles (pixels or mm) into the canvas, leaving a
 //!   header band above and a specs band below each row of tiles.
+//! - [`measured`]: a ruler line's length on the Physical canvas, in centimetres or inches.
 
 use crate::model::IRect;
+use crate::settings::MeasureUnits;
 
 /// Fallback density when no monitor reports a size: 96 dpi.
 pub const MM_PER_PX_96DPI: f64 = 25.4 / 96.0;
@@ -562,6 +564,18 @@ pub fn pack_row(prefs: &[f64], width: f64, gap: f64, lo: f64, hi: f64) -> Vec<f6
     left
 }
 
+/// Millimetres in an inch.
+const MM_PER_INCH: f64 = 25.4;
+
+/// A ruler line's length in `unit`, from its length in millimetres (the Physical canvas's
+/// world units).
+pub fn measured(mm: f64, unit: MeasureUnits) -> f64 {
+    match unit {
+        MeasureUnits::Centimeters => mm / 10.0,
+        MeasureUnits::Inches => mm / MM_PER_INCH,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1006,5 +1020,11 @@ mod tests {
         assert!((fitted.rects[0].x - 12.0).abs() < 1e-9);
         assert!((fitted.rects[1].right() - (w - 12.0)).abs() < 1e-9);
         assert!(tight_size(&[], bands, 0.0, Some(10.0), 0.0).is_none());
+    }
+
+    #[test]
+    fn measured_in_centimetres_and_inches() {
+        assert!((measured(254.0, MeasureUnits::Centimeters) - 25.4).abs() < 1e-9);
+        assert!((measured(254.0, MeasureUnits::Inches) - 10.0).abs() < 1e-9);
     }
 }

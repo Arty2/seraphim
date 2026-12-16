@@ -22,12 +22,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetPropW,
-    GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed,
-    PostMessageW, SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOWPLACEMENT,
-    WM_SYSCOMMAND, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW,
+    GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_BOTTOM,
+    HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
+    SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_SYSCOMMAND,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -44,8 +44,6 @@ pub struct TopWindow {
     /// Its program's file name, in lower case (`powerpnt.exe`); empty when Windows won't
     /// say. Personal enough to keep out of logs and Debug.
     pub exe: String,
-    /// Made borderless by Seraphim (title bar and frame hidden; see [`WindowCommand::Borderless`]).
-    pub borderless: bool,
     /// Always on top of other windows ([`WindowCommand::OnTop`]).
     pub topmost: bool,
 }
@@ -121,7 +119,6 @@ fn describe(hwnd: HWND) -> Option<TopWindow> {
             maximized: IsZoomed(hwnd).as_bool(),
             elevated: elevated(pid),
             exe: exe_name(pid).unwrap_or_default(),
-            borderless: !GetPropW(hwnd, BORDERLESS_PROP).is_invalid(),
             topmost: ex & WS_EX_TOPMOST.0 != 0,
         })
     }
@@ -153,7 +150,6 @@ pub fn minimized_windows() -> Vec<TopWindow> {
                 maximized: false,
                 elevated: elevated(pid),
                 exe: String::new(),
-                borderless: false,
                 topmost: false,
             })
         })
@@ -616,8 +612,6 @@ pub enum WindowCommand {
     Restore,
     /// Closes it as Alt+F4 does (the app may ask to save first).
     Close,
-    /// Hides its title bar and frame (just its content shows), or puts them back.
-    Borderless,
     /// Focuses it and sends the keystroke.
     Keys(Shortcut),
     /// Keeps it above other windows (true), or lets them cover it again.
@@ -688,7 +682,6 @@ fn run_now(hwnd: isize, cmd: WindowCommand) {
                 );
             }
             WindowCommand::Keys(k) => send_keys(hwnd, k),
-            WindowCommand::Borderless => toggle_borderless(w),
             WindowCommand::OnTop(on) => {
                 let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
                 let _ = SetWindowPos(
@@ -702,68 +695,6 @@ fn run_now(hwnd: isize, cmd: WindowCommand) {
                 );
             }
         }
-    }
-}
-
-/// Where a borderless window keeps its old style and extended style, on the window
-/// itself, so they can be put back (also by a later Seraphim, while the window lives).
-const BORDERLESS_PROP: windows::core::PCWSTR = windows::core::w!("Seraphim.Borderless");
-const BORDERLESS_EX_PROP: windows::core::PCWSTR = windows::core::w!("Seraphim.BorderlessEx");
-/// Set on a stored style, so a style of 0 still reads back as stored (a window property
-/// of 0 means "none").
-const STORED: isize = 1 << 40;
-
-/// Hides the title bar and frame (its content fills the same place), or restores them.
-/// Windows that draw their own title bar (browsers, Store apps) may not change.
-fn toggle_borderless(w: HWND) {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_STYLE, GetWindowLongPtrW, RemovePropW, SWP_FRAMECHANGED, SetPropW, SetWindowLongPtrW,
-        WS_CAPTION, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE, WS_EX_WINDOWEDGE,
-        WS_THICKFRAME,
-    };
-    let as_handle = |v: isize| HANDLE((v | STORED) as *mut std::ffi::c_void);
-    let from_handle = |h: HANDLE| h.0 as isize & !STORED;
-    // SAFETY: plain calls on another app's window; the properties hold plain numbers.
-    unsafe {
-        let saved = GetPropW(w, BORDERLESS_PROP);
-        let (style, ex) = if saved.is_invalid() {
-            let style = GetWindowLongPtrW(w, GWL_STYLE);
-            let ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
-            if SetPropW(w, BORDERLESS_PROP, Some(as_handle(style))).is_err()
-                || SetPropW(w, BORDERLESS_EX_PROP, Some(as_handle(ex))).is_err()
-            {
-                let _ = RemovePropW(w, BORDERLESS_PROP);
-                tracing::warn!("borderless: can't remember the window's frame");
-                return;
-            }
-            let frame = (WS_CAPTION.0 | WS_THICKFRAME.0) as isize;
-            let edges = (WS_EX_DLGMODALFRAME.0
-                | WS_EX_CLIENTEDGE.0
-                | WS_EX_STATICEDGE.0
-                | WS_EX_WINDOWEDGE.0) as isize;
-            (style & !frame, ex & !edges)
-        } else {
-            let ex_saved = RemovePropW(w, BORDERLESS_EX_PROP).unwrap_or_default();
-            let _ = RemovePropW(w, BORDERLESS_PROP);
-            let ex = if ex_saved.is_invalid() {
-                GetWindowLongPtrW(w, GWL_EXSTYLE)
-            } else {
-                from_handle(ex_saved)
-            };
-            (from_handle(saved), ex)
-        };
-        SetWindowLongPtrW(w, GWL_STYLE, style);
-        SetWindowLongPtrW(w, GWL_EXSTYLE, ex);
-        // The frame is redrawn (or dropped) in place.
-        let _ = SetWindowPos(
-            w,
-            None,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
     }
 }
 

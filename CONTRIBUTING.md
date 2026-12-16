@@ -14,7 +14,7 @@ A security problem is not a bug report: see [SECURITY.md](SECURITY.md).
 
 ## Testing on real hardware
 
-Most of Seraphim can only be checked on Windows with real monitors, and most changes are
+Most of Seraphim can only be checked on Windows with real displays, and most changes are
 written on machines that have neither. A run of the test scripts on your setup is one of
 the most useful contributions there is: [TESTING.md](TESTING.md) says how.
 

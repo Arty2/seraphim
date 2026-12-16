@@ -21,7 +21,7 @@ colors too). The owner's answers are in each line.
 - Media's white ground for a playing video: built (`VideoSpec::white`, set per screen;
   mpv takes `background-color` / `background` over its pipe after starting, Windows'
   player its border color). Check both players on Windows.
-- Docked to a monitor's side, it uses the monitor's full height and keeps its width:
+- Docked to a display's side, it uses the display's full height and keeps its width:
   built (`placement::snap_to_side`, let go within 8 px of a side of the work area);
   check on Windows that Snap doesn't fight it.
 - Pinned (on top), its playback keeps its frame rate: built (a pinned panel counts as
@@ -33,7 +33,7 @@ colors too). The owner's answers are in each line.
 CI checks to add with the new work
 - Round-trip tests with each saved-struct change (the grace delay in settings, with 0
   meaning none).
-- Grace: a core test of the layout holding a disconnected monitor for the delay, then
+- Grace: a core test of the layout holding a disconnected display for the delay, then
   releasing it; 0 releases at once; a reconnect inside the delay keeps the position.
 - Updater (v0.4.9): built, with tests of the hash and attestation refusal (on a real
   attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
@@ -67,12 +67,12 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
 
 ## B. v0.4.10: the larger Show and canvas work (release 3 of 3)
 
-- Disconnect grace: a monitor that disconnects keeps its place on the canvas for about 3 s, drawn like a
+- Disconnect grace: a display that disconnects keeps its place on the canvas for about 3 s, drawn like a
   moved one with a dashed border, so a cable knocked out by accident doesn't rearrange
   the layout. One delay control in Settings → Application (default 3 s; 0 means no grace, so
   no separate on / off); the layout is only rearranged once the delay passes without it
   returning.
-- Disconnect log: each monitor disconnect and reconnect is logged with its time in
+- Disconnect log: each display disconnect and reconnect is logged with its time in
   Settings → Debug (no names, serials or ids), so a flaky cable shows and the grace delay
   can be tuned.
 - Camera: a Resolution dropdown and, to its right, an **Effects** dropdown listing the
@@ -113,7 +113,7 @@ the notes below are the starting point it answered.
 - Pairing with a **4-digit PIN**, chosen at random by Seraphim and shown on the
   computer; a device without it gets nothing.
 - Opened from a **Devices** button (Carbon's `devices` icon) in the Show panel's title
-  bar, left of the monitor number box (`devices`, in `assets/icons/carbon`): it shows the address to open, a QR code, the PIN,
+  bar, left of the display number box (`devices`, in `assets/icons/carbon`): it shows the address to open, a QR code, the PIN,
   and the devices connected (each can be disconnected).
 - Open: whether the server runs only while that panel says so (off by default, safer),
   and whether a device can also see the screens' previews.

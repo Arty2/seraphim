@@ -76,6 +76,10 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 bottom: 14,
             })
             .show(ui, |ui| {
+                if gone && app.settings.ui.inspector_tab == InspectorTab::Settings {
+                    crate::views::prepare::show(ui, app, m, out);
+                    return;
+                }
                 if gone {
                     let sections = match app.settings.ui.inspector_tab {
                         InspectorTab::Settings => {
@@ -89,6 +93,13 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                             kv_row(ui, k, v);
                         }
                         ui.add_space(8.0);
+                        // Its role can change while it's away (a screen the audience
+                        // sees is the app's to know, not Windows').
+                        if s.id == "sec-mode"
+                            && app.settings.ui.inspector_tab == InspectorTab::Settings
+                        {
+                            role_rows(ui, app, m, true, out);
+                        }
                     }
                     return;
                 }
@@ -107,7 +118,7 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         // Duplicate and Join first, then the monitor's role.
                         mode_rows(ui, app, m, out);
                         ui.add_space(8.0);
-                        role_rows(ui, app, m, out);
+                        role_rows(ui, app, m, false, out);
                     } else if editing && s.id == "sec-display" {
                         display_editor(ui, app, m, out);
                     } else if editing && s.id == "sec-color" {
@@ -139,8 +150,8 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 }
 
 /// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`). A monitor
-/// that isn't connected (`gone`) has no number, eye or Show square: a dashed square with
-/// the button that takes it out of the profile.
+/// that isn't connected (`gone`) has no number, only its square's border, and reads
+/// DISCONNECTED under it, after the button that takes it out of the profile.
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
@@ -149,21 +160,23 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
         pos2(rect.left(), rect.top() + 14.0),
         vec2(badge_side, badge_side),
     );
-    let controls_left = if gone {
-        crate::views::canvas::dashed_rect(
-            ui,
-            badge.shrink(0.75),
-            if app.is_audience(&m.key) {
-                theme::DANGER
-            } else {
-                theme::TEXT3
-            },
+    if gone {
+        // No number: the square's border, in the role's colour (it's selected).
+        let stroke = if app.is_audience(&m.key) {
+            theme::DANGER
+        } else {
+            theme::accent()
+        };
+        ui.painter().rect_stroke(
+            badge,
+            egui::CornerRadius::ZERO,
+            Stroke::new(1.0, stroke),
+            egui::StrokeKind::Inside,
         );
-        crate::views::canvas::forget_button(ui, app, badge, &m.key, out);
-        rect.right()
     } else {
-        header_controls(ui, app, m, rect, badge, out)
-    };
+        number_square(ui, app, m, badge);
+    }
+    let controls_left = header_controls(ui, app, m, rect, badge, out);
     let left = badge.right() + BADGE_GAP;
     let width = controls_left - 8.0 - left;
     // As the tile's header: the ☐ / ★ just below the badge's top, the title's capitals
@@ -304,42 +317,78 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
 
     // Under the badge: the port, then the graphics card (they can't be changed here),
     // cut with … when the panel is narrow, in full on hover.
+    // Taken over from an anticipated monitor, until saved: "● Matched from …" in the
+    // accent, where DISCONNECTED was (the port and card on hover).
+    let matched = (!gone).then(|| app.matched_name(&m.key)).flatten();
     let conn = if gone {
         app.i18n.t("inspector-disconnected")
+    } else if let Some(name) = &matched {
+        app.i18n
+            .t_args("planned-matched", &[("name", name.clone().into())])
     } else {
         specs::connection_line(&app.i18n, m)
     };
-    let conn_w = rect.right() - badge.left();
+    let conn_color = if matched.is_some() {
+        theme::accent()
+    } else {
+        theme::TEXT3
+    };
+    // Gone: the Remove from Setup button first, its icon's left on the badge's.
+    let mut conn_left = badge.left();
+    if gone && !app.read_only() {
+        let side = crate::views::canvas::BADGE;
+        let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
+        let at = Rect::from_center_size(
+            pos2(badge.left() + theme::ICON / 2.0, line_y),
+            vec2(side, side),
+        );
+        crate::views::canvas::forget_button(
+            ui,
+            app,
+            at,
+            Id::unique(("inspector forget", &m.key)),
+            &m.key,
+            // As the DISCONNECTED beside it.
+            theme::TEXT3,
+            out,
+        );
+        conn_left = badge.left() + theme::ICON + 6.0;
+    }
+    if matched.is_some() {
+        let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
+        ui.painter().circle_filled(
+            pos2(badge.left() + MATCHED_DOT, line_y),
+            MATCHED_DOT,
+            theme::accent(),
+        );
+        conn_left = badge.left() + MATCHED_DOT * 2.0 + 6.0;
+    }
+    let conn_w = rect.right() - conn_left;
     let font = sub_font();
     let full_w = ui
         .painter()
-        .layout_no_wrap(conn.clone(), font.clone(), theme::TEXT3)
+        .layout_no_wrap(conn.clone(), font.clone(), conn_color)
         .size()
         .x;
     let cut = full_w > conn_w;
-    let cg = truncated(ui, &conn, font, theme::TEXT3, conn_w);
-    let conn_rect = Rect::from_min_size(pos2(badge.left(), badge.bottom() + 8.0), cg.size());
-    ui.painter().galley(conn_rect.min, cg, theme::TEXT3);
+    let cg = truncated(ui, &conn, font, conn_color, conn_w);
+    let conn_rect = Rect::from_min_size(pos2(conn_left, badge.bottom() + 8.0), cg.size());
+    ui.painter().galley(conn_rect.min, cg, conn_color);
     let hover = ui.interact(
         conn_rect,
         Id::unique(("inspector_conn", &m.key)),
         Sense::hover(),
     );
-    if cut {
+    if matched.is_some() {
+        hover.on_hover_text(specs::connection_line(&app.i18n, m));
+    } else if cut {
         hover.on_hover_text(conn);
     }
 }
 
 /// A connected monitor's header pieces: its number badge (with the link's tip), and the
 /// Show square and blackout eye at the right. Where the eye starts.
-fn header_controls(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    m: &Monitor,
-    rect: Rect,
-    badge: Rect,
-    out: &mut Vec<Command>,
-) -> f32 {
+fn number_square(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
     let link = m.link();
     crate::widgets::number_badge(
         ui,
@@ -358,7 +407,17 @@ fn header_controls(
         )
         .on_hover_text(t);
     }
+}
 
+/// The Show square and the blackout eye at the header's right; where they start.
+fn header_controls(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    rect: Rect,
+    badge: Rect,
+    out: &mut Vec<Command>,
+) -> f32 {
     // Test-pattern swatch at the right (mockups 06i, 06j).
     // Centred on the number square.
     let swatch = Rect::from_min_size(
@@ -520,8 +579,11 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     }
 }
 
+/// The matched line's dot's radius, as the number square's.
+const MATCHED_DOT: f32 = 4.0;
+
 /// The header's space from the panel's sides (the badge's left edge).
-const HEADER_INSET: f32 = 14.0;
+pub(crate) const HEADER_INSET: f32 = 14.0;
 /// From the number square to the mark and what it is, and from the mark to the name:
 /// the Show panel's header uses the same.
 pub(crate) const BADGE_GAP: f32 = 10.0;
@@ -714,7 +776,7 @@ fn ycbcr_note(app: &SeraphimApp, m: &Monitor) -> Option<String> {
 
 /// A settings row with a control at the right; the label turns accent when staged.
 /// Where its label was drawn.
-fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) -> Rect {
+pub(crate) fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
     let color = if changed {
         theme::accent()
@@ -963,8 +1025,9 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
 
 /// HDR on/off, staged.
 /// Primary Display and Audience Screen, as toggles: what the ★ / ☐ before the title and
-/// its long press or double-click do, here in plain sight.
-fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+/// its long press or double-click do, here in plain sight. A monitor that isn't connected
+/// (`gone`) can't be made the primary.
+fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("sec-role"));
     // Primary, as staged: switched on here (one monitor always is; a duplicate can't
@@ -978,7 +1041,8 @@ fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
         .filter(|o| o.key != m.key && o.mirror_of.is_none())
         .collect();
     let hand_over = (primary && others.len() == 1).then(|| others[0].key.clone());
-    let can = (!primary || hand_over.is_some()) && m.mirror_of.is_none() && !app.read_only();
+    let can =
+        (!primary || hand_over.is_some()) && m.mirror_of.is_none() && !gone && !app.read_only();
     edit_row(ui, &t("k-primary"), primary != m.primary, |ui| {
         let resp = crate::widgets::toggle(ui, primary, can).on_hover_text(t(
             match (primary, hand_over.is_some()) {

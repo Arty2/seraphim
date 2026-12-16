@@ -6,6 +6,10 @@ use egui::{Context, ViewportCommand};
 
 use super::{SeraphimApp, window_level};
 
+/// How often the pinned widget checks that nothing was put over it: soon enough to be
+/// back before it's missed, rarely enough to cost nothing.
+const PINNED_CHECK: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl SeraphimApp {
     /// Puts Seraphim and its overlays in order.
     ///
@@ -113,6 +117,27 @@ impl SeraphimApp {
             self.restack(ctx);
         }
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    }
+
+    /// The pinned widget stays above every other window: when another app's window is
+    /// made topmost over it, it goes back on top. Checked twice a second.
+    pub(super) fn keep_pinned_on_top(&mut self, ctx: &Context) {
+        if !(self.settings.ui.pinned && self.widget.is_some()) || self.is_demo() {
+            return;
+        }
+        let Some(me) = self.hwnd else {
+            return;
+        };
+        let due = self
+            .pinned_checked
+            .is_none_or(|t| t.elapsed() >= PINNED_CHECK);
+        if due {
+            self.pinned_checked = Some(std::time::Instant::now());
+            if seraphim_win::shell::covered_by_others(me) {
+                self.restack(ctx);
+            }
+        }
+        ctx.request_repaint_after(PINNED_CHECK);
     }
 
     /// Whether any overlay window is up on a screen (a blackout, mask, output, seam).

@@ -91,10 +91,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     // Level with the Inspector's right edge when over it (no item spacing
                     // comes between a space and the next button).
+                    let mut right = ui.max_rect().right();
                     if let Some(r) = inspector {
-                        ui.add_space((ui.max_rect().right() - r.right()).max(0.0));
+                        let gap = (right - r.right()).max(0.0);
+                        ui.add_space(gap);
+                        right -= gap;
                     }
-                    let over = inspector.map(|r| over_inspector(ui, app, &labels, &changes, r));
+                    let over =
+                        inspector.map(|r| over_inspector(ui, app, &labels, &changes, r, right));
                     let (queue_w, apply_w) = (over.map(|o| o.queue), over.map(|o| o.apply));
                     let discard_icon = fit.discard_icon() || over.is_some_and(|o| o.discard_icon);
                     // Laid out right to left: Apply, Discard, Queue.
@@ -162,17 +166,20 @@ struct OverInspector {
 }
 
 /// Discard keeps its label when Queue (with room for its count) and Apply leave room
-/// for it; what's left over widens Queue and Apply alike, so the three span the
-/// Inspector's width.
+/// for it; what's left over widens Queue and Apply alike, so the three span from the
+/// Inspector's content (its left padding in) to `right`, where Apply ends.
 fn over_inspector(
     ui: &Ui,
     app: &SeraphimApp,
     l: &Labels,
     changes: &[Change],
     inspector: egui::Rect,
+    right: f32,
 ) -> OverInspector {
     let sp = ui.spacing().item_spacing.x;
-    let room = inspector.width() - 2.0 * sp;
+    // From the Inspector's content edge (its left padding in) to where Apply ends.
+    let left = inspector.left() + crate::views::inspector::HEADER_INSET;
+    let room = right - left - 2.0 * sp;
     let queue = queue_room(ui, l, app, Fit(0));
     let apply = apply_button(l, changes, None).width(ui);
     let labelled = discard_button(l, changes, false).width(ui);
@@ -693,11 +700,9 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
     let name = |k: &MonitorKey| {
         match monitors.iter().find(|m| &m.key == k) {
             Some(m) => format!("{} {}", m.number, crate::specs::title(m)),
-            // Not connected: the name the current profile keeps for it.
-            None => app
-                .active_profile()
-                .and_then(|p| p.displays.iter().find(|d| &d.key == k))
-                .map_or_else(|| k.id(), |d| d.name.clone()),
+            // Not connected: its nickname, else the name the current setup keeps for it
+            // (or will).
+            None => app.disconnected_title(k).unwrap_or_else(|| k.id()),
         }
     };
     let n = name(c.key());
@@ -745,6 +750,20 @@ pub fn change_label(app: &SeraphimApp, c: &Change) -> String {
                     .unwrap_or_default(),
             )],
         ),
+        Change::Plan { name: planned, .. } => arg(
+            "staged-plan",
+            &[
+                ("planned", planned.clone()),
+                (
+                    "profile",
+                    app.active_profile()
+                        .map(|p| p.name.clone())
+                        .unwrap_or_default(),
+                ),
+            ],
+        ),
+        Change::Match { placeholder, .. } => arg("staged-match", &[("planned", name(placeholder))]),
+        Change::Prepare { .. } => arg("staged-prepare", &[]),
         Change::Forget { .. } => arg(
             "staged-forget",
             &[(

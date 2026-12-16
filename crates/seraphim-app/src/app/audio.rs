@@ -689,7 +689,8 @@ impl SeraphimApp {
 
     /// The keyboard's volume keys move Seraphim's volume, in its own steps, while its
     /// window has focus and there's an output (not in demo mode, which leaves the real
-    /// keyboard alone). Otherwise Windows handles them as usual.
+    /// keyboard alone). Otherwise Windows handles them as usual. The same hook takes
+    /// Ctrl+Shift+0 (Stop All), which Windows may otherwise keep for itself.
     pub(super) fn volume_keys(&mut self, ctx: &Context) {
         use seraphim_win::volume_keys::VolumeKeys;
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
@@ -717,6 +718,14 @@ impl SeraphimApp {
                 self.volume_keys = None;
             }
             _ => {}
+        }
+        // Ctrl+Shift+0, which Windows' language hotkeys may keep from the window.
+        if self
+            .volume_keys
+            .as_ref()
+            .is_some_and(VolumeKeys::take_stop_all)
+        {
+            self.dispatch(ctx, Command::StopSounds);
         }
         // Keys the hook swallowed are taken only with somewhere to apply them.
         if self.audio_state.is_none() {
