@@ -195,9 +195,13 @@ impl SeraphimApp {
 
     /// Stages `edited` as the settings of a monitor of the current setup that isn't
     /// connected (one Undo step).
-    pub(super) fn prepare_display(&mut self, edited: ProfileDisplay) {
+    pub(super) fn prepare_display(&mut self, mut edited: ProfileDisplay) {
         if self.read_only() {
             return;
+        }
+        // A duplicate can't be the main display.
+        if edited.mirror_of.is_some() {
+            edited.primary = false;
         }
         let Some((original, _)) = self.gone_entry(&edited.key) else {
             return;
@@ -214,6 +218,12 @@ impl SeraphimApp {
         self.prepared_seen
             .retain(|k| monitors.iter().any(|m| &m.key == k));
         if self.read_only() || self.planned_choice.is_some() {
+            return false;
+        }
+        // An Apply's keep-or-revert countdown runs: after it (an Apply now would be
+        // skipped, and a revert would stage what it applied over these).
+        #[cfg(feature = "apply")]
+        if self.pending.is_some() {
             return false;
         }
         let Some(p) = self.active_profile().cloned() else {
@@ -250,6 +260,13 @@ impl SeraphimApp {
         });
         let mut done = p.clone();
         for &(pi, mi) in &due {
+            // The main display now: the setup's only one.
+            if done.displays[pi].primary && done.displays[pi].mirror_of.is_none() {
+                for d in &mut done.displays {
+                    d.primary = false;
+                }
+                done.displays[pi].primary = true;
+            }
             done.displays[pi].apply_on_connect = false;
             self.prepared_seen.push(monitors[mi].key.clone());
         }

@@ -219,10 +219,14 @@ impl SeraphimApp {
     fn carry_out(p: &mut Profile, t: &ForSetup, monitors: &[seraphim_core::model::Monitor]) {
         p.displays.retain(|d| !t.forgotten.contains(&d.key));
         for e in &t.prepared {
-            // To be the primary when it connects: the setup's only one.
+            // To be the main display when it connects: the setup's only disconnected
+            // one. The connected main display stays so until then (Load Setup keeps
+            // it), and the setup's one is settled when it connects.
             if e.primary {
                 for d in &mut p.displays {
-                    d.primary = false;
+                    if !monitors.iter().any(|m| m.key == d.key) {
+                        d.primary = false;
+                    }
                 }
             }
             if let Some(d) = p.displays.iter_mut().find(|d| d.key == e.key) {

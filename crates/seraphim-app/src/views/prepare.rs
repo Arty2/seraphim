@@ -196,8 +196,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
     edit_row(ui, &t("k-primary"), now.primary != original.primary, |ui| {
         // On: it becomes the main display when it connects.
         let scheduled = t("prepare-primary-on");
-        let resp = crate::widgets::toggle_worded(ui, now.primary, can, Some(&scheduled))
-            .on_hover_text(t("prepare-primary-tip"));
+        // A duplicate can't be the main display.
+        let resp = crate::widgets::toggle_worded(
+            ui,
+            now.primary,
+            can && now.mirror_of.is_none(),
+            Some(&scheduled),
+        )
+        .on_hover_text(t("prepare-primary-tip"));
         if resp.clicked() {
             let mut d = now.clone();
             d.primary = !now.primary;
