@@ -761,6 +761,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
 }
 
+/// A tile's border width, solid or dashed: as thin as the monitor number box's outline.
+const TILE_BORDER: f32 = 1.0;
+
 /// A tile's border, on its edge, half in and half out: where two tiles touch, their
 /// borders lie on the same line, one border between them, not two side by side.
 ///
@@ -781,7 +784,7 @@ fn tile_border(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     ui.painter().rect_stroke(
         r,
         CornerRadius::ZERO,
-        Stroke::new(if audience { 3.0 } else { 2.0 }, color),
+        Stroke::new(TILE_BORDER, color),
         StrokeKind::Middle,
     );
 }
@@ -922,7 +925,7 @@ fn seam(ui: &Ui, line: [egui::Pos2; 2]) {
 
 /// A rectangle outlined in dashes.
 pub(crate) fn dashed_rect(ui: &Ui, r: Rect, color: Color32) {
-    let stroke = Stroke::new(1.5, color);
+    let stroke = Stroke::new(TILE_BORDER, color);
     let corners = [
         r.left_top(),
         r.right_top(),
@@ -1043,7 +1046,7 @@ fn floating_header(
     ui.painter().rect_stroke(
         f.tile,
         CornerRadius::ZERO,
-        Stroke::new(if audience { 3.0 } else { 2.0 }, border),
+        Stroke::new(TILE_BORDER, border),
         StrokeKind::Inside,
     );
     let resp = ui.interact(f.tile, Id::unique(("mirror", &m.key)), Sense::click());
@@ -2224,7 +2227,7 @@ fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {
     } else {
         p.extend(egui::Shape::dashed_line(
             &c,
-            Stroke::new(1.5, color),
+            Stroke::new(TILE_BORDER, color),
             6.0,
             4.0,
         ));

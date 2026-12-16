@@ -53,6 +53,8 @@ pub struct Btn<'a> {
     /// A plain button's fill and outline turned this far (0 to 1) toward a colour, the
     /// label white from halfway: FTB while the screen fades to black.
     blend: Option<(Color32, f32)>,
+    /// A quiet button that shows hover by its icon alone, with no background.
+    flat: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -82,6 +84,7 @@ impl<'a> Btn<'a> {
             min_width: 0.0,
             max_width: f32::INFINITY,
             blend: None,
+            flat: false,
             muted_label: false,
             accent_outline: false,
             unavailable: false,
@@ -164,6 +167,12 @@ impl<'a> Btn<'a> {
     /// (a fade shown as it runs).
     pub fn blend(mut self, color: Color32, amount: f32) -> Self {
         self.blend = (amount > 0.0).then_some((color, amount.clamp(0.0, 1.0)));
+        self
+    }
+
+    /// Hovered, only the icon and label brighten: no background (a quiet button).
+    pub fn flat(mut self) -> Self {
+        self.flat = true;
         self
     }
 
@@ -324,7 +333,12 @@ impl<'a> Btn<'a> {
             ),
             (Kind::Quiet, false) => {
                 if hovered {
-                    (theme::BG3, Color32::TRANSPARENT, theme::TEXT)
+                    let fill = if self.flat {
+                        Color32::TRANSPARENT
+                    } else {
+                        theme::BG3
+                    };
+                    (fill, Color32::TRANSPARENT, theme::TEXT)
                 } else {
                     (Color32::TRANSPARENT, Color32::TRANSPARENT, theme::TEXT2)
                 }
@@ -1635,7 +1649,7 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
 /// a share of the badge's width.
 const BADGE_NOTCH: f32 = 0.3;
 
-/// A monitor's number in a square box (`.num`). `through` (surely a dock or adapter in
+/// A monitor's number in a square box (`.num`); 0, a disconnected monitor's, shows its icon. `through` (surely a dock or adapter in
 /// between, `Link::is_dock_or_adapter`) cuts the box's top-right corner, like a plug.
 pub fn number_badge(
     ui: &Ui,
@@ -1674,7 +1688,17 @@ pub fn number_badge(
             StrokeKind::Inside,
         );
     }
-    centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
+    if number == 0 {
+        // A monitor that isn't connected has no number: the disconnected-screen icon.
+        let side = (font.size * 1.2).min(rect.width());
+        Icon::ScreenOff.paint(
+            ui,
+            Rect::from_center_size(rect.center(), Vec2::splat(side)),
+            Color32::WHITE,
+        );
+    } else {
+        centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
+    }
 }
 
 /// A one-line text field as tall as a button ([`theme::BUTTON_H`]), its text centred, for

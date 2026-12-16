@@ -501,6 +501,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     Btn::new(icon, &copy)
                         .kind(crate::widgets::Kind::Quiet)
+                        .flat()
                         .tip(&tip)
                         .show(ui)
                 },
@@ -574,6 +575,7 @@ fn raw_edid(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
         .scope_builder(egui::UiBuilder::new().max_rect(copy_rect), |ui| {
             Btn::icon(Icon::Copy)
                 .kind(Kind::Quiet)
+                .flat()
                 .tip(&app.i18n.t("copy"))
                 .show(ui)
                 .clicked()

@@ -151,6 +151,18 @@ Owner's notes, to do next session. Check each against the code first.
   "like": confirm the intended look).
 - The Panic button uses the Cube view icon.
 
+Second pass (type-checked and clippy only; not run on Windows): tile borders and dashed
+borders are 1 px (`TILE_BORDER`); the Inspector's copy buttons show no hover background
+(`Btn::flat`); a disconnected monitor's number square shows the screen-off icon, not 0, and
+it's in the Show panel's monitor dropdown; the muted icon is red only for a video; the
+Checkerboard miniature has the screen's own number of squares.
+Left, because they need a Windows run to see or reproduce: the find-my-mouse pointer above
+every overlay, the widget's shadow, the panel widening when snapped to a side and going
+transparent over the widget, the Grid miniature's blur, the live camera preview, the app
+icon, the Next / Live buttons (sentence cut off; the owner confirms), the settings-log
+warning, snap guides in cm / in, the square px / cm button, best fit in cm, and the widget's
+disconnected monitors (the widget draws none today).
+
 ## A. v0.4.9: the updater (release 2 of 3)
 
 Built (2026-12-14), Linux-checked only; needs checking on Windows with two published

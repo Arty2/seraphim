@@ -127,9 +127,23 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             .tip(&t("show-panel-pick-tip"))
             .show(ui);
         crate::widgets::fit_menu(egui::Popup::menu(&pick).gap(4.0), |ui| {
-            for other in app.monitors().iter().filter(|o| o.mirror_of.is_none()) {
-                let label = format!("{} · {}", other.number, crate::specs::title(other));
-                if crate::widgets::menu_row(ui, None, &label, None, true).clicked() {
+            let gone = app.stand_ins();
+            let rows = app
+                .monitors()
+                .iter()
+                .filter(|o| o.mirror_of.is_none())
+                .chain(gone.iter());
+            for other in rows {
+                // A disconnected monitor has no number: its icon in the icon's place.
+                let (icon, label) = if other.number == 0 {
+                    (Some(Icon::ScreenOff), crate::specs::title(other))
+                } else {
+                    (
+                        None,
+                        format!("{} · {}", other.number, crate::specs::title(other)),
+                    )
+                };
+                if crate::widgets::menu_row(ui, icon, &label, None, true).clicked() {
                     out.push(Command::Select(other.key.clone()));
                     ui.close();
                 }
