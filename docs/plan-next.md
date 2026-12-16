@@ -104,6 +104,32 @@ Owner's notes, to do next session. Check each against the code first.
 - In the Show panel, a disconnected monitor's square shows the disconnected-monitor icon,
   not the number 0.
 
+## 0d. Third review of 2026-12-16 (logged, not started)
+
+Owner's notes, to do next session. Check each against the code first.
+
+### App / Settings
+- App icon: no background, but a soft shadow halo so it stays visible on light
+  backgrounds or a light theme.
+- With a short main window, the Settings menu (tabs) overlaps the bottom of the Settings
+  frame (screenshot: the tab list runs past the frame, Reset Defaults sits over Shortcuts).
+  Make the Settings tabs scrollable when short.
+- Bug: maximize, then restore the window, and it turns Always On Top.
+
+### Canvas / Inspector
+- Tile borders in the canvas as thin as the monitor number box's border; same for dashed
+  borders and the selected monitor's border.
+- Inspector copy button: no background on hover.
+- Remove the "Applied when it connects ..." tip.
+
+### Show panel
+- Snapped to the side of the window, the panel becomes wider; it must not.
+- Dragged over the transparent widget, the panel itself turns a bit transparent: fix.
+- Rename "Clear All" to "Clear Everything".
+- The top Next / Live buttons meet in the center (the owner's sentence was cut off after
+  "like": confirm the intended look).
+- The Panic button uses the Cube view icon.
+
 ## A. v0.4.9: the updater (release 2 of 3)
 
 Built (2026-12-14), Linux-checked only; needs checking on Windows with two published
