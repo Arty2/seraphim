@@ -1,13 +1,16 @@
 //! The canvas ruler: click one grid dot, then another, and a line between them shows the
-//! distance: in Physical, in Settings → Canvas → Measure In (centimetres or inches); in
-//! Pixels, in desktop pixels. Click a line to remove it.
+//! distance. A straight line reads in Settings → Canvas → Measure In (centimetres or
+//! inches) in Physical, in desktop pixels in Pixels. A diagonal also draws the rectangle it
+//! spans: its length reads in inches (″) in both, and the rectangle's size sits under its
+//! bottom-left corner (the resolution in Pixels, the Measure In size in Physical). Click a
+//! line to remove it.
 //!
 //! The lines are kept in egui's memory, in the canvas's world units (desktop pixels or
 //! millimetres), so they stay with the monitors as the window resizes. They're never saved
 //! and are cleared when the canvas switches between Pixels and Physical.
 
 use egui::{Align2, Color32, Id, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
-use seraphim_core::layout;
+use seraphim_core::layout::{self, RectF};
 use seraphim_core::settings::MeasureUnits;
 
 use crate::app::SeraphimApp;
@@ -19,6 +22,14 @@ const END_R: f32 = 2.5;
 const PICK: f32 = 5.0;
 /// Room around a length's text, cleared of the line behind it.
 const LABEL_PAD: egui::Vec2 = egui::Vec2::new(4.0, 1.0);
+/// A diagonal's rectangle: dash and gap, and how far its size sits below it.
+const RECT_DASH: f32 = 4.0;
+const RECT_GAP: f32 = 3.0;
+const SIZE_DROP: f32 = 3.0;
+/// The narrowest a length's field is while typed in.
+const EDIT_MIN_W: f32 = 56.0;
+/// Millimetres in an inch.
+const MM_PER_INCH: f64 = 25.4;
 
 /// A point in world units.
 type World = (f64, f64);
@@ -31,6 +42,11 @@ struct Rulers {
     lines: Vec<[World; 2]>,
     /// The first point of a line being drawn.
     start: Option<World>,
+    /// The line whose length is being typed, the text so far, and whether its field
+    /// has had the focus yet.
+    editing: Option<(usize, String, bool)>,
+    /// The click that ended typing a length isn't the start of a new line.
+    swallow: bool,
 }
 
 fn rulers_id() -> Id {
@@ -38,16 +54,19 @@ fn rulers_id() -> Id {
 }
 
 /// How the canvas maps its world (pixels or millimetres) onto the screen.
-pub(crate) struct Space {
+pub(crate) struct Space<'a> {
     /// Canvas points per world unit.
     pub scale: f32,
     /// The canvas point of the world's origin.
     pub origin: Pos2,
     /// The world is millimetres (Physical), not desktop pixels.
     pub physical: bool,
+    /// Each monitor's world rectangle and its pixels per millimetre, if known: a
+    /// diagonal's inches in Pixels.
+    pub densities: &'a [(RectF, Option<f64>)],
 }
 
-impl Space {
+impl Space<'_> {
     fn to_canvas(&self, w: World) -> Pos2 {
         self.origin + vec2(w.0 as f32, w.1 as f32) * self.scale
     }
@@ -55,6 +74,19 @@ impl Space {
     fn to_world(&self, p: Pos2) -> World {
         let v = (p - self.origin) / self.scale.max(1e-6);
         (f64::from(v.x), f64::from(v.y))
+    }
+
+    /// Pixels per millimetre of the monitor under `w`, else of any that has one, else
+    /// 96 dpi.
+    fn density_at(&self, w: World) -> f64 {
+        let under = self
+            .densities
+            .iter()
+            .find(|(r, _)| w.0 >= r.x && w.0 <= r.x + r.w && w.1 >= r.y && w.1 <= r.y + r.h)
+            .and_then(|(_, d)| *d);
+        under
+            .or_else(|| self.densities.iter().find_map(|(_, d)| *d))
+            .unwrap_or(1.0 / layout::MM_PER_PX_96DPI)
     }
 }
 
@@ -86,15 +118,16 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
     let ppp = ui.pixels_per_point();
     // Dots repeat every whole number of pixels (see the canvas's dot grid).
     let tile = (grid * ppp).round().max(1.0) / ppp;
-    // Pixels measures pixels; Physical the unit picked.
-    let unit = space.physical.then_some(app.settings.canvas.measure_units);
 
-    if r.start.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    if r.start.is_some() && escape {
         r.start = None;
     }
-    if bg.clicked()
-        && let Some(p) = bg.interact_pointer_pos()
-    {
+    let clicked = bg.clicked() && !r.swallow && r.editing.is_none();
+    if !ui.input(|i| i.pointer.any_down()) {
+        r.swallow = false;
+    }
+    if clicked && let Some(p) = bg.interact_pointer_pos() {
         let at = snap(p, tile);
         match r.start.take() {
             Some(s) if space.to_canvas(s).distance(at) >= 1.0 => {
@@ -110,17 +143,71 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
 
     let pointer = ui.ctx().pointer_hover_pos();
     let mut remove = None;
+    // (line, its new length in world units), once a typed length is done.
+    let mut resize: Option<(usize, f64)> = None;
+    let mut done_editing = false;
+    let mut edit = None;
     for (i, &[a, b]) in r.lines.iter().enumerate() {
-        let (pa, pb) = (space.to_canvas(a), space.to_canvas(b));
-        let label = label_rect(ui, app, space, a, b, unit);
-        let near = pointer.filter(|&p| {
-            r.start.is_none() && (distance_to_segment(p, pa, pb) <= PICK || label.contains(p))
-        });
+        let shape = Drawn::new(ui, app, space, a, b);
+        // Its length typed in place: Enter or a click elsewhere sets it, Esc doesn't.
+        if let Some((_, text, focused)) = r.editing.as_mut().filter(|(e, _, _)| *e == i) {
+            shape.paint(ui, theme::TEXT, false);
+            let w = shape.label.width().max(EDIT_MIN_W);
+            let at =
+                Rect::from_center_size(shape.label.center(), vec2(w, shape.label.height() + 4.0));
+            let field = ui.put(
+                at,
+                egui::TextEdit::singleline(text)
+                    .font(theme::small())
+                    .align(egui::Align2::CENTER_CENTER)
+                    .margin(vec2(2.0, 1.0)),
+            );
+            if !*focused {
+                field.request_focus();
+                *focused = true;
+            } else if field.lost_focus() {
+                done_editing = true;
+                if !escape && let Some(v) = parse_length(text) {
+                    let (_, kind) = length(space, app.settings.canvas.measure_units, a, b);
+                    resize = Some((i, to_world_len(space, kind, v, mid(a, b))));
+                }
+            }
+            continue;
+        }
+        // Over its length: type a new one.
+        if r.start.is_none()
+            && r.editing.is_none()
+            && pointer.is_some_and(|p| shape.label.contains(p))
+        {
+            let resp = ui
+                .interact(
+                    shape.label,
+                    Id::unique(("canvas ruler length", i)),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::Text)
+                .on_hover_text(app.i18n.t("measure-edit-tip"));
+            if resp.clicked() {
+                let (v, kind) = length(space, app.settings.canvas.measure_units, a, b);
+                edit = Some((i, number(v, kind), false));
+            }
+            shape.paint(
+                ui,
+                if resp.hovered() {
+                    theme::TEXT
+                } else {
+                    theme::TEXT2
+                },
+                true,
+            );
+            continue;
+        }
+        let near = pointer.filter(|&p| r.start.is_none() && r.editing.is_none() && shape.picks(p));
         let mut hot = false;
         if let Some(p) = near {
             // Only where the pointer is, so the tiles under the rest of the line keep
             // their clicks.
-            let hit = Rect::from_center_size(p, vec2(2.0 * PICK, 2.0 * PICK)).union(label);
+            let hit = Rect::from_center_size(p, vec2(2.0 * PICK, 2.0 * PICK));
             let resp = ui
                 .interact(hit, Id::unique(("canvas ruler", i)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -129,22 +216,40 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
                 remove = Some(i);
             }
         }
-        let color = if hot { theme::TEXT } else { theme::TEXT2 };
-        line(ui, app, space, a, b, unit, color);
+        shape.paint(ui, if hot { theme::TEXT } else { theme::TEXT2 }, true);
+    }
+    if done_editing {
+        r.editing = None;
+        r.swallow = ui.input(|i| i.pointer.any_down());
+    }
+    if edit.is_some() {
+        r.editing = edit;
+    }
+    // The same direction from its first point, as long as typed.
+    if let Some((i, len)) = resize
+        && let Some([a, b]) = r.lines.get_mut(i)
+        && len > 0.0
+    {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let now = dx.hypot(dy);
+        if now > 0.0 {
+            *b = (a.0 + dx / now * len, a.1 + dy / now * len);
+        }
     }
     if let Some(i) = remove {
         r.lines.remove(i);
+        r.editing = None;
     }
 
     if let Some(s) = r.start {
-        let ps = space.to_canvas(s);
         match pointer.filter(|_| bg.hovered()) {
             Some(p) => {
                 let to = space.to_world(snap(p, tile));
-                line(ui, app, space, s, to, unit, theme::TEXT3);
+                Drawn::new(ui, app, space, s, to).paint(ui, theme::TEXT3, true);
             }
             None => {
-                ui.painter().circle_filled(ps, END_R, theme::TEXT3);
+                ui.painter()
+                    .circle_filled(space.to_canvas(s), END_R, theme::TEXT3);
             }
         }
     }
@@ -154,68 +259,210 @@ pub(crate) fn show(ui: &mut Ui, app: &SeraphimApp, bg: &Response, grid: f32, spa
     ui.ctx().data_mut(|d| d.insert_temp(rulers_id(), r));
 }
 
-/// The length's text, as it reads in `unit`.
-/// The length's text: in `unit` (Physical, the world in mm), or pixels (`None`).
-fn length_text(app: &SeraphimApp, a: World, b: World, unit: Option<MeasureUnits>) -> String {
+/// Whether the line from `a` to `b` is neither horizontal nor vertical.
+fn diagonal(a: World, b: World) -> bool {
+    const EPS: f64 = 1e-6;
+    (b.0 - a.0).abs() > EPS && (b.1 - a.1).abs() > EPS
+}
+
+/// A line's length's unit as it reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Len {
+    Px,
+    Cm,
+    In,
+}
+
+/// The middle of `a`–`b`.
+fn mid(a: World, b: World) -> World {
+    ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
+}
+
+/// A line's length as it reads: a straight one in pixels (Pixels) or the Measure In unit
+/// (Physical); a diagonal in inches either way, in Pixels by the density under it.
+fn length(space: &Space, unit: MeasureUnits, a: World, b: World) -> (f64, Len) {
     let len = (b.0 - a.0).hypot(b.1 - a.1);
-    match unit {
-        Some(MeasureUnits::Centimeters) => {
-            let v = layout::measured(len, MeasureUnits::Centimeters);
-            app.i18n
-                .t_args("measure-cm", &[("n", format!("{v:.1}").into())])
+    let kind = if diagonal(a, b) {
+        Len::In
+    } else if !space.physical {
+        Len::Px
+    } else {
+        match unit {
+            MeasureUnits::Centimeters => Len::Cm,
+            MeasureUnits::Inches => Len::In,
         }
-        Some(MeasureUnits::Inches) => {
-            let v = layout::measured(len, MeasureUnits::Inches);
-            app.i18n
-                .t_args("measure-in", &[("n", format!("{v:.2}").into())])
+    };
+    let mm = if space.physical {
+        len
+    } else {
+        len / space.density_at(mid(a, b))
+    };
+    let v = match kind {
+        Len::Px => len,
+        Len::Cm => layout::measured(mm, MeasureUnits::Centimeters),
+        Len::In => layout::measured(mm, MeasureUnits::Inches),
+    };
+    (v, kind)
+}
+
+/// A length typed as `kind`, in world units, for a line around `at`.
+fn to_world_len(space: &Space, kind: Len, v: f64, at: World) -> f64 {
+    let mm = match kind {
+        Len::Px => {
+            return if space.physical {
+                v / space.density_at(at)
+            } else {
+                v
+            };
         }
-        None => app
-            .i18n
-            .t_args("px-value", &[("px", format!("{len:.0}").into())]),
+        Len::Cm => v * 10.0,
+        Len::In => v * MM_PER_INCH,
+    };
+    if space.physical {
+        mm
+    } else {
+        mm * space.density_at(at)
     }
 }
 
-/// Where a line's length sits: in its middle, with room cleared around it.
-fn label_rect(
-    ui: &Ui,
-    app: &SeraphimApp,
-    space: &Space,
-    a: World,
-    b: World,
-    unit: Option<MeasureUnits>,
-) -> Rect {
-    let text = length_text(app, a, b, unit);
-    let g = ui
-        .painter()
-        .layout_no_wrap(text, theme::small(), theme::TEXT);
-    let mid = space.to_canvas(a).lerp(space.to_canvas(b), 0.5);
-    Rect::from_center_size(mid, g.size()).expand2(LABEL_PAD)
+/// The number alone, as it reads.
+fn number(v: f64, kind: Len) -> String {
+    match kind {
+        Len::Px => format!("{v:.0}"),
+        Len::Cm | Len::In => format!("{v:.1}"),
+    }
 }
 
-/// One line: its end points, and its length in the middle over a cleared patch.
-fn line(
-    ui: &Ui,
-    app: &SeraphimApp,
-    space: &Space,
-    a: World,
-    b: World,
-    unit: Option<MeasureUnits>,
-    color: Color32,
-) {
-    let p = ui.painter();
-    let (pa, pb) = (space.to_canvas(a), space.to_canvas(b));
-    p.line_segment([pa, pb], Stroke::new(1.0, color));
-    p.circle_filled(pa, END_R, color);
-    p.circle_filled(pb, END_R, color);
-    let label = label_rect(ui, app, space, a, b, unit);
-    p.rect_filled(label, 2.0, theme::CANVAS);
-    p.text(
-        label.center(),
-        Align2::CENTER_CENTER,
-        length_text(app, a, b, unit),
-        theme::small(),
-        color,
-    );
+/// A typed length: its number, with a comma or point for decimals and any unit after it
+/// ignored. None unless it's above zero.
+fn parse_length(text: &str) -> Option<f64> {
+    let t: String = text
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+        .map(|c| if c == ',' { '.' } else { c })
+        .collect();
+    t.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// What a line reads: its length, and a diagonal's rectangle size.
+fn texts(app: &SeraphimApp, space: &Space, a: World, b: World) -> (String, Option<String>) {
+    let unit = app.settings.canvas.measure_units;
+    let (v, kind) = length(space, unit, a, b);
+    let n = number(v, kind);
+    let text = match kind {
+        Len::Px => app.i18n.t_args("px-value", &[("px", n.into())]),
+        Len::Cm => app.i18n.t_args("measure-cm", &[("n", n.into())]),
+        Len::In => app.i18n.t_args("measure-inches", &[("n", n.into())]),
+    };
+    if !diagonal(a, b) {
+        return (text, None);
+    }
+    let (w, h) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
+    let size = if space.physical {
+        let (sw, sh, id) = match unit {
+            MeasureUnits::Centimeters => (w / 10.0, h / 10.0, "measure-size-cm"),
+            MeasureUnits::Inches => (w / MM_PER_INCH, h / MM_PER_INCH, "measure-size-in"),
+        };
+        app.i18n.t_args(
+            id,
+            &[
+                ("w", format!("{sw:.1}").into()),
+                ("h", format!("{sh:.1}").into()),
+            ],
+        )
+    } else {
+        app.i18n.t_args(
+            "measure-size-px",
+            &[
+                ("w", format!("{w:.0}").into()),
+                ("h", format!("{h:.0}").into()),
+            ],
+        )
+    };
+    (text, Some(size))
+}
+
+/// One line as drawn: its ends, its length's patch, and a diagonal's rectangle and size.
+struct Drawn {
+    a: Pos2,
+    b: Pos2,
+    length: String,
+    label: Rect,
+    /// The rectangle a diagonal spans, its size text and where that sits.
+    rect: Option<(Rect, String, Rect)>,
+}
+
+impl Drawn {
+    fn new(ui: &Ui, app: &SeraphimApp, space: &Space, a: World, b: World) -> Self {
+        let (pa, pb) = (space.to_canvas(a), space.to_canvas(b));
+        let (length, size) = texts(app, space, a, b);
+        let measure = |t: &str| {
+            ui.painter()
+                .layout_no_wrap(t.to_owned(), theme::small(), theme::TEXT)
+                .size()
+        };
+        let label = Rect::from_center_size(pa.lerp(pb, 0.5), measure(&length)).expand2(LABEL_PAD);
+        let rect = size.map(|t| {
+            let r = Rect::from_two_pos(pa, pb);
+            // Under its bottom-left corner, outside it, as a tile's resolution.
+            let at = Rect::from_min_size(pos2(r.left(), r.bottom() + SIZE_DROP), measure(&t));
+            (r, t, at)
+        });
+        Self {
+            a: pa,
+            b: pb,
+            length,
+            label,
+            rect,
+        }
+    }
+
+    /// Whether `p` is on the line or its size (its length is typed over).
+    fn picks(&self, p: Pos2) -> bool {
+        distance_to_segment(p, self.a, self.b) <= PICK
+            || self.rect.as_ref().is_some_and(|(_, _, at)| at.contains(p))
+    }
+
+    /// Draws it in `color`; its length's text too when `length` (not while it's typed).
+    fn paint(&self, ui: &Ui, color: Color32, length: bool) {
+        let p = ui.painter();
+        if let Some((r, text, at)) = &self.rect {
+            let c = [
+                r.left_top(),
+                r.right_top(),
+                r.right_bottom(),
+                r.left_bottom(),
+                r.left_top(),
+            ];
+            p.extend(egui::Shape::dashed_line(
+                &c,
+                Stroke::new(1.0, theme::TEXT3),
+                RECT_DASH,
+                RECT_GAP,
+            ));
+            let size_color = if color == theme::TEXT {
+                theme::TEXT
+            } else {
+                theme::TEXT3
+            };
+            p.text(at.min, Align2::LEFT_TOP, text, theme::small(), size_color);
+        }
+        p.line_segment([self.a, self.b], Stroke::new(1.0, color));
+        p.circle_filled(self.a, END_R, color);
+        p.circle_filled(self.b, END_R, color);
+        p.rect_filled(self.label, 2.0, theme::CANVAS);
+        if !length {
+            return;
+        }
+        p.text(
+            self.label.center(),
+            Align2::CENTER_CENTER,
+            &self.length,
+            theme::small(),
+            color,
+        );
+    }
 }
 
 /// How far `p` is from the segment `a`–`b`.
@@ -237,6 +484,22 @@ mod tests {
     fn snaps_to_the_middle_of_grid_cells() {
         assert_eq!(snap(pos2(3.0, 30.0), 16.0), pos2(8.0, 24.0));
         assert_eq!(snap(pos2(17.0, 39.0), 16.0), pos2(24.0, 40.0));
+    }
+
+    #[test]
+    fn typed_lengths_take_comma_or_point_and_ignore_the_unit() {
+        assert_eq!(parse_length("27.5″"), Some(27.5));
+        assert_eq!(parse_length(" 12,4 cm"), Some(12.4));
+        assert_eq!(parse_length("1920"), Some(1920.0));
+        assert_eq!(parse_length("0"), None);
+        assert_eq!(parse_length("cm"), None);
+    }
+
+    #[test]
+    fn only_slanted_lines_are_diagonal() {
+        assert!(diagonal((0.0, 0.0), (10.0, 5.0)));
+        assert!(!diagonal((0.0, 0.0), (10.0, 0.0)));
+        assert!(!diagonal((3.0, 0.0), (3.0, 8.0)));
     }
 
     #[test]

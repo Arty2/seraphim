@@ -222,7 +222,8 @@ Seraphim writes, implementation notes, and where to start for common changes.
 
 ### Profiles
 
-The user sees them as **groups** (Manage Groups, Load Group, Save Group As), so they
+The user sees them as **setups** (Manage Setups, Load Setup, Save Setup As; groups until
+v0.4.16), so they
 aren't taken for Windows' color or monitor profiles; the code, the files (`profiles\`),
 the settings keys and `seraphim-cli`'s words keep `profile`.
 - JSON in `%APPDATA%\Seraphim\profiles\*.json`, with `schema_version`.

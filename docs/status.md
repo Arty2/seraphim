@@ -11,7 +11,15 @@ Windows with the default and all features; not seen in `--demo` or on Windows). 
   `CORNER` (= the Inspector's `HEADER_INSET`, 14) in; the soundboard's top margin matches.
 - Ruler (`views/measure.rs`): background clicks snap to grid dots; lines kept in egui
   memory in world units (never saved, cleared on a Pixels / Physical switch); Physical
-  measures in `canvas.measure_units` (cm / in, `layout::measured`), Pixels in pixels.
+  measures in `canvas.measure_units` (cm / in, `layout::measured`), Pixels in pixels. A
+  diagonal draws its dashed rectangle, reads in inches (″; in Pixels by the density of the
+  monitor under it, else 96 dpi) and puts the rectangle's size under its bottom-left
+  corner (design/mockups/canvas-dimensions.html). Clicking a length types a new one in
+  place (the line keeps its first point and direction). The units button reads px, cm or in.
+- Profiles are called setups in every text (Manage Setups, Load Setup, Save Setup As;
+  default name Setup); the code, files and `seraphim-cli`'s words keep `profile`.
+  Anticipated monitors (placed from the ruler before they're connected): a proposal,
+  docs/proposals/anticipated-monitors.md.
 - Disconnected monitors: solid number square, role mark (double-click: audience), Role
   rows, eye and Show square in the Inspector; drag by header and footer; in the widget.
   Tiles drag in Physical (canvas points converted by each monitor's px per mm).

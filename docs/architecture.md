@@ -271,7 +271,7 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 | A setting | `core/settings.rs`: field + `visit` (range/options) | `dialogs/settings.rs` row; strings in `seraphim.ftl` | `settings.rs` tests (clamping, round-trip) |
 | A monitor fact | `core/model.rs` (`Monitor`), read in `win/display.rs` | `specs.rs` (inspector + Copy), `debug.rs` if not personal; `core/demo.rs` | `model.rs`/`edid.rs` tests |
 | A staged change kind | `core/staging.rs` (`Change`, setter, `changes`, `revert`) | `win/apply.rs`, inspector/table control, history description | `staging.rs` tests |
-| A profile field (a group, as the UI says) | `core/profiles.rs` (+ `PROFILE_SCHEMA` if meaning changes) | stage it in `Staging::stage_profile`; Manage Groups checkbox | `profiles.rs` round-trip and matching tests |
+| A profile field (a setup, as the UI says) | `core/profiles.rs` (+ `PROFILE_SCHEMA` if meaning changes) | stage it in `Staging::stage_profile`; Manage Setups checkbox | `profiles.rs` round-trip and matching tests |
 | A Windows call | a module in `seraphim-win` behind a safe API | caller in `app/` or a view | `#[ignore]` hardware test in that module |
 | A background worker | `seraphim-win` module with `start(on_change)` | own it in `AppState`; read its slot in `update` | — |
 | A view or panel | `app/views/` (draw from `AppState`, return intents) | wire in `app/mod.rs`; tokens from `theme.rs`, controls from `widgets.rs` | check visually: `--demo`, CI screenshots |

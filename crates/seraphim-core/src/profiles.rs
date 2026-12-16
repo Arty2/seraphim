@@ -511,7 +511,7 @@ pub fn matches_current(
 /// "Name", or "Name 2", "Name 3"… so it doesn't clash with `existing` (case-insensitive).
 pub fn unique_name(base: &str, existing: &[&str]) -> String {
     let base = base.trim();
-    let base = if base.is_empty() { "Group" } else { base };
+    let base = if base.is_empty() { "Setup" } else { base };
     let taken = |n: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(n));
     if !taken(base) {
         return base.to_owned();
@@ -1046,7 +1046,7 @@ mod tests {
     #[test]
     fn names_and_files() {
         assert_eq!(unique_name("Desk", &["desk", "Desk 2"]), "Desk 3");
-        assert_eq!(unique_name("  ", &[]), "Group");
+        assert_eq!(unique_name("  ", &[]), "Setup");
         assert!(file_name("Desk — Docked").starts_with("desk-docked-"));
         assert!(file_name("***").starts_with("profile-"));
         assert!(file_name("CON").starts_with("con-"));

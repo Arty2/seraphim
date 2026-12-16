@@ -99,15 +99,15 @@ identify-tip = Show each display's number on its screen. Click again or press Es
 identify-off-tip = Hide the display numbers (Esc)
 # Under the name on a duplicate queued to extend, over a map of where it goes.
 identify-extends = Extends here after Apply
-profile-placeholder = Group
-profile-tip = Groups
+profile-placeholder = Setup
+profile-tip = Setups
 save = Save
-save-tip = Save group
+save-tip = Save setup
 history = History
 history-empty = Changes you apply and keep are listed here. Each one can be undone.
 history-not-applied = Not applied yet
 history-applied-at = Applied { $when }
-history-profile = Loaded group “{ $name }”
+history-profile = Loaded setup “{ $name }”
 history-more = { $first } · +{ $count } more
 undo = Undo
 undo-tip = Queue the settings from before this change
@@ -123,7 +123,7 @@ exit-body-changes = { $count ->
     [one] 1 change to “{ $name }” isn't saved.
    *[other] { $count } changes to “{ $name }” aren't saved.
 }
-exit-body-setup = This setup isn't saved in a group yet.
+exit-body-setup = These monitor settings aren't saved in a setup yet.
 exit-discard = Quit without saving
 keep-body = Going back to the old settings in { $seconds } s.
 keep = Keep Changes
@@ -153,6 +153,9 @@ scale-fixed-tip = Windows doesn't offer other scales for this display, or a cust
 
 units-pixels = Pixels
 units-physical = Physical
+units-px-short = px
+units-cm-short = cm
+units-in-short = in
 units-tip = Draw the monitors by their pixels or by their real size
 canvas-reading = Reading displays…
 canvas-none = No active displays found.
@@ -333,7 +336,7 @@ nav-safety = History
 nav-general = Application
 nav-appearance = Appearance
 nav-app-windows = Interactive
-nav-profiles = Groups
+nav-profiles = Setups
 nav-shortcuts = Shortcuts
 nav-about = About
 nav-mouse = Mouse
@@ -367,11 +370,15 @@ set-nudge = Nudge Step with Shift
 set-nudge-sub = Arrow keys move a monitor 1 pixel; with Shift, this far.
 px-value = { $px } px
 set-measure = Measure In
-set-measure-sub = In Physical, click two dots on the canvas grid to measure between them (in Pixels it measures pixels); click the line to remove it.
+set-measure-sub = Click two dots on the canvas grid to measure between them: in Physical in this unit, in Pixels in pixels. A diagonal reads in inches. Click a length to type it; click the line to remove it.
 measure-unit-cm = Centimeters
 measure-unit-in = Inches
 measure-cm = { $n } cm
-measure-in = { $n } in
+measure-inches = { $n }″
+measure-edit-tip = Click to type the length
+measure-size-cm = { $w } × { $h } cm
+measure-size-in = { $w } × { $h }″
+measure-size-px = { $w } × { $h }
 set-countdown = Keep-or-Revert Countdown
 set-countdown-sub = At least 15 seconds.
 seconds-value = { $s } s
@@ -434,8 +441,8 @@ set-live-color-sub = What's on screen. Red, as on a vision mixer.
 set-on-top-color = On Top Color
 set-on-top-color-sub = Windows kept on top of the others, outlined in the previews.
 color-reset-tip = Back to the default color
-set-folder = Groups Folder
-set-folder-sub = Where your saved groups are kept.
+set-folder = Setups Folder
+set-folder-sub = Where your saved setups are kept.
 open-folder = Open Folder
 import = Import…
 export-all = Export All…
@@ -453,7 +460,7 @@ update-channel-development = Development (no updates)
 set-app-folder = Application Folder
 set-app-folder-sub = Where this instance is.
 set-config-folder = Configuration Folder
-set-config-folder-sub = Settings and groups.
+set-config-folder-sub = Settings and setups.
 sc-toggle-widget = Toggle Widget Mode
 sc-identify = Identify Displays
 sc-find-mouse = Find My Mouse
@@ -543,10 +550,10 @@ usage-ram = RAM { $mb } MB
 
 ## Profiles
 
-save-as-tip = Save as a new group
-no-profiles-menu = No saved groups yet
-manage-profiles = Manage Groups…
-status-matches-profile = Current layout matches group
+save-as-tip = Save as a new setup
+no-profiles-menu = No saved setups yet
+manage-profiles = Manage Setups…
+status-matches-profile = Current layout matches setup
 status-unsaved-changes = { $count ->
     [one] 1 unsaved change
    *[other] { $count } unsaved changes
@@ -555,26 +562,26 @@ status-profile-missing = { $count ->
     [one] 1 monitor of “{ $name }” isn't connected
    *[other] { $count } monitors of “{ $name }” aren't connected
 }
-save-profile-as = Save Group As
+save-profile-as = Save Setup As
 profile-name = Name
-profile-save-failed = Couldn't save the group “{ $name }”
-profile-delete-failed = Couldn't delete the group “{ $name }”
+profile-save-failed = Couldn't save the setup “{ $name }”
+profile-delete-failed = Couldn't delete the setup “{ $name }”
 cancel = Cancel
-manage-profiles-title = Manage Groups
+manage-profiles-title = Manage Setups
 duplicate = Duplicate
 delete = Delete
 delete-again = Click again to delete
-save-as-new = Save as New Group
-profile-save-tip = Save the current setup into this group
-load-profile = Load Group
-load-profile-current = Already the current setup
+save-as-new = Save as New Setup
+profile-save-tip = Save the monitors as they are now into this setup
+load-profile = Load Setup
+load-profile-current = Already how the monitors are
 profile-all-connected = { $count ->
-    [one] The monitor in this group is connected
-   *[other] All { $count } monitors in this group are connected
+    [one] The monitor in this setup is connected
+   *[other] All { $count } monitors in this setup are connected
 }
 profile-n-missing = { $count ->
-    [one] 1 monitor in this group isn't connected
-   *[other] { $count } monitors in this group aren't connected
+    [one] 1 monitor in this setup isn't connected
+   *[other] { $count } monitors in this setup aren't connected
 }
 profile-desc = { $count ->
     [one] 1 display
@@ -590,10 +597,10 @@ profile-duplicate = Duplicate
 not-connected = not connected
 # A dashed placeholder on the canvas: the current profile's monitor that isn't connected.
 canvas-disconnected = DISCONNECTED
-canvas-disconnected-move-tip = Drag to move it in the group: Apply puts it there for when it's connected again
-canvas-forget-tip = Remove from Group (in the Queue until you Apply)
+canvas-disconnected-move-tip = Drag to move it in the setup: Apply puts it there for when it's connected again
+canvas-forget-tip = Remove from Setup (in the Queue until you Apply)
 inspector-disconnected = DISCONNECTED
-no-profiles-yet = No saved groups yet. To save the current setup, click Save in the bottom bar.
+no-profiles-yet = No saved setups yet. To save the monitors as they are now, click Save in the bottom bar.
 
 ## Nicknames and physical size
 
@@ -913,10 +920,10 @@ video-failed = This video can't play
 video-failed-detail = Neither mpv nor Windows could play it. Windows plays MP4 (H.264) by itself. It plays HEVC, VP9 or AV1 after you install their free video extensions from the Microsoft Store. For anything else, install mpv (mpv.io) and put mpv.exe beside seraphim.exe or in a folder on PATH.
 err-no-data-folder = Seraphim couldn't find your application data folder.
 err-no-window = Seraphim couldn't open its window.
-filter-profiles = Seraphim groups
-err-profile-json = This isn't a Seraphim group ({ $detail }).
-err-profile-newer = A newer version of Seraphim made this group. Update Seraphim to open it.
-err-profile-in-the-way = A file with this group name is already there, and Seraphim can't read it (it may be from a newer version). Move it away, or choose another name.
+filter-profiles = Seraphim setups
+err-profile-json = This isn't a Seraphim setup ({ $detail }).
+err-profile-newer = A newer version of Seraphim made this setup. Update Seraphim to open it.
+err-profile-in-the-way = A file with this setup name is already there, and Seraphim can't read it (it may be from a newer version). Move it away, or choose another name.
 err-apply-query = Couldn't read the display setup ({ $detail }).
 err-apply-invalid = Windows can't use this setup (error { $code }).
 err-apply-failed = Windows couldn't apply the setup (error { $code }).
@@ -926,11 +933,11 @@ err-apply-cross-adapter = Windows can't duplicate a display across two graphics 
 bits-value = { $n }-bit
 
 # Ctrl+K action search
-palette-hint = Search actions: a monitor, a pattern, a group, a setting…
+palette-hint = Search actions: a monitor, a pattern, a setup, a setting…
 palette-none = Nothing matches
 palette-forget-tip = Forget this one
 palette-more = { $n } more: type to narrow them down
-palette-profile = Load Group: { $name }
+palette-profile = Load Setup: { $name }
 palette-restart = Restart Seraphim
 palette-update-restart = Update and Restart
 palette-select = Select { $screen }
@@ -950,5 +957,5 @@ diff-mode = { $screen }: resolution or refresh rate
 diff-orientation = { $screen }: orientation
 diff-scale = { $screen }: scale
 diff-hdr = { $screen }: HDR
-diff-not-in-profile = { $screen }: not in the group
+diff-not-in-profile = { $screen }: not in the setup
 diff-join = { $a } and { $b }: joined differently

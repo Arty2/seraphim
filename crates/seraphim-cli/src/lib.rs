@@ -27,7 +27,7 @@ pub mod table;
 pub const VERSION: u32 = 1;
 
 pub const USAGE: &str = "\
-seraphim-cli: Seraphim's monitors and groups as JSON. Changes nothing itself; the
+seraphim-cli: Seraphim's monitors and setups as JSON. Changes nothing itself; the
 control commands ask the running Seraphim to act, and start it in the tray (no window)
 when it isn't running. One that only asks (state, screenshot), takes something away
 (off, none, stop) or acts on what runs (pause, reset, lap, back) doesn't start it, as
@@ -40,10 +40,10 @@ Commands:
   monitors [--ddc]   Connected monitors: ids, modes, positions, color, sizes; with --ddc
                      also brightness, contrast and input over DDC/CI (slow: seconds)
   watch              One line per display change (plug, unplug, mode), until stopped
-  profiles           Saved groups, how many of their monitors are connected, how many
+  profiles           Saved setups, how many of their monitors are connected, how many
                      display settings differ, and whether one is the current setup
-  queue <group>      What loading the group would change (the Queue)
-  validate <group>   Ask Windows whether it would accept that setup (changes nothing)
+  queue <setup>      What loading the setup would change (the Queue)
+  validate <setup>   Ask Windows whether it would accept that setup (changes nothing)
   edid <monitor>     A monitor's EDID (by id or display number): hex and decoded
   version            seraphim-cli's version (-V; plain with --format table); the
                      running app's: `state`
@@ -82,7 +82,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
                                       on: Live; off: in Preview (the screen keeps what it shows)
   preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
                                       and throws away what waited in Preview
-  profile load <name>                 Stage the group in Seraphim (as Load Group)
+  profile load <name>                 Stage the setup in Seraphim (as Load Setup)
   reset [queue|preview|blackouts]     A known start for a script: the Queue emptied,
                                       what waits in Preview thrown away, every blackout
                                       (the panic button's too) lifted; or only the one named

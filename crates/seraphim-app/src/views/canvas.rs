@@ -15,7 +15,7 @@ use egui::{
 };
 use seraphim_core::layout::{self, Bands, Labels, RectF, Slot};
 use seraphim_core::model::{IRect, Monitor, MonitorKey};
-use seraphim_core::settings::CanvasUnits;
+use seraphim_core::settings::{CanvasUnits, MeasureUnits};
 
 use crate::app::{Command, Displays, SeraphimApp};
 use crate::icons::Icon;
@@ -800,10 +800,23 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         let at = views::audio::controls(ui, app, s, row, out);
         views::audio::label(ui, app, at.left, rect.left() + UNITS_ROOM, row.center().y);
     }
+    // Each monitor's pixels per mm, for a diagonal's inches in Pixels.
+    let densities: Vec<(RectF, Option<f64>)> = monitors
+        .iter()
+        .zip(&world)
+        .map(|(m, w)| {
+            let d = m
+                .size_mm()
+                .filter(|(mm, _)| *mm > 0.0)
+                .map(|(mm, _)| f64::from(m.rect.w) / mm);
+            (*w, d)
+        })
+        .collect();
     let space = views::measure::Space {
         scale,
         origin,
         physical: !pixels,
+        densities: &densities,
     };
     views::measure::show(ui, app, &ruler_bg, GRID, &space);
 }
@@ -1573,11 +1586,19 @@ fn interactive_hints(ui: &Ui, app: &SeraphimApp, rect: Rect) {
         .request_repaint_after(std::time::Duration::from_millis(50));
 }
 
-/// Pixels / Physical, top left: the icon alone; the tip names both and which is on.
+/// Pixels / Physical, top left: the unit it measures in (px, cm or in); the tip names
+/// both and which is on.
 fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
-    let (icon, label) = match app.settings.ui.canvas_units {
-        CanvasUnits::Pixels => (Icon::Thumbnail2, app.i18n.t("units-pixels")),
-        CanvasUnits::Physical => (Icon::RulerAlt, app.i18n.t("units-physical")),
+    // The unit it measures in, as text: px, or Measure In's cm or in.
+    let (short, label) = match app.settings.ui.canvas_units {
+        CanvasUnits::Pixels => (app.i18n.t("units-px-short"), app.i18n.t("units-pixels")),
+        CanvasUnits::Physical => (
+            app.i18n.t(match app.settings.canvas.measure_units {
+                MeasureUnits::Centimeters => "units-cm-short",
+                MeasureUnits::Inches => "units-in-short",
+            }),
+            app.i18n.t("units-physical"),
+        ),
     };
     let tip = format!("{label}\n{}", app.i18n.t("units-tip"));
     let corner = Rect::from_min_size(
@@ -1589,7 +1610,13 @@ fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comman
             egui::UiBuilder::new()
                 .max_rect(corner)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            |ui| Btn::icon(icon).tip(&tip).show(ui).clicked(),
+            |ui| {
+                Btn::text(&short)
+                    .min_width(theme::BUTTON_H)
+                    .tip(&tip)
+                    .show(ui)
+                    .clicked()
+            },
         )
         .inner;
     if clicked {
@@ -2281,10 +2308,10 @@ fn disconnected_header(
     p.galley(pos2(text.left(), top + title_h), sg, theme::TEXT3);
 }
 
-/// Between Remove from Group's icon and the DISCONNECTED word beside it.
+/// Between Remove from Setup's icon and the DISCONNECTED word beside it.
 const FORGET_GAP: f32 = 5.0;
 
-/// The Remove from Group button in `at` (`id` its own in each place), in `color`:
+/// The Remove from Setup button in `at` (`id` its own in each place), in `color`:
 /// stages taking a disconnected monitor out of the current profile. No background, as
 /// the eye over a tile.
 pub(crate) fn forget_button(

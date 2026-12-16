@@ -318,7 +318,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     } else {
         specs::connection_line(&app.i18n, m)
     };
-    // Gone: the Remove from Group button first, its icon's left on the badge's.
+    // Gone: the Remove from Setup button first, its icon's left on the badge's.
     let mut conn_left = badge.left();
     if gone && !app.read_only() {
         let side = crate::views::canvas::BADGE;
