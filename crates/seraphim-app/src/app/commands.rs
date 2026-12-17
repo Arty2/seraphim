@@ -1034,6 +1034,78 @@ impl SeraphimApp {
                 self.settings.monitors.entry(key.id()).or_default().size_mm = size;
                 self.settings.monitors.retain(|_, p| !p.is_empty());
                 self.reapply_prefs();
+                // An anticipated monitor's resolution follows its new shape.
+                if let Some(size) = size {
+                    self.edit_active_profile(|p| p.resize_anticipated(&key, size));
+                }
+            }
+            Command::AddAnticipated(name) => {
+                let Some(mut p) = self.profiles.iter().find(|p| p.name == name).cloned() else {
+                    return;
+                };
+                let diag = seraphim_core::anticipated::DEFAULT_DIAGONAL_IN;
+                let key = p.add_anticipated(diag);
+                let (w, h) = seraphim_core::anticipated::DEFAULT_RESOLUTION;
+                let size = seraphim_core::anticipated::size_mm(diag, f64::from(w) / f64::from(h));
+                if self.store_profile(p) {
+                    self.settings.monitors.entry(key.id()).or_default().size_mm =
+                        Some(seraphim_core::settings::fit_size_mm(size));
+                }
+            }
+            Command::RemoveNotConnected(name) => {
+                let Some(mut p) = self.profiles.iter().find(|p| p.name == name).cloned() else {
+                    return;
+                };
+                let by = self.settings.profiles.match_by;
+                let before = p.displays.clone();
+                if p.remove_not_connected(self.monitors(), by) > 0 {
+                    let gone: Vec<_> = before
+                        .iter()
+                        .filter(|d| !p.displays.iter().any(|o| o.key == d.key))
+                        .map(|d| d.key.clone())
+                        .collect();
+                    if self.store_profile(p) {
+                        // Nothing of an anticipated monitor is left to keep.
+                        for d in before.iter().filter(|d| d.anticipated) {
+                            self.settings.monitors.remove(&d.key.id());
+                        }
+                        if self.selected.as_ref().is_some_and(|k| gone.contains(k)) {
+                            self.selected = None;
+                        }
+                    }
+                }
+            }
+            Command::SetAnticipatedResolution(key, (w, h)) => {
+                let diag = self
+                    .settings
+                    .monitors
+                    .get(&key.id())
+                    .and_then(|p| p.size_mm)
+                    .map_or(
+                        seraphim_core::anticipated::DEFAULT_DIAGONAL_IN,
+                        |(sw, sh)| (sw * sw + sh * sh).sqrt() / 25.4,
+                    );
+                let size = seraphim_core::anticipated::size_mm(diag, f64::from(w) / f64::from(h));
+                self.edit_active_profile(|p| {
+                    p.set_anticipated_resolution(&key, (w, h));
+                    true
+                });
+                self.settings.monitors.entry(key.id()).or_default().size_mm =
+                    Some(seraphim_core::settings::fit_size_mm(size));
+                self.reapply_prefs();
+            }
+            Command::MatchAnticipated(anticipated, real) => {
+                let Some(m) = self.monitors().iter().find(|m| m.key == real).cloned() else {
+                    return;
+                };
+                let matched = self.edit_active_profile(|p| p.match_anticipated(&anticipated, &m));
+                if matched {
+                    // The real monitor reports its own size and name now.
+                    self.settings.monitors.remove(&anticipated.id());
+                    if self.selected.as_ref() == Some(&anticipated) {
+                        self.selected = Some(real);
+                    }
+                }
             }
         }
     }

@@ -217,6 +217,16 @@ pub enum Command {
     SetNickname(MonitorKey, String),
     /// Physical size override in mm (native orientation); `None` goes back to EDID.
     SetPhysicalSize(MonitorKey, Option<(f64, f64)>),
+    /// Adds an anticipated monitor (Full HD, the default diagonal) to the named group.
+    AddAnticipated(String),
+    /// Takes the monitors that aren't connected out of the named group.
+    RemoveNotConnected(String),
+    /// An anticipated monitor of the current group at a listed resolution, its size kept
+    /// along the diagonal.
+    SetAnticipatedResolution(MonitorKey, (u32, u32)),
+    /// An anticipated monitor of the current group matched with a connected one (the
+    /// second key).
+    MatchAnticipated(MonitorKey, MonitorKey),
     /// Shows a test pattern on a monitor, or closes it with `None`.
     ShowPattern {
         gdi_name: String,

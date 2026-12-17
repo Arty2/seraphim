@@ -558,6 +558,9 @@ delete = Delete
 delete-again = Click again to delete
 save-as-new = Save as New Group
 profile-save-tip = Save the current setup into this group
+add-anticipated = Add Anticipated
+add-anticipated-tip = Add a monitor you expect, to plan the layout before it's here: 24″ Full HD at first, its resolution following the size you give it
+remove-not-connected-tip = Remove not connected
 load-profile = Load Group
 load-profile-current = Already the current setup
 profile-all-connected = { $count ->
@@ -585,6 +588,11 @@ canvas-disconnected = DISCONNECTED
 canvas-disconnected-move-tip = Drag to move it in the group: Apply puts it there for when it's connected again
 canvas-forget-tip = Take it out of this group (in the Queue until you Apply)
 inspector-disconnected = Not connected: its settings wait until it's back
+inspector-anticipated = Anticipated: made up, for planning the layout
+inspector-matched = Matched
+k-match = Match With
+match-pick = Pick a monitor…
+match-none = No other monitor connected
 no-profiles-yet = No saved groups yet. To save the current setup, click Save in the bottom bar.
 
 ## Nicknames and physical size

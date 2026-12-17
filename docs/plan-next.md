@@ -163,6 +163,28 @@ icon, the Next / Live buttons (sentence cut off; the owner confirms), the settin
 warning, snap guides in cm / in, the square px / cm button, best fit in cm, and the widget's
 disconnected monitors (the widget draws none today).
 
+Third pass (type-checked, clippy and core tests only; not run on Windows): the Show panel's
+Preview and Live buttons are square where they face each other; the widget draws the
+profile's disconnected monitors (dashed, opaque dark, screen-off mark, Show square and eye);
+the app icon has no background, a soft dark halo instead (`seraphim-app.svg`, the ICO and
+PNG rendered from it). Built, in `seraphim-core/src/anticipated.rs` and the app:
+- Anticipated monitors: Manage Groups → Add Anticipated makes a 24″ Full HD one beside the
+  others; in the Inspector its resolution is a dropdown (`RESOLUTIONS`, from 800 × 600) and
+  its physical size (in / cm) fits the resolution to the new shape, rewriting the diagonal
+  in a default name (`Anticipated 24.0″`) but not a chosen one. Physical size also shows
+  for any disconnected monitor.
+- Matching: its Inspector's Match With picks a connected monitor not in the group; the
+  display takes the real key, name, mode, scale and HDR and is marked matched, and the
+  real monitor's Inspector says Matched under its port.
+- Remove Not Connected: the disconnected-monitor icon beside the group's "not connected"
+  line takes them (anticipated ones too) out of the group.
+Still open: snap guides in cm / in (dragging is Pixels only: a move is staged in desktop
+pixels, and the physical canvas isn't linear in them); the dot on settings changed after a
+match; the Main Monitor's scheduled (On) indicator (what it should show isn't clear);
+"best fit in cm" (no best-fit exists to extend); the settings-log warning (the reader
+already skips `[monitors]`, so it needs the file that made it); and the Windows-only
+visual ones listed above.
+
 ## A. v0.4.9: the updater (release 2 of 3)
 
 Built (2026-12-14), Linux-checked only; needs checking on Windows with two published
