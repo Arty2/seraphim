@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.18 · unreleased
+## v0.4.19 · unreleased
 
 ### New
 - Anticipated monitors: add one to a group (Manage Groups → Add Anticipated) to plan the layout before the hardware is here; its size sets its resolution, and a connected monitor can later take its place (Match With), which the Inspector then marks Matched
@@ -13,6 +13,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Thinner tile borders on the canvas, a new app icon with no background, and the Settings tabs scroll in a short window
 
 ### Fixed
+- Settings: the page scrolls again (its scrollbar had moved to the section list)
 - Esc deselects the monitor even when a button in the Inspector or Show panel has focus
 - Maximizing and restoring the window no longer leaves it Always On Top
 
