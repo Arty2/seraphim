@@ -271,11 +271,14 @@ fn nav_list(ui: &mut Ui, app: &SeraphimApp, rect: Rect, state: &mut PageState) {
     const ROW: f32 = 36.0;
     let list = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOT));
     ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let height = HEAD + ROW * SECTIONS.len() as f32;
-            let (area, _) = ui.allocate_exact_size(vec2(list.width(), height), Sense::hover());
-            nav_items(ui, app, area, state);
-        });
+        ScrollArea::vertical()
+            .id_salt("settings_nav_scroll")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let height = HEAD + ROW * SECTIONS.len() as f32;
+                let (area, _) = ui.allocate_exact_size(vec2(list.width(), height), Sense::hover());
+                nav_items(ui, app, area, state);
+            });
     });
 }
 
@@ -337,519 +340,534 @@ fn page(
     let mut tops = Vec::new();
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique("settings_hits"), 0u32));
-    let output = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        Frame::new()
-            .inner_margin(Margin {
-                left: 22,
-                right: 22,
-                top: 4,
-                bottom: 24,
-            })
-            .show(ui, |ui| {
-                let origin = ui.min_rect().top();
-                // Each section starts with a large title over a full-width line, so the
-                // sections stand apart in the one long page.
-                let searching = !search(ui).is_empty();
-                // A section's Reset (its own settings back to their defaults), asked for
-                // in a heading; done after the page, which holds the settings.
-                let mut reset: Option<Section> = None;
-                let mut heading = |ui: &mut Ui, section: Section, id: &str| {
-                    if searching {
-                        return;
-                    }
-                    ui.add_space(26.0);
-                    let resp = ui
-                        .horizontal(|ui| {
-                            let title = ui.label(
-                                RichText::new(app.i18n.t(id))
-                                    .font(egui::FontId::new(20.0, theme::semibold()))
-                                    .color(theme::TEXT),
-                            );
-                            if !matches!(section, Section::About | Section::Debug) {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if section_reset(ui, app, section) {
-                                        reset = Some(section);
-                                    }
-                                });
-                            }
-                            title
-                        })
-                        .inner;
-                    let (line, _) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
-                    ui.painter().hline(
-                        line.x_range(),
-                        line.center().y,
-                        Stroke::new(1.0, theme::LINE2),
-                    );
-                    tops.push((section, resp.rect.top() - origin));
-                    if jump == Some(section) {
-                        resp.scroll_to_me_animation(
-                            Some(Align::TOP),
-                            egui::style::ScrollAnimation::none(),
+    let output = ScrollArea::vertical()
+        .id_salt("settings_page_scroll")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            Frame::new()
+                .inner_margin(Margin {
+                    left: 22,
+                    right: 22,
+                    top: 4,
+                    bottom: 24,
+                })
+                .show(ui, |ui| {
+                    let origin = ui.min_rect().top();
+                    // Each section starts with a large title over a full-width line, so the
+                    // sections stand apart in the one long page.
+                    let searching = !search(ui).is_empty();
+                    // A section's Reset (its own settings back to their defaults), asked for
+                    // in a heading; done after the page, which holds the settings.
+                    let mut reset: Option<Section> = None;
+                    let mut heading = |ui: &mut Ui, section: Section, id: &str| {
+                        if searching {
+                            return;
+                        }
+                        ui.add_space(26.0);
+                        let resp = ui
+                            .horizontal(|ui| {
+                                let title = ui.label(
+                                    RichText::new(app.i18n.t(id))
+                                        .font(egui::FontId::new(20.0, theme::semibold()))
+                                        .color(theme::TEXT),
+                                );
+                                if !matches!(section, Section::About | Section::Debug) {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if section_reset(ui, app, section) {
+                                            reset = Some(section);
+                                        }
+                                    });
+                                }
+                                title
+                            })
+                            .inner;
+                        let (line, _) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+                        ui.painter().hline(
+                            line.x_range(),
+                            line.center().y,
+                            Stroke::new(1.0, theme::LINE2),
                         );
-                    }
-                    ui.add_space(2.0);
-                };
-                let t = |id: &str| app.i18n.t(id);
-
-                heading(ui, Section::About, "nav-about");
-                if searching {
-                    update_rows(ui, app, &mut s.window, out);
-                } else {
-                    about(ui, app, &mut s.window, out);
-                }
-
-                heading(ui, Section::General, "nav-general");
-                toggle_row(
-                    ui,
-                    &t("set-autostart"),
-                    Some(&t("set-autostart-sub")),
-                    &mut s.window.start_with_windows,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-remember-geometry"),
-                    None,
-                    &mut s.window.remember_geometry,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-hide-capture"),
-                    Some(&t("set-hide-capture-sub")),
-                    &mut s.window.hide_from_capture,
-                );
-                // The close button: the widget (default) or a real ×.
-                let mut to_widget = s.window.close_button == CloseButton::WidgetMode;
-                toggle_row(ui, &t("set-close-widget"), None, &mut to_widget);
-                s.window.close_button = if to_widget {
-                    CloseButton::WidgetMode
-                } else {
-                    CloseButton::Quit
-                };
-                toggle_row(
-                    ui,
-                    &t("set-widget-transparent"),
-                    Some(&t("set-widget-transparent-sub")),
-                    &mut s.window.widget_transparent,
-                );
-                heading(ui, Section::Appearance, "nav-appearance");
-                row(ui, &t("set-accent"), Some(&t("set-accent-sub")), |ui| {
-                    let opts = [
-                        (Accent::Cyan, t("accent-cyan")),
-                        (Accent::Windows, t("accent-windows")),
-                        (Accent::Custom, t("accent-custom")),
-                    ];
-                    // Your own: its colour beside the list.
-                    let custom = s.window.accent == Accent::Custom;
-                    let w = if custom {
-                        CONTROL_W - COLOR_W - ui.spacing().item_spacing.x
-                    } else {
-                        CONTROL_W
+                        tops.push((section, resp.rect.top() - origin));
+                        if jump == Some(section) {
+                            resp.scroll_to_me_animation(
+                                Some(Align::TOP),
+                                egui::style::ScrollAnimation::none(),
+                            );
+                        }
+                        ui.add_space(2.0);
                     };
-                    if custom {
-                        color_button(ui, &mut s.window.accent_custom);
-                    }
-                    if let Some(v) = dropdown(ui, s.window.accent, &opts, w) {
-                        s.window.accent = v;
-                    }
-                });
-                // Preview and Live, each with Reset to its default.
-                use seraphim_core::settings::Rgb;
-                for (label, sub, value, default) in [
-                    (
-                        "set-preview-color",
-                        "set-preview-color-sub",
-                        &mut s.window.preview_color,
-                        Rgb::PREVIEW_GREEN,
-                    ),
-                    (
-                        "set-live-color",
-                        "set-live-color-sub",
-                        &mut s.window.live_color,
-                        Rgb::LIVE_RED,
-                    ),
-                ] {
-                    row(ui, &t(label), Some(&t(sub)), |ui| {
-                        if Btn::icon(Icon::Reset)
-                            .kind(Kind::Quiet)
-                            .enabled(*value != default)
-                            .tip(&t("color-reset-tip"))
-                            .show(ui)
-                            .clicked()
-                        {
-                            *value = default;
-                        }
-                        color_button(ui, value);
-                    });
-                }
+                    let t = |id: &str| app.i18n.t(id);
 
-                heading(ui, Section::Preview, "nav-preview");
-                row(
-                    ui,
-                    &t("set-background"),
-                    Some(&t("set-background-sub")),
-                    |ui| {
-                        let opts = [
-                            (BackgroundPreview::KeepRate, t("bg-keep")),
-                            (BackgroundPreview::DropTo1Fps, t("bg-drop")),
-                            (BackgroundPreview::Pause, t("bg-pause")),
-                        ];
-                        if let Some(v) = dropdown(ui, s.preview.background, &opts, CONTROL_W) {
-                            s.preview.background = v;
-                        }
-                    },
-                );
-                row(ui, &t("set-quality"), Some(&t("set-quality-sub")), |ui| {
-                    let opts = [
-                        (PreviewQuality::Low, t("quality-low")),
-                        (PreviewQuality::Balanced, t("quality-balanced")),
-                        (PreviewQuality::High, t("quality-high")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.preview.quality, &opts, CONTROL_W) {
-                        s.preview.quality = v;
+                    heading(ui, Section::About, "nav-about");
+                    if searching {
+                        update_rows(ui, app, &mut s.window, out);
+                    } else {
+                        about(ui, app, &mut s.window, out);
                     }
-                });
-                row(ui, &t("set-cursor"), Some(&t("set-cursor-sub")), |ui| {
-                    let opts = [
-                        (PreviewCursor::Larger, t("cursor-larger")),
-                        (PreviewCursor::Actual, t("cursor-actual")),
-                        (PreviewCursor::Off, t("cursor-off")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.preview.cursor, &opts, CONTROL_W) {
-                        s.preview.cursor = v;
-                    }
-                });
-                row(ui, &t("set-overlays"), Some(&t("set-overlays-sub")), |ui| {
-                    let opts = [
-                        (PreviewOverlays::Translucent, t("overlays-translucent")),
-                        (PreviewOverlays::Opaque, t("overlays-opaque")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.preview.overlays, &opts, CONTROL_W) {
-                        s.preview.overlays = v;
-                    }
-                });
-                row(ui, &t("set-widget-fps"), None, |ui| {
-                    // Adaptive first (the default), then the fixed rates.
-                    let adaptive = seraphim_core::settings::ADAPTIVE_FPS;
-                    let opts: Vec<_> = std::iter::once((
-                        (adaptive, true),
-                        crate::chrome::fps_label(app, adaptive, true),
-                    ))
-                    .chain(
-                        WIDGET_FPS
-                            .iter()
-                            .map(|&f| ((f, false), crate::chrome::fps_label(app, f, false))),
-                    )
-                    .collect();
-                    let now = (s.preview.widget_fps, s.preview.widget_fps_adaptive);
-                    if let Some((f, a)) = dropdown(ui, now, &opts, CONTROL_W) {
-                        s.preview.widget_fps = f;
-                        s.preview.widget_fps_adaptive = a;
-                    }
-                });
-                heading(ui, Section::Canvas, "nav-canvas");
-                toggle_row(
-                    ui,
-                    &t("set-snap"),
-                    Some(&t("set-snap-sub")),
-                    &mut s.canvas.snap,
-                );
-                toggle_row(ui, &t("set-guides"), None, &mut s.canvas.guides);
-                row(ui, &t("set-nudge"), Some(&t("set-nudge-sub")), |ui| {
-                    let opts: Vec<_> = NUDGE_STEPS
-                        .iter()
-                        .map(|&p| (p, app.i18n.t_args("px-value", &[("px", p.into())])))
-                        .collect();
-                    if let Some(v) = dropdown(ui, s.canvas.nudge_shift_px, &opts, CONTROL_W) {
-                        s.canvas.nudge_shift_px = v;
-                    }
-                });
 
-                heading(ui, Section::AppWindows, "nav-app-windows");
-                let bad = s.window_actions.bad_custom();
-                let keys_sub = if bad.is_empty() {
-                    t("window-keys-sub")
-                } else {
-                    app.i18n
-                        .t_args("window-keys-bad", &[("keys", bad.join(", ").into())])
-                };
-                row(ui, &t("window-keys"), Some(&keys_sub), |ui| {
-                    ui.add(
-                        crate::widgets::field(&mut s.window_actions.custom)
-                            .hint_text("F9, Ctrl+Alt+P")
-                            .desired_width(CONTROL_W),
+                    heading(ui, Section::General, "nav-general");
+                    toggle_row(
+                        ui,
+                        &t("set-autostart"),
+                        Some(&t("set-autostart-sub")),
+                        &mut s.window.start_with_windows,
                     );
-                });
-                toggle_row(
-                    ui,
-                    &t("window-run-on-send"),
-                    Some(&t("window-run-on-send-sub")),
-                    &mut s.window_actions.run_on_send,
-                );
-                window_apps(ui, app, &mut s.window_actions);
-                heading(ui, Section::Show, "nav-show");
-                row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
-                    let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
-                        .iter()
-                        .map(|&ms| {
-                            let secs = format!("{}", f64::from(ms) / 1000.0);
-                            (ms, app.i18n.t_args("fade-secs", &[("s", secs.into())]))
-                        })
-                        .collect();
-                    if let Some(v) = dropdown(ui, s.test_pattern.fade_ms, &opts, CONTROL_W) {
-                        s.test_pattern.fade_ms = v;
+                    toggle_row(
+                        ui,
+                        &t("set-remember-geometry"),
+                        None,
+                        &mut s.window.remember_geometry,
+                    );
+                    toggle_row(
+                        ui,
+                        &t("set-hide-capture"),
+                        Some(&t("set-hide-capture-sub")),
+                        &mut s.window.hide_from_capture,
+                    );
+                    // The close button: the widget (default) or a real ×.
+                    let mut to_widget = s.window.close_button == CloseButton::WidgetMode;
+                    toggle_row(ui, &t("set-close-widget"), None, &mut to_widget);
+                    s.window.close_button = if to_widget {
+                        CloseButton::WidgetMode
+                    } else {
+                        CloseButton::Quit
+                    };
+                    toggle_row(
+                        ui,
+                        &t("set-widget-transparent"),
+                        Some(&t("set-widget-transparent-sub")),
+                        &mut s.window.widget_transparent,
+                    );
+                    heading(ui, Section::Appearance, "nav-appearance");
+                    row(ui, &t("set-accent"), Some(&t("set-accent-sub")), |ui| {
+                        let opts = [
+                            (Accent::Cyan, t("accent-cyan")),
+                            (Accent::Windows, t("accent-windows")),
+                            (Accent::Custom, t("accent-custom")),
+                        ];
+                        // Your own: its colour beside the list.
+                        let custom = s.window.accent == Accent::Custom;
+                        let w = if custom {
+                            CONTROL_W - COLOR_W - ui.spacing().item_spacing.x
+                        } else {
+                            CONTROL_W
+                        };
+                        if custom {
+                            color_button(ui, &mut s.window.accent_custom);
+                        }
+                        if let Some(v) = dropdown(ui, s.window.accent, &opts, w) {
+                            s.window.accent = v;
+                        }
+                    });
+                    // Preview and Live, each with Reset to its default.
+                    use seraphim_core::settings::Rgb;
+                    for (label, sub, value, default) in [
+                        (
+                            "set-preview-color",
+                            "set-preview-color-sub",
+                            &mut s.window.preview_color,
+                            Rgb::PREVIEW_GREEN,
+                        ),
+                        (
+                            "set-live-color",
+                            "set-live-color-sub",
+                            &mut s.window.live_color,
+                            Rgb::LIVE_RED,
+                        ),
+                    ] {
+                        row(ui, &t(label), Some(&t(sub)), |ui| {
+                            if Btn::icon(Icon::Reset)
+                                .kind(Kind::Quiet)
+                                .enabled(*value != default)
+                                .tip(&t("color-reset-tip"))
+                                .show(ui)
+                                .clicked()
+                            {
+                                *value = default;
+                            }
+                            color_button(ui, value);
+                        });
                     }
-                });
 
-                toggle_row(
-                    ui,
-                    &t("set-warn-audience"),
-                    Some(&t("set-warn-audience-sub")),
-                    &mut s.safety.warn_audience_drop,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-video-preview"),
-                    Some(&t("set-video-preview-sub")),
-                    &mut s.ui.video_preview,
-                );
-                video_player_rows(ui, app, &mut s.test_pattern.video_player, out);
-
-                heading(ui, Section::Safety, "nav-safety");
-                row(
-                    ui,
-                    &t("set-countdown"),
-                    Some(&t("set-countdown-sub")),
-                    |ui| {
-                        let secs = |x: u32| app.i18n.t_args("seconds-value", &[("s", x.into())]);
-                        let mut opts: Vec<_> =
-                            [15u32, 30, 60].iter().map(|&x| (x, secs(x))).collect();
-                        // A value set in the file (any in range) shows as itself.
-                        let now = s.safety.revert_seconds;
-                        if !opts.iter().any(|(v, _)| *v == now) {
-                            opts.push((now, secs(now)));
-                            opts.sort_by_key(|(v, _)| *v);
-                        }
-                        if let Some(v) = dropdown(ui, s.safety.revert_seconds, &opts, CONTROL_W) {
-                            s.safety.revert_seconds = v;
-                        }
-                    },
-                );
-                toggle_row(
-                    ui,
-                    &t("set-confirm-scale"),
-                    Some(&t("set-confirm-scale-sub")),
-                    &mut s.safety.confirm_scale,
-                );
-                toggle_row(
-                    ui,
-                    &t("set-confirm-disable"),
-                    None,
-                    &mut s.safety.confirm_disable,
-                );
-                row(ui, &t("set-history"), None, |ui| {
-                    let mut opts: Vec<_> = [10u32, 25, 50, 100, 200, 500]
-                        .iter()
-                        .map(|&n| (n, app.i18n.t_args("history-last", &[("n", n.into())])))
-                        .collect();
-                    opts.insert(0, (0, t("history-off")));
-                    if !opts.iter().any(|(v, _)| *v == s.safety.history_size) {
-                        let n = s.safety.history_size;
-                        opts.push((n, app.i18n.t_args("history-last", &[("n", n.into())])));
-                    }
-                    if let Some(v) = dropdown(ui, s.safety.history_size, &opts, CONTROL_W) {
-                        s.safety.history_size = v;
-                    }
-                });
-                toggle_row(
-                    ui,
-                    &t("set-remember-actions"),
-                    Some(&app.i18n.t_args(
-                        "set-remember-actions-sub",
-                        &[("n", seraphim_core::settings::RECENT_ACTIONS.into())],
-                    )),
-                    &mut s.safety.remember_actions,
-                );
-                // Off: the ones remembered go too.
-                if !s.safety.remember_actions {
-                    s.ui.recent_actions.clear();
-                }
-                row(
-                    ui,
-                    &t("set-music-kept"),
-                    Some(&t("set-music-kept-sub")),
-                    |ui| {
-                        let opts: Vec<_> = seraphim_core::settings::MUSIC_KEPT
-                            .iter()
-                            .map(|&n| (n, app.i18n.t_args("music-kept-n", &[("n", n.into())])))
-                            .collect();
-                        if let Some(v) = dropdown(ui, s.safety.music_kept, &opts, CONTROL_W) {
-                            s.safety.music_kept = v;
-                        }
-                    },
-                );
-                toggle_row(
-                    ui,
-                    &t("set-clear-history"),
-                    Some(&t("set-clear-history-sub")),
-                    &mut s.safety.clear_history_on_exit,
-                );
-                heading(ui, Section::Profiles, "nav-profiles");
-                let folder = app.startup.dirs.profiles().display().to_string();
-                row(ui, &t("set-folder"), Some(&t("set-folder-sub")), |ui| {
-                    folder_box(ui, &folder);
-                });
-                // The folder's buttons go with the Profiles section, not with a search.
-                if !searching {
-                    ui.allocate_ui_with_layout(
-                        vec2(ui.available_width(), 44.0),
-                        Layout::right_to_left(Align::Center),
+                    heading(ui, Section::Preview, "nav-preview");
+                    row(
+                        ui,
+                        &t("set-background"),
+                        Some(&t("set-background-sub")),
                         |ui| {
-                            // Profiles arrive in M5.
-                            Btn::new(Icon::DocumentExport, &t("export-all"))
-                                .enabled(false)
-                                .show(ui);
-                            Btn::new(Icon::DocumentImport, &t("import"))
-                                .enabled(false)
-                                .show(ui);
-                            // The same folder icon as Media's Show in Folder.
-                            if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
-                                let _ = std::fs::create_dir_all(app.startup.dirs.profiles());
-                                out.push(Command::Open(folder.clone()));
+                            let opts = [
+                                (BackgroundPreview::KeepRate, t("bg-keep")),
+                                (BackgroundPreview::DropTo1Fps, t("bg-drop")),
+                                (BackgroundPreview::Pause, t("bg-pause")),
+                            ];
+                            if let Some(v) = dropdown(ui, s.preview.background, &opts, CONTROL_W) {
+                                s.preview.background = v;
                             }
                         },
                     );
-                }
-                row(ui, &t("set-match-by"), None, |ui| {
-                    let opts = [
-                        (MatchBy::ModelAndSerial, t("match-model-serial")),
-                        (MatchBy::ModelOnly, t("match-model")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.profiles.match_by, &opts, CONTROL_W) {
-                        s.profiles.match_by = v;
-                    }
-                });
-
-                heading(ui, Section::Mouse, "nav-mouse");
-                toggle_row(
-                    ui,
-                    &t("find-mouse"),
-                    Some(&t("find-mouse-sub")),
-                    &mut s.find_mouse.enabled,
-                );
-                if s.find_mouse.enabled {
+                    row(ui, &t("set-quality"), Some(&t("set-quality-sub")), |ui| {
+                        let opts = [
+                            (PreviewQuality::Low, t("quality-low")),
+                            (PreviewQuality::Balanced, t("quality-balanced")),
+                            (PreviewQuality::High, t("quality-high")),
+                        ];
+                        if let Some(v) = dropdown(ui, s.preview.quality, &opts, CONTROL_W) {
+                            s.preview.quality = v;
+                        }
+                    });
+                    row(ui, &t("set-cursor"), Some(&t("set-cursor-sub")), |ui| {
+                        let opts = [
+                            (PreviewCursor::Larger, t("cursor-larger")),
+                            (PreviewCursor::Actual, t("cursor-actual")),
+                            (PreviewCursor::Off, t("cursor-off")),
+                        ];
+                        if let Some(v) = dropdown(ui, s.preview.cursor, &opts, CONTROL_W) {
+                            s.preview.cursor = v;
+                        }
+                    });
+                    row(ui, &t("set-overlays"), Some(&t("set-overlays-sub")), |ui| {
+                        let opts = [
+                            (PreviewOverlays::Translucent, t("overlays-translucent")),
+                            (PreviewOverlays::Opaque, t("overlays-opaque")),
+                        ];
+                        if let Some(v) = dropdown(ui, s.preview.overlays, &opts, CONTROL_W) {
+                            s.preview.overlays = v;
+                        }
+                    });
+                    row(ui, &t("set-widget-fps"), None, |ui| {
+                        // Adaptive first (the default), then the fixed rates.
+                        let adaptive = seraphim_core::settings::ADAPTIVE_FPS;
+                        let opts: Vec<_> = std::iter::once((
+                            (adaptive, true),
+                            crate::chrome::fps_label(app, adaptive, true),
+                        ))
+                        .chain(
+                            WIDGET_FPS
+                                .iter()
+                                .map(|&f| ((f, false), crate::chrome::fps_label(app, f, false))),
+                        )
+                        .collect();
+                        let now = (s.preview.widget_fps, s.preview.widget_fps_adaptive);
+                        if let Some((f, a)) = dropdown(ui, now, &opts, CONTROL_W) {
+                            s.preview.widget_fps = f;
+                            s.preview.widget_fps_adaptive = a;
+                        }
+                    });
+                    heading(ui, Section::Canvas, "nav-canvas");
                     toggle_row(
                         ui,
-                        &t("find-mouse-shake"),
-                        Some(&t("find-mouse-shake-sub")),
-                        &mut s.find_mouse.shake,
+                        &t("set-snap"),
+                        Some(&t("set-snap-sub")),
+                        &mut s.canvas.snap,
                     );
-                    if s.find_mouse.shake {
-                        row(
-                            ui,
-                            &t("find-mouse-distance"),
-                            Some(&t("find-mouse-distance-sub")),
+                    toggle_row(ui, &t("set-guides"), None, &mut s.canvas.guides);
+                    row(ui, &t("set-nudge"), Some(&t("set-nudge-sub")), |ui| {
+                        let opts: Vec<_> = NUDGE_STEPS
+                            .iter()
+                            .map(|&p| (p, app.i18n.t_args("px-value", &[("px", p.into())])))
+                            .collect();
+                        if let Some(v) = dropdown(ui, s.canvas.nudge_shift_px, &opts, CONTROL_W) {
+                            s.canvas.nudge_shift_px = v;
+                        }
+                    });
+
+                    heading(ui, Section::AppWindows, "nav-app-windows");
+                    let bad = s.window_actions.bad_custom();
+                    let keys_sub = if bad.is_empty() {
+                        t("window-keys-sub")
+                    } else {
+                        app.i18n
+                            .t_args("window-keys-bad", &[("keys", bad.join(", ").into())])
+                    };
+                    row(ui, &t("window-keys"), Some(&keys_sub), |ui| {
+                        ui.add(
+                            crate::widgets::field(&mut s.window_actions.custom)
+                                .hint_text("F9, Ctrl+Alt+P")
+                                .desired_width(CONTROL_W),
+                        );
+                    });
+                    toggle_row(
+                        ui,
+                        &t("window-run-on-send"),
+                        Some(&t("window-run-on-send-sub")),
+                        &mut s.window_actions.run_on_send,
+                    );
+                    window_apps(ui, app, &mut s.window_actions);
+                    heading(ui, Section::Show, "nav-show");
+                    row(ui, &t("set-fade"), Some(&t("set-fade-sub")), |ui| {
+                        let opts: Vec<(u32, String)> = seraphim_core::settings::FADE_MS
+                            .iter()
+                            .map(|&ms| {
+                                let secs = format!("{}", f64::from(ms) / 1000.0);
+                                (ms, app.i18n.t_args("fade-secs", &[("s", secs.into())]))
+                            })
+                            .collect();
+                        if let Some(v) = dropdown(ui, s.test_pattern.fade_ms, &opts, CONTROL_W) {
+                            s.test_pattern.fade_ms = v;
+                        }
+                    });
+
+                    toggle_row(
+                        ui,
+                        &t("set-warn-audience"),
+                        Some(&t("set-warn-audience-sub")),
+                        &mut s.safety.warn_audience_drop,
+                    );
+                    toggle_row(
+                        ui,
+                        &t("set-video-preview"),
+                        Some(&t("set-video-preview-sub")),
+                        &mut s.ui.video_preview,
+                    );
+                    video_player_rows(ui, app, &mut s.test_pattern.video_player, out);
+
+                    heading(ui, Section::Safety, "nav-safety");
+                    row(
+                        ui,
+                        &t("set-countdown"),
+                        Some(&t("set-countdown-sub")),
+                        |ui| {
+                            let secs =
+                                |x: u32| app.i18n.t_args("seconds-value", &[("s", x.into())]);
+                            let mut opts: Vec<_> =
+                                [15u32, 30, 60].iter().map(|&x| (x, secs(x))).collect();
+                            // A value set in the file (any in range) shows as itself.
+                            let now = s.safety.revert_seconds;
+                            if !opts.iter().any(|(v, _)| *v == now) {
+                                opts.push((now, secs(now)));
+                                opts.sort_by_key(|(v, _)| *v);
+                            }
+                            if let Some(v) = dropdown(ui, s.safety.revert_seconds, &opts, CONTROL_W)
+                            {
+                                s.safety.revert_seconds = v;
+                            }
+                        },
+                    );
+                    toggle_row(
+                        ui,
+                        &t("set-confirm-scale"),
+                        Some(&t("set-confirm-scale-sub")),
+                        &mut s.safety.confirm_scale,
+                    );
+                    toggle_row(
+                        ui,
+                        &t("set-confirm-disable"),
+                        None,
+                        &mut s.safety.confirm_disable,
+                    );
+                    row(ui, &t("set-history"), None, |ui| {
+                        let mut opts: Vec<_> = [10u32, 25, 50, 100, 200, 500]
+                            .iter()
+                            .map(|&n| (n, app.i18n.t_args("history-last", &[("n", n.into())])))
+                            .collect();
+                        opts.insert(0, (0, t("history-off")));
+                        if !opts.iter().any(|(v, _)| *v == s.safety.history_size) {
+                            let n = s.safety.history_size;
+                            opts.push((n, app.i18n.t_args("history-last", &[("n", n.into())])));
+                        }
+                        if let Some(v) = dropdown(ui, s.safety.history_size, &opts, CONTROL_W) {
+                            s.safety.history_size = v;
+                        }
+                    });
+                    toggle_row(
+                        ui,
+                        &t("set-remember-actions"),
+                        Some(&app.i18n.t_args(
+                            "set-remember-actions-sub",
+                            &[("n", seraphim_core::settings::RECENT_ACTIONS.into())],
+                        )),
+                        &mut s.safety.remember_actions,
+                    );
+                    // Off: the ones remembered go too.
+                    if !s.safety.remember_actions {
+                        s.ui.recent_actions.clear();
+                    }
+                    row(
+                        ui,
+                        &t("set-music-kept"),
+                        Some(&t("set-music-kept-sub")),
+                        |ui| {
+                            let opts: Vec<_> = seraphim_core::settings::MUSIC_KEPT
+                                .iter()
+                                .map(|&n| (n, app.i18n.t_args("music-kept-n", &[("n", n.into())])))
+                                .collect();
+                            if let Some(v) = dropdown(ui, s.safety.music_kept, &opts, CONTROL_W) {
+                                s.safety.music_kept = v;
+                            }
+                        },
+                    );
+                    toggle_row(
+                        ui,
+                        &t("set-clear-history"),
+                        Some(&t("set-clear-history-sub")),
+                        &mut s.safety.clear_history_on_exit,
+                    );
+                    heading(ui, Section::Profiles, "nav-profiles");
+                    let folder = app.startup.dirs.profiles().display().to_string();
+                    row(ui, &t("set-folder"), Some(&t("set-folder-sub")), |ui| {
+                        folder_box(ui, &folder);
+                    });
+                    // The folder's buttons go with the Profiles section, not with a search.
+                    if !searching {
+                        ui.allocate_ui_with_layout(
+                            vec2(ui.available_width(), 44.0),
+                            Layout::right_to_left(Align::Center),
                             |ui| {
-                                let opts: Vec<(u32, String)> = SHAKE_DISTANCES
-                                    .iter()
-                                    .map(|&px| {
-                                        (px, app.i18n.t_args("find-mouse-px", &[("px", px.into())]))
-                                    })
-                                    .collect();
-                                if let Some(v) =
-                                    dropdown(ui, s.find_mouse.shake_distance_px, &opts, CONTROL_W)
-                                {
-                                    s.find_mouse.shake_distance_px = v;
+                                // Profiles arrive in M5.
+                                Btn::new(Icon::DocumentExport, &t("export-all"))
+                                    .enabled(false)
+                                    .show(ui);
+                                Btn::new(Icon::DocumentImport, &t("import"))
+                                    .enabled(false)
+                                    .show(ui);
+                                // The same folder icon as Media's Show in Folder.
+                                if Btn::new(Icon::Folder, &t("open-folder")).show(ui).clicked() {
+                                    let _ = std::fs::create_dir_all(app.startup.dirs.profiles());
+                                    out.push(Command::Open(folder.clone()));
                                 }
                             },
                         );
                     }
-                    row(ui, &t("find-mouse-ctrl"), None, |ui| {
+                    row(ui, &t("set-match-by"), None, |ui| {
                         let opts = [
-                            (FindMouseCtrl::Off, t("find-mouse-ctrl-off")),
-                            (FindMouseCtrl::Left, t("find-mouse-left-ctrl")),
-                            (FindMouseCtrl::Right, t("find-mouse-right-ctrl")),
+                            (MatchBy::ModelAndSerial, t("match-model-serial")),
+                            (MatchBy::ModelOnly, t("match-model")),
                         ];
-                        if let Some(v) = dropdown(ui, s.find_mouse.double_ctrl, &opts, CONTROL_W) {
-                            s.find_mouse.double_ctrl = v;
+                        if let Some(v) = dropdown(ui, s.profiles.match_by, &opts, CONTROL_W) {
+                            s.profiles.match_by = v;
                         }
                     });
-                    row(
-                        ui,
-                        &t("find-mouse-screen"),
-                        Some(&t("find-mouse-screen-sub")),
-                        |ui| {
-                            let opts = [
-                                (FindMouseScreen::Always, t("find-mouse-always")),
-                                (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
-                                (FindMouseScreen::Never, t("find-mouse-never")),
-                            ];
-                            if let Some(v) = dropdown(ui, s.find_mouse.on_screen, &opts, CONTROL_W)
-                            {
-                                s.find_mouse.on_screen = v;
-                            }
-                        },
-                    );
-                }
 
-                row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
-                    let opts = [
-                        (MouseEdges::Off, t("mouse-edges-off")),
-                        (MouseEdges::Bridge, t("mouse-edges-bridge")),
-                        (MouseEdges::Wrap, t("mouse-edges-wrap")),
-                    ];
-                    if let Some(v) = dropdown(ui, s.mouse_edges, &opts, CONTROL_W) {
-                        s.mouse_edges = v;
+                    heading(ui, Section::Mouse, "nav-mouse");
+                    toggle_row(
+                        ui,
+                        &t("find-mouse"),
+                        Some(&t("find-mouse-sub")),
+                        &mut s.find_mouse.enabled,
+                    );
+                    if s.find_mouse.enabled {
+                        toggle_row(
+                            ui,
+                            &t("find-mouse-shake"),
+                            Some(&t("find-mouse-shake-sub")),
+                            &mut s.find_mouse.shake,
+                        );
+                        if s.find_mouse.shake {
+                            row(
+                                ui,
+                                &t("find-mouse-distance"),
+                                Some(&t("find-mouse-distance-sub")),
+                                |ui| {
+                                    let opts: Vec<(u32, String)> = SHAKE_DISTANCES
+                                        .iter()
+                                        .map(|&px| {
+                                            (
+                                                px,
+                                                app.i18n
+                                                    .t_args("find-mouse-px", &[("px", px.into())]),
+                                            )
+                                        })
+                                        .collect();
+                                    if let Some(v) = dropdown(
+                                        ui,
+                                        s.find_mouse.shake_distance_px,
+                                        &opts,
+                                        CONTROL_W,
+                                    ) {
+                                        s.find_mouse.shake_distance_px = v;
+                                    }
+                                },
+                            );
+                        }
+                        row(ui, &t("find-mouse-ctrl"), None, |ui| {
+                            let opts = [
+                                (FindMouseCtrl::Off, t("find-mouse-ctrl-off")),
+                                (FindMouseCtrl::Left, t("find-mouse-left-ctrl")),
+                                (FindMouseCtrl::Right, t("find-mouse-right-ctrl")),
+                            ];
+                            if let Some(v) =
+                                dropdown(ui, s.find_mouse.double_ctrl, &opts, CONTROL_W)
+                            {
+                                s.find_mouse.double_ctrl = v;
+                            }
+                        });
+                        row(
+                            ui,
+                            &t("find-mouse-screen"),
+                            Some(&t("find-mouse-screen-sub")),
+                            |ui| {
+                                let opts = [
+                                    (FindMouseScreen::Always, t("find-mouse-always")),
+                                    (FindMouseScreen::WhenHidden, t("find-mouse-when-hidden")),
+                                    (FindMouseScreen::Never, t("find-mouse-never")),
+                                ];
+                                if let Some(v) =
+                                    dropdown(ui, s.find_mouse.on_screen, &opts, CONTROL_W)
+                                {
+                                    s.find_mouse.on_screen = v;
+                                }
+                            },
+                        );
+                    }
+
+                    row(ui, &t("mouse-edges"), Some(&t("mouse-edges-sub")), |ui| {
+                        let opts = [
+                            (MouseEdges::Off, t("mouse-edges-off")),
+                            (MouseEdges::Bridge, t("mouse-edges-bridge")),
+                            (MouseEdges::Wrap, t("mouse-edges-wrap")),
+                        ];
+                        if let Some(v) = dropdown(ui, s.mouse_edges, &opts, CONTROL_W) {
+                            s.mouse_edges = v;
+                        }
+                    });
+                    heading(ui, Section::Shortcuts, "nav-shortcuts");
+                    caps(ui, &t("shortcuts-global"));
+                    for a in Action::globals().filter(|a| {
+                        !matches!(
+                            a,
+                            Action::ClockStart | Action::ClockReset | Action::ClearScreen
+                        )
+                    }) {
+                        keys_row(ui, app, &mut s.shortcuts, a, None);
+                    }
+                    caps(ui, &t("shortcuts-show"));
+                    // The Show panel's: global, none by default.
+                    for a in [Action::ClockStart, Action::ClockReset, Action::ClearScreen] {
+                        keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
+                    }
+                    caps(ui, &t("shortcuts-app"));
+                    for a in Action::in_app() {
+                        keys_row(ui, app, &mut s.shortcuts, a, None);
+                    }
+                    caps(ui, &t("shortcuts-fixed"));
+                    for (id, keys) in FIXED_KEYS {
+                        key_row(ui, &t(id), keys);
+                    }
+
+                    heading(ui, Section::Debug, "nav-debug");
+                    toggle_row(
+                        ui,
+                        &t("debug-show-usage"),
+                        Some(&t("debug-show-usage-sub")),
+                        &mut s.show_usage,
+                    );
+                    if !searching {
+                        debug_section(ui, app, out);
+                    } else if ui
+                        .ctx()
+                        .data(|d| d.get_temp::<u32>(Id::unique("settings_hits")))
+                        .unwrap_or(0)
+                        == 0
+                    {
+                        ui.add_space(20.0);
+                        ui.label(RichText::new(t("settings-search-none")).color(theme::TEXT3));
+                    }
+                    if let Some(section) = reset {
+                        s.reset_section(section);
                     }
                 });
-                heading(ui, Section::Shortcuts, "nav-shortcuts");
-                caps(ui, &t("shortcuts-global"));
-                for a in Action::globals().filter(|a| {
-                    !matches!(
-                        a,
-                        Action::ClockStart | Action::ClockReset | Action::ClearScreen
-                    )
-                }) {
-                    keys_row(ui, app, &mut s.shortcuts, a, None);
-                }
-                caps(ui, &t("shortcuts-show"));
-                // The Show panel's: global, none by default.
-                for a in [Action::ClockStart, Action::ClockReset, Action::ClearScreen] {
-                    keys_row(ui, app, &mut s.shortcuts, a, Some(&t("sc-clock-sub")));
-                }
-                caps(ui, &t("shortcuts-app"));
-                for a in Action::in_app() {
-                    keys_row(ui, app, &mut s.shortcuts, a, None);
-                }
-                caps(ui, &t("shortcuts-fixed"));
-                for (id, keys) in FIXED_KEYS {
-                    key_row(ui, &t(id), keys);
-                }
-
-                heading(ui, Section::Debug, "nav-debug");
-                toggle_row(
-                    ui,
-                    &t("debug-show-usage"),
-                    Some(&t("debug-show-usage-sub")),
-                    &mut s.show_usage,
-                );
-                if !searching {
-                    debug_section(ui, app, out);
-                } else if ui
-                    .ctx()
-                    .data(|d| d.get_temp::<u32>(Id::unique("settings_hits")))
-                    .unwrap_or(0)
-                    == 0
-                {
-                    ui.add_space(20.0);
-                    ui.label(RichText::new(t("settings-search-none")).color(theme::TEXT3));
-                }
-                if let Some(section) = reset {
-                    s.reset_section(section);
-                }
-            });
-    });
+        });
 
     // The active section is the last heading at or above the top of the visible area.
     let scroll_top = output.state.clamped_offset().y + 24.0;
