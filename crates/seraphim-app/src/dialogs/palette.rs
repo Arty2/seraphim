@@ -229,7 +229,7 @@ fn icon_of(app: &SeraphimApp, cmd: &Command) -> Option<Icon> {
         Command::ToggleInspector if app.settings.ui.inspector => Icon::RightPanelClose,
         Command::ToggleInspector => Icon::RightPanelOpen,
         Command::OpenPatternWindow(_) => Icon::FitToScreen,
-        Command::Panic => Icon::WarningHexFilled,
+        Command::Panic => Icon::CubeView,
         Command::OpenProfiles(_) | Command::SelectProfile(_) => Icon::Template,
         Command::OpenSaveAs(_) => Icon::Save,
         Command::OpenSettings(_) => Icon::Settings,

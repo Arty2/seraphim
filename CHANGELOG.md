@@ -2,6 +2,20 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.4.17 · unreleased
+
+### New
+- Anticipated monitors: add one to a group (Manage Groups → Add Anticipated) to plan the layout before the hardware is here; its size sets its resolution, and a connected monitor can later take its place (Match With), which the Inspector then marks Matched
+- Remove Not Connected takes the group's missing monitors out of it
+- The widget shows the group's disconnected monitors too; their Show square and eye work there
+- Physical size can be set for disconnected monitors; Native Mode sits below Refresh Rate in the Inspector
+- The Show panel: Clear Everything (Alt+Enter), square inner corners on the Preview and Live buttons, an outlined Live and FTB, disconnected monitors in its monitor list; Panic has a new icon
+- Thinner tile borders on the canvas, a new app icon with no background, and the Settings tabs scroll in a short window
+
+### Fixed
+- Esc deselects the monitor even when a button in the Inspector or Show panel has focus
+- Maximizing and restoring the window no longer leaves it Always On Top
+
 ## v0.4.16 · 2026-12-15
 
 ### New

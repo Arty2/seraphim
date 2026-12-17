@@ -22,10 +22,14 @@ impl SeraphimApp {
         let top = (self.settings.ui.pinned && self.widget.is_some()) || covered;
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(top)));
         let me = self.hwnd;
-        if let Some(me) = me
-            && top
+        // The viewport command alone doesn't undo a topmost set directly below (winit
+        // skips it when it thinks the level already is Normal), so a window kept on top
+        // after a maximize and restore is taken off it here.
+        if let Some(me) = self.hwnd
+            && top != self.topmost_set
         {
-            seraphim_win::shell::set_topmost(me, true);
+            seraphim_win::shell::set_topmost(me, top);
+            self.topmost_set = top;
         }
         let outputs: Vec<(Overlay, seraphim_win::Hwnd)> = self
             .outputs

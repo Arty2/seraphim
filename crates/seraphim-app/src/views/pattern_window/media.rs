@@ -728,7 +728,8 @@ pub(super) fn mute_button(
     );
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
     let icon = Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON));
-    if muted {
+    // Red only for media that can have sound (a video); a picture's stays grey.
+    if muted && enabled {
         Icon::VolumeMute.paint(ui, icon, theme::DANGER.gamma_multiply(a));
     } else if enabled && playing {
         let time = ui.input(|i| i.time);

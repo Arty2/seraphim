@@ -48,6 +48,14 @@ pub struct ProfileDisplay {
     /// Key of the monitor this one mirrors, if it's in a clone group.
     #[serde(default)]
     pub mirror_of: Option<MonitorKey>,
+    /// A monitor expected but not bought or connected yet, made up by the user
+    /// ([`crate::anticipated`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anticipated: bool,
+    /// Matched with a real monitor that took the place of an anticipated one: its details
+    /// came from the real one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub matched: bool,
 }
 
 /// The display name of a stand-in for a profile's monitor that isn't connected starts
@@ -145,6 +153,8 @@ impl Profile {
                             .find(|o| o.number == n && o.mirror_of.is_none())
                     })
                     .map(|o| o.key.clone()),
+                anticipated: false,
+                matched: false,
             })
             .collect();
         Self {
@@ -732,6 +742,35 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn a_real_monitor_takes_an_anticipated_ones_place_and_details() {
+        let real = mon(1, 10, 0, true);
+        let mut p = Profile::from_current("Desk", &[]);
+        let a = p.add_anticipated(27.0);
+        assert!(p.match_anticipated(&a, &real));
+        let d = &p.displays[0];
+        assert_eq!(d.key, real.key);
+        assert_eq!((d.mode.width, d.mode.height), (3840, 2160));
+        assert!(d.matched && !d.anticipated);
+        assert!(p.is_matched(&real.key));
+        // It's not offered again, and a monitor already in the group can't be matched.
+        assert!(!p.match_anticipated(&a, &real));
+        let b = p.add_anticipated(24.0);
+        assert!(!p.match_anticipated(&b, &real));
+        let again = Profile::from_toml(&p.to_toml()).unwrap();
+        assert!(again.displays[0].matched && again.displays[1].anticipated);
+    }
+
+    #[test]
+    fn removing_not_connected_keeps_what_is_connected() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut p = Profile::from_current("Desk", &ms);
+        p.add_anticipated(27.0);
+        assert_eq!(p.remove_not_connected(&ms[..1], MatchBy::ModelAndSerial), 2);
+        assert_eq!(p.displays.len(), 1);
+        assert_eq!(p.displays[0].key, ms[0].key);
     }
 
     #[test]

@@ -12,7 +12,8 @@ use seraphim_core::settings::InspectorTab;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::widgets::{
-    Btn, Kind, caps_heading, dropdown, kv_row, kv_row_strong, truncated, warning_mark,
+    Btn, Kind, caps_heading, dropdown, kv_row, kv_row_native, kv_row_strong, truncated,
+    warning_mark,
 };
 use crate::{specs, theme};
 
@@ -83,10 +84,22 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         }
                         InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
                     };
+                    let anticipated = seraphim_core::anticipated::is_anticipated_key(&m.key);
                     for s in &sections {
                         caps_heading(ui, &s.title);
-                        for (k, v) in &s.rows {
-                            kv_row(ui, k, v);
+                        if app.settings.ui.inspector_tab == InspectorTab::Settings
+                            && s.id == "sec-physical-size"
+                        {
+                            physical_size(ui, app, m, out);
+                        } else if anticipated
+                            && app.settings.ui.inspector_tab == InspectorTab::Settings
+                            && s.id == "sec-display"
+                        {
+                            anticipated_display(ui, app, m, out);
+                        } else {
+                            for (k, v) in &s.rows {
+                                kv_row(ui, k, v);
+                            }
                         }
                         ui.add_space(8.0);
                     }
@@ -142,7 +155,12 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// that isn't connected (`gone`) has no number, eye or Show square: a dashed square with
 /// the button that takes it out of the profile.
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
+    // A monitor matched with an anticipated one has a line more, under its port.
+    let matched = app
+        .active_profile()
+        .is_some_and(|p| !gone && p.is_matched(&m.key));
+    let height = HEADER_H + if matched { MATCHED_H } else { 0.0 };
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
     let badge_side = HEADER_BADGE;
     let badge = Rect::from_min_size(
@@ -304,7 +322,9 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
 
     // Under the badge: the port, then the graphics card (they can't be changed here),
     // cut with … when the panel is narrow, in full on hover.
-    let conn = if gone {
+    let conn = if gone && seraphim_core::anticipated::is_anticipated_key(&m.key) {
+        app.i18n.t("inspector-anticipated")
+    } else if gone {
         app.i18n.t("inspector-disconnected")
     } else {
         specs::connection_line(&app.i18n, m)
@@ -328,7 +348,23 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     if cut {
         hover.on_hover_text(conn);
     }
+    // Under them: it took an anticipated monitor's place in the group.
+    if matched {
+        let g =
+            ui.painter()
+                .layout_no_wrap(app.i18n.t("inspector-matched"), sub_font(), theme::TEXT3);
+        ui.painter().galley(
+            pos2(badge.left(), conn_rect.bottom() + MATCHED_GAP),
+            g,
+            theme::TEXT3,
+        );
+    }
 }
+
+/// The room the Matched line takes under the port and graphics card.
+const MATCHED_H: f32 = 18.0;
+/// The gap above it.
+const MATCHED_GAP: f32 = 2.0;
 
 /// A connected monitor's header pieces: its number badge (with the link's tip), and the
 /// Show square and blackout eye at the right. Where the eye starts.
@@ -500,6 +536,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     Btn::new(icon, &copy)
                         .kind(crate::widgets::Kind::Quiet)
+                        .flat()
                         .tip(&tip)
                         .show(ui)
                 },
@@ -573,6 +610,7 @@ fn raw_edid(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
         .scope_builder(egui::UiBuilder::new().max_rect(copy_rect), |ui| {
             Btn::icon(Icon::Copy)
                 .kind(Kind::Quiet)
+                .flat()
                 .tip(&app.i18n.t("copy"))
                 .show(ui)
                 .clicked()
@@ -887,6 +925,59 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
     });
 }
 
+/// An anticipated monitor's Display section: its resolution from the listed ones (its
+/// shape follows the physical size, which this changes to match), then a dropdown of the
+/// connected monitors it can be matched with.
+fn anticipated_display(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    const W: f32 = crate::widgets::VALUE_W;
+    let i18n = &app.i18n;
+    let now = (m.mode.width, m.mode.height);
+    let mut options: Vec<((u32, u32), String)> = seraphim_core::anticipated::RESOLUTIONS
+        .iter()
+        .map(|&(w, h)| ((w, h), format!("{w} × {h}")))
+        .collect();
+    if !options.iter().any(|(r, _)| *r == now) {
+        options.push((now, format!("{} × {}", now.0, now.1)));
+    }
+    edit_row(ui, &i18n.t("k-resolution"), false, |ui| {
+        if let Some(r) = dropdown(ui, now, &options, W) {
+            out.push(Command::SetAnticipatedResolution(m.key.clone(), r));
+        }
+    });
+    // The connected monitors the group doesn't have yet: one takes this one's place.
+    let by = app.settings.profiles.match_by;
+    let free: Vec<(seraphim_core::model::MonitorKey, String)> = app
+        .active_profile()
+        .map(|p| {
+            let found = seraphim_core::profiles::match_monitors(p, app.monitors(), by);
+            found
+                .extra
+                .iter()
+                .map(|&i| &app.monitors()[i])
+                .map(|c| (c.key.clone(), format!("{} · {}", c.number, specs::title(c))))
+                .collect()
+        })
+        .unwrap_or_default();
+    if free.is_empty() {
+        kv_row(ui, &i18n.t("k-match"), &i18n.t("match-none"));
+    } else {
+        // Index 0 is the prompt; the monitors follow it.
+        let mut options = vec![(0usize, i18n.t("match-pick"))];
+        options.extend(
+            free.iter()
+                .enumerate()
+                .map(|(i, (_, l))| (i + 1, l.clone())),
+        );
+        edit_row(ui, &i18n.t("k-match"), false, |ui| {
+            if let Some(i) = dropdown(ui, 0usize, &options, W)
+                && let Some((real, _)) = i.checked_sub(1).and_then(|i| free.get(i))
+            {
+                out.push(Command::MatchAnticipated(m.key.clone(), real.clone()));
+            }
+        });
+    }
+}
+
 /// Display section with dropdowns that stage changes (PLAN.md §1 Editing): resolution,
 /// refresh rate, orientation, scale.
 fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
@@ -913,20 +1004,19 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
             out.push(edit::stage_resolution(m, t, r));
         }
     });
-    if let Some(n) = m.native_mode() {
-        kv_row_strong(
-            ui,
-            // Marked as the dropdowns mark the native resolution and rate.
-            &format!("{} {}", edit::NATIVE_MARK, i18n.t("k-native-mode")),
-            &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
-            true,
-        );
-    }
     edit_row(ui, &i18n.t("k-refresh-rate"), f.refresh.changed, |ui| {
         if let Some(r) = dropdown(ui, f.refresh.value, &f.refresh.options, W) {
             out.push(edit::stage_refresh(m, t, r));
         }
     });
+    if let Some(n) = m.native_mode() {
+        kv_row_native(
+            ui,
+            // Marked as the dropdowns mark the native resolution and rate.
+            &format!("{} {}", edit::NATIVE_MARK, i18n.t("k-native-mode")),
+            &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
+        );
+    }
     edit_row(ui, &i18n.t("k-orientation"), f.rotation.changed, |ui| {
         if let Some(r) = dropdown(ui, f.rotation.value, &f.rotation.options, W) {
             out.push(Command::StageRotation(m.key.clone(), r));

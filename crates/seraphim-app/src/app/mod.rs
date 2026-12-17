@@ -217,6 +217,16 @@ pub enum Command {
     SetNickname(MonitorKey, String),
     /// Physical size override in mm (native orientation); `None` goes back to EDID.
     SetPhysicalSize(MonitorKey, Option<(f64, f64)>),
+    /// Adds an anticipated monitor (Full HD, the default diagonal) to the named group.
+    AddAnticipated(String),
+    /// Takes the monitors that aren't connected out of the named group.
+    RemoveNotConnected(String),
+    /// An anticipated monitor of the current group at a listed resolution, its size kept
+    /// along the diagonal.
+    SetAnticipatedResolution(MonitorKey, (u32, u32)),
+    /// An anticipated monitor of the current group matched with a connected one (the
+    /// second key).
+    MatchAnticipated(MonitorKey, MonitorKey),
     /// Shows a test pattern on a monitor, or closes it with `None`.
     ShowPattern {
         gdi_name: String,
@@ -654,6 +664,8 @@ pub struct SeraphimApp {
     stop_blackouts: Vec<String>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
+    /// Whether `restack` set the window topmost directly (Win32), so it clears it again.
+    topmost_set: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
     identify: Option<seraphim_win::overlay::Identify>,
     /// Identify on in demo mode: the canvas tiles show it.
@@ -1223,6 +1235,7 @@ impl SeraphimApp {
             identify: None,
             identify_demo: false,
             above_overlays: false,
+            topmost_set: false,
             video_stopping: None,
             stop_blackouts: Vec::new(),
             bells_checked: None,

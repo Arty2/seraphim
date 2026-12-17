@@ -314,6 +314,7 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
     let esc =
         ui.input(|i| i.key_pressed(egui::Key::Escape)) && !ui.ctx().egui_wants_keyboard_input();
     if esc {
+        out.push(Command::Deselect);
         out.push(Command::OpenPatternWindow(None));
     }
 }
@@ -383,6 +384,13 @@ fn panel_contents(
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
     {
         edit(out, m, ScreenEdit::StartPause);
+    }
+    // Alt+Enter over the panel is its Clear Everything.
+    if free
+        && ui.ui_contains_pointer()
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::Enter))
+    {
+        edit(out, m, ScreenEdit::ClearAll);
     }
     let screen = app.show.screen(&m.key.id());
     let head = ui

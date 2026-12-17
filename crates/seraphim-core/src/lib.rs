@@ -4,6 +4,7 @@
 //! See `docs/architecture.md` for how the modules fit together.
 
 pub mod animation;
+pub mod anticipated;
 pub mod audio;
 pub mod clicks;
 pub mod control;

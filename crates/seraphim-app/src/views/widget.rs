@@ -68,7 +68,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let mut taken = Vec::new();
             if !monitors.is_empty() {
                 let hovered = ui.rect_contains_pointer(rect);
-                taken = tiles(ui, app, &monitors, rect, hovered, out);
+                // The profile's monitors that aren't connected, after the others.
+                let gone = disconnected(app);
+                let all: Vec<&Monitor> = monitors.iter().copied().chain(&gone).collect();
+                taken = tiles(ui, app, &all, rect, hovered, out);
             }
             // Kept while one of their menus is open (the frame rate's): the pointer on
             // its way into the menu is over the menu's own layer, not the widget's, and
@@ -104,6 +107,21 @@ fn world(app: &SeraphimApp) -> Vec<RectF> {
         .iter()
         .filter(|m| m.mirror_of.is_none())
         .map(|m| RectF::from(m.rect))
+        .chain(disconnected(app).iter().map(|m| RectF::from(m.rect)))
+        .collect()
+}
+
+/// Stand-ins for the profile's monitors that aren't connected, where the canvas puts
+/// them (moved as staged): drawn in the widget as dashed, opaque tiles.
+fn disconnected(app: &SeraphimApp) -> Vec<Monitor> {
+    app.stand_ins()
+        .into_iter()
+        .map(|mut m| {
+            let by = app.staging.relocated_by(&m.key);
+            m.rect.x += by.0;
+            m.rect.y += by.1;
+            m
+        })
         .collect()
 }
 
@@ -172,6 +190,10 @@ fn tiles(
         .map(|(m, r)| (*r, m.rect))
         .collect();
     for (m, &r) in monitors.iter().zip(&rects) {
+        if seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some() {
+            gone_tile(ui, app, m, r, hovered, out);
+            continue;
+        }
         tile_px.insert(m.gdi_name.clone(), (r.width() * ppp).round() as u32);
         let p = ui.painter();
         p.rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
@@ -252,6 +274,67 @@ fn tiles(
         .iter()
         .map(|r| Rect::from_min_max(pos2(r.left(), r.top() - BADGE - 4.0), r.max))
         .collect()
+}
+
+/// A disconnected monitor's tile: an opaque dark box (never see-through, whatever the
+/// widget's setting) with a dashed outline, its screen-off mark where the number goes,
+/// and its Show square and eye, which set up its screen for when it's back.
+fn gone_tile(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    r: Rect,
+    hovered: bool,
+    out: &mut Vec<Command>,
+) {
+    ui.painter()
+        .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
+    let color = if app.is_audience(&m.key) {
+        theme::DANGER
+    } else if app.selected.as_ref() == Some(&m.key) {
+        theme::accent()
+    } else {
+        theme::TEXT3
+    };
+    super::canvas::dashed_rect(ui, r, color);
+    let badge = Rect::from_min_size(pos2(r.left(), r.top() - BADGE - 4.0), vec2(BADGE, BADGE));
+    crate::widgets::number_badge(
+        ui,
+        badge,
+        m.number,
+        egui::FontId::new(11.0, theme::semibold()),
+        Color32::from_rgb(0x33, 0x33, 0x33),
+        Color32::from_rgb(0x4a, 0x4a, 0x4a),
+        false,
+    );
+    let resp = ui
+        .interact(r, Id::unique(("widget_gone", &m.key)), Sense::click())
+        .on_hover_text(format!(
+            "{}\n{}",
+            crate::specs::title(m),
+            app.i18n.t("inspector-disconnected")
+        ));
+    if resp.clicked() {
+        out.push(Command::Select(m.key.clone()));
+    }
+    let blacked = app.is_blacked_out(&m.gdi_name);
+    let mut right = r.right();
+    if r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
+        let square = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
+        super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
+        right = square.left() - SQUARE_GAP;
+    }
+    if hovered || blacked {
+        let eye = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
+        crate::widgets::blackout_eye(
+            ui,
+            app,
+            &m.gdi_name,
+            eye,
+            Id::unique(("widget_gone_eye", &m.key)),
+            out,
+        );
+    }
 }
 
 /// Hover controls over a dark gradient: Interactive, the frame rate and the readout

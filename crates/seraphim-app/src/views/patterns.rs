@@ -24,8 +24,9 @@ const BLANK_ARM: f32 = 0.25;
 /// How often the Sync swatch is drawn again: its hand moves smoothly enough, with little
 /// redraw.
 const SYNC_PREVIEW_FPS: f64 = 20.0;
-/// Rows of squares on the Checkerboard's swatch.
-const CHECKER_SWATCH_ROWS: f32 = 4.0;
+/// The swatch's size in points is scaled by this before asking the Checkerboard for its
+/// square size, which works in whole pixels and never goes under 4.
+const CHECKER_SWATCH_SCALE: f32 = 1000.0;
 /// The Noise miniature's texture side, in texels: one per physical pixel, repeated past
 /// it. Wider than most miniatures, so the repeat is rarely in view; each new frame
 /// uploads its square (a megabyte at 512).
@@ -334,10 +335,16 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
             let [lr, lg, lb] = seraphim_core::patterns::CHECKER_LIGHT;
             let [dr, dg, db] = seraphim_core::patterns::CHECKER_DARK;
             solid(Color32::from_rgb(dr, dg, db));
-            let side = r.height() / CHECKER_SWATCH_ROWS;
+            // As many squares as the screen's own: its square size at this shape, scaled
+            // up for `checker_side`'s whole pixels.
+            let side = (seraphim_core::patterns::checker_side(
+                (r.width() * CHECKER_SWATCH_SCALE) as u32,
+                (r.height() * CHECKER_SWATCH_SCALE) as u32,
+            ) / f64::from(CHECKER_SWATCH_SCALE)) as f32;
             let cols = (r.width() / side).ceil() as i32;
             let p = painter.with_clip_rect(r);
-            for row in 0..CHECKER_SWATCH_ROWS as i32 {
+            let rows = (r.height() / side).ceil() as i32;
+            for row in 0..rows {
                 for col in 0..cols {
                     if (row + col) % 2 == 0 {
                         let sq = Rect::from_min_size(

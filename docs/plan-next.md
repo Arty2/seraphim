@@ -39,6 +39,152 @@ CI checks to add with the new work
   attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
   and with the network faked.
 
+## 0b. Review of 2026-12-16: monitors, canvas, Show panel (partly done)
+
+Done (Linux type-check and clippy only; not run on Windows): the Live button's outline when
+lit; FTB with no fill, only its outline and label in the Live colour.
+Not built, because the code has no such feature yet: everything about anticipated and
+matched monitors and "Remove not connected" (Manage setups). Not started: the
+`monitors.…: unknown; kept in [unknown]` warning, snap guides in cm / in, the square px / cm
+button.
+
+Owner's notes, to do next session. Not built; check each against the code first.
+
+### Manage setups / monitors
+- "Remove not connected" tip: keep just the item, but with the disconnected-monitor
+  icon instead of the broken link.
+- Anticipated monitors: match the anticipated resolution to the aspect ratio. When one is
+  created, adjust the ratio to fit our list of resolutions; add lower ones too (800x600
+  and similar); default to around Full HD.
+- Physical size (cm/in) is also available for disconnected and anticipated monitors.
+- When an anticipated monitor's nickname is still the default, update the inches in it
+  when its size changes.
+- Once a monitor is matched with an anticipated one, refresh its details from what the
+  real monitor reports (size, capabilities, ...).
+- Inspector: show the matched indicator below the port and graphics card (there is room,
+  so drop the tooltip).
+- Scheduled (On) indicator for the Main Monitor: reuse the connected-monitor icon
+  combinations, but in the nickname text color (not the audience color etc).
+- Settings log: `monitors.BNQ-7955-EBK01805019: unknown; kept in [unknown]` warns on
+  load; find out why the key is unknown and whether it should warn.
+
+### Canvas
+- Keep the Layout button named "Layout" (the earlier idea to rename it to Canvas is dropped).
+- Snap guides also work in unit mode (cm/in).
+- The px / cm button is square, the same width as the Panic button.
+
+### Show panel
+- The Live button (top right) gets a colored border when active.
+- FTB button: no opaque background, only icon/label and border, in the same color as the
+  Panic and Blackout buttons (matches the Live color).
+
+## 0c. Second review of 2026-12-16 (partly done)
+
+Done (type-checked and clippy only; not run on Windows): Native Mode below Refresh Rate and
+in italics; the Show panel's stop hint; Alt+Enter for Clear Everything; Esc deselects the
+monitor with a button focused in the Inspector or Show panel (only a text field keeps it).
+Already so: the role above Display. Not built: measuring (the canvas has none), "Matched from".
+Not started: the other items above. Ctrl+Shift+Enter in the Show panel was read but not
+reproduced here; `section_keys` consumes it, so find what takes it first on Windows.
+
+Owner's notes, to do next session. Check each against the code first.
+
+### Inspector / monitors
+- Move "Native Mode" below Refresh Rate, and set its label in italics.
+- "Matched from" becomes just "Matched".
+- Any setting changed after a monitor was matched to a real monitor gets the dot indicator.
+- Best fit the monitors in cm mode too.
+- The role comes above Scale & Layout.
+- Disconnected monitors: the size may start below the circle, as it does for real monitors.
+- Esc with the Inspector focused does not unselect the selected monitor.
+
+### Canvas
+- Measuring happens on right click, not left click.
+- Widget mode: disconnected monitors get the widget's dark opaque background, not a
+  transparent one.
+- Bug: the widget still has a shadow.
+- The big pointer (find my mouse) is drawn above every overlay.
+
+### Show panel
+- Shortcut hint "Ctrl+Shift+0 stops every sound" becomes "Ctrl+Shift+0 stops" (fits better).
+- Ctrl+Shift+Enter doesn't work in the Show panel; also add Alt+Enter for Clear.
+- A live camera can't be previewed (looks frozen): fix.
+- Media: color the muted icon red only when the selected media has sound.
+- Tile preview for Grid is too blurry (no text is fine).
+- Tile preview for Check has the same number of squares as the real one (no text is fine).
+- Esc with the Show panel focused does not unselect the selected monitor.
+- Disconnected monitors appear in the Show panel's monitor dropdown (it has a odd gap of
+  padding on the left).
+- In the Show panel, a disconnected monitor's square shows the disconnected-monitor icon,
+  not the number 0.
+
+## 0d. Third review of 2026-12-16 (partly done)
+
+Done (type-checked and clippy only; not run on Windows): the Settings tab list scrolls above
+Reset Defaults when the window is short; the window is taken off topmost after maximize and
+restore (`restack` clears the Win32 topmost it set); "Clear All" is "Clear Everything"; the
+Panic button uses Carbon `cube-view`. The "Applied when it connects ..." tip is no longer in
+the code. Not started: the app icon, thinner tile borders, the copy button's hover, the
+panel's width when snapped, its transparency over the widget, the Next / Live buttons.
+
+Owner's notes, to do next session. Check each against the code first.
+
+### App / Settings
+- App icon: no background, but a soft shadow halo so it stays visible on light
+  backgrounds or a light theme.
+- With a short main window, the Settings menu (tabs) overlaps the bottom of the Settings
+  frame (screenshot: the tab list runs past the frame, Reset Defaults sits over Shortcuts).
+  Make the Settings tabs scrollable when short.
+- Bug: maximize, then restore the window, and it turns Always On Top.
+
+### Canvas / Inspector
+- Tile borders in the canvas as thin as the monitor number box's border; same for dashed
+  borders and the selected monitor's border.
+- Inspector copy button: no background on hover.
+- Remove the "Applied when it connects ..." tip.
+
+### Show panel
+- Snapped to the side of the window, the panel becomes wider; it must not.
+- Dragged over the transparent widget, the panel itself turns a bit transparent: fix.
+- Rename "Clear All" to "Clear Everything".
+- The top Next / Live buttons meet in the center (the owner's sentence was cut off after
+  "like": confirm the intended look).
+- The Panic button uses the Cube view icon.
+
+Second pass (type-checked and clippy only; not run on Windows): tile borders and dashed
+borders are 1 px (`TILE_BORDER`); the Inspector's copy buttons show no hover background
+(`Btn::flat`); a disconnected monitor's number square shows the screen-off icon, not 0, and
+it's in the Show panel's monitor dropdown; the muted icon is red only for a video; the
+Checkerboard miniature has the screen's own number of squares.
+Left, because they need a Windows run to see or reproduce: the find-my-mouse pointer above
+every overlay, the widget's shadow, the panel widening when snapped to a side and going
+transparent over the widget, the Grid miniature's blur, the live camera preview, the app
+icon, the Next / Live buttons (sentence cut off; the owner confirms), the settings-log
+warning, snap guides in cm / in, the square px / cm button, best fit in cm, and the widget's
+disconnected monitors (the widget draws none today).
+
+Third pass (type-checked, clippy and core tests only; not run on Windows): the Show panel's
+Preview and Live buttons are square where they face each other; the widget draws the
+profile's disconnected monitors (dashed, opaque dark, screen-off mark, Show square and eye);
+the app icon has no background, a soft dark halo instead (`seraphim-app.svg`, the ICO and
+PNG rendered from it). Built, in `seraphim-core/src/anticipated.rs` and the app:
+- Anticipated monitors: Manage Groups → Add Anticipated makes a 24″ Full HD one beside the
+  others; in the Inspector its resolution is a dropdown (`RESOLUTIONS`, from 800 × 600) and
+  its physical size (in / cm) fits the resolution to the new shape, rewriting the diagonal
+  in a default name (`Anticipated 24.0″`) but not a chosen one. Physical size also shows
+  for any disconnected monitor.
+- Matching: its Inspector's Match With picks a connected monitor not in the group; the
+  display takes the real key, name, mode, scale and HDR and is marked matched, and the
+  real monitor's Inspector says Matched under its port.
+- Remove Not Connected: the disconnected-monitor icon beside the group's "not connected"
+  line takes them (anticipated ones too) out of the group.
+Still open: snap guides in cm / in (dragging is Pixels only: a move is staged in desktop
+pixels, and the physical canvas isn't linear in them); the dot on settings changed after a
+match; the Main Monitor's scheduled (On) indicator (what it should show isn't clear);
+"best fit in cm" (no best-fit exists to extend); the settings-log warning (the reader
+already skips `[monitors]`, so it needs the file that made it); and the Windows-only
+visual ones listed above.
+
 ## A. v0.4.9: the updater (release 2 of 3)
 
 Built (2026-12-14), Linux-checked only; needs checking on Windows with two published
