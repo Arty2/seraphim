@@ -356,7 +356,7 @@ pub(super) fn top_row(
             preview && !live,
             preview,
             &tip,
-            Corners::All,
+            Corners::ButtonLeft,
             header_fit,
         ) {
             edit(out, m, ScreenEdit::StageAll(true));
@@ -378,7 +378,7 @@ pub(super) fn top_row(
             live || !preview,
             preview && set,
             &tip,
-            Corners::All,
+            Corners::ButtonRight,
             // Lit, outlined in the Live colour.
             header_fit,
         ) {
@@ -633,13 +633,16 @@ enum Half {
     Live,
 }
 
-/// Which corners of a half are rounded: all (a button of its own), or only the outer
-/// ones (one half of a joined switch).
+/// Which corners of a half are rounded: only the outer ones, the inner ones square.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Corners {
-    All,
     Left,
     Right,
+    /// The left of two buttons side by side, each with its own grey border: square
+    /// where they face each other.
+    ButtonLeft,
+    /// The right half of two buttons side by side: no corner radius where they meet.
+    ButtonRight,
 }
 
 /// One half of a Preview | Live switch in `r`, with no fill: lit, its label (and Live's
@@ -669,21 +672,20 @@ fn switch_half(
     };
     let br = theme::BUTTON_RADIUS;
     let radius = match corners {
-        Corners::All => egui::CornerRadius::same(br),
-        Corners::Left => egui::CornerRadius {
+        Corners::Left | Corners::ButtonLeft => egui::CornerRadius {
             nw: br,
             sw: br,
             ne: 0,
             se: 0,
         },
-        Corners::Right => egui::CornerRadius {
+        Corners::Right | Corners::ButtonRight => egui::CornerRadius {
             nw: 0,
             sw: 0,
             ne: br,
             se: br,
         },
     };
-    if corners == Corners::All {
+    if matches!(corners, Corners::ButtonLeft | Corners::ButtonRight) {
         ui.painter().rect_stroke(
             r,
             radius,
