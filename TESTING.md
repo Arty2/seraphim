@@ -298,7 +298,7 @@ same by number and by id; an unknown monitor refused), `profiles`, `queue` and `
 of the first saved profile (skipped with none; an unknown one refused), `watch`'s first
 line, and in real mode `monitors --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
-`patterns\`; ArUco white with a black marker in the first cell; Black all black; `red`, not a pattern,
+`patterns\`; ChArUco about a third lit; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the screen keeps the pattern, `state` lists it under `preview`, and `on` takes it out again; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
@@ -563,8 +563,8 @@ screens, Identify side by side) need a second extended screen.
       rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
       `.png`: "its contents aren't a picture or video Seraphim knows".
 - [ ] **Your own patterns**: copy any SVG into `assets\patterns\` as `07_test-card.svg`:
-      within two seconds the Show panel lists "test card" after ArUco, with its
-      preview; ← → on a screen goes ArUco → test card → Sync; `seraphim-cli pattern 1
+      within two seconds the Show panel lists "test card" after ChArUco, with its
+      preview; ← → on a screen goes ChArUco → test card → Sync; `seraphim-cli pattern 1
       07` shows it. A PNG renamed `08_x.svg`: an orange outline, as for the shipped ones.
 - [ ] **All but this one**: right-click screen 2's eye → Black Out All Other Screens: every
       other screen fades to black, 2 stays; right-click again → Show All Other Screens.
@@ -619,14 +619,16 @@ screens, Identify side by side) need a second extended screen.
       playlist"; an empty `07_empty.m3u`: "nothing to play". Ctrl+Shift+1 while the ding
       plays: it fades out.
 - [ ] **Patterns**: the Show panel lists OFF, Sync, Grid, Color Bars, White, Black,
-      Gray 50 %, ArUco; ← → on a screen goes through them in that order (the
-      script checks the bars, ArUco and names). The Grid is a framing chart
+      Gray 50 %, ChArUco; ← → on a screen goes through them in that order (the
+      script checks the bars, ChArUco and names). The Grid is a framing chart
       whose squares stay square on any screen shape (16:9, 16:10, 5:4), the grid filling
       the sides, with a thin white line round the screen's edge behind it. The
-      ArUco pattern: a black marker on white in each cell (about the Grid's squares, whole
-      cells filling the screen), each named under it in seven-segment letters (A1, A2 …
-      B1). OpenCV's `DICT_4X4_1000` (or a phone app reading ArUco 4×4) finds every one,
-      id = row × columns + column; `seraphim-cli pattern 1 checkerboard` shows it too.
+      ChArUco pattern: a chessboard of about the Grid's squares (whole pixels, the board
+      in the middle, the top-left square black) with a marker in each white square, no
+      text. OpenCV's `CharucoDetector` (`DICT_4X4_1000`, the board's size, square and
+      marker lengths, ids from its first) finds every corner. On two or more extended
+      screens each shows other markers (an equal share of the 1000 each, left to right);
+      a duplicate shows its source's. `seraphim-cli pattern 1 checkerboard` shows it too.
       On a joined pair with an overlap, the black-to-white ramp runs across the overlap.
 - [ ] **Patterns folder**: `assets\patterns\` has `01_grid.svg`, `02_color-bars.svg`,
       `03_white.svg`, `04_black.svg`, `05_gray-50.svg`. Edit `03_white.svg`'s fill to `#ff8800`:

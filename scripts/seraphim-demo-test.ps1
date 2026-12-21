@@ -557,7 +557,7 @@ try {
         Skip "patterns on $A" "screen $A has something waiting in Next ($((& $heldOf (Get-Screen $Before $A)) -join ', ')), which they'd replace; clear it in the Show panel to run them"
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
-        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'aruco', 'noise') {
+        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'charuco', 'noise') {
             Check "pattern $p on $A" {
                 $r = Invoke-Cli @('pattern', "$A", $p)
                 if ($r.Code -ne 0) { return "exit $($r.Code)" }
@@ -589,24 +589,16 @@ try {
             }
             $true
         } $shot
-        # ArUco: white round the markers, the first (A1) near the top-left corner, black.
-        $shot = Get-ChildItem -Path $Out -Filter '*pattern-aruco*.png' | Select-Object -First 1 -ExpandProperty FullName
-        Check 'aruco is white with a black marker at the top left' {
+        # ChArUco: a chessboard of black squares and markers on white, a third to two
+        # fifths of it lit (white squares less their markers, and the margin).
+        $shot = Get-ChildItem -Path $Out -Filter '*pattern-charuco*.png' | Select-Object -First 1 -ExpandProperty FullName
+        Check 'charuco is a board about a third lit' {
             if (-not $shot) { return 'no screenshot' }
-            # The corner is the white round A1; its marker's black border is a fifth of a
-            # cell in (a cell is 1/15 of the height on 16:9).
-            $r = Test-ColorAt $shot 0.002 0.004 255 255 255
-            if ($r -ne $true) { return "corner: $r" }
+            $lit = [SeraphimTestWin32]::CountLit($shot, 1)
             $bmp = New-Object System.Drawing.Bitmap $shot
-            try {
-                $cell = [int]($bmp.Height / 15)
-                $dark = $false
-                for ($x = 0; $x -lt $cell; $x++) {
-                    $c = $bmp.GetPixel($x, [int]($cell / 3))
-                    if ($c.R -lt 40 -and $c.G -lt 40 -and $c.B -lt 40) { $dark = $true; break }
-                }
-            } finally { $bmp.Dispose() }
-            if ($dark) { $true } else { 'no black marker in the first cell' }
+            try { $all = [long]$bmp.Width * $bmp.Height } finally { $bmp.Dispose() }
+            $share = $lit / [double]$all
+            if ($share -gt 0.28 -and $share -lt 0.5) { $true } else { 'lit share {0:N2}' -f $share }
         } $shot
         Check "pattern black on $A" {
             $r = Invoke-Cli @('pattern', "$A", 'black')
@@ -1244,7 +1236,7 @@ foreach ($item in @(
     'The main window, the floating Show panel and the widget show no resize grip, but each still resizes from its edges and bottom-right corner.',
     'Settings > Debug: right-click the text for Copy and Select All; Copy with some text selected copies that, otherwise all of it. Copy in the Inspector copies too (paste it in Notepad).',
     'A video in a media place: its preview is sharp and not stretched (try a 16:9 and a 4:3 or portrait video).',
-    'The ArUco pattern: black square markers on white, one in the top-left corner, each named under it (A1, A2 ... B1); a phone camera app that reads ArUco markers (or OpenCV) finds them.',
+    'The ChArUco pattern: a chessboard with a marker in each white square and no text; on two extended screens the markers differ (OpenCV or a ChArUco app finds each screen''s board).',
     'The patterns list fills the panel width, four to a row, like the media tiles.',
     'Media rotation (R) works like the scale (S): drag it, type a number, double-click for 0. The scale has an S before it.',
     'Right-click a soundboard button: only your own sounds have a menu, with only Replace..., no wider than it needs.',
@@ -1259,7 +1251,7 @@ foreach ($item in @(
     'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
     'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
     'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',
-    'Patterns: Grid, ArUco, Color Bars, Sync, Black, White, Gray, Noise, in that order, and no None tile.',
+    'Patterns: Grid, ChArUco, Color Bars, Sync, Black, White, Gray, Noise, in that order, and no None tile.',
     'Noise on a screen moves like a television''s static and hisses quietly; a blackout over it (or the panic button) silences it, and it hisses again when lifted.',
     'Patterns: Sync and Noise have a small speaker before their names; the Noise tile moves, its dots as fine as the screen''s.',
     'Timer with nothing set: Start runs a 15-minute countdown at once (its tip says so); Page Up does the same.',

@@ -5,8 +5,8 @@
 
 pub mod animation;
 pub mod anticipated;
-pub mod aruco;
 pub mod audio;
+pub mod charuco;
 pub mod clicks;
 pub mod control;
 pub mod crash;

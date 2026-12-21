@@ -5,7 +5,7 @@
 //! counts, the rest of the name is free). They come in the release zip (made by
 //! `tools/make-assets`); Seraphim draws from them, stretched to the screen unless the file
 //! asks to keep its shape ([`stretches`]), so a pattern is switched by replacing its file
-//! (keep the number), and one with no file shows black. Sync (00) and ArUco (06) are
+//! (keep the number), and one with no file shows black. Sync (00) and ChArUco (06) are
 //! drawn to the screen's exact pixels and stay built in. Pure: tested here.
 
 use crate::patterns::Pattern;
@@ -142,7 +142,7 @@ mod tests {
         );
         assert_eq!(number(Pattern::Sync), 0, "Sync first, number 00");
         // Drawn by Seraphim: no file.
-        for p in [Pattern::Aruco, Pattern::Sync] {
+        for p in [Pattern::Charuco, Pattern::Sync] {
             assert!(file_name(p).is_none());
         }
         // The shipped bars are the ones Seraphim measures against.
@@ -211,7 +211,7 @@ mod tests {
                 (Pattern::Extra(12), "12_logo.svg".to_owned()),
             ]
         );
-        assert!(is_file_pattern(Pattern::Extra(7)) && !is_file_pattern(Pattern::Aruco));
+        assert!(is_file_pattern(Pattern::Extra(7)) && !is_file_pattern(Pattern::Charuco));
         assert_eq!(display_name("07_test-card.svg"), "test card");
         assert_eq!(display_name("12.svg"), "");
     }
@@ -232,7 +232,7 @@ mod tests {
         .map(|s| (*s).to_owned())
         .collect();
         // Only the number counts; for two with one number the first by name; Sync (00)
-        // and ArUco (06) aren't file patterns; a PNG and a three-digit number aren't
+        // and ChArUco (06) aren't file patterns; a PNG and a three-digit number aren't
         // taken.
         assert_eq!(
             files_by_pattern(&files),

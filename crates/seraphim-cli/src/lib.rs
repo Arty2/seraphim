@@ -59,7 +59,7 @@ Control (the running Seraphim acts; <monitor> is a number, an id, all or audienc
   blackout <monitor> [on|off|toggle]
   blackout others <monitor> [on|off|toggle]
                                       Every screen but this one to black, or back
-  pattern <monitor> <name|none>       grid, aruco, color_bars, sync, black, white, gray, noise,
+  pattern <monitor> <name|none>       grid, charuco, color_bars, sync, black, white, gray, noise,
                                       or 07 … 99: your own (assets\\patterns\\07_….svg)
   media <monitor> <1-4|off>           The media in place 1-4 of the Show panel on the
                                       screen, Live; off takes it off

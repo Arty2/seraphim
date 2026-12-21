@@ -5,13 +5,15 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.4.20, unreleased: polish, ArUco, pointer colours** (Linux-checked only: gates, fmt,
+**v0.4.20, unreleased: polish, ChArUco, pointer colours** (Linux-checked only: gates, fmt,
 core and CLI tests, clippy for Windows with the default and all features; OpenCV 4's
-detector on rendered ArUco screens; not run on Windows or in `--demo`). See
+ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 [plan-next.md](plan-next.md) 0d (fourth pass), 0e and B:
-- The ArUco pattern replaces the Checkerboard (`seraphim_core::aruco`, OpenCV's
-  `DICT_4X4_1000`; number 06, `checkerboard` reads as `aruco`); every marker decodes to its
-  cell in a core test, and OpenCV found all of them on five screen shapes.
+- A ChArUco board replaces the Checkerboard (`seraphim_core::charuco`, OpenCV's
+  `DICT_4X4_1000`; number 06, `checkerboard` reads as `charuco`; no text); each extended
+  screen has its own block of marker ids (`marker_block`). Every marker decodes to its
+  square in a core test, and OpenCV's `CharucoDetector` found every corner on five screen
+  shapes.
 - The previews' larger pointer and Find My Mouse's arrows in the pointer's own colours
   (`seraphim_core::pointer`, `seraphim_win::pointer`); with a show on the screen, the
   previews' pointer is edged Live where the audience sees it, Preview where an output
@@ -22,7 +24,7 @@ detector on rendered ArUco screens; not run on Windows or in `--demo`). See
 - The updater verifies v0.4.19-beta's real attestation (checked here, not in a test).
 
 Next: run the TESTING.md items these touch (Find My Mouse, Patterns, the demo script's
-ArUco check) on Windows; `pwsh scripts/lint-ps1.ps1` (no PowerShell here).
+ChArUco check) on Windows; `pwsh scripts/lint-ps1.ps1` (no PowerShell here).
 
 **v0.4.15, released as the pre-release `v0.4.15-beta`** (Linux-checked only: gates, fmt, core and CLI
 tests, clippy for Windows with the default and all features and a `--no-default-features`
@@ -275,7 +277,7 @@ a screenshot never replaces a file):
   many screens hold it; the output window holds it while it shows Noise and isn't covered
   (`PatternWindow::hush`, set each frame from the blackouts; covered, no frames either).
   Not heard or seen on Windows yet.
-  Display order is `Pattern::ALL` (Grid, ArUco, Color Bars, Sync, Black, White,
+  Display order is `Pattern::ALL` (Grid, ChArUco, Color Bars, Sync, Black, White,
   Gray, Noise); `number()` stays each pattern's file and IPC id. The Show panel has no
   None tile.
 - Media places: `test_pattern.recent` holds `MEDIA_SLOTS` (4) places in order, empty

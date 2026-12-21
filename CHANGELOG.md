@@ -12,7 +12,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - The Show panel: Clear Everything (Alt+Enter), square inner corners on the Preview and Live buttons, an outlined Live and FTB, disconnected monitors in its monitor list; Panic has a new icon
 - Thinner tile borders on the canvas, a new app icon with no background, and the Settings tabs scroll in a short window
 - Settings opens in a window of its own, which can be dragged outside the main window; the widget's Show button is first on its left
-- The ArUco pattern replaces the Checkerboard: OpenCV's 4x4 markers, one per cell, each named under it (A1, A2 ...), for cameras and projection mapping; `seraphim-cli pattern <monitor> aruco` (`checkerboard` still works)
+- A ChArUco board replaces the Checkerboard, for camera calibration and projection mapping: each extended screen shows its own markers; `seraphim-cli pattern <monitor> charuco` (`checkerboard` still works)
 - The previews' larger pointer and Find My Mouse's arrow take your pointer's colours; with a show on a screen, the previews' pointer is edged in the Live colour where the audience sees it and in the Preview colour where an output window hides it
 
 ### Fixed

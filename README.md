@@ -49,7 +49,7 @@ Each screen has a Show panel with four sections:
   The Show panel's picture plays along with the screen. Web links play with
   [mpv](https://mpv.io) when it's installed; cameras play with mpv or with Windows.
 - **Masks:** bars that crop a screen to 16:9, 4:3, 2.39:1 or a shape of your own.
-- **Patterns:** a framing grid, color bars, ArUco markers for cameras and projection mapping, solid colors, moving noise with a hiss, and Sync, a
+- **Patterns:** a framing grid, color bars, a ChArUco board for cameras and projection mapping, solid colors, moving noise with a hiss, and Sync, a
   clock face for checking that sound and picture arrive together. Add your own as SVG
   files.
 

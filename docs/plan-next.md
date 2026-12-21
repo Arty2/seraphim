@@ -10,7 +10,7 @@ sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef
    fourth pass, 0e); what's left needs a Windows run or the owner's answer.
 2. **Updater and larger Show / canvas work** (A, B): the updater (built; checked against
    v0.4.19-beta's real attestation), disconnect grace and log, camera effects, a picture
-   per screen, the ArUco pattern (B, built), the preview cursor's border that follows
+   per screen, the ChArUco pattern (B, built), the preview cursor's border that follows
    what covers it (0e, built).
 3. **Remote control** (section 2). The waiting music is built and has no open questions.
 
@@ -233,7 +233,7 @@ Done in the next session (type-checked, clippy and core tests only; not run on W
   click-through so it shows over them).
 
 Dropped from stage 1 (owner, 2026-12-21): the Noise pattern's intermittent failure; the
-ArUco pattern replaces the work instead.
+ChArUco pattern replaces the work instead.
 
 ## A. v0.4.9: the updater (release 2 of 3)
 
@@ -278,7 +278,7 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
   camera filters the System NPU provides (Windows Studio Effects: background blur, eye
   contact, automatic framing). Disabled when the device offers none; None is the default.
   Needs a mockup before it's built.
-- **ArUco pattern, replacing the Checkerboard** (built, see below) (owner's choice, 2026-12-21): square
+- **ArUco pattern, replacing the Checkerboard** (built as a ChArUco board, see below) (owner's choice, 2026-12-21): square
   ArUco markers (one dictionary, the id in each) tiled over the screen, for cameras and
   projection mapping to find the screen's corners and cells. Each marker is named as the
   Checkerboard's squares were (row letter and column number, A1, A2 … B1, in the
@@ -291,15 +291,21 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
 - Media's picture per screen (the known limit below), so a screen's Preview can hold the
   next picture without changing the Live one.
 
-ArUco as built (Linux-checked: core tests, and OpenCV 4's detector on rendered 1920×1080,
-3840×2160, 1080×1920, 5120×1440 and 800×600 screens found every marker with its id, and
-nearly all after a perspective warp and blur): `seraphim_core::aruco`, OpenCV's
-`DICT_4X4_1000` (ids under 50 are also `DICT_4X4_50`'s). Cells about the Grid's squares,
-whole ones filling the screen (`Layout::of`, larger when a screen would need more than
-1000), a marker of 60 % of the cell with whole-pixel modules, its name under it; id =
-row × columns + column. `Pattern::Aruco` keeps number 06; `checkerboard` reads as it. The
-Show panel's miniature draws a black square per marker; `blend_ramp` runs over it on a
-joined pair's overlap as before.
+Built as a ChArUco board instead (owner, 2026-12-21: "a charuco board, the markers unique
+in every monitor if set to extend, no text"), so the names above are dropped:
+`seraphim_core::charuco`, OpenCV's `DICT_4X4_1000`. A chessboard of the Grid's squares in
+whole pixels, centred, top-left square black (OpenCV's `CharucoBoard` layout), a marker of
+70 % of the square in each white one with whole-pixel modules, ids from the screen's
+`Block` in reading order over the white squares. Each screen of the extended desktop gets
+an equal share of the 1000 ids, left to right (`SeraphimApp::marker_block`; a duplicate
+its source's, a joined pair its leading screen's); squares grow when a screen would need
+more. Checked on Linux: core tests decode every marker on five screens with five blocks
+and no id twice; OpenCV 4's `CharucoDetector`, given each board's size, lengths and ids,
+found every marker and every chessboard corner on rendered 1920×1080, 3840×2160,
+1080×1920, 5120×1440 and 800×600 screens (all after a perspective warp and blur too, but
+800×600's 322 of 352 corners), corners where the board puts them. `Pattern::Charuco` keeps
+number 06; `checkerboard` reads as it. The miniature draws the board's squares and a black
+square per marker; `blend_ramp` runs over the overlap as before.
 
 ### Known limit this answers
 - Media's picture is one for all screens: choosing another while Media is in Preview

@@ -50,7 +50,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         'audience' { if ($n -eq 1) { & $monitors } elseif ($n -eq 2) { $onOff } }
         'pattern' {
             if ($n -eq 1) { & $monitors }
-            elseif ($n -eq 2) { 'grid', 'aruco', 'color_bars', 'sync', 'black', 'white', 'gray', 'noise', 'none' }
+            elseif ($n -eq 2) { 'grid', 'charuco', 'color_bars', 'sync', 'black', 'white', 'gray', 'noise', 'none' }
         }
         'media' {
             if ($n -eq 1) { & $monitors }

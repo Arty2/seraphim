@@ -14,13 +14,13 @@ pub enum Pattern {
     Black,
     Gray50,
     Grid,
-    /// ArUco markers on white, one in each cell the size of the Grid's squares, each
-    /// named under it by its row letter and column number (A1, A2 … B1) in seven-segment
-    /// letters ([`crate::aruco`]): for cameras and projection mapping to find the screen's
-    /// corners and cells, and a person a spot by name. On joined projectors with an
-    /// overlap, a black-to-white ramp over it that both show ([`blend_ramp`]), to line
-    /// them up. Number 06, once the Checkerboard's, whose name it also takes.
-    Aruco,
+    /// A ChArUco board: a chessboard of the Grid's squares with an ArUco marker in each
+    /// white one ([`crate::charuco`]), for cameras and projection mapping to find the
+    /// screen's corners and squares; each screen of an extended desktop its own markers.
+    /// On joined projectors with an overlap, a black-to-white ramp over it that both show
+    /// ([`blend_ramp`]), to line them up. Number 06, once the Checkerboard's, whose name
+    /// it also takes.
+    Charuco,
     /// Moving: a clock face turning once a second with a flash and a beep at 0, to read
     /// how far the sound lags the picture, and the measured refresh rate and missed
     /// frames ([`sync`]).
@@ -33,7 +33,7 @@ pub enum Pattern {
     Extra(u8),
 }
 
-/// The numbers your own patterns can have: after ArUco (06), up to 99.
+/// The numbers your own patterns can have: after ChArUco (06), up to 99.
 pub const EXTRA_NUMBERS: std::ops::RangeInclusive<u8> = 7..=99;
 
 /// Noise's [`Pattern::number`]: past your own (they keep 07 to 99), as it came later
@@ -45,7 +45,7 @@ impl Pattern {
     /// them.
     pub const ALL: [Pattern; 8] = [
         Pattern::Grid,
-        Pattern::Aruco,
+        Pattern::Charuco,
         Pattern::ColorBars,
         Pattern::Sync,
         Pattern::Black,
@@ -68,7 +68,7 @@ impl Pattern {
             Pattern::Black => "pattern-black",
             Pattern::Gray50 => "pattern-grey",
             Pattern::Grid => "pattern-grid",
-            Pattern::Aruco => "pattern-aruco",
+            Pattern::Charuco => "pattern-charuco",
             Pattern::Sync => "pattern-sync",
             Pattern::Noise => "pattern-noise",
             Pattern::Extra(_) => "pattern-extra",
@@ -84,7 +84,7 @@ impl Pattern {
             Pattern::Black => "black",
             Pattern::Gray50 => "gray",
             Pattern::Grid => "grid",
-            Pattern::Aruco => "aruco",
+            Pattern::Charuco => "charuco",
             Pattern::Sync => "sync",
             Pattern::Noise => "noise",
             Pattern::Extra(n) => return std::borrow::Cow::Owned(format!("{n:02}")),
@@ -92,13 +92,13 @@ impl Pattern {
     }
 
     /// The pattern with this [`Pattern::name`]; `None` for any other name. `checkerboard`,
-    /// the pattern ArUco replaced, is ArUco.
+    /// the pattern ChArUco replaced, is ChArUco.
     pub fn from_name(name: &str) -> Option<Pattern> {
         if let Some(p) = Self::ALL.into_iter().find(|p| p.name() == name) {
             return Some(p);
         }
         if name == "checkerboard" {
-            return Some(Pattern::Aruco);
+            return Some(Pattern::Charuco);
         }
         if name.len() != 2 || !name.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -108,7 +108,7 @@ impl Pattern {
     }
 
     /// Its number, which never changes (the shipped files are named by it, `01_grid.svg`):
-    /// Sync 00 to ArUco 06, Noise [`NOISE_NUMBER`]; your own, theirs. Not the
+    /// Sync 00 to ChArUco 06, Noise [`NOISE_NUMBER`]; your own, theirs. Not the
     /// order they're shown in ([`Pattern::ALL`]).
     pub fn number(self) -> u8 {
         match self {
@@ -118,7 +118,7 @@ impl Pattern {
             Pattern::White => 3,
             Pattern::Black => 4,
             Pattern::Gray50 => 5,
-            Pattern::Aruco => 6,
+            Pattern::Charuco => 6,
             Pattern::Noise => NOISE_NUMBER,
             Pattern::Extra(n) => n,
         }
@@ -268,7 +268,7 @@ fn bars_at(bars: &[Bar], fx: f64, fy: f64) -> [u8; 3] {
 }
 
 /// The Grid file's own shape (its `viewBox`, chart units) and its squares' side: the
-/// ArUco pattern's cells are the Grid's squares, at the size it's drawn ([`grid_side`]).
+/// ChArUco board's squares are the Grid's, at the size it's drawn ([`grid_side`]).
 pub const GRID_VIEW: (f64, f64) = (2400.0, 1500.0);
 pub const GRID_SQUARE: f64 = 100.0;
 
@@ -277,18 +277,6 @@ pub const GRID_SQUARE: f64 = 100.0;
 pub fn grid_side(w: u32, h: u32) -> f64 {
     let k = (f64::from(w) / GRID_VIEW.0).min(f64::from(h) / GRID_VIEW.1);
     (GRID_SQUARE * k).max(4.0)
-}
-
-/// A cell's name: its row's letters (A … Z, then AA …) and its column's number from 1.
-pub fn cell_name(row: u32, col: u32) -> String {
-    let mut letters = String::new();
-    let mut n = row + 1;
-    while n > 0 {
-        let k = (n - 1) % 26;
-        letters.insert(0, char::from(b'A' + k as u8));
-        n = (n - 1) / 26;
-    }
-    format!("{letters}{}", col + 1)
 }
 
 /// Segments a–g of a character (a top, b top right, c bottom right, d bottom, e bottom
@@ -395,8 +383,8 @@ pub fn render(p: Pattern, w: u32, h: u32) -> Vec<u8> {
                 }
             })
         }
-        Pattern::Aruco => {
-            let px = crate::aruco::render(w as u32, h as u32);
+        Pattern::Charuco => {
+            let px = crate::charuco::render(w as u32, h as u32, crate::charuco::Block::ALL);
             Box::new(move |x, y| px[y * w + x])
         }
         // The dial with the hand at a quarter turn: what the swatch shows; the window
@@ -805,7 +793,7 @@ pub fn edge_behind(pixels: &mut [u8], w: u32, h: u32, thick: u32) {
     }
 }
 
-/// Paints the ArUco pattern's black-to-white ramp over `band` of a `width`-wide picture.
+/// Paints the ChArUco pattern's black-to-white ramp over `band` of a `width`-wide picture.
 ///
 /// The picture is top-down BGRA; `band` is the overlap of two joined projectors, so each
 /// shows the same ramp there and their blend can be tuned until the strip looks even.
@@ -1563,20 +1551,17 @@ mod tests {
     }
 
     #[test]
-    fn aruco_cells_are_the_grids_squares_and_named() {
+    fn charuco_squares_are_the_grids() {
         // 2400×1500 is the Grid's own shape: its squares are 100 px there.
         assert!((grid_side(2400, 1500) - 100.0).abs() < 1e-9);
         assert!((grid_side(1920, 1080) - 72.0).abs() < 1e-9);
         let (w, h) = (1920u32, 1080u32);
-        let c = render(Pattern::Aruco, w, h);
-        // White ground, black markers and names.
+        let c = render(Pattern::Charuco, w, h);
+        // White round the board (its margin at the left), black squares and markers.
         assert_eq!(px(&c, w, 0, 0), [255, 255, 255, 255]);
         assert!(c.chunks_exact(4).any(|p| p[..3] == [0, 0, 0]));
-        assert_eq!(cell_name(0, 0), "A1");
-        assert_eq!(cell_name(1, 11), "B12");
-        assert_eq!(cell_name(26, 0), "AA1");
-        // Settings and files that name the Checkerboard get ArUco, at its number.
-        assert_eq!(Pattern::from_name("checkerboard"), Some(Pattern::Aruco));
+        // Settings and files that name the Checkerboard get ChArUco, at its number.
+        assert_eq!(Pattern::from_name("checkerboard"), Some(Pattern::Charuco));
         // Every letter has segments.
         for ch in 'A'..='Z' {
             assert!(
@@ -1650,7 +1635,7 @@ mod tests {
         assert_eq!(Pattern::Sync.number(), 0);
         assert_eq!(Pattern::Grid.number(), 1);
         assert_eq!(Pattern::Gray50.number(), 5);
-        assert_eq!(Pattern::Aruco.number(), 6);
+        assert_eq!(Pattern::Charuco.number(), 6);
     }
 
     #[test]
@@ -1716,7 +1701,7 @@ mod tests {
     #[test]
     fn the_blend_ramp_runs_across_the_overlap_only() {
         let (w, h) = (100u32, 10u32);
-        let mut pixels = render(Pattern::Aruco, w, h);
+        let mut pixels = render(Pattern::Charuco, w, h);
         let before = pixels.clone();
         // A side-by-side overlap 20 px wide: black at its left, white at its right.
         let band = crate::model::IRect::new(40, 0, 20, 10);
@@ -1730,7 +1715,7 @@ mod tests {
             assert_eq!(px(&pixels, w, x, 5), px(&before, w, x, 5));
         }
         // Stacked projectors: top to bottom.
-        let mut tall = render(Pattern::Aruco, 10, 100);
+        let mut tall = render(Pattern::Charuco, 10, 100);
         blend_ramp(
             &mut tall,
             10,
