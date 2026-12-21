@@ -459,6 +459,24 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     Some((p.x, p.y))
 }
 
+/// The top-level window the pointer would act on at desktop pixel `x`, `y`: click-through
+/// windows (blackouts, mask bars, Find My Mouse's arrow) are passed over, as Windows
+/// does. `None` over no window.
+pub fn window_at(x: i32, y: i32) -> Option<Hwnd> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
+    // SAFETY: plain Win32 calls; a null handle is checked before it's used.
+    unsafe {
+        let h = WindowFromPoint(POINT { x, y });
+        if h.is_invalid() {
+            return None;
+        }
+        let root = GetAncestor(h, GA_ROOT);
+        let root = if root.is_invalid() { h } else { root };
+        Some(Hwnd(root.0 as isize))
+    }
+}
+
 /// Shows or removes the window's taskbar button (widget mode has none; the tray icon
 /// stays).
 pub fn set_taskbar_button(h: Hwnd, shown: bool) {

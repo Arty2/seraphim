@@ -557,7 +557,7 @@ try {
         Skip "patterns on $A" "screen $A has something waiting in Next ($((& $heldOf (Get-Screen $Before $A)) -join ', ')), which they'd replace; clear it in the Show panel to run them"
     } else {
         # Patterns: every one, by its CLI name (black is checked to be all black below).
-        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'checkerboard', 'noise') {
+        foreach ($p in 'sync', 'grid', 'color_bars', 'white', 'gray', 'aruco', 'noise') {
             Check "pattern $p on $A" {
                 $r = Invoke-Cli @('pattern', "$A", $p)
                 if ($r.Code -ne 0) { return "exit $($r.Code)" }
@@ -589,17 +589,24 @@ try {
             }
             $true
         } $shot
-        # Checkerboard: its squares start at the top-left corner, A1 80 % gray, A2 50 %.
-        $shot = Get-ChildItem -Path $Out -Filter '*pattern-checkerboard*.png' | Select-Object -First 1 -ExpandProperty FullName
-        Check 'checkerboard squares start at the top left' {
+        # ArUco: white round the markers, the first (A1) near the top-left corner, black.
+        $shot = Get-ChildItem -Path $Out -Filter '*pattern-aruco*.png' | Select-Object -First 1 -ExpandProperty FullName
+        Check 'aruco is white with a black marker at the top left' {
             if (-not $shot) { return 'no screenshot' }
-            # A1 (light) in the corner, A2 (dark) beside it: a square is 1/15 of the
-            # height on 16:9, 1/24 of the width on 16:10 and narrower screens.
-            foreach ($t in @(@(0.01, 0.01, 204, 204, 204), @(0.045, 0.01, 128, 128, 128))) {
-                $r = Test-ColorAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
-                if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
-            }
-            $true
+            # The corner is the white round A1; its marker's black border is a fifth of a
+            # cell in (a cell is 1/15 of the height on 16:9).
+            $r = Test-ColorAt $shot 0.002 0.004 255 255 255
+            if ($r -ne $true) { return "corner: $r" }
+            $bmp = New-Object System.Drawing.Bitmap $shot
+            try {
+                $cell = [int]($bmp.Height / 15)
+                $dark = $false
+                for ($x = 0; $x -lt $cell; $x++) {
+                    $c = $bmp.GetPixel($x, [int]($cell / 3))
+                    if ($c.R -lt 40 -and $c.G -lt 40 -and $c.B -lt 40) { $dark = $true; break }
+                }
+            } finally { $bmp.Dispose() }
+            if ($dark) { $true } else { 'no black marker in the first cell' }
         } $shot
         Check "pattern black on $A" {
             $r = Invoke-Cli @('pattern', "$A", 'black')
@@ -1237,7 +1244,7 @@ foreach ($item in @(
     'The main window, the floating Show panel and the widget show no resize grip, but each still resizes from its edges and bottom-right corner.',
     'Settings > Debug: right-click the text for Copy and Select All; Copy with some text selected copies that, otherwise all of it. Copy in the Inspector copies too (paste it in Notepad).',
     'A video in a media place: its preview is sharp and not stretched (try a 16:9 and a 4:3 or portrait video).',
-    'The checkerboard pattern starts with a light square at the top-left corner, and every square shows its name (A1, B1 ...).',
+    'The ArUco pattern: black square markers on white, one in the top-left corner, each named under it (A1, A2 ... B1); a phone camera app that reads ArUco markers (or OpenCV) finds them.',
     'The patterns list fills the panel width, four to a row, like the media tiles.',
     'Media rotation (R) works like the scale (S): drag it, type a number, double-click for 0. The scale has an S before it.',
     'Right-click a soundboard button: only your own sounds have a menu, with only Replace..., no wider than it needs.',
@@ -1245,14 +1252,14 @@ foreach ($item in @(
     'The walk-in music button has no circle around it.',
     'Playing sounds show levels: six thin bars, centred, a wave passing across them.',
     'The timer on a screen, its tile and the Show panel pictures: no red tint at the digits'' edges, and Next looks like Live.',
-    'Find My Mouse (Ctrl twice, or a shake) shows a big black arrow, edged in white, while Seraphim itself is in front too; with Seraphim minimized, the arrow sits over the real pointer, its tip on the pointer''s spot. Shake Distance defaults to 2400 px and goes no lower than 1200.',
+    'Find My Mouse (Ctrl twice, or a shake) shows a big arrow in your pointer''s colours (Settings > Accessibility > Mouse pointer; black edged in white if they can''t be read), while Seraphim itself is in front too; with Seraphim minimized, the arrow sits over the real pointer, its tip on the pointer''s spot. Shake Distance defaults to 2400 px and goes no lower than 1200.',
     'The logo at the top-left is as big as on the tile previews, with no gaps round its eyes; only its centre eye (and ring) turns red while something is Live on a screen.',
     'Show panel: with the mouse over a section, Ctrl+Enter puts it Live and Ctrl+Shift+Enter in Next; only that section''s Next | Live switch is outlined, the others colour only the label. Live has the dot-in-circle, Next no icon.',
     'Show panel: the lines between sections run from edge to edge, as the line under the header.',
     'Media: four places under the camera row; click an empty one and Choose... fills it; drag a place onto another to swap their order; Choose... shows the picked file''s name and size.',
     'Media: the mirror button after R mirrors left-right, then top-bottom, then back, on the screen and in the previews.',
     'Media: paste a long YouTube link; the field shows the site, ..., and the video''s code at the end.',
-    'Patterns: Grid, Checkerboard, Color Bars, Sync, Black, White, Gray, Noise, in that order, and no None tile.',
+    'Patterns: Grid, ArUco, Color Bars, Sync, Black, White, Gray, Noise, in that order, and no None tile.',
     'Noise on a screen moves like a television''s static and hisses quietly; a blackout over it (or the panic button) silences it, and it hisses again when lifted.',
     'Patterns: Sync and Noise have a small speaker before their names; the Noise tile moves, its dots as fine as the screen''s.',
     'Timer with nothing set: Start runs a 15-minute countdown at once (its tip says so); Page Up does the same.',

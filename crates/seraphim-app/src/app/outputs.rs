@@ -616,7 +616,7 @@ pub(super) fn render_screen(
         return render_whole(st, p, w, h);
     };
     let mut whole = render_whole(st, p, cut.width, cut.height);
-    if p == Some(seraphim_core::patterns::Pattern::Checkerboard)
+    if p == Some(seraphim_core::patterns::Pattern::Aruco)
         && let Some((band, across)) = cut.overlap
     {
         seraphim_core::patterns::blend_ramp(&mut whole.pixels, cut.width, band, across);

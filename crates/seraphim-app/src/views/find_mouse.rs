@@ -104,7 +104,15 @@ pub fn pointer(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     );
     let p = ui.painter().with_clip_rect(r);
     let (fill, edge) = colours(ui.ctx(), app);
-    arrow(&p, tip, POINTER_H, fill, Stroke::new(1.0, edge));
+    // With a show on that screen, the edge says whether the audience sees the pointer:
+    // the Live colour when it's on top, the Preview colour while an output window
+    // hides it.
+    let edge = match app.pointer_seen(&m.gdi_name, (px, py)) {
+        Some(true) => Stroke::new(SHOW_EDGE, crate::theme::live()),
+        Some(false) => Stroke::new(SHOW_EDGE, crate::theme::preview()),
+        None => Stroke::new(1.0, edge),
+    };
+    arrow(&p, tip, POINTER_H, fill, edge);
     // While it moves, drawn again soon to follow it; still, the previews' own frames
     // are enough to see it start moving.
     let id = egui::Id::unique("drawn pointer");
@@ -118,5 +126,8 @@ pub fn pointer(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
 
 /// The drawn pointer's height, points: about Windows' own at 100 %.
 const POINTER_H: f32 = 18.0;
+/// The drawn pointer's edge when it's in the Live or Preview colour, points: a little
+/// thicker than its own 1, so the colour reads at that size.
+const SHOW_EDGE: f32 = 1.5;
 /// How often the drawn pointer follows the real one, while over a preview's screen.
 const POINTER_REDRAW_MS: u64 = 33;

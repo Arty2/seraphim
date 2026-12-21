@@ -6,10 +6,12 @@ sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef
 **Stages (regrouped 2026-12-21: small UI work first, bigger features after):**
 1. **Polish** (sections 0 to 0e): UI changes and fixes only, nothing that adds a feature.
    Includes this session's leftovers (0e): the settings window, the widget's frame,
-   preview cursors' colours, the noise pattern, the stale warning.
-2. **Updater and larger Show / canvas work** (A, B): the updater, disconnect grace and
-   log, camera effects, a picture per screen, the ArUco pattern (B), the preview cursor's
-   border that follows what covers it (0e).
+   preview cursors' colours, the stale warning. Built as far as Linux allows (0d's
+   fourth pass, 0e); what's left needs a Windows run or the owner's answer.
+2. **Updater and larger Show / canvas work** (A, B): the updater (built; checked against
+   v0.4.19-beta's real attestation), disconnect grace and log, camera effects, a picture
+   per screen, the ArUco pattern (B, built), the preview cursor's border that follows
+   what covers it (0e, built).
 3. **Remote control** (section 2). The waiting music is built and has no open questions.
 
 Section 0 is agreed with the
@@ -193,6 +195,18 @@ match; the Main Monitor's scheduled (On) indicator (what it should show isn't cl
 already skips `[monitors]`, so it needs the file that made it); and the Windows-only
 visual ones listed above.
 
+Fourth pass (type-checked, clippy and core tests only; not run on Windows): Find My
+Mouse's on-screen arrow puts itself back on top every few ticks, so a restack doesn't
+leave it under a blackout or pattern, and the Tabular thumbnails draw the pointers after
+the blackout's dimming (the canvas already did); pattern-file miniatures (the Grid) are
+made at 480 × 270 and drawn mipmapped instead of stretched up from 136 × 80; the Show
+panel snapped to a side gets its own width back when Windows' Snap widened it
+(`placement::snap_to_side` takes the width; a test reproduces it). The px / cm button is
+already a square icon button. Still left: the panel going transparent over the widget,
+the live camera preview, the Next / Live buttons (the owner confirms), the settings-log
+warning, snap guides and best fit in cm, the dot after a match, the Main Monitor's
+scheduled indicator.
+
 ## 0e. Review of 2026-12-20 / 21 (polish; not run on Windows)
 
 Done in this session (type-checked and clippy only):
@@ -204,20 +218,22 @@ Done in this session (type-checked and clippy only):
 - Debug: the waiting music has its own `[Waiting music]` section, after the warnings.
 - Widget: the Show button is first on the left, then Interactive and the frame rate.
 
-Pending, stage 1:
-- Noise pattern works only some of the time: reproduce first (a test of `noise` / its
-  seed, then the output window), note what differs when it fails.
-- Debug log: `SetWindowPos(below) failed: Invalid window handle (0x80070578)` twice at
-  once, from `restack` placing an overlay below a window that's gone; skip a dead handle
-  rather than warn.
-- Tile previews, in the main window and the widget: the large cursor drawn in the
-  actual cursor's colours (white border and black inside when they can't be read). Same
-  for Find My Mouse's big cursor.
+Done in the next session (type-checked, clippy and core tests only; not run on Windows):
+- `SetWindowPos` on a window that has just closed logs at debug, not as a warning
+  (`shell::is_dead_handle`, in `place_below` and `set_topmost`).
+- The previews' larger pointer (canvas, widget, Tabular) and Find My Mouse's arrows (on
+  the previews and on the screen) take the pointer's colours: the system arrow's picture
+  is read (`seraphim_win::pointer`, every 2 s for the previews; kept while Find My Mouse
+  blanks the pointer) and its fill and outline found (`seraphim_core::pointer::colours_of`,
+  tested); black inside white when they can't be (inverted, one colour).
+- Stage 2, done too: with an overlay up on the pointer's screen, the previews' larger
+  pointer is edged in the Live colour where the audience sees it and the Preview colour
+  where an output window hides it (`SeraphimApp::pointer_seen`: the window under the
+  pointer, `shell::window_at`; output windows hide the pointer, blackouts and masks are
+  click-through so it shows over them).
 
-Pending, stage 2:
-- That cursor's border in the Preview colour while an overlay covers it (the audience
-  can't see it) and in the Live colour when it's on top. Needs the overlay order and
-  which overlay covers the cursor's point (`restack`, the output windows).
+Dropped from stage 1 (owner, 2026-12-21): the Noise pattern's intermittent failure; the
+ArUco pattern replaces the work instead.
 
 ## A. v0.4.9: the updater (release 2 of 3)
 
@@ -241,6 +257,9 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
   old copy carries on, saying so. Settings → About offers Go Back to the version kept.
 - Always asked: the notice shows the version and its notes, then "Downloaded and
   checked… Install and restart?" with Install and Restart. Never on its own.
+- Checked again (2026-12-21) on v0.4.19-beta's real attestation: it verifies, and is
+  refused for another hash. GitHub still sends the bundle inline; its `bundle_url` is on
+  an Azure blob host the app doesn't contact, so that limit stands.
 - Known limits: a newer Rekor log (Ed25519, no signed entry timestamp) or new Fulcio keys
   will be refused until the built-in keys are updated (then update from the page); a
   bundle GitHub serves only by `bundle_url` is refused as missing.
@@ -259,7 +278,7 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
   camera filters the System NPU provides (Windows Studio Effects: background blur, eye
   contact, automatic framing). Disabled when the device offers none; None is the default.
   Needs a mockup before it's built.
-- **ArUco pattern, replacing the Checkerboard** (owner's choice, 2026-12-21): square
+- **ArUco pattern, replacing the Checkerboard** (built, see below) (owner's choice, 2026-12-21): square
   ArUco markers (one dictionary, the id in each) tiled over the screen, for cameras and
   projection mapping to find the screen's corners and cells. Each marker is named as the
   Checkerboard's squares were (row letter and column number, A1, A2 … B1, in the
@@ -271,6 +290,16 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
   renamed; its number 06 stays), the Grid's square size is kept for the cell size.
 - Media's picture per screen (the known limit below), so a screen's Preview can hold the
   next picture without changing the Live one.
+
+ArUco as built (Linux-checked: core tests, and OpenCV 4's detector on rendered 1920×1080,
+3840×2160, 1080×1920, 5120×1440 and 800×600 screens found every marker with its id, and
+nearly all after a perspective warp and blur): `seraphim_core::aruco`, OpenCV's
+`DICT_4X4_1000` (ids under 50 are also `DICT_4X4_50`'s). Cells about the Grid's squares,
+whole ones filling the screen (`Layout::of`, larger when a screen would need more than
+1000), a marker of 60 % of the cell with whole-pixel modules, its name under it; id =
+row × columns + column. `Pattern::Aruco` keeps number 06; `checkerboard` reads as it. The
+Show panel's miniature draws a black square per marker; `blend_ramp` runs over it on a
+joined pair's overlap as before.
 
 ### Known limit this answers
 - Media's picture is one for all screens: choosing another while Media is in Preview

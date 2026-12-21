@@ -298,7 +298,7 @@ same by number and by id; an unknown monitor refused), `profiles`, `queue` and `
 of the first saved profile (skipped with none; an unknown one refused), `watch`'s first
 line, and in real mode `monitors --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
-`patterns\`; the Checkerboard's squares starting at the top left; Black all black; `red`, not a pattern,
+`patterns\`; ArUco white with a black marker in the first cell; Black all black; `red`, not a pattern,
 refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the screen keeps the pattern, `state` lists it under `preview`, and `on` takes it out again; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 monitor, profile or command is refused with the right exit code; audience on and off
@@ -563,8 +563,8 @@ screens, Identify side by side) need a second extended screen.
       rename a video to `still.png`: likewise ("isn't a picture"); a text file renamed
       `.png`: "its contents aren't a picture or video Seraphim knows".
 - [ ] **Your own patterns**: copy any SVG into `assets\patterns\` as `07_test-card.svg`:
-      within two seconds the Show panel lists "test card" after Checkerboard, with its
-      preview; ← → on a screen goes Checkerboard → test card → Sync; `seraphim-cli pattern 1
+      within two seconds the Show panel lists "test card" after ArUco, with its
+      preview; ← → on a screen goes ArUco → test card → Sync; `seraphim-cli pattern 1
       07` shows it. A PNG renamed `08_x.svg`: an orange outline, as for the shipped ones.
 - [ ] **All but this one**: right-click screen 2's eye → Black Out All Other Screens: every
       other screen fades to black, 2 stays; right-click again → Show All Other Screens.
@@ -619,12 +619,15 @@ screens, Identify side by side) need a second extended screen.
       playlist"; an empty `07_empty.m3u`: "nothing to play". Ctrl+Shift+1 while the ding
       plays: it fades out.
 - [ ] **Patterns**: the Show panel lists OFF, Sync, Grid, Color Bars, White, Black,
-      Gray 50 %, Checkerboard; ← → on a screen goes through them in that order (the
-      script checks the bars, the checkerboard and names). The Grid is a framing chart
+      Gray 50 %, ArUco; ← → on a screen goes through them in that order (the
+      script checks the bars, ArUco and names). The Grid is a framing chart
       whose squares stay square on any screen shape (16:9, 16:10, 5:4), the grid filling
       the sides, with a thin white line round the screen's edge behind it. The
-      Checkerboard's squares are the Grid's size, 80 % and 50 % gray in turn, each named
-      in seven-segment letters (A1, A2 … B1) where the name fits.
+      ArUco pattern: a black marker on white in each cell (about the Grid's squares, whole
+      cells filling the screen), each named under it in seven-segment letters (A1, A2 …
+      B1). OpenCV's `DICT_4X4_1000` (or a phone app reading ArUco 4×4) finds every one,
+      id = row × columns + column; `seraphim-cli pattern 1 checkerboard` shows it too.
+      On a joined pair with an overlap, the black-to-white ramp runs across the overlap.
 - [ ] **Patterns folder**: `assets\patterns\` has `01_grid.svg`, `02_color-bars.svg`,
       `03_white.svg`, `04_black.svg`, `05_gray-50.svg`. Edit `03_white.svg`'s fill to `#ff8800`:
       within two seconds its tile in the Show panel turns orange, and a screen showing
@@ -1234,6 +1237,16 @@ request #3, in rough order of risk.
 - [ ] A key set in Settings → Shortcuts → Find My Mouse shows the same ring; with the
       feature off it does nothing.
 - [ ] Turn it off: nothing shows it.
+- [ ] The big arrow (on the screen and on the previews) and Settings → Previews → Pointer
+      in Previews → Larger's arrow take your pointer's colours (Settings → Accessibility
+      → Mouse pointer and touch: White, Black, a custom colour); an inverted pointer gives
+      black edged in white. A change shows on the previews within two seconds.
+- [ ] Larger pointer on a tile, with a pattern, the clock or media on that screen: its
+      edge is the Preview colour while the pointer is over the output window (the
+      audience doesn't see it), the Live colour over a blackout, a mask bar or Seraphim's
+      own window (they do). With nothing on the screen, its own colours.
+- [ ] With a blackout or pattern up, Find My Mouse's on-screen arrow stays on top of
+      them (it used to go under after a second).
 - [ ] Known limit: keys and clicks in an elevated (administrator) window don't reach
       Seraphim's hooks, so they neither show nor dismiss the ring there.
 

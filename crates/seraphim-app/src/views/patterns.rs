@@ -24,9 +24,9 @@ const BLANK_ARM: f32 = 0.25;
 /// How often the Sync swatch is drawn again: its hand moves smoothly enough, with little
 /// redraw.
 const SYNC_PREVIEW_FPS: f64 = 20.0;
-/// The swatch's size in points is scaled by this before asking the Checkerboard for its
-/// square size, which works in whole pixels and never goes under 4.
-const CHECKER_SWATCH_SCALE: f32 = 1000.0;
+/// The swatch's size in points is scaled by this before asking the ArUco pattern for its
+/// cells, which it works out in whole pixels, never under 4.
+const ARUCO_SWATCH_SCALE: f32 = 1000.0;
 /// The Noise miniature's texture side, in texels: one per physical pixel, repeated past
 /// it. Wider than most miniatures, so the repeat is rarely in view; each new frame
 /// uploads its square (a megabyte at 512).
@@ -330,29 +330,24 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
         // Moving, at the screen's own scale: a dot a pixel, a new frame as often as the
         // screen draws one.
         Some(Pattern::Noise) => paint_noise(ui, &painter, r),
-        Some(Pattern::Checkerboard) => {
-            // Its squares, four rows of them, in the two grays (no names: too small).
-            let [lr, lg, lb] = seraphim_core::patterns::CHECKER_LIGHT;
-            let [dr, dg, db] = seraphim_core::patterns::CHECKER_DARK;
-            solid(Color32::from_rgb(dr, dg, db));
-            // As many squares as the screen's own: its square size at this shape, scaled
-            // up for `checker_side`'s whole pixels.
-            let side = (seraphim_core::patterns::checker_side(
-                (r.width() * CHECKER_SWATCH_SCALE) as u32,
-                (r.height() * CHECKER_SWATCH_SCALE) as u32,
-            ) / f64::from(CHECKER_SWATCH_SCALE)) as f32;
-            let cols = (r.width() / side).ceil() as i32;
+        Some(Pattern::Aruco) => {
+            // White, a black square where each marker is: as many as the screen's own
+            // (the same cells at this shape, scaled up for their whole pixels; no names,
+            // too small).
+            solid(Color32::WHITE);
+            let k = ARUCO_SWATCH_SCALE;
+            let layout =
+                seraphim_core::aruco::Layout::of((r.width() * k) as u32, (r.height() * k) as u32);
             let p = painter.with_clip_rect(r);
-            let rows = (r.height() / side).ceil() as i32;
-            for row in 0..rows {
-                for col in 0..cols {
-                    if (row + col) % 2 == 0 {
-                        let sq = Rect::from_min_size(
-                            pos2(r.left() + col as f32 * side, r.top() + row as f32 * side),
-                            vec2(side, side),
-                        );
-                        p.rect_filled(sq, CornerRadius::ZERO, Color32::from_rgb(lr, lg, lb));
-                    }
+            for row in 0..layout.rows {
+                for col in 0..layout.cols {
+                    let (x, y, m) = layout.marker(row, col);
+                    let side = (m * seraphim_core::aruco::MODULES as i32) as f32 / k;
+                    let at = Rect::from_min_size(
+                        pos2(r.left() + x as f32 / k, r.top() + y as f32 / k),
+                        vec2(side, side),
+                    );
+                    p.rect_filled(at, CornerRadius::ZERO, Color32::BLACK);
                 }
             }
         }

@@ -151,15 +151,38 @@ impl SeraphimApp {
         };
         let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
         self.monitors().iter().any(|m| {
-            let g = &m.gdi_name;
-            (self.blackouts.contains_key(g)
-                || self.fading_out.iter().any(|(_, f, ..)| f == g)
-                || self.masks.get(g).is_some_and(|v| !v.is_empty())
-                || self.outputs.contains_key(g)
-                || self.closing_outputs.iter().any(|(_, f, _)| f == g))
+            self.overlay_on(&m.gdi_name)
                 && (m.rect.x..m.rect.right()).contains(&cx)
                 && (m.rect.y..m.rect.bottom()).contains(&cy)
         })
+    }
+
+    /// Whether any of Seraphim's overlay windows is up on screen `gdi` (a blackout, mask
+    /// bars, a pattern or the layers' window), or still fading out there.
+    pub(super) fn overlay_on(&self, gdi: &str) -> bool {
+        self.blackouts.contains_key(gdi)
+            || self.fading_out.iter().any(|(_, f, ..)| f == gdi)
+            || self.masks.get(gdi).is_some_and(|v| !v.is_empty())
+            || self.outputs.contains_key(gdi)
+            || self.closing_outputs.iter().any(|(_, f, _)| f == gdi)
+    }
+
+    /// Whether the audience sees the real pointer at desktop pixel `p` on screen `gdi`:
+    /// `None` with nothing of Seraphim's up there (nothing to tell). An output window
+    /// (a pattern, or the clock and media) hides the pointer over it; blackouts and mask
+    /// bars let it through, so it shows over them.
+    pub fn pointer_seen(&self, gdi: &str, p: (i32, i32)) -> Option<bool> {
+        if self.is_demo() || !self.overlay_on(gdi) {
+            return None;
+        }
+        let under = seraphim_win::shell::window_at(p.0, p.1)?;
+        let output = self
+            .outputs
+            .values()
+            .map(|o| o.win.hwnd())
+            .chain(self.closing_outputs.iter().map(|(_, _, o)| o.win.hwnd()))
+            .any(|h| h == under);
+        Some(!output)
     }
 
     /// Minimizing is off while the monitor Seraphim's window is on is blacked out.
