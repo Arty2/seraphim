@@ -1,7 +1,7 @@
 # Seraphim — technical plan
 
 Seraphim is a show-control app for Windows 11, in Rust, that embraces the desktop. It
-shows live previews of every connected monitor and what each reports about itself, and
+shows live previews of every connected display and what each reports about itself, and
 lets you arrange, tune, black out and save display setups; put clocks, countdowns,
 masks, pictures and test patterns on screens; drive other apps' windows through the
 previews; and play cues from a soundboard.
@@ -15,18 +15,18 @@ This document covers how to build it.
 ## 1. Scope
 
 ### In v1
-- **Views:** a Graphical canvas (monitors drawn to scale in pixels or physical size) and
+- **Views:** a Graphical canvas (displays drawn to scale in pixels or physical size) and
   a Tabular view (no Interactive, thumbnails at a fixed 1 fps, one column per spec
   including model, brand, size, port and graphics card). Specs are always visible, and live previews can be toggled.
 - **Previews:** live per-monitor previews with an adjustable frame rate. They are
   hidden from Seraphim's own capture. Colour accuracy isn't a goal for previews: HDR screens are captured as 8-bit and converted by Windows, so highlights may clip.
 - **Inspector sidebar:**
-  - *Settings tab:* connection, mode, colour and monitor hardware.
+  - *Settings tab:* connection, mode, colour and display hardware.
   - *Specs tab:* identity, panel, colour capability, connection and raw EDID.
 - **Editing:**
   - *Staged, then Apply with a 15 s keep-or-revert countdown:* layout, primary display,
     resolution, refresh rate, orientation, scale and HDR.
-  - *Live:* monitor brightness, contrast and input via DDC/CI, and SDR brightness.
+  - *Live:* display brightness, contrast and input via DDC/CI, and SDR brightness.
 - **Staged review:** a Staged button with a count opens the list of staged changes; each
   can be removed individually. While it's open, Apply becomes Confirm.
 - **Spec search:** a link icon next to the model opens
@@ -35,11 +35,11 @@ This document covers how to build it.
 - **Physical size override:** in the sidebar's Settings tab, diagonal (inches) and
   width × height (cm), linked by the panel's aspect ratio so editing one updates the others.
   Defaults and placeholders come from the EDID estimate. Overrides are stored per
-  `MonitorKey` in settings and only affect how Seraphim draws monitors (Physical canvas,
-  pixel density shown in the Specs tab). They never change the monitor's resolution or any
+  `MonitorKey` in settings and only affect how Seraphim draws displays (Physical canvas,
+  pixel density shown in the Specs tab). They never change the display's resolution or any
   Windows setting. The section sits right after Mode and is shown in both Pixels and
   Physical views.
-- **Shape preview:** any staged change that alters a monitor's shape (orientation,
+- **Shape preview:** any staged change that alters a display's shape (orientation,
   resolution, aspect) reshapes its tile at once: the current capture is shown rotated or
   scaled into the new shape, the old shape stays as a dashed BEFORE outline, and the new
   values show in the accent colour. Rotation is set with the sidebar's Orientation dropdown:
@@ -60,14 +60,14 @@ This document covers how to build it.
   Window & Tray → Close Button is set to **Quit**, the far-right button becomes a real ×
   and the widget button reappears on its own, left of a divider before minimize. The tray icon's right-click menu has **Open
   Seraphim** and **Exit**.
-- **Always a way out:** if a blackout covers the monitor Seraphim's window is on, minimizing
+- **Always a way out:** if a blackout covers the display Seraphim's window is on, minimizing
   is disabled. While Task Manager (`taskmgr.exe`) is open, all blackout overlays are hidden
   and new ones can't be turned on.
-- **Supported modes only:** the Resolution dropdown lists only resolutions the monitor and
+- **Supported modes only:** the Resolution dropdown lists only resolutions the display and
   driver report as supported (CCD target modes / `EnumDisplaySettingsExW`), native marked;
   Refresh Rate lists only the rates valid for the chosen resolution. No custom modes.
 - **Mirror / duplicate:** drag one tile onto another (or a sidebar "Mirror" dropdown)
-  to stage a clone group; the mirroring monitor's header floats above the source's,
+  to stage a clone group; the mirroring display's header floats above the source's,
   linked badge-to-badge by a cable (no stacked tile). Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
@@ -79,31 +79,31 @@ This document covers how to build it.
   app-wide in `seraphim.conf` along with the scaling choice, and is not stored in profiles. The swatch
   shows a miniature of the active pattern or image, or an empty square crossed by both
   diagonals when none is shown. The pattern opens as a borderless, topmost, capture-excluded
-  window on that monitor with no on-screen text; ← → cycle and Esc closes.
-- **Move windows on apply:** after a layout or topology change, windows keep their monitor
-  and relative position; any window left off-screen is moved onto the nearest visible monitor.
+  window on that display with no on-screen text; ← → cycle and Esc closes.
+- **Move windows on apply:** after a layout or topology change, windows keep their display
+  and relative position; any window left off-screen is moved onto the nearest visible display.
 - **Find My Mouse:** Ctrl twice, a mouse shake, or a global shortcut (default
   Ctrl+Shift+L) rings the pointer on the previews, and on the real screen while Seraphim is
   hidden; a click or key hides it, and it fades once the pointer stops.
 - **Copy specs:** a Copy button on the sidebar's tab row (shown while the Specs tab is open)
-  and an icon at the top right of the Tabular view copy all monitor details as plain text or
-  Markdown (one monitor or all).
+  and an icon at the top right of the Tabular view copy all display details as plain text or
+  Markdown (one display or all).
 - **Link details** (Specs tab, read-only): colour format (RGB / YCbCr 4:4:4 / 4:2:2 / 4:2:0),
   bits per channel and DSC where Windows reports them (`DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`,
   `IDXGIOutput6::GetDesc1`); shown as "Not reported" otherwise.
-- **Monitor nicknames:** set a monitor's nickname with the nickname button (Carbon `text--wrap`) in the sidebar header (e.g. "Left Dell"). Stored per
+- **Display nicknames:** set a display's nickname with the nickname button (Carbon `text--wrap`) in the sidebar header (e.g. "Left Dell"). Stored per
   `MonitorKey` in `seraphim.conf`; shown as the title everywhere, with the model moving into
   the subtitle.
 - **Localisation-ready:** all UI text goes through Fluent (`fluent-bundle`) message files in
   `assets/i18n/<lang>/seraphim.ftl`. v1 ships English; other languages are drop-in files.
-- **Primary display:** a rounded-square marker before each monitor's title; clicking it
+- **Primary display:** a rounded-square marker before each display's title; clicking it
   stages "make primary" and turns it into a ★.
 - **Arranging:** dragging with snap-to-touch and alignment guides, arrow-key nudging,
   a before → after preview of Apply, and undo history.
-- **Profiles:** save, load and manage. Monitors are matched by EDID identity. Profiles
+- **Profiles:** save, load and manage. Displays are matched by EDID identity. Profiles
   include brightness and contrast, plus input if you opt in.
 - **Interactive mode:** hover highlights a window, click focuses it, drag moves it (also
-  across monitors), and double-click maximizes or restores it.
+  across displays), and double-click maximizes or restores it.
 - **Blackout:** a per-monitor black overlay. Clicks pass through it, Seraphim stays above it,
   and it is hidden from Seraphim's capture.
 - **Identify:** shows a large number on each screen.
@@ -172,7 +172,7 @@ Seraphim writes, implementation notes, and where to start for common changes.
 
 | Feature | Implementation |
 |---|---|
-| Enumerate displays | `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` for paths and modes. `DisplayConfigGetDeviceInfo` with `GET_SOURCE_NAME` and `GET_TARGET_NAME` gives the friendly name, EDID manufacturer and product IDs, the monitor device path and `outputTechnology` (the port). |
+| Enumerate displays | `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` for paths and modes. `DisplayConfigGetDeviceInfo` with `GET_SOURCE_NAME` and `GET_TARGET_NAME` gives the friendly name, EDID manufacturer and product IDs, the display device path and `outputTechnology` (the port). |
 | EDID | Map the target's `monitorDevicePath` to its device instance (SetupAPI, `GUID_DEVINTERFACE_MONITOR`), then read `Device Parameters\EDID` from the registry. Parse in `seraphim-core::edid`. |
 | Graphics card | Adapter LUID → `IDXGIFactory6::EnumAdapterByLuid` → `DXGI_ADAPTER_DESC1.Description` |
 | Colour info | `DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2`. `IDXGIOutput6::GetDesc1` gives bits per colour, colour space, primaries, and min/max/full-frame luminance. |
@@ -180,18 +180,18 @@ Seraphim writes, implementation notes, and where to start for common changes.
 | SDR brightness | Read with `GET_SDR_WHITE_LEVEL`. Writing has no documented API (see risks): ship it read-only unless the undocumented setter passes the test matrix. |
 | Layout, primary, mode, orientation | Build a target config from the current paths. Check it with `SetDisplayConfig(…, SDC_VALIDATE)`, then apply with `SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES`. Add `SDC_SAVE_TO_DATABASE` only after the user presses **Keep**. Primary = the source at (0,0), so normalise all positions. |
 | Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
-| Monitor brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input), `0xD6` (power mode: on, standby, suspend, off; asked first while Settings → Safety says so, never the power button's off). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
-| Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8 for every screen; Windows converts HDR, and preview colour accuracy isn't a goal). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. `DirtyRegionMode = ReportOnly` (24H2) for each frame's changed rectangles. GPU downscale to tile size, then copy only the changed rectangles to a staging texture and upload just those to egui (whole frames when Windows doesn't report regions, and every 2 s) (≈ 640×360 × 3 monitors × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
+| Display brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input), `0xD6` (power mode: on, standby, suspend, off; asked first while Settings → Safety says so, never the power button's off). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
+| Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8 for every screen; Windows converts HDR, and preview colour accuracy isn't a goal). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. `DirtyRegionMode = ReportOnly` (24H2) for each frame's changed rectangles. GPU downscale to tile size, then copy only the changed rectangles to a staging texture and upload just those to egui (whole frames when Windows doesn't report regions, and every 2 s) (≈ 640×360 × 3 displays × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
 | Seraphim in its own previews and in screenshots | Overlays (blackout, masks, patterns, clock, Identify, Find My Mouse's ring) are always `WDA_EXCLUDEFROMCAPTURE`. The main window, widget and Show panel are hidden from capture by default (`WDA_EXCLUDEFROMCAPTURE`; capturable by default from v0.2.0 until v0.4.14); Settings → Window & Tray → Hide from Screen Captures off lets screenshots and recordings include them. The tile covers the window's rect (`DWMWA_EXTENDED_FRAME_BOUNDS`) with a solid marker + ꙮ when it's capturable, or outlines it when it isn't. |
-| Identify | One temporary topmost, click-through, no-activate window per monitor, drawn with a large number for ~2 s |
-| Blackout | One black window per blacked-out monitor, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, not topmost, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Overlays are placed directly below Seraphim (`SetWindowPos(overlay, seraphim)`) when they open and whenever Seraphim is brought forward, so Seraphim is always above them but they never sit above other apps on their own (v0.2.0). Blackouts, patterns, clocks and masks are saved in `show.json` and restored at start; they're not in profiles. |
-| Interactive: hit-test | Preview point → desktop point using the monitor rect. `EnumWindows` in z-order. Skip invisible, cloaked (`DWMWA_CLOAKED`) and tool windows, Seraphim and the overlays. Window bounds come from `DWMWA_EXTENDED_FRAME_BOUNDS`. Tooltip = window title only. |
-| Interactive: actions | **Click** → `SetForegroundWindow` (allowed, because Seraphim received the last input). **Drag** → `SetWindowPos` (a maximized window is restored first, then re-maximized on the target monitor). **Double-click** → `ShowWindow(SW_MAXIMIZE / SW_RESTORE)`. Raise capture fps while dragging. |
+| Identify | One temporary topmost, click-through, no-activate window per display, drawn with a large number for ~2 s |
+| Blackout | One black window per blacked-out display, with `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks pass through), `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, not topmost, and `WDA_EXCLUDEFROMCAPTURE` so previews still show the real content (drawn dimmed). Overlays are placed directly below Seraphim (`SetWindowPos(overlay, seraphim)`) when they open and whenever Seraphim is brought forward, so Seraphim is always above them but they never sit above other apps on their own (v0.2.0). Blackouts, patterns, clocks and masks are saved in `show.json` and restored at start; they're not in profiles. |
+| Interactive: hit-test | Preview point → desktop point using the display rect. `EnumWindows` in z-order. Skip invisible, cloaked (`DWMWA_CLOAKED`) and tool windows, Seraphim and the overlays. Window bounds come from `DWMWA_EXTENDED_FRAME_BOUNDS`. Tooltip = window title only. |
+| Interactive: actions | **Click** → `SetForegroundWindow` (allowed, because Seraphim received the last input). **Drag** → `SetWindowPos` (a maximized window is restored first, then re-maximized on the target display). **Double-click** → `ShowWindow(SW_MAXIMIZE / SW_RESTORE)`. Raise capture fps while dragging. |
 | Pin on top | Widget mode only (v0.2.0): `SetWindowPos(HWND_TOPMOST / HWND_NOTOPMOST)`. The full window is never topmost. |
 | Widget mode | Resize to widget layout. Remove the taskbar button with `ITaskbarList::DeleteTab` (or toggle `WS_EX_TOOLWINDOW` with a hide/show). Restore on exit. |
 | Tray | `tray-icon`, always visible. Left-click restores or focuses the full window. |
 | Custom chrome | eframe `ViewportBuilder::with_decorations(false)`. The title strip uses `ViewportCommand::StartDrag` and the edges `BeginResize`. Rounded corners via `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)`. Double-click on the strip maximizes. |
-| Display change detection | `WM_DISPLAYCHANGE` plus `WM_DEVICECHANGE` for monitor interfaces → debounce 300 ms → re-query |
+| Display change detection | `WM_DISPLAYCHANGE` plus `WM_DEVICECHANGE` for display interfaces → debounce 300 ms → re-query |
 
 ---
 
@@ -210,33 +210,34 @@ Seraphim writes, implementation notes, and where to start for common changes.
    to disk and offered for restore on next launch.
 
 ### Layout maths (`seraphim-core::layout`, fully unit-tested)
-- **The desktop is continuous:** a dropped monitor snaps so it shares an edge segment with
-  at least one other monitor. Overlaps are resolved by pushing along the drag axis.
+- **The desktop is continuous:** a dropped display snaps so it shares an edge segment with
+  at least one other display. Overlaps are resolved by pushing along the drag axis.
 - **Alignment guides:** edges and centres within a snap threshold (in screen px, from
   Settings → Canvas). No distance readouts.
 - **Arrow keys:** slide along the shared edge, 1 px per press (Shift: 10 px).
 - **Normalise:** translate so the primary display is at (0,0).
-- **Physical scale:** size each monitor from EDID mm, keep each monitor's own pixel layout
+- **Physical scale:** size each display from EDID mm, keep each display's own pixel layout
   relationships, and add a header/specs gutter between rows. The canvas is only
   approximately to scale vertically.
 
 ### Profiles
 
-The user sees them as **groups** (Manage Groups, Load Group, Save Group As), so they
+The user sees them as **setups** (Manage Setups, Load Setup, Save Setup As; groups until
+v0.4.16), so they
 aren't taken for Windows' color or monitor profiles; the code, the files (`profiles\`),
 the settings keys and `seraphim-cli`'s words keep `profile`.
 - JSON in `%APPDATA%\Seraphim\profiles\*.json`, with `schema_version`.
-- **Matching:** monitors are matched by `MonitorKey`, with the setting "Model + serial"
+- **Matching:** displays are matched by `MonitorKey`, with the setting "Model + serial"
   (default) or "Model only". "Model + serial" goes by the serial first, on any port: the
   exact key, then the same make, model and serial wherever it's connected. Identical
-  monitors sharing a (placeholder) serial get their port in the key
-  (`model::disambiguate_keys`). A monitor without a serial pairs by port, or by model when
+  displays sharing a (placeholder) serial get their port in the key
+  (`model::disambiguate_keys`). A display without a serial pairs by port, or by model when
   it's the only one of its model unpaired on both sides.
-- **Reconnecting:** when a monitor of the active profile connects, the profile is put back:
+- **Reconnecting:** when a display of the active profile connects, the profile is put back:
   staged, and in builds with Apply applied at once without the keep-or-revert countdown
   (it goes into History, so Undo takes it back). Not when the user has staged edits of
   their own, or a countdown is running.
-- **Missing monitors:** the profile is shown as "N missing". Loading applies what matches.
+- **Missing displays:** the profile is shown as "N missing". Loading applies what matches.
 - **Loading** stages the display settings. DDC brightness and contrast (and input, if
   stored) apply live after **Keep**.
 - **Import/export:** single-file profile bundles.
@@ -271,7 +272,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
   - Backgrounds `#1c1c1c` / `#232323` / `#2b2b2b`, lines `#363636` / `#444`.
   - Text `#e4e4e4` / `#a8a8a8` / `#7a7a7a`, accent `#4589ff`.
   - Buttons: radius 6, height 34, icon-only buttons 34 × 34.
-  - Monitors, number badges and tooltips: radius 0.
+  - Displays, number badges and tooltips: radius 0.
 - **Fonts:** Segoe UI Variable, loaded from `C:\Windows\Fonts` at startup, with bundled
   Inter as the fallback. Cascadia Mono / Consolas for the version label, EDID hex and
   shortcuts.
@@ -283,7 +284,7 @@ through the same Apply and countdown flow. The history size is set in Settings �
   - The toolbar's right group always matches the sidebar width, so the sidebar toggle
     never moves.
   - Below a width threshold, toolbar and bottom-bar labels collapse to icons.
-  - Monitor titles and subtitles cut off with "…", and the full text shows on hover.
+  - Display titles and subtitles cut off with "…", and the full text shows on hover.
 - **Version** comes from `env!("CARGO_PKG_VERSION")`. Clicking it opens the
   `CHANGELOG.md` popover. A blue dot appears on first run after an update.
 - **About** shows the title, version, the two-line description, `https://heracl.es/seraphim`,
@@ -296,14 +297,14 @@ through the same Apply and countdown flow. The history size is set in Settings �
 | # | Milestone | Done when |
 |---|---|---|
 | M0 | **Scaffold** | Workspace, CI, chromeless window with toolbar and bottom bar, theme, Carbon icons, settings persistence, tray icon, logging |
-| M1 | **Read-only inspector** | Monitors enumerated (CCD + EDID + DXGI). Graphical canvas (pixels and physical), Tabular view, specs, Specs tab, Identify. Hot-plug refresh. |
-| M2 | **Live previews** | WGC per monitor, frame-rate control, background slowdown, exclusion from own capture, Preview toggle |
+| M1 | **Read-only inspector** | Displays enumerated (CCD + EDID + DXGI). Graphical canvas (pixels and physical), Tabular view, specs, Specs tab, Identify. Hot-plug refresh. |
+| M2 | **Live previews** | WGC per display, frame-rate control, background slowdown, exclusion from own capture, Preview toggle |
 | M3 | **Editing** | Staging, drag/snap/guides/nudge, mode/orientation/primary/HDR, validate → apply → countdown → keep/revert, before → after preview, history and undo, table cell editing |
 | M4 | **Hardware controls** | DDC/CI brightness, contrast, input and power mode (live). SDR brightness (read, write if feasible). Scale behind confirmation. |
-| M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-monitor handling |
+| M5 | **Profiles** | Save, save as, load, manage dialog, stored-settings checkboxes, import/export, missing-display handling |
 | M5b | **Extras** | Supported-mode filtering, mirror/duplicate, test patterns, move-windows-on-apply, Find My Mouse, copy specs, link details, nicknames |
 | M6 | **Window modes** | Pin, widget mode (taskbar ↔ tray), global shortcuts, blackout overlays, narrow-window collapse |
-| M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-monitor), double-click maximize/restore |
+| M7 | **Interactive** | Hit-test highlight, title tooltip, hint list, click focus, drag move (cross-display), double-click maximize/restore |
 | M8 | **Release** | Settings dialog complete, About, changelog, portable zip (single signed `seraphim.exe` + licences) published as a GitHub release, v0.1.0 tag |
 | M9 | **Automation** | `seraphim-cli`, with parity with the app, over the same core operations (see below) |
 
@@ -317,7 +318,7 @@ drive Seraphim through the same validated operations the UI uses, and let develo
 sessions test the app without clicking. **The CLI is the whole of it: there is no MCP
 server** (decided in v0.2.0; agents can call the CLI like any script).
 
-1. **Headless (done).** `seraphim-cli`: `monitors` (JSON: stable keys, modes, rects,
+1. **Headless (done).** `seraphim-cli`: `displays` (JSON: stable keys, modes, rects,
    colour, DDC), `profiles`, `stage <profile>` → the diff as JSON, `validate`
    (`SDC_VALIDATE` only), `edid <key>`. Exit codes and JSON output are the contract.
 2. **Asking the running app (done for the first commands).** Blackout, patterns, audience
@@ -346,7 +347,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
 - **`seraphim-win` integration tests** (`#[ignore]` by default, run on a Windows machine with
   `--ignored`): enumerate, round-trip `SDC_VALIDATE`, start and stop capture, DDC read.
 - **Manual test matrix before each release:**
-  - Single laptop screen; laptop and dock; 3 mixed-DPI monitors; portrait.
+  - Single laptop screen; laptop and dock; 3 mixed-DPI displays; portrait.
   - HDR + SDR mix; MST hub; DisplayLink/USB adapters.
   - Hybrid GPU (iGPU + dGPU, as in the mockups).
   - Remote Desktop session; sleep/wake; hot-plug during a staged change and during the
@@ -367,7 +368,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
 | **Protected content** (DRM video, some games) captures black | Preview looks broken | Expected behaviour. Show a subtle "protected content" label when the frame is all black and the window is known. |
 | **Other always-on-top apps** fight Seraphim or the overlays | Overlay could cover Seraphim | Re-assert z-order on activation and on overlay changes. Overlays are click-through, so the user is never locked out. |
 | **GPU / CPU cost of previews** | Battery drain | Frame-rate presets, background slowdown, pause when hidden, GPU downscale before readback |
-| **Hot-plug during the countdown** | Revert targets a missing monitor | Revert applies the snapshot with `SDC_ALLOW_CHANGES`. If it fails, fall back to `SDC_TOPOLOGY_EXTEND` and tell the user. |
+| **Hot-plug during the countdown** | Revert targets a missing display | Revert applies the snapshot with `SDC_ALLOW_CHANGES`. If it fails, fall back to `SDC_TOPOLOGY_EXTEND` and tell the user. |
 | **egui looks different from the mockups** (typography, AA) | Visual drift | Theme tokens in one module. Compare the CI screenshots against the agreed proposals. |
 
 ---
@@ -398,10 +399,10 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    and the capture frame-rate limit.
 5. **Blackout in the Tabular view:** an eye column after the display name, the same
    toggle as on the canvas and in widget mode.
-6. **Joining monitors is Seraphim's own.** Windows has no public API to merge displays
+6. **Joining displays is Seraphim's own.** Windows has no public API to merge displays
    (that's NVIDIA Mosaic / AMD Eyefinity in the driver), so a join changes nothing in
    Windows: windows maximize across the pair through Seraphim, and patterns, pictures,
-   clocks and masks are drawn once and split. Two monitors join when they touch along a
+   clocks and masks are drawn once and split. Two displays join when they touch along a
    whole edge (same height side by side, or same width stacked). Projector edge blending
    is an **overlap** both screens show; Seraphim does no software blending. Joins are
    saved in profiles only (not `show.json`), and set the Inspector's new MODE section

@@ -118,5 +118,8 @@ so OBS's own window capture (and its NDI plugin) works today, with no network co
 
 ## Still open
 
-Nothing for now. For the manual when the overflow room is built: a hardware answer (a
+For the manual when the overflow room is built: a hardware answer (a
 long HDMI cable, an HDMI-over-IP kit) can suit a fixed venue better.
+- A device placed in a setup as an anticipated monitor that duplicates a real screen,
+  sized from what its browser reports (anticipated-monitors.md, "Later: remote
+  displays"): to be designed with Watch.

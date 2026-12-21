@@ -49,6 +49,7 @@ pub mod media;
 mod min_size;
 mod mouse;
 mod outputs;
+mod planned;
 mod profile;
 mod restack;
 mod show;
@@ -217,16 +218,10 @@ pub enum Command {
     SetNickname(MonitorKey, String),
     /// Physical size override in mm (native orientation); `None` goes back to EDID.
     SetPhysicalSize(MonitorKey, Option<(f64, f64)>),
-    /// Adds an anticipated monitor (Full HD, the default diagonal) to the named group.
-    AddAnticipated(String),
-    /// Takes the monitors that aren't connected out of the named group.
+    /// Adds a planned display (Full HD, 24″) to the named setup.
+    AddPlanned(String),
+    /// Takes the displays that aren't connected out of the named setup.
     RemoveNotConnected(String),
-    /// An anticipated monitor of the current group at a listed resolution, its size kept
-    /// along the diagonal.
-    SetAnticipatedResolution(MonitorKey, (u32, u32)),
-    /// An anticipated monitor of the current group matched with a connected one (the
-    /// second key).
-    MatchAnticipated(MonitorKey, MonitorKey),
     /// Shows a test pattern on a monitor, or closes it with `None`.
     ShowPattern {
         gdi_name: String,
@@ -366,6 +361,20 @@ pub enum Command {
     /// Disconnected monitors of the current profile moved on the canvas, by so much
     /// each (one Undo step): moved in the profile on Apply.
     RelocateDisconnected(Vec<(MonitorKey, i32, i32)>),
+    /// An anticipated monitor in the current setup, at this rectangle of the staged
+    /// desktop (its size the resolution), this big in mm if known: a queued change.
+    PlanMonitor {
+        rect: seraphim_core::model::IRect,
+        size_mm: Option<(f64, f64)>,
+    },
+    /// A connected monitor (the second) takes over an anticipated one (the first): a
+    /// queued change, and the monitor goes where the anticipated one was.
+    MatchPlanned(MonitorKey, MonitorKey),
+    /// More than one anticipated monitor fits a new one: the choice is put away.
+    ClosePlannedChoice,
+    /// New settings for a monitor of the current setup that isn't connected (its entry
+    /// with them): a queued change, applied when it connects.
+    PrepareDisplay(Box<seraphim_core::profiles::ProfileDisplay>),
     OpenStaged(bool),
     /// Apply / Confirm. Only does anything with the `apply` feature.
     Apply,
@@ -446,6 +455,17 @@ pub struct SeraphimApp {
     pub widget: Option<WidgetRestore>,
     /// The widget's last size (points), for next time in this session.
     widget_size: egui::Vec2,
+    /// Where the widget's window was when it was left (its top-left corner, outer), so
+    /// it comes back there; none before the first time.
+    widget_pos: Option<egui::Pos2>,
+    /// Connected monitors already tried against the current setup's anticipated ones
+    /// (matched, asked about, or fitting none), so each is tried once while connected.
+    planned_seen: Vec<MonitorKey>,
+    /// Connected monitors whose settings saved while they weren't connected were staged,
+    /// so it happens once while connected (even if the setup can't be saved after).
+    prepared_seen: Vec<MonitorKey>,
+    /// A new monitor more than one anticipated one fits: (it, those it fits), asked.
+    pub planned_choice: Option<(MonitorKey, Vec<MonitorKey>)>,
     /// Whether the widget's border and shadow are shown now (`None`: not set yet).
     widget_framed: Option<bool>,
     pub profiles: Vec<Profile>,
@@ -576,6 +596,8 @@ pub struct SeraphimApp {
     last_foreground: Option<seraphim_win::Hwnd>,
     /// When the overlays were last put back in order by the once-a-second check.
     last_restack: Option<std::time::Instant>,
+    /// When the pinned widget last checked nothing was put over it.
+    pinned_checked: Option<std::time::Instant>,
     /// A window that was just maximized or sent a full-screen key on Seraphim's screen,
     /// kept behind Seraphim until then ([`Self::keep_behind_tick`]).
     keep_behind: Option<(isize, std::time::Instant)>,
@@ -748,7 +770,7 @@ pub struct SeraphimApp {
     /// The accent the style was last built with.
     accent_applied: Option<(
         seraphim_core::settings::Accent,
-        [seraphim_core::settings::Rgb; 3],
+        [seraphim_core::settings::Rgb; 4],
     )>,
     /// Output windows fading out before they close: when they're done, and their screen.
     closing_outputs: Vec<(std::time::Instant, String, Output)>,
@@ -1029,6 +1051,10 @@ impl SeraphimApp {
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
+            widget_pos: None,
+            planned_seen: Vec::new(),
+            prepared_seen: Vec::new(),
+            planned_choice: None,
             widget_framed: None,
             // The demo fills this in right after.
             displays: if demo || watcher.is_some() {
@@ -1180,6 +1206,7 @@ impl SeraphimApp {
             black_fades: std::collections::HashMap::new(),
             last_foreground: None,
             last_restack: None,
+            pinned_checked: None,
             keep_behind: None,
             task_manager: false,
             task_manager_checked: None,
@@ -1401,13 +1428,21 @@ impl SeraphimApp {
         self.capture_excluded = Some(want);
     }
 
-    /// Applies Settings → Appearance → Accent, Preview and Live Color when they
+    /// Applies Settings → Appearance → Accent, Preview, Live and On Top Color when they
     /// changed: the accent is Seraphim's cyan, Windows' own (cyan when it can't be read,
     /// and in demo mode), or your own.
     fn accent_setting(&mut self, ctx: &Context) {
         use seraphim_core::settings::Accent;
         let w = &self.settings.window;
-        let want = (w.accent, [w.accent_custom, w.preview_color, w.live_color]);
+        let want = (
+            w.accent,
+            [
+                w.accent_custom,
+                w.preview_color,
+                w.live_color,
+                w.on_top_color,
+            ],
+        );
         if self.accent_applied == Some(want) {
             return;
         }
@@ -1422,6 +1457,7 @@ impl SeraphimApp {
         };
         theme::set_accent(accent);
         theme::set_show_colors(rgb(w.preview_color), rgb(w.live_color));
+        theme::set_on_top_color(rgb(w.on_top_color));
         theme::apply(ctx);
         self.accent_applied = Some(want);
     }
@@ -1944,6 +1980,11 @@ impl eframe::App for SeraphimApp {
             self.restack(ctx);
         }
         self.keep_overlays_up(ctx);
+        self.keep_pinned_on_top(ctx);
+        self.check_planned();
+        if self.stage_prepared_on_connect() {
+            self.dispatch(ctx, Command::Apply);
+        }
         self.keep_behind_tick(ctx);
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
@@ -2259,6 +2300,8 @@ impl eframe::App for SeraphimApp {
         }
         if self.confirm.is_some() {
             dialogs::confirm::show(ui, self, &mut cmds);
+        } else if self.planned_choice.is_some() {
+            dialogs::planned::show(ui, self, &mut cmds);
         }
         views::pattern_window::floating(ui, self, &mut cmds);
         if self.settings_open {

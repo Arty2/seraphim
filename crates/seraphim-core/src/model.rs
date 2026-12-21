@@ -441,6 +441,49 @@ pub struct Mode {
     pub refresh_mhz: u32,
 }
 
+/// A shape counts as the same within this share (1 %): 16:9 and 1366 × 768 alike.
+const SAME_SHAPE: u64 = 100;
+
+/// The mode of `modes` nearest `wanted` (`None` with no modes listed).
+///
+/// For a setting saved before the screen was seen, or on another screen: the same one;
+/// else the same resolution at the nearest refresh rate; else the nearest resolution of
+/// the same shape, then of any shape. A listed mode turned the other way counts too,
+/// returned in `wanted`'s orientation.
+pub fn nearest_mode(wanted: Mode, modes: &[Mode]) -> Option<Mode> {
+    let area = |m: &Mode| u64::from(m.width) * u64::from(m.height);
+    let same_shape = |a: &Mode, b: &Mode| {
+        let (x, y) = (
+            u64::from(a.width) * u64::from(b.height),
+            u64::from(a.height) * u64::from(b.width),
+        );
+        x.abs_diff(y) * SAME_SHAPE <= x.max(y)
+    };
+    modes
+        .iter()
+        .flat_map(|m| {
+            [
+                *m,
+                Mode {
+                    width: m.height,
+                    height: m.width,
+                    ..*m
+                },
+            ]
+        })
+        .filter(|m| m.width > 0 && m.height > 0)
+        .min_by_key(|m| {
+            (
+                (m.width, m.height) != (wanted.width, wanted.height),
+                !same_shape(m, &wanted),
+                area(m).abs_diff(area(&wanted)),
+                m.refresh_mhz.abs_diff(wanted.refresh_mhz),
+                // A tie: the faster rate.
+                std::cmp::Reverse(m.refresh_mhz),
+            )
+        })
+}
+
 impl Mode {
     /// The refresh rate in hertz.
     pub fn refresh_hz(&self) -> f64 {
@@ -907,6 +950,47 @@ fn gcd(a: u32, b: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_mode_falls_back_to_the_nearest_the_screen_offers() {
+        let mode = |width, height, hz: u32| Mode {
+            width,
+            height,
+            refresh_mhz: hz * 1000,
+        };
+        let modes = [
+            mode(3840, 2160, 60),
+            mode(3840, 2160, 30),
+            mode(2560, 1440, 60),
+            mode(1920, 1080, 60),
+            mode(1920, 1080, 144),
+            mode(1280, 1024, 75),
+        ];
+        assert_eq!(
+            nearest_mode(mode(1920, 1080, 144), &modes),
+            Some(mode(1920, 1080, 144))
+        );
+        assert_eq!(
+            nearest_mode(mode(1920, 1080, 120), &modes),
+            Some(mode(1920, 1080, 144))
+        );
+        assert_eq!(
+            nearest_mode(mode(3200, 1800, 60), &modes),
+            Some(mode(2560, 1440, 60)),
+            "the nearest 16:9"
+        );
+        assert_eq!(
+            nearest_mode(mode(1080, 1920, 60), &modes),
+            Some(mode(1080, 1920, 60)),
+            "turned: in the orientation asked for"
+        );
+        assert_eq!(
+            nearest_mode(mode(1280, 800, 60), &modes),
+            Some(mode(1280, 1024, 75)),
+            "no 16:10: the nearest in size"
+        );
+        assert_eq!(nearest_mode(mode(1920, 1080, 60), &[]), None);
+    }
 
     #[test]
     fn a_monitor_is_followed_by_identity_not_number() {

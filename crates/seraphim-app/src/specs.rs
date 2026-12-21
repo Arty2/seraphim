@@ -207,8 +207,12 @@ pub fn short_adapter(name: &str) -> String {
 
 /// `27″` from the diagonal.
 pub fn inches(m: &Monitor) -> Option<String> {
-    m.diagonal_in()
-        .map(|d| format!("{}″", (d * 10.0).round() / 10.0).replace(".0″", "″"))
+    m.diagonal_in().map(inches_text)
+}
+
+/// A diagonal in inches as the specs write it: 27″, 23.8″.
+pub fn inches_text(d: f64) -> String {
+    format!("{}″", (d * 10.0).round() / 10.0).replace(".0″", "″")
 }
 
 /// The title: nickname, else model.
@@ -225,6 +229,8 @@ pub fn identity(m: &Monitor) -> String {
     }
     parts.push(m.brand());
     parts.extend(inches(m));
+    // An anticipated monitor has no make.
+    parts.retain(|p| !p.is_empty());
     parts.join(" · ")
 }
 

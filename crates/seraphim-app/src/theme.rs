@@ -72,6 +72,21 @@ pub fn set_show_colors(preview: Color32, live: Color32) {
     LIVE_RGB.store(pack(live), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The On Top colour now, packed RGB.
+static ON_TOP_RGB: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(pack(rgb(Rgb::ON_TOP_PURPLE)));
+
+/// Windows kept on top of the others: their outline in the previews, the menu item
+/// while on. Purple by default; Settings → Appearance → On Top Color.
+pub fn on_top() -> Color32 {
+    unpack(ON_TOP_RGB.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Sets the On Top colour.
+pub fn set_on_top_color(c: Color32) {
+    ON_TOP_RGB.store(pack(c), std::sync::atomic::Ordering::Relaxed);
+}
+
 const fn pack(c: Color32) -> u32 {
     ((c.r() as u32) << 16) | ((c.g() as u32) << 8) | c.b() as u32
 }
@@ -88,9 +103,6 @@ pub const PREVIEW_GREEN: Color32 = rgb(Rgb::PREVIEW_GREEN);
 /// Sound sent to a monitor without speakers (Carbon's orange 40).
 pub const WARNING_ORANGE: Color32 = Color32::from_rgb(0xff, 0x83, 0x2b);
 /// Warnings: unsaved changes, session problems.
-/// Borderless windows (no title bar or frame): their menu item when on, and their outline
-/// when hovered in a preview. Carbon's Purple 50, apart from the accent and the warnings.
-pub const BORDERLESS: Color32 = Color32::from_rgb(0xa5, 0x6e, 0xff);
 pub const WARNING: Color32 = Color32::from_rgb(0xf1, 0xc2, 0x1b);
 /// Fill of an active toggle: the accent at 10 %.
 pub fn accent_faint() -> Color32 {

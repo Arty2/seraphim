@@ -1,0 +1,154 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Seraphim: anticipated monitors on the canvas and in the Inspector</title>
+<!-- Anticipated monitors (docs/proposals/anticipated-monitors.md), as built in v0.4.17:
+     a placeholder placed from the ruler, how it looks before a monitor connects, how a
+     match looks after, and the question asked when more than one fits. Self-contained.
+     Colours as theme.rs: CANVAS #181818, BG #1c1c1c / #232323, TEXT #e4e4e4, TEXT2 #a8a8a8,
+     TEXT3 #8c8c8c, accent #33b1ff. -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--cv:#181818;--ln:#363636;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#8c8c8c;--acc:#33b1ff}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:#101318;padding:24px;width:1520px}
+h1{font:600 15px Inter,sans-serif;color:#fff;margin-bottom:4px}h1+p{color:#b8c0cc;font-size:12px;margin-bottom:14px;max-width:1300px;line-height:1.5}
+h3{font:600 13px Inter,sans-serif;color:#fff;margin:26px 0 10px}
+.win{width:1460px;height:640px;background:var(--bg);border:1px solid #3a3a3a;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;position:relative;box-shadow:0 18px 50px #0009}
+.btn{height:34px;padding:0 12px;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--tx);background:var(--bg3);border:1px solid var(--ln);white-space:nowrap}
+.btn.ico{width:34px;padding:0}.btn.q{background:transparent;border-color:transparent;color:var(--tx2)}
+.btn.on{color:var(--acc);border-color:var(--acc);background:#33b1ff14}.btn.dis{opacity:.45}
+.btn.panic{background:transparent;border-color:transparent}
+.body{flex:1;display:flex;min-height:0}
+.canvas{flex:1;position:relative;background:radial-gradient(circle,#2c2c2c .9px,transparent 1px) 8px 8px/16px 16px,var(--cv);overflow:hidden}
+.insp{width:380px;background:var(--bg2);border-left:1px solid var(--ln);flex:none;position:relative}
+.bb{height:60px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--bg2);border-top:1px solid var(--ln);flex:none}
+.abs{position:absolute}
+.nb{width:26px;height:26px;display:flex;align-items:center;justify-content:center;font:600 14px Inter;color:#fff;background:#3a3a3a;border:1px solid #4a4a4a;position:relative;flex:none}
+.nb.empty{background:transparent}
+.dot{position:absolute;right:-5px;top:-4px;width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 1.5px var(--cv)}
+.ring{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--tx2);flex:none}
+.ttl{font:600 15px Inter,sans-serif}.sub{font-size:12px;color:var(--tx2)}
+.tile{position:absolute;border:1px solid #555;background:linear-gradient(160deg,#1d3b5c,#0f2236)}
+.tile .w{position:absolute;background:#e9edf2}.tile .bar{position:absolute;left:0;right:0;bottom:0;height:7%;background:#0b1520cc}
+.spec{position:absolute;font-size:12px;color:var(--tx3);line-height:17px}
+.head{position:absolute;display:flex;align-items:center;gap:8px;height:38px}
+.gone{position:absolute;border:1.5px dashed var(--tx3)}.gone.sel{border-color:var(--acc)}
+.word{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:5px;font:600 10.5px Inter;letter-spacing:.02em}
+.sq{width:18px;height:18px;border:1.5px solid var(--tx2);border-radius:2px}
+.note{position:absolute;z-index:30;max-width:270px;background:#fde68a;color:#3a2a00;font:600 11px Inter,sans-serif;padding:3px 7px;border-radius:4px;box-shadow:0 2px 6px #0008;line-height:1.35}
+.note b{background:#3a2a00;color:#fde68a;border-radius:3px;padding:0 4px;margin-right:5px}
+.k{font:600 11px Inter;letter-spacing:.06em;color:var(--tx3);text-transform:uppercase}
+.row{display:flex;align-items:center;justify-content:space-between;height:40px;color:var(--tx)}
+.tog{width:40px;height:22px;border-radius:11px;background:#555;position:relative}.tog:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#ddd}
+.strip{display:flex;gap:18px}
+.card{background:var(--bg);border:1px solid #3a3a3a;border-radius:8px;padding:14px;position:relative}
+.card h2{font:600 12px Inter;color:#fff;margin-bottom:12px}
+.matched{display:flex;align-items:center;gap:8px;color:var(--acc);font-size:13px}
+.matched i{width:8px;height:8px;border-radius:50%;background:var(--acc);display:block}
+.modal{background:#202020;border:1px solid #444;border-radius:10px;padding:18px;width:396px;box-shadow:0 18px 40px #000a}
+.flow{color:#c8d0dc;font-size:12.5px;line-height:1.6}.flow li{margin:0 0 6px 18px}
+</style></head><body>
+<h1>Anticipated monitors: on the canvas and in the Inspector (built in v0.4.17)</h1>
+<p>Drawn to match the app; not a screenshot. Top: the setup before the monitor arrives, the placeholder selected and nicknamed “Dell” (its brand, known before the details). Below: the same place once a Dell U2723QE is plugged in and matched, and the question asked only when more than one placeholder fits. Yellow notes number what's new.</p>
+<div class="win">
+ <div class="body">
+  <div class="canvas">
+   <div class="btn abs" style="left:14px;top:14px;min-width:34px;padding:0 8px">cm</div>
+   <div class="btn ico on abs" style="right:14px;top:14px"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path stroke-width="0" d="m2,6v20c0,1.1045.8955,2,2,2h24c1.1045,0,2-.8955,2-2V6c0-1.1045-.8955-2-2-2H4c-1.1045,0-2,.8955-2,2Zm20,0h6v20h-6V6Zm-18,0h16v20H4v-9h10.1699s-3.5801,3.5898-3.5801,3.5898l1.4102,1.4102,6-6-6-6-1.4102,1.4102,3.5801,3.5898H4V6Z"/></svg></div>
+   <div class="btn ico panic abs" style="left:14px;bottom:14px"><svg viewBox="0 0 32 32" width="22" height="22" style="fill:#ffffff;flex:none;"><path fill="none" d="M14.875,8h2.25V19h-2.25ZM16,25a1.5,1.5,0,1,1,1.5-1.5A1.5,1.5,0,0,1,16,25Z" data-icon-path="inner-path"/><path d="M30.8508,15.4487,23.8867,3.5322A1.0687,1.0687,0,0,0,22.9643,3H9.0357a1.0687,1.0687,0,0,0-.9224.5322L1.1492,15.4487a1.0933,1.0933,0,0,0,0,1.1026L8.1133,28.4678A1.0687,1.0687,0,0,0,9.0357,29H22.9643a1.0687,1.0687,0,0,0,.9224-.5322l6.9641-11.9165A1.0933,1.0933,0,0,0,30.8508,15.4487ZM14.875,8h2.25V19h-2.25ZM16,25a1.5,1.5,0,1,1,1.5-1.5A1.5,1.5,0,0,1,16,25Z"/></svg></div>
+   <!-- monitor 1 -->
+   <div class="head" style="left:120px;top:110px"><div class="nb">1</div><svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M16,2l-4.55,9.22L1.28,12.69l7.36,7.18L6.9,30,16,25.22,25.1,30,23.36,19.87l7.36-7.17L20.55,11.22Z"/></svg><div><div class="ttl">U27 4K</div><div class="sub">Dell · 27″ · DisplayPort</div></div></div>
+   <div class="abs" style="left:360px;top:120px;display:flex;gap:14px;color:var(--tx2)"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M30.94,15.66A16.69,16.69,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A16.69,16.69,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM16,25c-5.3,0-10.9-3.93-12.93-9C5.1,10.93,10.7,7,16,7s10.9,3.93,12.93,9C26.9,21.07,21.3,25,16,25Z"/><path d="M16,10a6,6,0,1,0,6,6A6,6,0,0,0,16,10Zm0,10a4,4,0,1,1,4-4A4,4,0,0,1,16,20Z"/></svg><div class="sq"></div></div>
+   <div class="tile" style="left:120px;top:154px;width:320px;height:180px"><div class="w" style="left:8%;top:10%;width:46%;height:52%"></div><div class="w" style="left:50%;top:30%;width:42%;height:50%;background:#252b33"></div><div class="bar"></div></div>
+   <div class="spec" style="left:122px;top:342px">3840 × 2160 · 60 Hz · 150 %<br>10-bit · HDR</div>
+   <!-- placeholder (selected) -->
+   <div class="head" style="left:440px;top:110px"><div class="nb empty" style="border:1px solid var(--acc)"></div><div class="ring"></div><div><div class="ttl" style="color:var(--tx2)">Dell</div><div class="sub" style="color:var(--tx3)">27″ Monitor · 27″</div></div></div>
+   <div class="abs" style="left:718px;top:120px;display:flex;gap:14px;color:var(--tx3)"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M30.94,15.66A16.69,16.69,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A16.69,16.69,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM16,25c-5.3,0-10.9-3.93-12.93-9C5.1,10.93,10.7,7,16,7s10.9,3.93,12.93,9C26.9,21.07,21.3,25,16,25Z"/><path d="M16,10a6,6,0,1,0,6,6A6,6,0,0,0,16,10Zm0,10a4,4,0,1,1,4-4A4,4,0,0,1,16,20Z"/></svg><div class="sq" style="border-color:var(--tx3)"></div></div>
+   <div class="gone sel" style="left:440px;top:154px;width:320px;height:180px"><div class="word" style="color:var(--acc)"><svg viewBox="0 0 32 32" width="16" height="16" style="fill:#33b1ff;flex:none;"><path d="M28,22H11.41L30,3.41,28.59,2l-2,2H4A2,2,0,0,0,2,6V22H4V6H24.59L2,28.59,3.41,30l6-6H12v4H8v2H24V28H20V24h8a2,2,0,0,0,2-2V9H28ZM18,28H14V24h4Z"/></svg> DISCONNECTED</div></div>
+   <div class="spec" style="left:442px;top:342px">1920 × 1080</div>
+   <!-- a second diagonal, about to become another placeholder -->
+   <svg class="abs" style="left:0;top:0;overflow:visible" width="1080" height="580" font-family="Segoe UI,Inter,sans-serif">
+    <rect x="808.5" y="200.5" width="208" height="128" fill="none" stroke="#8c8c8c" stroke-dasharray="4 3"/>
+    <line x1="808.5" y1="200.5" x2="1016.5" y2="328.5" stroke="#a8a8a8"/>
+    <circle cx="808.5" cy="200.5" r="2.5" fill="#a8a8a8"/><circle cx="1016.5" cy="328.5" r="2.5" fill="#a8a8a8"/>
+    <rect x="880" y="256" width="20" height="20" rx="3" fill="#2b2b2b" stroke="#33b1ff"/>
+    <rect x="902" y="257" width="42" height="18" rx="2" fill="#181818"/><text x="923" y="270" fill="#a8a8a8" font-size="11.5" text-anchor="middle">22″</text>
+    <text x="808" y="344" fill="#8c8c8c" font-size="11.5">47.6 × 29.3 cm</text>
+   </svg>
+   <div class="abs" style="left:882px;top:258px;color:var(--acc)"><svg viewBox="0 0 32 32" width="16" height="16" style="fill:#33b1ff;flex:none;"><path d="M28,4H4A2,2,0,0,0,2,6V22a2,2,0,0,0,2,2h8v4H8v2H24V28H20V24h8a2,2,0,0,0,2-2V6A2,2,0,0,0,28,4ZM18,28H14V24h4Zm10-6H4V6H28Z"/></svg></div>
+   <!-- notes -->
+   <div class="note" style="left:860px;top:150px;max-width:200px"><b>1</b>A diagonal's monitor button (left of its length) plans a monitor of that size here</div>
+   <div class="note" style="left:500px;top:388px;max-width:300px"><b>2</b>The placeholder: drawn as a disconnected monitor, Full HD until matched (in Physical), named by its size (“27″ Monitor”). Nicknamed “Dell” here: its title, and a cue for matching</div>
+   <div class="note" style="left:120px;top:400px;max-width:300px"><b>3</b>Queued like any change: Apply or Save keeps it in the setup. Remove from Setup sits beside DISCONNECTED, as for any disconnected monitor</div>
+  </div>
+  <div class="insp">
+   <div class="abs" style="left:14px;top:14px;width:40px;height:40px;border:1px solid var(--acc)"></div>
+   <div class="abs" style="left:66px;top:16px;display:flex;align-items:center;gap:8px"><div class="ring"></div><span class="ttl" style="font-size:16px">Dell</span><span style="color:var(--tx3)"><svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M4 23H12V25H4z"/><path d="M24.5232,14H4v2H24.5a3.5,3.5,0,0,1,0,7H18.8281l2.586-2.5859L20,19l-5,5,5,5,1.4141-1.4141L18.8281,25H24.533a5.5,5.5,0,0,0-.01-11Z"/><path d="M4 5H28V7H4z"/></svg></span></div>
+   <div class="abs sub" style="left:66px;top:40px">27″ Monitor · 27″</div>
+   <div class="abs" style="right:14px;top:24px;display:flex;gap:16px;color:var(--tx2)"><svg viewBox="0 0 32 32" width="20" height="20" style="fill:currentColor;flex:none;"><path d="M30.94,15.66A16.69,16.69,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A16.69,16.69,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM16,25c-5.3,0-10.9-3.93-12.93-9C5.1,10.93,10.7,7,16,7s10.9,3.93,12.93,9C26.9,21.07,21.3,25,16,25Z"/><path d="M16,10a6,6,0,1,0,6,6A6,6,0,0,0,16,10Zm0,10a4,4,0,1,1,4-4A4,4,0,0,1,16,20Z"/></svg><div class="sq" style="width:20px;height:20px"></div></div>
+   <div class="abs" style="left:14px;top:64px;display:flex;align-items:center;gap:6px;color:var(--tx3);font-size:12px"><svg viewBox="0 0 32 32" width="16" height="16" style="fill:#8c8c8c;flex:none;"><path d="M28,22H11.41L30,3.41,28.59,2l-2,2H4A2,2,0,0,0,2,6V22H4V6H24.59L2,28.59,3.41,30l6-6H12v4H8v2H24V28H20V24h8a2,2,0,0,0,2-2V9H28ZM18,28H14V24h4Z"/></svg> DISCONNECTED</div>
+   <div class="abs" style="left:14px;top:98px;display:flex;gap:22px"><span style="border-bottom:2px solid var(--acc);padding-bottom:8px">Settings</span><span style="color:var(--tx2)">Specs</span></div>
+   <div class="abs" style="left:0;right:0;top:130px;border-top:1px solid var(--ln)"></div>
+   <div class="abs" style="left:14px;right:14px;top:146px">
+     <div class="k">Mode</div>
+     <div class="row"><span style="color:var(--tx2)">Resolution</span><span>1920 × 1080 @ 60 Hz</span></div>
+     <div class="k" style="margin-top:12px">Role</div>
+     <div class="row"><span style="color:var(--tx3)">Primary Display</span><span style="display:flex;gap:10px;align-items:center;color:var(--tx3)">Off <span class="tog" style="opacity:.45"></span></span></div>
+     <div class="row"><span>Audience Screen</span><span style="display:flex;gap:10px;align-items:center;color:var(--tx2)">Off <span class="tog"></span></span></div>
+   </div>
+   <div class="note" style="left:150px;top:370px;max-width:220px"><b>4</b>Rename it (text-wrap icon) with the brand or model you know: “Dell”, “U2723”. A new monitor whose make or model starts with it is matched first, whatever its size</div>
+   <div class="note" style="left:14px;top:470px;max-width:340px"><b>5</b>Its eye, Show square and Audience role work now; on Apply after a match they pass to the real monitor, with the nickname</div>
+  </div>
+ </div>
+ <div class="bb">
+  <div class="btn"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M22 25H30V27H22z"/><path d="M22 21H30V23H22z"/><path d="M18.4141 11 23 11 23 9 15 9 15 17 17 17 17 12.4141 23.5859 19 25 17.5859 18.4141 11z"/><path d="M28,3H4c-1.1028,0-2,.8975-2,2V21c0,1.1025,.8972,2,2,2H12v4h-4v2h12v-8H4V5H28v14h2V5c0-1.1025-.8972-2-2-2Zm-10,24h-4v-4h4v4Z"/></svg> Desk <svg viewBox="0 0 32 32" width="14" height="14" style="fill:currentColor;flex:none;"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></svg></div><div class="btn"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M27.71,9.29l-5-5A1,1,0,0,0,22,4H6A2,2,0,0,0,4,6V26a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V10A1,1,0,0,0,27.71,9.29ZM12,6h8v4H12Zm8,20H12V18h8Zm2,0V18a2,2,0,0,0-2-2H12a2,2,0,0,0-2,2v8H6V6h4v4a2,2,0,0,0,2,2h8a2,2,0,0,0,2-2V6.41l4,4V26Z"/></svg> Save</div>
+  <div style="flex:1"></div>
+  <div class="btn ico q"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M20.59 22 15 16.41 15 7 17 7 17 15.58 22 20.59 20.59 22z"/><path d="M16,2A13.94,13.94,0,0,0,6,6.23V2H4v8h8V8H7.08A12,12,0,1,1,4,16H2A14,14,0,1,0,16,2Z"/></svg></div><div class="btn ico q"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M20,10H7.8149l3.5874-3.5859L10,5,4,11,10,17l1.4023-1.4146L7.8179,12H20a6,6,0,0,1,0,12H12v2h8a8,8,0,0,0,0-16Z"/></svg></div><div class="btn ico q"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M12,10H24.1851L20.5977,6.4141,22,5,28,11,22,17l-1.4023-1.4146L24.1821,12H12a6,6,0,0,0,0,12h8v2H12a8,8,0,0,1,0-16Z"/></svg></div>
+  <div class="btn on" style="width:112px"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M16 22H30V24H16z"/><path d="M14 19.4 12.6 18 6 24.6 3.4 22 2 23.4 6 27.4z"/><path d="M16 8H30V10H16z"/><path d="M14 5.4 12.6 4 6 10.6 3.4 8 2 9.4 6 13.4z"/></svg> Queue 1</div><div class="btn" style="width:112px"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M24,30H4a2.0021,2.0021,0,0,1-2-2V22a2.0021,2.0021,0,0,1,2-2H24a2.0021,2.0021,0,0,1,2,2v6A2.0021,2.0021,0,0,1,24,30ZM4,22H3.9985L4,28H24V22Z"/><path d="M30 3.41 28.59 2 25 5.59 21.41 2 20 3.41 23.59 7 20 10.59 21.41 12 25 8.41 28.59 12 30 10.59 26.41 7 30 3.41z"/><path d="M4,14V8H18V6H4A2.0023,2.0023,0,0,0,2,8v6a2.0023,2.0023,0,0,0,2,2H26V14Z"/></svg> Discard</div><div class="btn" style="width:112px"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z"/></svg> Apply</div>
+ </div>
+</div>
+
+<h3>After a Dell U2723QE is plugged in</h3>
+<div class="strip">
+ <div class="card" style="width:420px"><h2>Canvas: a standard monitor, with the dot</h2>
+  <div style="position:relative;height:300px;background:radial-gradient(circle,#2c2c2c .9px,transparent 1px) 8px 8px/16px 16px,var(--cv);border-radius:4px">
+   <div class="head" style="left:20px;top:14px"><div class="nb">3<span class="dot"></span></div><div class="ring"></div><div><div class="ttl">U2723QE</div><div class="sub">Dell · 27″ · DisplayPort</div></div></div>
+   <div class="abs" style="left:300px;top:24px;display:flex;gap:14px;color:var(--tx2)"><svg viewBox="0 0 32 32" width="18" height="18" style="fill:currentColor;flex:none;"><path d="M30.94,15.66A16.69,16.69,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A16.69,16.69,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM16,25c-5.3,0-10.9-3.93-12.93-9C5.1,10.93,10.7,7,16,7s10.9,3.93,12.93,9C26.9,21.07,21.3,25,16,25Z"/><path d="M16,10a6,6,0,1,0,6,6A6,6,0,0,0,16,10Zm0,10a4,4,0,1,1,4-4A4,4,0,0,1,16,20Z"/></svg><div class="sq"></div></div>
+   <div class="tile" style="left:20px;top:58px;width:320px;height:180px;outline:1.5px solid var(--acc);outline-offset:1px"><div class="w" style="left:10%;top:14%;width:50%;height:56%"></div><div class="bar"></div></div>
+   <div class="spec" style="left:22px;top:246px">3840 × 2160 · 60 Hz · 150 %</div>
+   <div class="note" style="left:180px;top:250px;max-width:200px"><b>6</b>Accent dot on the number: matched, until saved. Tip: “Matched from Dell”</div>
+  </div>
+  <p class="sub" style="margin-top:10px;line-height:1.5">Until Apply. It takes the placeholder's place (queued as a move), its own resolution and name. The placeholder's outline is gone.</p>
+ </div>
+ <div class="card" style="width:400px"><h2>Inspector: the note, above the sections</h2>
+  <div style="background:var(--bg2);border:1px solid var(--ln);border-radius:4px;position:relative;height:300px">
+   <div class="abs" style="left:14px;top:14px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;font:600 18px Inter;background:#3a3a3a;border:1px solid #4a4a4a">3<span class="dot" style="box-shadow:0 0 0 1.5px var(--bg2)"></span></div>
+   <div class="abs" style="left:66px;top:16px;display:flex;align-items:center;gap:8px"><div class="ring"></div><span class="ttl" style="font-size:16px">U2723QE</span></div>
+   <div class="abs sub" style="left:66px;top:40px">Dell · 27″ · DisplayPort</div>
+   <div class="abs" style="left:14px;top:76px;display:flex;gap:22px"><span style="border-bottom:2px solid var(--acc);padding-bottom:8px">Settings</span><span style="color:var(--tx2)">Specs</span></div>
+   <div class="abs" style="left:0;right:0;top:108px;border-top:1px solid var(--ln)"></div>
+   <div class="abs" style="left:14px;right:14px;top:120px">
+    <div class="matched"><i></i>Matched from Dell</div>
+    <div class="k" style="margin-top:14px">Mode</div>
+    <div class="row"><span style="color:var(--tx2)">Resolution</span><span>3840 × 2160 @ 60 Hz</span></div>
+    <div class="row"><span style="color:var(--tx2)">Scale</span><span>150 %</span></div>
+   </div>
+   <div class="note" style="left:190px;top:126px;max-width:190px"><b>7</b>Gone once saved (Apply or Save); Discard or Undo takes the match back</div>
+  </div>
+  <p class="sub" style="margin-top:10px;line-height:1.5">Queue: “3 U2723QE → takes the place of Dell”. On Apply, the nickname “Dell”, the eye, Show and role pass to it, and the dot goes.</p>
+ </div>
+ <div class="card" style="width:600px"><h2>Only when more than one placeholder fits</h2>
+  <div style="background:#0009;border-radius:4px;padding:22px;display:flex;justify-content:center">
+   <div class="modal">
+    <div style="font:600 14.5px Inter;margin-bottom:8px">Which planned monitor is DELL U2723QE?</div>
+    <div style="color:var(--tx2);line-height:1.45;margin-bottom:12px">More than one monitor planned in this setup fits it. It takes the place of the one you pick (in the Queue until you Apply).</div>
+    <div class="btn" style="margin-bottom:4px">Dell</div>
+    <div class="btn" style="margin-bottom:12px">Dell left</div>
+    <div style="display:flex;justify-content:flex-end"><div class="btn">None of These</div></div>
+   </div>
+  </div>
+  <ol class="flow" style="margin-top:12px">
+   <li><b>Name first:</b> placeholders whose name or nickname has the new monitor's brand, maker or the start of its model.</li>
+   <li><b>Else size:</b> the same resolution (either way round), or the same diagonal and shape within 5 %.</li>
+   <li><b>One</b> is matched silently; <b>several</b> ask, as here; <b>none</b>: nothing happens.</li>
+  </ol>
+ </div>
+</div>
+</body></html>

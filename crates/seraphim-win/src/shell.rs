@@ -84,6 +84,17 @@ pub fn set_frame_shown(h: Hwnd, shown: bool) {
             (&raw const policy).cast(),
             size_of_val(&policy) as u32,
         );
+        // The frame is worked out again, so the shadow comes or goes now rather than at
+        // the next resize.
+        let _ = SetWindowPos(
+            hwnd(h),
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -147,6 +158,55 @@ pub fn set_topmost(h: Hwnd, on: bool) {
     };
     if let Err(e) = r {
         tracing::warn!("SetWindowPos(topmost={on}) failed: {e}");
+    }
+}
+
+/// Whether another app's visible window is above `h` in the z-order and overlaps it: a
+/// window that was made topmost after it (Seraphim's own windows don't count).
+pub fn covered_by_others(h: Hwnd) -> bool {
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GW_HWNDPREV, GetWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    };
+    /// Enough to reach past every window above it; a guard against a z-order that changes
+    /// under the walk.
+    const MOST: usize = 512;
+    let me = hwnd(h);
+    // SAFETY: plain queries on window handles; one that's gone just fails.
+    unsafe {
+        let mut mine = RECT::default();
+        if GetWindowRect(me, &mut mine).is_err() {
+            return false;
+        }
+        let ours = GetCurrentProcessId();
+        let mut at = me;
+        for _ in 0..MOST {
+            let Ok(prev) = GetWindow(at, GW_HWNDPREV) else {
+                return false;
+            };
+            if prev.is_invalid() {
+                return false;
+            }
+            at = prev;
+            if !IsWindowVisible(prev).as_bool() || IsIconic(prev).as_bool() {
+                continue;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(prev, Some(&mut pid));
+            if pid == ours {
+                continue;
+            }
+            let mut r = RECT::default();
+            if GetWindowRect(prev, &mut r).is_ok()
+                && r.left < mine.right
+                && mine.left < r.right
+                && r.top < mine.bottom
+                && mine.top < r.bottom
+            {
+                return true;
+            }
+        }
+        false
     }
 }
 

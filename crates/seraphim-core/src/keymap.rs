@@ -61,6 +61,8 @@ pub enum Action {
     Apply,
     Undo,
     Redo,
+    /// In-app: the sound output muted, or not (the audio row's Mute).
+    Mute,
     /// In-app: the widget and back.
     WidgetMode,
     /// In-app: quit, asking first if something isn't saved.
@@ -70,7 +72,7 @@ pub enum Action {
 impl Action {
     /// Every action, in the order Settings lists them and in which a key two of them
     /// share is kept by the first: the global ones (which every app loses) first.
-    pub const ALL: [Action; 20] = [
+    pub const ALL: [Action; 21] = [
         Action::ToggleWidget,
         Action::Identify,
         Action::FindMouse,
@@ -89,6 +91,7 @@ impl Action {
         Action::Apply,
         Action::Undo,
         Action::Redo,
+        Action::Mute,
         Action::WidgetMode,
         Action::Quit,
     ];
@@ -130,6 +133,7 @@ impl Action {
             Action::Apply => "apply".into(),
             Action::Undo => "undo".into(),
             Action::Redo => "redo".into(),
+            Action::Mute => "mute".into(),
             Action::WidgetMode => "widget_mode".into(),
             Action::Quit => "quit".into(),
         }
@@ -187,6 +191,11 @@ impl Action {
                 ctrl(Key::Letter('Y')),
                 Shortcut::ctrl_shift(Key::Letter('Z')),
             ],
+            // Beside the soundboard's Ctrl+Shift+0 (stop every sound).
+            Action::Mute => vec![Shortcut {
+                key: Key::Digit(0),
+                ..hyper('M')
+            }],
             Action::WidgetMode => vec![ctrl(Key::Letter('W'))],
             Action::Quit => vec![Shortcut::ctrl_shift(Key::Letter('W'))],
         }
@@ -206,9 +215,10 @@ impl Action {
     }
 }
 
-/// Whether `k` is one of Seraphim's fixed keys, which `a` can't have: Ctrl with a digit
-/// (the soundboard, Ctrl+Alt+digit selecting a monitor) and, for a global action,
-/// Ctrl+Enter (a Timer's reset).
+/// Whether `k` is one of Seraphim's fixed keys, which `a` can't have.
+///
+/// They are Ctrl with a digit (the soundboard, Ctrl+Alt+digit selecting a monitor;
+/// Ctrl+Shift+Alt+digit is free) and, for a global action, Ctrl+Enter (a Timer's reset).
 pub fn is_fixed(k: Shortcut, a: Action) -> bool {
     if !k.ctrl || k.win {
         return false;
@@ -216,7 +226,7 @@ pub fn is_fixed(k: Shortcut, a: Action) -> bool {
     match k.key {
         // Ctrl+Alt+digit: in the app it selects a monitor; a global action may still
         // take it (the person's choice: Ctrl+Alt is AltGr on many layouts).
-        Key::Digit(_) => !(k.alt && !k.shift && a.is_global()),
+        Key::Digit(_) => !(k.alt && (k.shift || a.is_global())),
         Key::Enter => a.is_global() && !k.alt && !k.shift,
         _ => false,
     }
@@ -678,6 +688,8 @@ mod tests {
         assert!(is_fixed(k("Ctrl+Alt+3"), Action::Apply));
         assert!(!is_fixed(k("Ctrl+Alt+3"), Action::ClockStart));
         assert!(is_fixed(k("Ctrl+Shift+3"), Action::ClockStart));
+        assert!(!is_fixed(k("Ctrl+Shift+Alt+0"), Action::Mute));
+        assert!(is_fixed(k("Ctrl+Alt+0"), Action::Mute));
     }
 
     #[test]

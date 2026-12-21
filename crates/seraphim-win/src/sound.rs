@@ -592,11 +592,26 @@ fn run(
                 wake();
             }
             Some(Cmd::Resume) => {
+                // A long pause lets the silent stream close and the output go quiet: woken
+                // first, and the sound waits for it as a new one does.
+                let now = Instant::now();
+                let lead = if voices.iter().any(|v| v.paused && !v.leaving) {
+                    output.sounding(now);
+                    awake.keep(&mut output, now);
+                    output.lead(now)
+                } else {
+                    Duration::ZERO
+                };
                 // Only the sound playing: one replaced while paused stays silent as it goes.
                 for v in voices.iter_mut().filter(|v| v.paused && !v.leaving) {
                     if v.start_at.is_none() {
-                        // SAFETY: plain COM call on a player owned by this thread.
-                        let _ = unsafe { v.player.Play() };
+                        if lead.is_zero() {
+                            // SAFETY: plain COM call on a player owned by this thread.
+                            let _ = unsafe { v.player.Play() };
+                        } else {
+                            // Played on by `step` once the output is awake.
+                            v.start_at = Some(now + lead);
+                        }
                     }
                     v.paused = false;
                 }

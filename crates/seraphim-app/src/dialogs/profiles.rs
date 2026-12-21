@@ -410,12 +410,12 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 if Btn::new(Icon::Copy, &t("duplicate")).show(ui).clicked() {
                     out.push(Command::DuplicateProfile(p.name.clone()));
                 }
-                if Btn::new(Icon::Add, &t("add-anticipated"))
-                    .tip(&t("add-anticipated-tip"))
+                if Btn::new(Icon::Add, &t("add-planned"))
+                    .tip(&t("add-planned-tip"))
                     .show(ui)
                     .clicked()
                 {
-                    out.push(Command::AddAnticipated(p.name.clone()));
+                    out.push(Command::AddPlanned(p.name.clone()));
                 }
                 delete_button(ui, app, p, out);
             });

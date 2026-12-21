@@ -13,10 +13,11 @@ use std::str::FromStr;
 use crate::model::IRect;
 use crate::shortcut::{Shortcut, ShortcutError};
 
-/// Keystrokes every app's menu offers, before the user's own: full screen in browsers
-/// and most players (F11), slide show from the current slide in PowerPoint (Shift+F5),
-/// full screen in Acrobat (Ctrl+L).
-pub const BUILT_IN_KEYS: [&str; 3] = ["F11", "Shift+F5", "Ctrl+L"];
+/// Keystrokes every app's menu offers, before the user's own.
+///
+/// Full screen in browsers and most players (F11). Others (Shift+F5 in PowerPoint,
+/// Ctrl+L in Acrobat) show only for the app that has them ([`PRESETS`], or Settings).
+pub const BUILT_IN_KEYS: [&str; 1] = ["F11"];
 
 /// Apps whose full-screen or presenting keystroke is known.
 ///
@@ -271,7 +272,7 @@ mod tests {
             .iter()
             .map(ToString::to_string)
             .collect();
-        assert_eq!(names, ["F11", "Shift+F5", "Ctrl+L", "F9", "Ctrl+Alt+P"]);
+        assert_eq!(names, ["F11", "F9", "Shift+F5", "Ctrl+Alt+P"]);
         // An app's own keystroke comes first.
         let names: Vec<String> = a
             .keystrokes("mpv.exe")
@@ -279,6 +280,13 @@ mod tests {
             .map(ToString::to_string)
             .collect();
         assert_eq!(names[0], "F");
+        // A preset's keystroke only for its app.
+        let names: Vec<String> = WindowActions::default()
+            .keystrokes("acrord32.exe")
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(names, ["Ctrl+L", "F11"]);
         assert_eq!(a.bad_custom(), ["nonsense+key"]);
     }
 
