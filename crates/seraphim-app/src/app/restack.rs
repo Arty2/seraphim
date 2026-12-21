@@ -175,6 +175,14 @@ impl SeraphimApp {
         if self.is_demo() || !self.overlay_on(gdi) {
             return None;
         }
+        // Only blackouts or mask bars there: nothing hides it, and no need to ask which
+        // window is under it (a hit test sent to that window's thread, maybe another
+        // app's, which could keep this frame waiting).
+        let output_here =
+            self.outputs.contains_key(gdi) || self.closing_outputs.iter().any(|(_, f, _)| f == gdi);
+        if !output_here {
+            return Some(true);
+        }
         let under = seraphim_win::shell::window_at(p.0, p.1)?;
         let output = self
             .outputs
