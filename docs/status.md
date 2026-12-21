@@ -9,7 +9,8 @@ lives in Git and `CHANGELOG.md`.
 Windows with the default and all features; not seen in `--demo` or on Windows). Since v0.4.16:
 - Canvas corners: panic bottom-left (`panic_corner`), Pixels / Physical top-left, all
   `CORNER` (= the Inspector's `HEADER_INSET`, 14) in; the soundboard's top margin matches.
-- Ruler (`views/measure.rs`): background clicks snap to grid dots; lines kept in egui
+- Ruler (`views/measure.rs`): background right clicks snap to grid dots (a left click
+  or Esc drops a half-drawn line); lines kept in egui
   memory in world units (never saved, cleared on a Pixels / Physical switch); Physical
   measures in `canvas.measure_units` (cm / in, `layout::measured`), Pixels in pixels. A
   diagonal draws its dashed rectangle, reads in inches (″; in Pixels by the density of the

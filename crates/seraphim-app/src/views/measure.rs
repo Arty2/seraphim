@@ -1,9 +1,9 @@
-//! The canvas ruler: click one grid dot, then another, and a line between them shows the
-//! distance. A straight line reads in Settings → Canvas → Measure In (centimetres or
+//! The canvas ruler: right-click one grid dot, then another, and a line between them shows
+//! the distance. A straight line reads in Settings → Canvas → Measure In (centimetres or
 //! inches) in Physical, in desktop pixels in Pixels. A diagonal also draws the rectangle it
 //! spans: its length reads in inches (″) in both, and the rectangle's size sits under its
 //! bottom-left corner (the resolution in Pixels, the Measure In size in Physical). Click a
-//! line to remove it.
+//! line to remove it; a left click on the grid or Esc drops a line half drawn.
 //!
 //! The lines are kept in egui's memory, in the canvas's world units (desktop pixels or
 //! millimetres), so they stay with the monitors as the window resizes. They're never saved
@@ -173,7 +173,8 @@ pub(crate) fn show(
     if r.start.is_some() && escape {
         r.start = None;
     }
-    let clicked = bg.clicked() && !r.swallow && r.editing.is_none();
+    // Right clicks draw, so a left click on the grid never starts a line by accident.
+    let clicked = bg.secondary_clicked() && !r.swallow && r.editing.is_none();
     if !ui.input(|i| i.pointer.any_down()) {
         r.swallow = false;
     }
@@ -187,7 +188,7 @@ pub(crate) fn show(
             None => r.start = Some(space.to_world(at)),
         }
     }
-    if bg.secondary_clicked() {
+    if bg.clicked() {
         r.start = None;
     }
 

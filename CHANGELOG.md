@@ -8,7 +8,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Groups are now called setups (Manage Setups, Load Setup, Save Setup As), and monitors displays; in Role, Main Display (Operator) and Audience
 - `seraphim-cli displays` replaces `monitors`; JSON version 2 says `displays`, `display` and `display_input`. Nicknames and sizes set before are not read any more (settings file `[displays]`): set them again
 - The panic button is the canvas's bottom-left corner, Pixels / Physical its top-left (reading px, cm or in); the Show toggle tops the soundboard; the canvas corners sit in as far as the Inspector's content
-- Click two grid dots on the canvas to measure between them: in Physical in centimetres or inches (Settings → Canvas → Measure In), in Pixels in pixels; a diagonal reads in inches and draws its rectangle with its size; click a length to type an exact one, or the line to remove it
+- Right-click two grid dots on the canvas to measure between them: in Physical in centimetres or inches (Settings → Canvas → Measure In), in Pixels in pixels; a diagonal reads in inches and draws its rectangle with its size; click a length to type an exact one, or the line to remove it
 - Disconnected displays: a plain number square, the audience mark and the Role rows, the eye and Show square in the Inspector; they drag by their header and resolution, show in the widget, and Remove from Setup sits beside their DISCONNECTED word
 - Displays drag in Physical too; the Show panel floats over where it was docked, or where you last put it; the widget keeps its place
 - Windows kept on top get a thin outline in the On Top colour (Settings → Appearance); a pinned widget stays above them
