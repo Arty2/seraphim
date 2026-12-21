@@ -37,6 +37,7 @@ pub mod pointer;
 pub mod profiles;
 pub mod published;
 pub mod rate;
+pub mod remote;
 pub mod search;
 pub mod settings;
 pub mod shortcut;

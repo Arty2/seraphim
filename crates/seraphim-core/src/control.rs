@@ -31,6 +31,17 @@ pub enum Switch {
     Toggle,
 }
 
+impl Switch {
+    /// What it asks for, given how things are `now`.
+    pub fn wants(self, now: bool) -> bool {
+        match self {
+            Self::On => true,
+            Self::Off => false,
+            Self::Toggle => !now,
+        }
+    }
+}
+
 /// What to do with a screen's clock or countdown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "do")]
@@ -47,6 +58,15 @@ pub enum Timer {
     Clock,
     /// A stopwatch, started now: counts up from 0:00.
     Stopwatch,
+    /// Set, not started: a length, a time of day or a stopwatch waits for `Pause`
+    /// (which starts it too); the clock runs at once.
+    Set {
+        mode: crate::show::ClockMode,
+    },
+    /// Adds seconds to the countdown (negative: takes them off).
+    Adjust {
+        secs: i64,
+    },
     /// Pause, or resume.
     Pause,
     Reset,
@@ -84,6 +104,18 @@ pub enum ResetPart {
     Preview,
     /// Every blackout, the panic button's too (the sound it muted comes back).
     Blackouts,
+}
+
+/// What happens by itself as a countdown ends: the Show panel's three switches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cue {
+    /// The ding as the countdown turns orange.
+    HeadsUp,
+    /// The bells at zero.
+    TimesUp,
+    /// The screen fades to black at zero.
+    FadeOut,
 }
 
 /// What `window` does to Seraphim's window.
@@ -212,6 +244,30 @@ pub enum Request {
     Timer {
         target: Target,
         timer: Timer,
+        /// The Timer section stays where it is, Preview or Live, as the Show panel's own
+        /// buttons leave it. Without it the timer goes Live (a script acts on the screen).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hold: bool,
+    },
+    /// A section (or all of them, `None`) emptied, as the Show panel's Clear and Clear
+    /// Everything; a blackout stays.
+    Clear {
+        target: Target,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        section: Option<crate::show::Section>,
+    },
+    /// The PC's volume, in percent (it unmutes nothing).
+    Volume {
+        percent: u8,
+    },
+    /// The PC's sound muted, or back.
+    Mute {
+        state: Switch,
+    },
+    /// One of the switches for a countdown's end, for every screen.
+    Cue {
+        cue: Cue,
+        state: Switch,
     },
     ProfileLoad {
         name: String,
@@ -345,6 +401,10 @@ impl Request {
             | Self::Reset { .. }
             | Self::UpdateCheck { install: false }
             | Self::Quit
+            | Self::Clear { .. }
+            | Self::Volume { .. }
+            | Self::Mute { .. }
+            | Self::Cue { .. }
             | Self::Window {
                 action: WindowAction::Hide,
             }
@@ -358,9 +418,10 @@ impl Request {
             | Self::Preview { state } => *state != Off,
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
-            Self::Timer { timer, .. } => {
-                !matches!(timer, Timer::Off | Timer::Pause | Timer::Reset | Timer::Lap)
-            }
+            Self::Timer { timer, .. } => !matches!(
+                timer,
+                Timer::Off | Timer::Pause | Timer::Reset | Timer::Lap | Timer::Adjust { .. }
+            ),
             Self::Sound { action, .. } => !matches!(
                 action,
                 SoundAction::Stop | SoundAction::Back | SoundAction::Loop(Off)
@@ -461,6 +522,15 @@ fn parse_switch(s: Option<&str>) -> Result<Switch, String> {
         Some("off") => Ok(Switch::Off),
         Some(o) => Err(format!("{o}: on, off or toggle")),
     }
+}
+
+/// `40` or `40%`, 0 to 100.
+fn parse_percent(s: &str) -> Result<u8, String> {
+    s.trim_end_matches('%')
+        .parse::<u8>()
+        .ok()
+        .filter(|p| *p <= 100)
+        .ok_or_else(|| format!("{s}: 0 to 100"))
 }
 
 /// `15m`, `90s`, `1h`, `1h30m`, or plain minutes (`15`).
@@ -585,6 +655,31 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             },
             state: parse_switch(rest.first().copied())?,
         }),
+        ["clear", t, rest @ ..] if rest.len() <= 1 => Ok(Request::Clear {
+            target: parse_target(t),
+            section: match rest.first().copied() {
+                None | Some("all") => None,
+                Some(s) => Some(
+                    crate::show::Section::from_name(s)
+                        .ok_or_else(|| format!("{s}: timer, media, mask, pattern or all"))?,
+                ),
+            },
+        }),
+        ["volume", pct] => Ok(Request::Volume {
+            percent: parse_percent(pct)?,
+        }),
+        ["mute", rest @ ..] if rest.len() <= 1 => Ok(Request::Mute {
+            state: parse_switch(rest.first().copied())?,
+        }),
+        ["cue", which, rest @ ..] if rest.len() <= 1 => Ok(Request::Cue {
+            cue: match *which {
+                "heads-up" => Cue::HeadsUp,
+                "times-up" => Cue::TimesUp,
+                "fade-out" => Cue::FadeOut,
+                o => return Err(format!("{o}: heads-up, times-up or fade-out")),
+            },
+            state: parse_switch(rest.first().copied())?,
+        }),
         ["profile", "load", name] => Ok(Request::ProfileLoad {
             name: (*name).to_owned(),
         }),
@@ -622,12 +717,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             } else {
                 DdcControl::Contrast
             },
-            percent: pct
-                .trim_end_matches('%')
-                .parse::<u8>()
-                .ok()
-                .filter(|p| *p <= 100)
-                .ok_or_else(|| format!("{pct}: 0 to 100"))?,
+            percent: parse_percent(pct)?,
         }),
         ["update", "check"] => Ok(Request::UpdateCheck { install: false }),
         ["update"] => Ok(Request::UpdateCheck { install: true }),
@@ -700,6 +790,19 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                     minute_of_day: parse_time(at)
                         .ok_or_else(|| format!("{at}: a time like 18:30"))?,
                 },
+                ["set", "clock"] => Timer::Set {
+                    mode: crate::show::ClockMode::Clock,
+                },
+                ["set", typed] => Timer::Set {
+                    mode: crate::show::parse_typed(typed)
+                        .ok_or_else(|| format!("{typed}: 15, 7m30, 18:30, 0 or clock"))?,
+                },
+                [way @ ("add" | "sub"), d] => {
+                    let secs = parse_duration(d).ok_or_else(|| format!("{d}: a length like 5m"))?;
+                    Timer::Adjust {
+                        secs: if *way == "add" { secs } else { -secs },
+                    }
+                }
                 ["clock"] => Timer::Clock,
                 ["stopwatch"] => Timer::Stopwatch,
                 ["pause"] => Timer::Pause,
@@ -721,7 +824,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 }
                 _ => {
                     return Err(
-                        "timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | pause | reset | message … | off"
+                        "timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | set 15 | add 5m | sub 1m | pause | reset | message … | off"
                             .into(),
                     );
                 }
@@ -729,10 +832,11 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             Ok(Request::Timer {
                 target: parse_target(t),
                 timer,
+                hold: false,
             })
         }
         _ => Err(
-            "panic | blackout | pattern | media | audience | timer | sound | sync offset | live | profile load | state | screenshot | restart | quit | update | identify | window | setting | brightness | contrast"
+            "panic | blackout | pattern | media | audience | timer | clear | cue | sound | volume | mute | sync offset | live | profile load | state | screenshot | restart | quit | update | identify | window | setting | brightness | contrast"
                 .into(),
         ),
     }
@@ -994,6 +1098,55 @@ mod tests {
     }
 
     #[test]
+    fn parses_what_a_remote_needs() {
+        let p = |s: &str| parse(&words(s));
+        let timer = |s: &str| match p(s) {
+            Ok(Request::Timer { timer, hold, .. }) => {
+                assert!(!hold, "a script's timer goes Live");
+                Some(timer)
+            }
+            _ => None,
+        };
+        assert_eq!(
+            timer("timer 1 set 15"),
+            Some(Timer::Set {
+                mode: crate::show::ClockMode::Minutes { secs: 900 }
+            })
+        );
+        assert_eq!(timer("timer 1 add 5m"), Some(Timer::Adjust { secs: 300 }));
+        assert_eq!(timer("timer 1 sub 1m"), Some(Timer::Adjust { secs: -60 }));
+        assert_eq!(timer("timer 1 set soon"), None);
+        assert_eq!(
+            p("clear 2 mask"),
+            Ok(Request::Clear {
+                target: Target::Number(2),
+                section: Some(crate::show::Section::Mask)
+            })
+        );
+        assert_eq!(p("clear 2 all"), p("clear 2"));
+        assert_eq!(p("volume 40%"), Ok(Request::Volume { percent: 40 }));
+        assert_eq!(
+            p("cue heads-up on"),
+            Ok(Request::Cue {
+                cue: Cue::HeadsUp,
+                state: Switch::On
+            })
+        );
+        for bad in [
+            "clear",
+            "clear 1 sound",
+            "volume 101",
+            "mute loud",
+            "cue bell",
+        ] {
+            p(bad).unwrap_err();
+        }
+        // Left out of the JSON unless set, so an older app still reads a script's timer.
+        let json = serde_json::to_string(&p("timer 1 pause").unwrap()).unwrap();
+        assert!(!json.contains("hold"), "{json}");
+    }
+
+    #[test]
     fn parses_live() {
         assert_eq!(
             parse(&words("live 2 pattern off")),
@@ -1131,7 +1284,8 @@ mod tests {
             parse(&words("timer 1 start 1h30m")),
             Ok(Request::Timer {
                 target: Target::Number(1),
-                timer: Timer::Start { secs: 5400 }
+                timer: Timer::Start { secs: 5400 },
+                hold: false,
             })
         );
         assert_eq!(
@@ -1140,7 +1294,8 @@ mod tests {
                 target: Target::Id("DEL-1".into()),
                 timer: Timer::To {
                     minute_of_day: 1440
-                }
+                },
+                hold: false
             })
         );
         assert_eq!(
@@ -1227,6 +1382,7 @@ mod tests {
             request: Request::Timer {
                 target: Target::Audience,
                 timer: Timer::Message { text: "Q&A".into() },
+                hold: false,
             },
         };
         let line = serde_json::to_string(&e).unwrap();

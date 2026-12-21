@@ -275,15 +275,22 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
-            Request::Timer { target, timer } => {
+            Request::Timer {
+                target,
+                timer,
+                hold,
+            } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                // Pause and reset act on a clock already there: with none on any of the
-                // screens there's nothing to do, which the caller is told. A message
-                // shows with a clock or alone.
-                let needs_clock = matches!(timer, Timer::Pause | Timer::Reset | Timer::Lap);
+                // Pause, reset, lap and adding time act on a clock already there: with none on
+                // any of the screens there's nothing to do, which the caller is told. A
+                // message shows with a clock or alone.
+                let needs_clock = matches!(
+                    timer,
+                    Timer::Pause | Timer::Reset | Timer::Lap | Timer::Adjust { .. }
+                );
                 if needs_clock
                     && !gdis.iter().any(|g| {
                         self.screen_id(g)
@@ -306,22 +313,23 @@ impl SeraphimApp {
                         ScreenEdit::Clock(Some(ClockMode::Stopwatch)),
                         ScreenEdit::StartPause,
                     ],
+                    Timer::Set { mode } => vec![ScreenEdit::Clock(Some(mode))],
+                    Timer::Adjust { secs } => vec![ScreenEdit::Adjust(secs)],
                     Timer::Pause => vec![ScreenEdit::StartPause],
                     Timer::Reset => vec![ScreenEdit::Reset],
                     Timer::Lap => vec![ScreenEdit::Lap],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
+                    // The Show panel's own Clear beside the time: the message stays.
+                    Timer::Off if hold => vec![ScreenEdit::Clock(None)],
                     // Off the screen too, even while the timer waits in Next.
                     Timer::Off => vec![ScreenEdit::SwitchOff(seraphim_core::show::Section::Timer)],
                 };
                 // A script acts on the screen: the timer goes Live, after the change (so a
-                // timer held on Stage never shows on the way).
-                let edits: Vec<ScreenEdit> = edits
-                    .into_iter()
-                    .chain(std::iter::once(ScreenEdit::Stage(
-                        seraphim_core::show::Section::Timer,
-                        false,
-                    )))
-                    .collect();
+                // timer held on Stage never shows on the way). A remote's stays where the
+                // section is (`hold`).
+                let live = ScreenEdit::Stage(seraphim_core::show::Section::Timer, false);
+                let edits: Vec<ScreenEdit> =
+                    edits.into_iter().chain((!hold).then_some(live)).collect();
                 for g in gdis {
                     // Pause, reset and lap only where there's a clock: on a screen with
                     // none, StartPause would start a countdown.
@@ -336,6 +344,44 @@ impl SeraphimApp {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
                     }
                 }
+                Reply::ok()
+            }
+            Request::Clear { target, section } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let edit = section.map_or(ScreenEdit::ClearAll, ScreenEdit::Clear);
+                for g in gdis {
+                    self.dispatch(ctx, Command::Screen(g, edit.clone()));
+                }
+                Reply::ok()
+            }
+            Request::Volume { percent } => {
+                if self.audio_state.is_none() {
+                    return Reply::failed("no sound output");
+                }
+                self.dispatch(ctx, Command::SetVolume(f32::from(percent.min(100)) / 100.0));
+                Reply::ok()
+            }
+            Request::Mute { state } => {
+                let Some(muted) = self.audio_state.as_ref().map(|s| s.muted) else {
+                    return Reply::failed("no sound output");
+                };
+                self.dispatch(ctx, Command::SetMute(state.wants(muted)));
+                Reply::ok()
+            }
+            Request::Cue { cue, state } => {
+                use seraphim_core::control::Cue;
+                let s = &self.settings.sounds;
+                self.dispatch(
+                    ctx,
+                    match cue {
+                        Cue::HeadsUp => Command::SetChimeAtWarning(state.wants(s.chime_at_warning)),
+                        Cue::TimesUp => Command::SetBellsAtZero(state.wants(s.bells_at_zero)),
+                        Cue::FadeOut => Command::SetFadeAtZero(state.wants(s.fade_at_zero)),
+                    },
+                );
                 Reply::ok()
             }
             Request::Sound { slot, action } => {
