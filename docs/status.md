@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.4.17, unreleased** (Linux-checked only: gates, fmt, core and CLI tests, clippy for
+**v0.4.21, unreleased** (PR #38's v0.4.17 work merged with main's v0.4.18–v0.4.20; Linux-checked only: gates, fmt, core and CLI tests, clippy for
 Windows with the default and all features; not seen in `--demo` or on Windows). Since v0.4.16:
 - Canvas corners: panic bottom-left (`panic_corner`), Pixels / Physical top-left, all
   `CORNER` (= the Inspector's `HEADER_INSET`, 14) in; the soundboard's top margin matches.
@@ -26,6 +26,11 @@ Windows with the default and all features; not seen in `--demo` or on Windows). 
   square's dot and an Inspector note until saved), several through a dialog. Apply /
   Save hands the placeholder's show, role and nickname over (`Show::hand_over`). Save
   over the current setup now keeps its disconnected monitors (`keeping_disconnected`).
+  From main's version: Manage Setups → Add Planned Display (`Profile::add_planned`, 24″
+  Full HD beside the others), the Inspector's Match With for a planned display
+  (`Command::MatchPlanned`), Physical Size for disconnected displays, and the
+  remove-not-connected button (`Profile::remove_not_connected`, planned ones too). The
+  widget draws disconnected displays through `stand_ins` (`gone_tile`).
 - Settings for a disconnected or anticipated monitor (`views/prepare.rs`): staged as
   `Change::Prepare` (`Staging::prepare`, a copy of the setup's entry), written by Apply
   with `apply_on_connect`; when it connects, `stage_prepared_on_connect` stages them

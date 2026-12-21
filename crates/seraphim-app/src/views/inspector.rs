@@ -12,7 +12,8 @@ use seraphim_core::settings::InspectorTab;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::widgets::{
-    Btn, Kind, caps_heading, dropdown, kv_row, kv_row_strong, truncated, warning_mark,
+    Btn, Kind, caps_heading, dropdown, kv_row, kv_row_native, kv_row_strong, truncated,
+    warning_mark,
 };
 use crate::{specs, theme};
 
@@ -78,28 +79,23 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .show(ui, |ui| {
                 if gone && app.settings.ui.inspector_tab == InspectorTab::Settings {
                     crate::views::prepare::show(ui, app, m, out);
+                    ui.add_space(8.0);
+                    caps_heading(ui, &app.i18n.t("sec-physical-size"));
+                    physical_size(ui, app, m, out);
+                    if seraphim_core::profiles::planned_number(&m.key).is_some() {
+                        ui.add_space(8.0);
+                        match_with(ui, app, m, out);
+                    }
                     return;
                 }
+                // Not connected, its Specs: what's known of it.
                 if gone {
-                    let sections = match app.settings.ui.inspector_tab {
-                        InspectorTab::Settings => {
-                            specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
-                        }
-                        InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
-                    };
-                    for s in &sections {
+                    for s in &specs::spec_sections(&app.i18n, m) {
                         caps_heading(ui, &s.title);
                         for (k, v) in &s.rows {
                             kv_row(ui, k, v);
                         }
                         ui.add_space(8.0);
-                        // Its role can change while it's away (a screen the audience
-                        // sees is the app's to know, not Windows').
-                        if s.id == "sec-mode"
-                            && app.settings.ui.inspector_tab == InspectorTab::Settings
-                        {
-                            role_rows(ui, app, m, true, out);
-                        }
                     }
                     return;
                 }
@@ -559,6 +555,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     Btn::new(icon, &copy)
                         .kind(crate::widgets::Kind::Quiet)
+                        .flat()
                         .tip(&tip)
                         .show(ui)
                 },
@@ -635,6 +632,7 @@ fn raw_edid(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>)
         .scope_builder(egui::UiBuilder::new().max_rect(copy_rect), |ui| {
             Btn::icon(Icon::Copy)
                 .kind(Kind::Quiet)
+                .flat()
                 .tip(&app.i18n.t("copy"))
                 .show(ui)
                 .clicked()
@@ -949,6 +947,44 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
     });
 }
 
+/// A planned display's Match With: the connected displays the setup doesn't have yet,
+/// one of which takes its place (in the Queue until Apply).
+fn match_with(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    const W: f32 = crate::widgets::VALUE_W;
+    let i18n = &app.i18n;
+    let by = app.settings.profiles.match_by;
+    let free: Vec<(seraphim_core::model::MonitorKey, String)> = app
+        .active_profile()
+        .map(|p| {
+            seraphim_core::profiles::match_monitors(p, app.monitors(), by)
+                .extra
+                .iter()
+                .map(|&i| &app.monitors()[i])
+                .filter(|c| c.mirror_of.is_none() && app.staging.matched_from(&c.key).is_none())
+                .map(|c| (c.key.clone(), format!("{} · {}", c.number, specs::title(c))))
+                .collect()
+        })
+        .unwrap_or_default();
+    if free.is_empty() || app.read_only() {
+        kv_row(ui, &i18n.t("k-match"), &i18n.t("match-none"));
+        return;
+    }
+    // Index 0 is the prompt; the displays follow it.
+    let mut options = vec![(0usize, i18n.t("match-pick"))];
+    options.extend(
+        free.iter()
+            .enumerate()
+            .map(|(i, (_, l))| (i + 1, l.clone())),
+    );
+    edit_row(ui, &i18n.t("k-match"), false, |ui| {
+        if let Some(i) = dropdown(ui, 0usize, &options, W)
+            && let Some((real, _)) = i.checked_sub(1).and_then(|i| free.get(i))
+        {
+            out.push(Command::MatchPlanned(m.key.clone(), real.clone()));
+        }
+    });
+}
+
 /// Display section with dropdowns that stage changes (PLAN.md §1 Editing): resolution,
 /// refresh rate, orientation, scale.
 fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
@@ -975,20 +1011,19 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
             out.push(edit::stage_resolution(m, t, r));
         }
     });
-    if let Some(n) = m.native_mode() {
-        kv_row_strong(
-            ui,
-            // Marked as the dropdowns mark the native resolution and rate.
-            &format!("{} {}", edit::NATIVE_MARK, i18n.t("k-native-mode")),
-            &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
-            true,
-        );
-    }
     edit_row(ui, &i18n.t("k-refresh-rate"), f.refresh.changed, |ui| {
         if let Some(r) = dropdown(ui, f.refresh.value, &f.refresh.options, W) {
             out.push(edit::stage_refresh(m, t, r));
         }
     });
+    if let Some(n) = m.native_mode() {
+        kv_row_native(
+            ui,
+            // Marked as the dropdowns mark the native resolution and rate.
+            &format!("{} {}", edit::NATIVE_MARK, i18n.t("k-native-mode")),
+            &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
+        );
+    }
     edit_row(ui, &i18n.t("k-orientation"), f.rotation.changed, |ui| {
         if let Some(r) = dropdown(ui, f.rotation.value, &f.rotation.options, W) {
             out.push(Command::StageRotation(m.key.clone(), r));

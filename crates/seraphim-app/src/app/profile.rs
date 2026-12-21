@@ -273,6 +273,15 @@ impl SeraphimApp {
         }
     }
 
+    /// Changes the active group with `edit`, saving it when `edit` says it changed
+    /// something. Returns whether it did and the group saved.
+    pub(super) fn edit_active_profile(&mut self, edit: impl FnOnce(&mut Profile) -> bool) -> bool {
+        let Some(mut p) = self.active_profile().cloned() else {
+            return false;
+        };
+        edit(&mut p) && self.store_profile(p)
+    }
+
     /// Writes a profile and puts it in the list (replacing one of the same name). If the
     /// write fails the list is left alone and the user is told. Returns whether it saved.
     pub(crate) fn store_profile(&mut self, p: Profile) -> bool {

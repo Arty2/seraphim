@@ -410,6 +410,13 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 if Btn::new(Icon::Copy, &t("duplicate")).show(ui).clicked() {
                     out.push(Command::DuplicateProfile(p.name.clone()));
                 }
+                if Btn::new(Icon::Add, &t("add-planned"))
+                    .tip(&t("add-planned-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    out.push(Command::AddPlanned(p.name.clone()));
+                }
                 delete_button(ui, app, p, out);
             });
             ui.add_space(10.0);
@@ -425,7 +432,7 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 )
             } else {
                 (
-                    Icon::Unlink,
+                    Icon::ScreenOff,
                     app.i18n
                         .t_args("profile-n-missing", &[("count", m.missing.len().into())]),
                 )
@@ -439,6 +446,16 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                         .font(egui::FontId::proportional(12.0))
                         .color(theme::TEXT2),
                 );
+                // Just the item: take what isn't connected out of the group.
+                if !m.missing.is_empty()
+                    && Btn::icon(Icon::ScreenOff)
+                        .kind(Kind::Quiet)
+                        .tip(&t("remove-not-connected-tip"))
+                        .show(ui)
+                        .clicked()
+                {
+                    out.push(Command::RemoveNotConnected(p.name.clone()));
+                }
             });
 
             caps_heading(ui, &t("displays"));

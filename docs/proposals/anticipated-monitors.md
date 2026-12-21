@@ -86,8 +86,9 @@ disconnected outlines and the Inspector (Match With), hot-plug handling in the a
   real display (`Show::hand_over`). The real display is queued to move to its place.
   Settings set on it beforehand go with it (`apply_on_connect`) and are applied after.
 - Matching (`profiles::planned_for`) runs once per newly connected display no setup
-  knows. Several candidates: a dialog asks which, or none. No candidate: nothing, and
-  there is no manual Match With yet.
+  knows. Several candidates: a dialog asks which, or none. No candidate: nothing; the
+  planned display's Inspector has Match With, which lists the connected displays the
+  setup doesn't have.
 - Saving over the current setup now keeps its disconnected and anticipated displays.
 
 ## Later: remote displays

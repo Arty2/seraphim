@@ -1,9 +1,17 @@
 # Plan: what's next
 
-Ideas kept for the next versions. Nothing here is built yet. Order agreed 2026-12-13:
-v0.4.8 the polish (section 0); v0.4.9 the updater alone (section A, it can break
-upgrades); v0.4.10 the rest (section B); then waiting music, then remote control. Built
+Ideas kept for the next versions. Nothing here is built yet unless a section says so. Built
 sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef908).
+
+**Stages (regrouped 2026-12-21: small UI work first, bigger features after):**
+1. **Polish** (sections 0 to 0e): UI changes and fixes only, nothing that adds a feature.
+   Includes this session's leftovers (0e): the settings window, the widget's frame,
+   preview cursors' colours, the noise pattern, the stale warning.
+2. **Updater and larger Show / canvas work** (A, B): the updater, disconnect grace and
+   log, camera effects, a picture per screen, the ArUco pattern (B), the preview cursor's
+   border that follows what covers it (0e).
+3. **Remote control** (section 2). The waiting music is built and has no open questions.
+
 Section 0 is agreed with the
 owner (2026-12-12) and needs no mockups; the rest are mocked up and agreed before they're
 built.
@@ -38,6 +46,174 @@ CI checks to add with the new work
 - Updater (v0.4.9): built, with tests of the hash and attestation refusal (on a real
   attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
   and with the network faked.
+
+## 0b. Review of 2026-12-16: monitors, canvas, Show panel (partly done)
+
+Done (Linux type-check and clippy only; not run on Windows): the Live button's outline when
+lit; FTB with no fill, only its outline and label in the Live colour.
+Not built, because the code has no such feature yet: everything about anticipated and
+matched monitors and "Remove not connected" (Manage setups). Not started: the
+`monitors.…: unknown; kept in [unknown]` warning, snap guides in cm / in, the square px / cm
+button.
+
+Owner's notes, to do next session. Not built; check each against the code first.
+
+### Manage setups / monitors
+- "Remove not connected" tip: keep just the item, but with the disconnected-monitor
+  icon instead of the broken link.
+- Anticipated monitors: match the anticipated resolution to the aspect ratio. When one is
+  created, adjust the ratio to fit our list of resolutions; add lower ones too (800x600
+  and similar); default to around Full HD.
+- Physical size (cm/in) is also available for disconnected and anticipated monitors.
+- When an anticipated monitor's nickname is still the default, update the inches in it
+  when its size changes.
+- Once a monitor is matched with an anticipated one, refresh its details from what the
+  real monitor reports (size, capabilities, ...).
+- Inspector: show the matched indicator below the port and graphics card (there is room,
+  so drop the tooltip).
+- Scheduled (On) indicator for the Main Monitor: reuse the connected-monitor icon
+  combinations, but in the nickname text color (not the audience color etc).
+- Settings log: `monitors.BNQ-7955-EBK01805019: unknown; kept in [unknown]` warns on
+  load; find out why the key is unknown and whether it should warn.
+
+### Canvas
+- Keep the Layout button named "Layout" (the earlier idea to rename it to Canvas is dropped).
+- Snap guides also work in unit mode (cm/in).
+- The px / cm button is square, the same width as the Panic button.
+
+### Show panel
+- The Live button (top right) gets a colored border when active.
+- FTB button: no opaque background, only icon/label and border, in the same color as the
+  Panic and Blackout buttons (matches the Live color).
+
+## 0c. Second review of 2026-12-16 (partly done)
+
+Done (type-checked and clippy only; not run on Windows): Native Mode below Refresh Rate and
+in italics; the Show panel's stop hint; Alt+Enter for Clear Everything; Esc deselects the
+monitor with a button focused in the Inspector or Show panel (only a text field keeps it).
+Already so: the role above Display. Done with PR #38's merge: measuring (right click), "Matched".
+Not started: the other items above. Ctrl+Shift+Enter in the Show panel was read but not
+reproduced here; `section_keys` consumes it, so find what takes it first on Windows.
+
+Owner's notes, to do next session. Check each against the code first.
+
+### Inspector / monitors
+- Move "Native Mode" below Refresh Rate, and set its label in italics.
+- Done: "Matched from" becomes just "Matched".
+- Any setting changed after a monitor was matched to a real monitor gets the dot indicator.
+- Best fit the monitors in cm mode too.
+- The role comes above Scale & Layout.
+- Disconnected monitors: the size may start below the circle, as it does for real monitors.
+- Esc with the Inspector focused does not unselect the selected monitor.
+
+### Canvas
+- Done: measuring happens on right click, not left click.
+- Widget mode: disconnected monitors get the widget's dark opaque background, not a
+  transparent one.
+- Bug: the widget still has a shadow.
+- The big pointer (find my mouse) is drawn above every overlay.
+
+### Show panel
+- Shortcut hint "Ctrl+Shift+0 stops every sound" becomes "Ctrl+Shift+0 stops" (fits better).
+- Ctrl+Shift+Enter doesn't work in the Show panel; also add Alt+Enter for Clear.
+- A live camera can't be previewed (looks frozen): fix.
+- Media: color the muted icon red only when the selected media has sound.
+- Tile preview for Grid is too blurry (no text is fine).
+- Tile preview for Check has the same number of squares as the real one (no text is fine).
+- Esc with the Show panel focused does not unselect the selected monitor.
+- Disconnected monitors appear in the Show panel's monitor dropdown (it has a odd gap of
+  padding on the left).
+- In the Show panel, a disconnected monitor's square shows the disconnected-monitor icon,
+  not the number 0.
+
+## 0d. Third review of 2026-12-16 (partly done)
+
+Done (type-checked and clippy only; not run on Windows): the Settings tab list scrolls above
+Reset Defaults when the window is short; the window is taken off topmost after maximize and
+restore (`restack` clears the Win32 topmost it set); "Clear All" is "Clear Everything"; the
+Panic button uses Carbon `cube-view`. The "Applied when it connects ..." tip is no longer in
+the code. Not started: the app icon, thinner tile borders, the copy button's hover, the
+panel's width when snapped, its transparency over the widget, the Next / Live buttons.
+
+Owner's notes, to do next session. Check each against the code first.
+
+### App / Settings
+- App icon: no background, but a soft shadow halo so it stays visible on light
+  backgrounds or a light theme.
+- With a short main window, the Settings menu (tabs) overlaps the bottom of the Settings
+  frame (screenshot: the tab list runs past the frame, Reset Defaults sits over Shortcuts).
+  Make the Settings tabs scrollable when short.
+- Bug: maximize, then restore the window, and it turns Always On Top.
+
+### Canvas / Inspector
+- Tile borders in the canvas as thin as the monitor number box's border; same for dashed
+  borders and the selected monitor's border.
+- Inspector copy button: no background on hover.
+- Remove the "Applied when it connects ..." tip.
+
+### Show panel
+- Snapped to the side of the window, the panel becomes wider; it must not.
+- Dragged over the transparent widget, the panel itself turns a bit transparent: fix.
+- Rename "Clear All" to "Clear Everything".
+- The top Next / Live buttons meet in the center (the owner's sentence was cut off after
+  "like": confirm the intended look).
+- The Panic button uses the Cube view icon.
+
+Second pass (type-checked and clippy only; not run on Windows): tile borders and dashed
+borders are 1 px (`TILE_BORDER`); the Inspector's copy buttons show no hover background
+(`Btn::flat`); a disconnected monitor's number square shows the screen-off icon, not 0, and
+it's in the Show panel's monitor dropdown; the muted icon is red only for a video; the
+Checkerboard miniature has the screen's own number of squares.
+Left, because they need a Windows run to see or reproduce: the find-my-mouse pointer above
+every overlay, the widget's shadow, the panel widening when snapped to a side and going
+transparent over the widget, the Grid miniature's blur, the live camera preview, the app
+icon, the Next / Live buttons (sentence cut off; the owner confirms), the settings-log
+warning, snap guides in cm / in, the square px / cm button, best fit in cm, and the widget's
+disconnected monitors (the widget draws none today).
+
+Third pass (type-checked, clippy and core tests only; not run on Windows): the Show panel's
+Preview and Live buttons are square where they face each other; the widget draws the
+profile's disconnected monitors (dashed, opaque dark, screen-off mark, Show square and eye);
+the app icon has no background, a soft dark halo instead (`seraphim-app.svg`, the ICO and
+PNG rendered from it). Anticipated monitors were also built here a second way
+(`anticipated.rs`, Manage Groups → Add Anticipated, Match With); merging PR #38 kept #38's
+planned displays and brought over Add Planned Display (Manage Setups), Match With in the
+Inspector (staged as `Change::Match`), Physical Size for disconnected displays (a planned
+one's also sets its `size_mm`) and the remove-not-connected button
+(`Profile::remove_not_connected`, planned ones too). Not brought over: the resolution
+following a new physical size, and the Matched line (#38's "Matched from" line stands in).
+Still open: snap guides in cm / in (dragging is Pixels only: a move is staged in desktop
+pixels, and the physical canvas isn't linear in them); the dot on settings changed after a
+match; the Main Monitor's scheduled (On) indicator (what it should show isn't clear);
+"best fit in cm" (no best-fit exists to extend); the settings-log warning (the reader
+already skips `[monitors]`, so it needs the file that made it); and the Windows-only
+visual ones listed above.
+
+## 0e. Review of 2026-12-20 / 21 (polish; not run on Windows)
+
+Done in this session (type-checked and clippy only):
+- The widget's border and shadow: hidden by clearing `WS_CAPTION` and `WS_THICKFRAME`
+  (`shell::set_frame_shown`), put back on hover. Check it, and edge-resize, on Windows.
+- Settings is a window of its own (`show_viewport_immediate`), draggable by its header
+  outside the main window, centred on it when it opens. It no longer blocks the main
+  window: check what the Settings-open guards in `keys.rs` still cover.
+- Debug: the waiting music has its own `[Waiting music]` section, after the warnings.
+- Widget: the Show button is first on the left, then Interactive and the frame rate.
+
+Pending, stage 1:
+- Noise pattern works only some of the time: reproduce first (a test of `noise` / its
+  seed, then the output window), note what differs when it fails.
+- Debug log: `SetWindowPos(below) failed: Invalid window handle (0x80070578)` twice at
+  once, from `restack` placing an overlay below a window that's gone; skip a dead handle
+  rather than warn.
+- Tile previews, in the main window and the widget: the large cursor drawn in the
+  actual cursor's colours (white border and black inside when they can't be read). Same
+  for Find My Mouse's big cursor.
+
+Pending, stage 2:
+- That cursor's border in the Preview colour while an overlay covers it (the audience
+  can't see it) and in the Live colour when it's on top. Needs the overlay order and
+  which overlay covers the cursor's point (`restack`, the output windows).
 
 ## A. v0.4.9: the updater (release 2 of 3)
 
@@ -79,6 +255,16 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
   camera filters the System NPU provides (Windows Studio Effects: background blur, eye
   contact, automatic framing). Disabled when the device offers none; None is the default.
   Needs a mockup before it's built.
+- **ArUco pattern, replacing the Checkerboard** (owner's choice, 2026-12-21): square
+  ArUco markers (one dictionary, the id in each) tiled over the screen, for cameras and
+  projection mapping to find the screen's corners and cells. Each marker is named as the
+  Checkerboard's squares were (row letter and column number, A1, A2 … B1, in the
+  seven-segment letters), so a spot can still be found by name. The Checkerboard's
+  other job, the black-to-white ramp over the overlap of joined projectors
+  ([`blend_ramp`]), moves into the new pattern so it isn't lost. A test: every marker
+  decodes back to its id (a decoder in the core tests, or a known-answer table). Settings
+  and files that name the Checkerboard read as ArUco (`Pattern::Checkerboard` is
+  renamed; its number 06 stays), the Grid's square size is kept for the cell size.
 - Media's picture per screen (the known limit below), so a screen's Preview can hold the
   next picture without changing the Live one.
 
@@ -86,21 +272,13 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
 - Media's picture is one for all screens: choosing another while Media is in Preview
   changes the screen's too. Holding the next one in Preview needs a picture per screen.
 
-## 1. Then: waiting music: soundboard button 00
+## 1. Waiting music: soundboard button 00 (built)
 
-Worked out in `docs/archive/plan-show-panel.md` (git history, 41ef908) (Ctrl+0 plays it; Stop All
-moves to Ctrl+Shift+0; it ducks under cues). The notes below are where it started.
-
-- A built-in button **00**, first on the soundboard, that plays music for waiting:
-  generated by Seraphim, endless, never repeating exactly. Inspired by the menu music of
-  the Nintendo DS and Wii Sports Resort: light, bright, calm.
-- Simple to build and adds almost nothing to the download: the music is generated as it
-  plays (a few short phrases and chords, varied by chance), not a recording.
-- Its icon: Carbon's **Partition Auto** (`partition--auto`, in `assets/icons/carbon`).
-- It always loops, so Loop in its right-click menu is shown but disabled (ticked).
-- Stopped like any sound: its own Ctrl+Shift key, or Ctrl+0, fading over a second.
-- Open: its key (Ctrl+0 is "stop all"), and whether its number 00 can be replaced by
-  a file `00_…` in the sounds folder.
+Built: Ctrl+0 plays and stops it (fading), Stop All is Ctrl+Shift+0, it ducks under cues,
+it has its own popup (seed, styles) and its seed is in Settings → Debug. A file `00_…` in
+the sounds folder is ignored, so 00 is always the generated music. The earlier open
+questions (its key; replacing it by a file) are answered, so nothing is open. How it's
+made and its decisions: `docs/archive/plan-show-panel.md` (git history, 41ef908).
 
 ## 2. Last: remote control: the Show panel on another device
 

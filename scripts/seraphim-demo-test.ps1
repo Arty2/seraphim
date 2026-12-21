@@ -509,7 +509,7 @@ try {
             if ($r.Code -in 0, 5) { $true } else { "exit $($r.Code): $($r.Error)" }
         }
     } else {
-        Skip 'queue and validate a profile' 'no groups saved; save one in Manage Groups to run them'
+        Skip 'queue and validate a profile' 'no setups saved; save one in Manage Setups to run them'
     }
     Check 'queue of an unknown profile is not found (exit 3)' {
         $r = Invoke-Cli @('queue', 'no such profile here')
@@ -1274,8 +1274,8 @@ foreach ($item in @(
     'Media popups: the header row is the same height for a cue, a playlist and the waiting music (switch between buttons with the popup open).',
     'Settings tips are short, one line in most rows.',
     'Inspector: the nickname pencil and the search icon after the model sit level with the middle of their text.',
-    'Manage Groups, a group with many monitors in a narrow window: the horizontal scroll bar sits under the last monitor row, not over it.',
-    'Every text says group, never profile: the bottom bar''s menu (Manage Groups...), Save''s and +''s tips, Settings > Groups, the Ctrl+K actions (Load Group: ...).',
+    'Manage Setups, a setup with many displays in a narrow window: the horizontal scroll bar sits under the last display row, not over it.',
+    'Every text says setup, never profile or group: the bottom bar''s menu (Manage Setups...), Save''s and +''s tips, Settings > Setups, the Ctrl+K actions (Load Setup: ...).',
     'Layout: the soundboard is on the left with the panic button at its top; the Show panel opens docked beside it; its toggle is the canvas''s top-left corner; Identify (icon only) sits under the soundboard; History is left of Undo; the logo is centred over the soundboard.',
     'Disconnected monitors: a click on the outline selects it (accent outline) and the Inspector shows its saved details, nickname editable, with the take-out button where the number goes; the table lists it after the others, dimmed.',
     'DDC/CI (real mode, a monitor that answers): Inspector > Monitor hardware has Input and Power dropdowns; Off or another input asks first; On wakes it from Standby.',

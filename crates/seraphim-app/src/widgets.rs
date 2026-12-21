@@ -53,6 +53,8 @@ pub struct Btn<'a> {
     /// A plain button's fill and outline turned this far (0 to 1) toward a colour, the
     /// label white from halfway: FTB while the screen fades to black.
     blend: Option<(Color32, f32)>,
+    /// A quiet button that shows hover by its icon alone, with no background.
+    flat: bool,
 }
 
 impl<'a> Btn<'a> {
@@ -82,6 +84,7 @@ impl<'a> Btn<'a> {
             min_width: 0.0,
             max_width: f32::INFINITY,
             blend: None,
+            flat: false,
             muted_label: false,
             accent_outline: false,
             unavailable: false,
@@ -160,10 +163,16 @@ impl<'a> Btn<'a> {
         self
     }
 
-    /// Turns the fill and outline `amount` (0 to 1) of the way to `color`, the label
-    /// white from halfway (a fade shown as it runs).
+    /// Turns the outline and label `amount` (0 to 1) of the way to `color`, with no fill
+    /// (a fade shown as it runs).
     pub fn blend(mut self, color: Color32, amount: f32) -> Self {
         self.blend = (amount > 0.0).then_some((color, amount.clamp(0.0, 1.0)));
+        self
+    }
+
+    /// Hovered, only the icon and label brighten: no background (a quiet button).
+    pub fn flat(mut self) -> Self {
+        self.flat = true;
         self
     }
 
@@ -324,23 +333,24 @@ impl<'a> Btn<'a> {
             ),
             (Kind::Quiet, false) => {
                 if hovered {
-                    (theme::BG3, Color32::TRANSPARENT, theme::TEXT)
+                    let fill = if self.flat {
+                        Color32::TRANSPARENT
+                    } else {
+                        theme::BG3
+                    };
+                    (fill, Color32::TRANSPARENT, theme::TEXT)
                 } else {
                     (Color32::TRANSPARENT, Color32::TRANSPARENT, theme::TEXT2)
                 }
             }
         };
         if let Some((to, t)) = self.blend {
-            fill = mix(fill, to, t);
+            // Outline and label only, no fill, as the Panic and Blackout buttons' colour.
+            fill = Color32::TRANSPARENT;
             stroke = mix(stroke, to, t);
-            if t >= 0.5 {
-                fg = Color32::WHITE;
-            }
+            fg = mix(fg, to, t);
         }
-        if (matches!(self.kind, Kind::Primary | Kind::Danger)
-            || self.blend.is_some_and(|(_, t)| t >= 0.5))
-            && hovered
-        {
+        if matches!(self.kind, Kind::Primary | Kind::Danger) && hovered {
             fill = fill.gamma_multiply(0.9);
         }
         if self.accent_outline && self.enabled && !self.on {
@@ -1572,7 +1582,7 @@ fn rounded_path(r: Rect, radius: f32) -> Vec<egui::Pos2> {
 /// A key/value row (`.row`): grey key on the left, value on the right, cut off with "…"
 /// (full text on hover).
 pub fn kv_row(ui: &mut Ui, key: &str, value: &str) -> Response {
-    kv_row_at(ui, key, value, false, None)
+    kv_row_at(ui, key, value, false, false, None)
 }
 
 /// Width of the value column in key–value rows and the inspector's dropdowns: values start
@@ -1584,16 +1594,31 @@ pub const VALUE_INSET: f32 = 9.0;
 /// [`kv_row`] in the dropdowns' value column (left-aligned where their text starts), with
 /// the value in semibold when `strong` (a native mode). For rows among dropdowns.
 pub fn kv_row_strong(ui: &mut Ui, key: &str, value: &str, strong: bool) -> Response {
-    kv_row_at(ui, key, value, strong, Some(VALUE_W))
+    kv_row_at(ui, key, value, strong, false, Some(VALUE_W))
+}
+
+/// [`kv_row_strong`] with the key in italics: the panel's native mode among the dropdowns.
+pub fn kv_row_native(ui: &mut Ui, key: &str, value: &str) -> Response {
+    kv_row_at(ui, key, value, true, true, Some(VALUE_W))
 }
 
 /// A key–value row: the value right-aligned in all the room after the key, or left-aligned
 /// in a column `column` wide at the right.
-fn kv_row_at(ui: &mut Ui, key: &str, value: &str, strong: bool, column: Option<f32>) -> Response {
+fn kv_row_at(
+    ui: &mut Ui,
+    key: &str,
+    value: &str,
+    strong: bool,
+    italic_key: bool,
+    column: Option<f32>,
+) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    let kg = ui
-        .painter()
-        .layout_no_wrap(key.to_owned(), theme::body(), theme::TEXT2);
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(key.to_owned(), theme::body(), theme::TEXT2);
+    if let Some(sec) = job.sections.first_mut() {
+        sec.format.italics = italic_key;
+    }
+    let kg = ui.painter().layout_job(job);
     let key_w = kg.size().x;
     ui.painter().galley(
         pos2(rect.left(), rect.center().y - kg.size().y / 2.0),
@@ -1664,7 +1689,7 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
 /// a share of the badge's width.
 const BADGE_NOTCH: f32 = 0.3;
 
-/// A monitor's number in a square box (`.num`). `through` (surely a dock or adapter in
+/// A monitor's number in a square box (`.num`); 0, a disconnected monitor's, shows its icon. `through` (surely a dock or adapter in
 /// between, `Link::is_dock_or_adapter`) cuts the box's top-right corner, like a plug.
 pub fn number_badge(
     ui: &Ui,
@@ -1703,7 +1728,17 @@ pub fn number_badge(
             StrokeKind::Inside,
         );
     }
-    centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
+    if number == 0 {
+        // A monitor that isn't connected has no number: the disconnected-screen icon.
+        let side = (font.size * 1.2).min(rect.width());
+        Icon::ScreenOff.paint(
+            ui,
+            Rect::from_center_size(rect.center(), Vec2::splat(side)),
+            Color32::WHITE,
+        );
+    } else {
+        centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
+    }
 }
 
 /// A one-line text field as tall as a button ([`theme::BUTTON_H`]), its text centred, for

@@ -1130,6 +1130,14 @@ request #3, in rough order of risk.
       With your own staged edits, nothing is touched. Also on another port or cable.
 - [ ] Two identical displays: each keeps its own nickname and profile position, also after
       swapping their cables.
+- [ ] Planned displays: right-click two grid dots on a diagonal, then its display button; or
+      Manage Setups → Add Planned Display (24″ Full HD beside the others). Its Inspector has
+      Physical Size and Match With; Match With lists only connected displays the setup
+      doesn't have, and picking one queues it taking the planned one's place ("Matched"
+      under its header until Apply or Save).
+- [ ] Manage Setups, a setup with displays missing: the button beside "N displays in this
+      setup aren't connected" takes them out, planned ones too; the selection clears if it
+      was one of them.
 
 ### Nicknames, size, copy
 - [ ] Text-wrap icon next to the name in the inspector: type a nickname, Enter saves; it

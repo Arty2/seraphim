@@ -218,6 +218,10 @@ pub enum Command {
     SetNickname(MonitorKey, String),
     /// Physical size override in mm (native orientation); `None` goes back to EDID.
     SetPhysicalSize(MonitorKey, Option<(f64, f64)>),
+    /// Adds a planned display (Full HD, 24″) to the named setup.
+    AddPlanned(String),
+    /// Takes the displays that aren't connected out of the named setup.
+    RemoveNotConnected(String),
     /// Shows a test pattern on a monitor, or closes it with `None`.
     ShowPattern {
         gdi_name: String,
@@ -682,6 +686,8 @@ pub struct SeraphimApp {
     stop_blackouts: Vec<String>,
     /// Seraphim was last put above its overlays (its window on a covered screen).
     above_overlays: bool,
+    /// Whether `restack` set the window topmost directly (Win32), so it clears it again.
+    topmost_set: bool,
     /// Identify's numbers on the screens, while on (dropping it takes them down).
     identify: Option<seraphim_win::overlay::Identify>,
     /// Identify on in demo mode: the canvas tiles show it.
@@ -1256,6 +1262,7 @@ impl SeraphimApp {
             identify: None,
             identify_demo: false,
             above_overlays: false,
+            topmost_set: false,
             video_stopping: None,
             stop_blackouts: Vec::new(),
             bells_checked: None,
@@ -2299,6 +2306,8 @@ impl eframe::App for SeraphimApp {
         views::pattern_window::floating(ui, self, &mut cmds);
         if self.settings_open {
             dialogs::settings::show(ui, self, &mut cmds);
+        } else {
+            dialogs::settings::forget_place(ui.ctx());
         }
         if self.profiles_open {
             dialogs::profiles::show(ui, self, &mut cmds);

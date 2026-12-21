@@ -97,6 +97,16 @@ const PLANNED_REFRESH_MHZ: u32 = 60_000;
 /// matched (turned for a portrait one).
 pub const PLANNED_PHYSICAL_MODE: (u32, u32) = (1920, 1080);
 
+/// The diagonal, inches, of a planned display added in Manage Setups.
+pub const PLANNED_DIAGONAL_IN: f64 = 24.0;
+
+/// A screen's width and height in millimetres from its diagonal (inches) and its shape
+/// (width over height).
+pub fn size_from_diagonal(diagonal_in: f64, aspect: f64) -> (f64, f64) {
+    let w = diagonal_in * 25.4 / (1.0 + 1.0 / (aspect * aspect)).sqrt();
+    (w, w / aspect)
+}
+
 /// Whether two sizes are within this share of each other (a monitor's reported size is
 /// rounded).
 const SIZE_TOLERANCE: f64 = 0.05;
@@ -467,6 +477,50 @@ impl Profile {
             let d = &self.displays[pi];
             (monitors[mi].rect.x - d.x, monitors[mi].rect.y - d.y)
         })
+    }
+
+    /// Adds an anticipated monitor called `name` at Full HD, `size_mm` big, to the right
+    /// of the displays already here. Returns its key.
+    pub fn add_planned(&mut self, name: &str, size_mm: (f64, f64)) -> MonitorKey {
+        let key = planned_key(self.next_planned(&[]));
+        let (right, top) = self.bounds().map_or((0, 0), |(_, y0, x1, _)| (x1, y0));
+        let (w, h) = PLANNED_PHYSICAL_MODE;
+        let rect = IRect::new(
+            right,
+            top,
+            i32::try_from(w).unwrap_or(i32::MAX),
+            i32::try_from(h).unwrap_or(i32::MAX),
+        );
+        self.displays.push(ProfileDisplay::planned(
+            key.clone(),
+            name,
+            rect,
+            Some(size_mm),
+        ));
+        key
+    }
+
+    /// Takes out the displays no connected monitor matches, anticipated ones too. Returns
+    /// how many went.
+    pub fn remove_not_connected(&mut self, monitors: &[Monitor], by: MatchBy) -> usize {
+        let m = match_monitors(self, monitors, by);
+        let gone: Vec<MonitorKey> = m
+            .missing
+            .iter()
+            .map(|&i| self.displays[i].key.clone())
+            .chain(
+                self.displays
+                    .iter()
+                    .filter(|d| d.planned)
+                    .map(|d| d.key.clone()),
+            )
+            .collect();
+        self.displays.retain(|d| {
+            !gone.contains(&d.key) && !d.mirror_of.as_ref().is_some_and(|k| gone.contains(k))
+        });
+        self.joins
+            .retain(|j| !gone.contains(&j.a) && !gone.contains(&j.b));
+        gone.len()
     }
 
     /// The anticipated monitors' next free number.
@@ -965,6 +1019,23 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn a_24_inch_full_hd_screen_is_about_531_by_299_mm() {
+        let (w, h) = size_from_diagonal(24.0, 16.0 / 9.0);
+        assert!((w - 531.3).abs() < 0.1 && (h - 298.9).abs() < 0.1);
+    }
+
+    #[test]
+    fn removing_not_connected_keeps_what_is_connected() {
+        let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut p = Profile::from_current("Desk", &ms);
+        p.add_planned("27″ Display", (597.0, 336.0));
+        assert_eq!(p.displays[2].x, 2 * 3840, "beside the others");
+        assert_eq!(p.remove_not_connected(&ms[..1], MatchBy::ModelAndSerial), 2);
+        assert_eq!(p.displays.len(), 1);
+        assert_eq!(p.displays[0].key, ms[0].key);
     }
 
     #[test]

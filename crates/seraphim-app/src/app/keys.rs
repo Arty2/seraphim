@@ -48,7 +48,7 @@ impl SeraphimApp {
             return;
         }
         // Esc turns Identify off first.
-        if self.identifying() && !ctx.egui_wants_keyboard_input() {
+        if self.identifying() && !ctx.text_edit_focused() {
             self.last_escape = None;
             out.push(Command::Identify);
             return;
@@ -64,7 +64,9 @@ impl SeraphimApp {
             || self.confirm.is_some()
             || self.patterns_docked()
             || crate::views::sound_popup::is_sticky_open(ctx)
-            || ctx.egui_wants_keyboard_input();
+            // A focused button or tab (the Inspector, the Show panel) doesn't use Esc; only
+            // a field being typed in does.
+            || ctx.text_edit_focused();
         if busy {
             self.last_escape = None;
             return;

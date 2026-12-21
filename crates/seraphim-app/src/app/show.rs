@@ -233,8 +233,8 @@ impl SeraphimApp {
     }
 
     /// Stand-ins for the current profile's monitors that aren't connected, anticipated
-    /// ones included (but for those staged to leave it), where the canvas shows them: their screens can be set up for
-    /// when they're back.
+    /// ones included (but for those staged to leave it), where the canvas shows them: their
+    /// screens can be set up for when they're back.
     pub fn stand_ins(&self) -> Vec<Monitor> {
         // As the canvas has them: anticipated ones staged too, matched ones gone.
         crate::views::canvas::disconnected(self, (0, 0))
@@ -243,11 +243,10 @@ impl SeraphimApp {
                 let mut m = d.stand_in(r);
                 // Its own nickname only (the Inspector's): its title is the saved name
                 // otherwise, not said again under it.
-                m.nickname = self
-                    .settings
-                    .monitors
-                    .get(&d.key.id())
-                    .and_then(|p| p.nickname.clone());
+                let prefs = self.settings.monitors.get(&d.key.id());
+                m.nickname = prefs.and_then(|p| p.nickname.clone());
+                // Its physical size, set by hand, else a planned display's as drawn.
+                m.size_override_mm = prefs.and_then(|p| p.size_mm).or(d.size_mm);
                 m
             })
             .collect()

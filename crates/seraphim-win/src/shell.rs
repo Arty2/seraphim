@@ -10,9 +10,10 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    GWL_STYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK, MessageBoxW,
+    SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    WS_CAPTION, WS_THICKFRAME,
 };
 use windows::core::{HSTRING, w};
 
@@ -41,7 +42,29 @@ pub fn round_corners(h: Hwnd) {
 
 /// Shows or hides the border and shadow Windows draws round the window (the widget's,
 /// only while it's hovered).
+///
+/// DWM draws them for any window with a caption or sizing-frame style, which winit sets
+/// even on a borderless window; hiding clears both styles (the client area is the whole
+/// window either way), showing sets them again.
 pub fn set_frame_shown(h: Hwnd, shown: bool) {
+    let frame = (WS_CAPTION | WS_THICKFRAME).0 as isize;
+    // SAFETY: plain Win32 calls on a window handle owned by this process, on its UI thread.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd(h), GWL_STYLE);
+        let want = if shown { style | frame } else { style & !frame };
+        if want != style {
+            SetWindowLongPtrW(hwnd(h), GWL_STYLE, want);
+            let _ = SetWindowPos(
+                hwnd(h),
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
     let (border, policy) = if shown {
         (DWMWA_COLOR_DEFAULT, DWMNCRP_USEWINDOWSTYLE)
     } else {

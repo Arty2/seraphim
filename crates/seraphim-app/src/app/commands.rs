@@ -1048,6 +1048,56 @@ impl SeraphimApp {
                 self.settings.monitors.entry(key.id()).or_default().size_mm = size;
                 self.settings.monitors.retain(|_, p| !p.is_empty());
                 self.reapply_prefs();
+                // A planned display's size is the setup's too: what a new display is
+                // matched by.
+                if let Some(size) = size {
+                    self.edit_active_profile(|p| {
+                        let d = p.displays.iter_mut().find(|d| d.key == key && d.planned);
+                        d.map(|d| d.size_mm = Some(size)).is_some()
+                    });
+                }
+            }
+            Command::AddPlanned(name) => {
+                let Some(mut p) = self.profiles.iter().find(|p| p.name == name).cloned() else {
+                    return;
+                };
+                let (w, h) = seraphim_core::profiles::PLANNED_PHYSICAL_MODE;
+                let size = seraphim_core::profiles::size_from_diagonal(
+                    seraphim_core::profiles::PLANNED_DIAGONAL_IN,
+                    f64::from(w) / f64::from(h),
+                );
+                let label = self.i18n.t_args(
+                    "planned-name",
+                    &[(
+                        "n",
+                        format!("{:.0}", seraphim_core::profiles::PLANNED_DIAGONAL_IN).into(),
+                    )],
+                );
+                p.add_planned(&label, size);
+                self.store_profile(p);
+            }
+            Command::RemoveNotConnected(name) => {
+                let Some(mut p) = self.profiles.iter().find(|p| p.name == name).cloned() else {
+                    return;
+                };
+                let by = self.settings.profiles.match_by;
+                let before = p.displays.clone();
+                if p.remove_not_connected(self.monitors(), by) > 0 {
+                    let gone: Vec<_> = before
+                        .iter()
+                        .filter(|d| !p.displays.iter().any(|o| o.key == d.key))
+                        .map(|d| d.key.clone())
+                        .collect();
+                    if self.store_profile(p) {
+                        // Nothing of an anticipated monitor is left to keep.
+                        for d in before.iter().filter(|d| d.planned) {
+                            self.settings.monitors.remove(&d.key.id());
+                        }
+                        if self.selected.as_ref().is_some_and(|k| gone.contains(k)) {
+                            self.selected = None;
+                        }
+                    }
+                }
             }
         }
     }
