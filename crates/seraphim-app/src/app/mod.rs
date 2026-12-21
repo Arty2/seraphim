@@ -561,6 +561,8 @@ pub struct SeraphimApp {
     pub staging: seraphim_core::staging::Staging,
     /// A reverted Apply's setup, staged again after the next display reading.
     restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
+    /// Disconnected displays keeping their place, and the log of comings and goings.
+    pub grace: seraphim_core::grace::Grace,
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
     /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
     pub joins: Vec<seraphim_core::join::Join>,
@@ -1178,6 +1180,7 @@ impl SeraphimApp {
             quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
             restage: None,
+            grace: Default::default(),
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
             seams: Vec::new(),
@@ -1618,6 +1621,19 @@ impl SeraphimApp {
                         .collect(),
                     _ => Vec::new(),
                 };
+                if let Displays::Ready(prev) = &self.displays {
+                    let delay = std::time::Duration::from_secs(u64::from(
+                        self.settings.window.disconnect_grace_s,
+                    ));
+                    let unix = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let now = std::time::Instant::now();
+                    self.grace.update(prev, &monitors, delay, now, unix);
+                    if let Some(next) = self.grace.next_release() {
+                        ctx.request_repaint_after(next.saturating_duration_since(now));
+                    }
+                }
                 match &self.displays {
                     Displays::Ready(prev) => {
                         for k in self.staging.reconcile(prev, &monitors) {
@@ -1867,6 +1883,12 @@ impl eframe::App for SeraphimApp {
             );
         }
         self.files_gone(ctx);
+        // Displays whose disconnect delay has passed leave the canvas.
+        let now = std::time::Instant::now();
+        self.grace.release(now);
+        if let Some(next) = self.grace.next_release() {
+            ctx.request_repaint_after(next.saturating_duration_since(now));
+        }
         // Settings → History's limit on the waiting music's pieces.
         self.music_pieces
             .set_limit(self.settings.safety.music_kept as usize);

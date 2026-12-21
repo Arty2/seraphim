@@ -335,10 +335,18 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // Physical units they're placed by that order, at the size their pixels would be at
     // the others' density (a profile keeps no physical size). Those staged to leave it
     // are gone already; those staged to move in it are where they're going.
-    let gone = disconnected(app, shift);
+    let mut gone = disconnected(app, shift);
+    // Those just gone show where they were until the delay passes.
+    gone.retain(|(d, _)| !app.grace.holds(&d.key));
     // The only monitor left (with others of the profile disconnected) moves against
     // them: what's staged is the others moving the other way.
     let alone = monitors.len() == 1 && !gone.is_empty();
+    // Just disconnected, each still where it was.
+    let held: Vec<&Monitor> = app.grace.held().collect();
+    let held_at: Vec<IRect> = held
+        .iter()
+        .map(|m| IRect::new(m.rect.x + shift.0, m.rect.y + shift.1, m.rect.w, m.rect.h))
+        .collect();
     let (world, max_scale) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (
             monitors
@@ -350,6 +358,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 })
                 .chain(before.iter().map(|r| RectF::from(*r)))
                 .chain(gone.iter().map(|(_, r)| RectF::from(*r)))
+                .chain(held_at.iter().map(|r| RectF::from(*r)))
                 .collect::<Vec<_>>(),
             0.3,
         ),
@@ -360,6 +369,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .map(|m| (m.rect, m.size_mm()))
                 // An anticipated monitor drawn in Physical keeps its size.
                 .chain(gone.iter().map(|(d, r)| (*r, d.size_mm)))
+                .chain(held_at.iter().zip(&held).map(|(r, m)| (*r, m.size_mm())))
                 .collect();
             let mut world = layout::physical(&input);
             // Duplicates at their own physical size, from their source's top-left corner.
@@ -402,7 +412,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .round_to_pixels(ppp)
         })
         .collect();
-    let duplicate_rects = rects.split_off(monitors.len() + before.len() + gone.len());
+    let duplicate_rects = rects.split_off(monitors.len() + before.len() + gone.len() + held.len());
+    let held_rects = rects.split_off(monitors.len() + before.len() + gone.len());
     let mut gone_rects = rects.split_off(monitors.len() + before.len());
     let before_rects = rects.split_off(monitors.len());
     let scale = fitted.scale as f32;
@@ -501,7 +512,10 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         }
     }
     for (r, m) in before_rects.iter().zip(&before_of) {
-        before_outline(ui, *r, &app.i18n.t("before"), m);
+        before_outline(ui, *r, &app.i18n.t("before"), false, m);
+    }
+    for (r, m) in held_rects.iter().zip(&held) {
+        before_outline(ui, *r, &app.i18n.t("canvas-disconnected"), true, m);
     }
     // Dragging: the tile follows the pointer, snapped to touch the others.
     // A drag left over from a release this view didn't see (view switched mid-drag).
@@ -2079,9 +2093,9 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
 /// outline (a disconnected monitor's is dashed) with "MOVED" in its middle, and in its
 /// corner the monitor's number, its name, and its model and size under them (as its
 /// tile's header, greyed).
-fn before_outline(ui: &Ui, r: Rect, label: &str, m: &Monitor) {
+fn before_outline(ui: &Ui, r: Rect, label: &str, dashed: bool, m: &Monitor) {
     let p = ui.painter();
-    outline_word(ui, r, label, true, theme::TEXT3, 0.0);
+    outline_word(ui, r, label, !dashed, theme::TEXT3, 0.0);
     let word_h = 14.0;
     if r.height() < word_h + 8.0 || r.width() < 70.0 {
         return;

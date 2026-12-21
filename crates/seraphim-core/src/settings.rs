@@ -316,6 +316,8 @@ pub const REVERT_SECONDS: RangeInclusive<u32> = 15..=120;
 /// Allowed history sizes (0 keeps none).
 pub const HISTORY_SIZE: RangeInclusive<u32> = 0..=500;
 /// Allowed snapping distances, screen pixels.
+/// How long a disconnected display keeps its place, in seconds; 0: not at all.
+pub const DISCONNECT_GRACE_S: RangeInclusive<u32> = 0..=60;
 pub const SNAP_THRESHOLD_PX: RangeInclusive<u32> = 2..=32;
 /// Find My Mouse shake sensitivity: back-and-forth travel (screen pixels) within about a
 /// second. Lower is more sensitive; too low and fast moves set it off.
@@ -823,6 +825,8 @@ pub struct WindowSettings {
     /// The channel was picked in Settings: kept whatever build runs next.
     pub update_channel_picked: bool,
     pub remember_geometry: bool,
+    /// Seconds a disconnected display keeps its place on the canvas ([`DISCONNECT_GRACE_S`]).
+    pub disconnect_grace_s: u32,
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
     pub accent: Accent,
@@ -1034,6 +1038,7 @@ impl Default for Settings {
                 update_channel: UpdateChannel::default(),
                 update_channel_picked: false,
                 remember_geometry: true,
+                disconnect_grace_s: 3,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
                 accent_custom: Rgb::CYAN,
@@ -1135,6 +1140,12 @@ impl Settings {
             &mut w.update_channel_picked,
         );
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
+        v.range(
+            "window",
+            "disconnect_grace_s",
+            &mut w.disconnect_grace_s,
+            DISCONNECT_GRACE_S,
+        );
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
         v.color("window", "accent_custom", &mut w.accent_custom);

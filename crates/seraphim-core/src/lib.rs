@@ -19,6 +19,7 @@ pub mod filewatch;
 pub mod findmouse;
 pub mod gamut;
 pub mod glyphs;
+pub mod grace;
 pub mod history;
 pub mod join;
 pub mod keymap;
