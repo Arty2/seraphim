@@ -98,6 +98,14 @@ pub fn pointer(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
     if !m.rect.contains(px, py) {
         return;
     }
+    // Find My Mouse's big arrow is there: it alone, not the small one over it.
+    if app
+        .mouse_ring
+        .as_ref()
+        .is_some_and(|ring| ring.alpha(std::time::Instant::now()) > 0.0)
+    {
+        return;
+    }
     let tip = pos2(
         r.left() + (px - m.rect.x) as f32 / m.rect.w.max(1) as f32 * r.width(),
         r.top() + (py - m.rect.y) as f32 / m.rect.h.max(1) as f32 * r.height(),

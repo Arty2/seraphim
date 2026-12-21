@@ -31,7 +31,7 @@ colors too). The owner's answers are in each line.
 - Media's white ground for a playing video: built (`VideoSpec::white`, set per screen;
   mpv takes `background-color` / `background` over its pipe after starting, Windows'
   player its border color). Check both players on Windows.
-- Docked to a monitor's side, it uses the monitor's full height and keeps its width:
+- Docked to a display's side, it uses the display's full height and keeps its width:
   built (`placement::snap_to_side`, let go within 8 px of a side of the work area);
   check on Windows that Snap doesn't fight it.
 - Pinned (on top), its playback keeps its frame rate: built (a pinned panel counts as
@@ -43,7 +43,7 @@ colors too). The owner's answers are in each line.
 CI checks to add with the new work
 - Round-trip tests with each saved-struct change (the grace delay in settings, with 0
   meaning none).
-- Grace: a core test of the layout holding a disconnected monitor for the delay, then
+- Grace: a core test of the layout holding a disconnected display for the delay, then
   releasing it; 0 releases at once; a reconnect inside the delay keeps the position.
 - Updater (v0.4.9): built, with tests of the hash and attestation refusal (on a real
   attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
@@ -93,7 +93,7 @@ Owner's notes, to do next session. Not built; check each against the code first.
 Done (type-checked and clippy only; not run on Windows): Native Mode below Refresh Rate and
 in italics; the Show panel's stop hint; Alt+Enter for Clear Everything; Esc deselects the
 monitor with a button focused in the Inspector or Show panel (only a text field keeps it).
-Already so: the role above Display. Not built: measuring (the canvas has none), "Matched from".
+Already so: the role above Display. Done with PR #38's merge: measuring (right click), "Matched".
 Not started: the other items above. Ctrl+Shift+Enter in the Show panel was read but not
 reproduced here; `section_keys` consumes it, so find what takes it first on Windows.
 
@@ -101,7 +101,7 @@ Owner's notes, to do next session. Check each against the code first.
 
 ### Inspector / monitors
 - Move "Native Mode" below Refresh Rate, and set its label in italics.
-- "Matched from" becomes just "Matched".
+- Done: "Matched from" becomes just "Matched".
 - Any setting changed after a monitor was matched to a real monitor gets the dot indicator.
 - Best fit the monitors in cm mode too.
 - The role comes above Scale & Layout.
@@ -109,7 +109,7 @@ Owner's notes, to do next session. Check each against the code first.
 - Esc with the Inspector focused does not unselect the selected monitor.
 
 ### Canvas
-- Measuring happens on right click, not left click.
+- Done: measuring happens on right click, not left click.
 - Widget mode: disconnected monitors get the widget's dark opaque background, not a
   transparent one.
 - Bug: the widget still has a shadow.
@@ -177,17 +177,13 @@ Third pass (type-checked, clippy and core tests only; not run on Windows): the S
 Preview and Live buttons are square where they face each other; the widget draws the
 profile's disconnected monitors (dashed, opaque dark, screen-off mark, Show square and eye);
 the app icon has no background, a soft dark halo instead (`seraphim-app.svg`, the ICO and
-PNG rendered from it). Built, in `seraphim-core/src/anticipated.rs` and the app:
-- Anticipated monitors: Manage Groups → Add Anticipated makes a 24″ Full HD one beside the
-  others; in the Inspector its resolution is a dropdown (`RESOLUTIONS`, from 800 × 600) and
-  its physical size (in / cm) fits the resolution to the new shape, rewriting the diagonal
-  in a default name (`Anticipated 24.0″`) but not a chosen one. Physical size also shows
-  for any disconnected monitor.
-- Matching: its Inspector's Match With picks a connected monitor not in the group; the
-  display takes the real key, name, mode, scale and HDR and is marked matched, and the
-  real monitor's Inspector says Matched under its port.
-- Remove Not Connected: the disconnected-monitor icon beside the group's "not connected"
-  line takes them (anticipated ones too) out of the group.
+PNG rendered from it). Anticipated monitors were also built here a second way
+(`anticipated.rs`, Manage Groups → Add Anticipated, Match With); merging PR #38 kept #38's
+planned displays and brought over Add Planned Display (Manage Setups), Match With in the
+Inspector (staged as `Change::Match`), Physical Size for disconnected displays (a planned
+one's also sets its `size_mm`) and the remove-not-connected button
+(`Profile::remove_not_connected`, planned ones too). Not brought over: the resolution
+following a new physical size, and the Matched line (#38's "Matched from" line stands in).
 Still open: snap guides in cm / in (dragging is Pixels only: a move is staged in desktop
 pixels, and the physical canvas isn't linear in them); the dot on settings changed after a
 match; the Main Monitor's scheduled (On) indicator (what it should show isn't clear);
@@ -266,12 +262,12 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
 
 ## B. v0.4.10: the larger Show and canvas work (release 3 of 3)
 
-- Disconnect grace: a monitor that disconnects keeps its place on the canvas for about 3 s, drawn like a
+- Disconnect grace: a display that disconnects keeps its place on the canvas for about 3 s, drawn like a
   moved one with a dashed border, so a cable knocked out by accident doesn't rearrange
   the layout. One delay control in Settings → Application (default 3 s; 0 means no grace, so
   no separate on / off); the layout is only rearranged once the delay passes without it
   returning.
-- Disconnect log: each monitor disconnect and reconnect is logged with its time in
+- Disconnect log: each display disconnect and reconnect is logged with its time in
   Settings → Debug (no names, serials or ids), so a flaky cable shows and the grace delay
   can be tuned.
 - Camera: a Resolution dropdown and, to its right, an **Effects** dropdown listing the
@@ -330,7 +326,7 @@ the notes below are the starting point it answered.
 - Pairing with a **4-digit PIN**, chosen at random by Seraphim and shown on the
   computer; a device without it gets nothing.
 - Opened from a **Devices** button (Carbon's `devices` icon) in the Show panel's title
-  bar, left of the monitor number box (`devices`, in `assets/icons/carbon`): it shows the address to open, a QR code, the PIN,
+  bar, left of the display number box (`devices`, in `assets/icons/carbon`): it shows the address to open, a QR code, the PIN,
   and the devices connected (each can be disconnected).
 - Open: whether the server runs only while that panel says so (off by default, safer),
   and whether a device can also see the screens' previews.

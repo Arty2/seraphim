@@ -48,14 +48,171 @@ pub struct ProfileDisplay {
     /// Key of the monitor this one mirrors, if it's in a clone group.
     #[serde(default)]
     pub mirror_of: Option<MonitorKey>,
-    /// A monitor expected but not bought or connected yet, made up by the user
-    /// ([`crate::anticipated`]).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub anticipated: bool,
-    /// Matched with a real monitor that took the place of an anticipated one: its details
-    /// came from the real one.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub matched: bool,
+    /// An anticipated monitor: placed in the setup before it was ever connected, with a
+    /// [`planned_key`]. Never paired by make, model or port; [`planned_fits`] says which
+    /// new monitor can take it over.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub planned: bool,
+    /// An anticipated monitor's physical size (width, height in millimetres), if it was
+    /// drawn in Physical or its density was known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_mm: Option<(f64, f64)>,
+    /// Its settings were set while it wasn't connected: applied once when it connects
+    /// (its resolution the nearest it offers), then this goes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub apply_on_connect: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// An anticipated monitor's key's device path starts with this (no real one does).
+pub const PLANNED: &str = "planned:";
+
+/// The key of the `n`th anticipated monitor: no make, model or serial.
+pub fn planned_key(n: u32) -> MonitorKey {
+    MonitorKey {
+        pnp_id: String::new(),
+        product: 0,
+        serial: None,
+        serial_str: None,
+        device_path: Some(format!("{PLANNED}{n}")),
+    }
+}
+
+/// The number of an anticipated monitor's key, if it's one.
+pub fn planned_number(key: &MonitorKey) -> Option<u32> {
+    key.device_path
+        .as_deref()?
+        .strip_prefix(PLANNED)?
+        .parse()
+        .ok()
+}
+
+/// The refresh rate an anticipated monitor is given (60 Hz), in millihertz.
+const PLANNED_REFRESH_MHZ: u32 = 60_000;
+
+/// Full HD, the resolution of an anticipated monitor drawn in Physical until it's
+/// matched (turned for a portrait one).
+pub const PLANNED_PHYSICAL_MODE: (u32, u32) = (1920, 1080);
+
+/// The diagonal, inches, of a planned display added in Manage Setups.
+pub const PLANNED_DIAGONAL_IN: f64 = 24.0;
+
+/// A screen's width and height in millimetres from its diagonal (inches) and its shape
+/// (width over height).
+pub fn size_from_diagonal(diagonal_in: f64, aspect: f64) -> (f64, f64) {
+    let w = diagonal_in * 25.4 / (1.0 + 1.0 / (aspect * aspect)).sqrt();
+    (w, w / aspect)
+}
+
+/// Whether two sizes are within this share of each other (a monitor's reported size is
+/// rounded).
+const SIZE_TOLERANCE: f64 = 0.05;
+
+/// Whether a connected monitor that no setup knows can be the anticipated `d`: the same
+/// resolution (either way round), or, both sizes known, the same diagonal and shape
+/// within 5 %.
+pub fn planned_fits(d: &ProfileDisplay, m: &Monitor) -> bool {
+    if !d.planned {
+        return false;
+    }
+    let (w, h) = (m.mode.width, m.mode.height);
+    let (dw, dh) = (d.mode.width, d.mode.height);
+    if (w, h) == (dw, dh) || (w, h) == (dh, dw) {
+        return true;
+    }
+    let (Some((aw, ah)), Some((bw, bh))) = (d.size_mm, m.size_mm()) else {
+        return false;
+    };
+    let near = |a: f64, b: f64| a > 0.0 && b > 0.0 && (a - b).abs() / a.max(b) <= SIZE_TOLERANCE;
+    let shape = |w: f64, h: f64| w.max(h) / w.min(h).max(1e-9);
+    near(aw.hypot(ah), bw.hypot(bh)) && near(shape(aw, ah), shape(bw, bh))
+}
+
+/// Resolutions offered for a monitor that isn't connected (landscape; turned for a
+/// portrait one), besides its own.
+pub const COMMON_RESOLUTIONS: [(u32, u32); 12] = [
+    (1280, 720),
+    (1280, 1024),
+    (1366, 768),
+    (1600, 900),
+    (1920, 1080),
+    (1920, 1200),
+    (2560, 1080),
+    (2560, 1440),
+    (2560, 1600),
+    (3440, 1440),
+    (3840, 2160),
+    (5120, 2880),
+];
+
+/// Refresh rates (Hz) offered for a monitor that isn't connected, besides its own.
+pub const COMMON_REFRESH_HZ: [u32; 11] = [24, 30, 50, 60, 75, 100, 120, 144, 165, 240, 360];
+
+/// Scales (%) offered for a monitor that isn't connected; when it connects, one it
+/// doesn't offer is left as it is.
+pub const COMMON_SCALES: [u16; 9] = [100, 125, 150, 175, 200, 225, 250, 300, 350];
+
+/// Words in an anticipated monitor's name that say nothing of which monitor it is.
+const GENERIC_WORDS: [&str; 8] = [
+    "monitor", "display", "screen", "the", "my", "new", "inch", "inches",
+];
+
+/// A name cue's word shorter than this must equal a monitor's word ("LG"); one this
+/// long may start it or be started by it ("U2723" for "U2723QE").
+const CUE_PREFIX_MIN: usize = 3;
+
+/// Lowercase letter-and-digit words, generic and bare short numbers ("27″") left out.
+fn cue_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|w| w.chars().count() >= 2 && !GENERIC_WORDS.contains(&w.as_str()))
+        .filter(|w| w.chars().count() >= CUE_PREFIX_MIN || !w.chars().all(|c| c.is_ascii_digit()))
+        .collect()
+}
+
+/// Whether `cue`, an anticipated monitor's name or nickname, loosely names `m`: one of
+/// its words is the brand, the maker or (the start of) a word of the model.
+pub fn name_cue(cue: &str, m: &Monitor) -> bool {
+    let theirs = cue_words(&format!(
+        "{} {} {} {}",
+        m.brand(),
+        m.manufacturer(),
+        m.full_model(),
+        m.friendly_name
+    ));
+    cue_words(cue).iter().any(|w| {
+        theirs.iter().any(|t| {
+            t == w
+                || (w.chars().count() >= CUE_PREFIX_MIN
+                    && t.chars().count() >= CUE_PREFIX_MIN
+                    && (t.starts_with(w.as_str()) || w.starts_with(t.as_str())))
+        })
+    })
+}
+
+/// Which anticipated monitors (each with its nickname) a new monitor can be.
+///
+/// Those whose name or nickname names it ([`name_cue`]), whatever their size; with
+/// none, those it fits ([`planned_fits`]).
+pub fn planned_for(m: &Monitor, planned: &[(&ProfileDisplay, Option<&str>)]) -> Vec<MonitorKey> {
+    let named: Vec<MonitorKey> = planned
+        .iter()
+        .filter(|(d, nick)| {
+            d.planned && (name_cue(&d.name, m) || nick.is_some_and(|n| name_cue(n, m)))
+        })
+        .map(|(d, _)| d.key.clone())
+        .collect();
+    if !named.is_empty() {
+        return named;
+    }
+    planned
+        .iter()
+        .filter(|(d, _)| planned_fits(d, m))
+        .map(|(d, _)| d.key.clone())
+        .collect()
 }
 
 /// The display name of a stand-in for a profile's monitor that isn't connected starts
@@ -68,6 +225,34 @@ pub fn stand_in_id(gdi_name: &str) -> Option<&str> {
 }
 
 impl ProfileDisplay {
+    /// An anticipated monitor called `name`, at `rect` (the setup's coordinates; its size
+    /// is the resolution), `size_mm` if known.
+    pub fn planned(key: MonitorKey, name: &str, rect: IRect, size_mm: Option<(f64, f64)>) -> Self {
+        Self {
+            key,
+            name: name.to_owned(),
+            x: rect.x,
+            y: rect.y,
+            primary: false,
+            mode: Mode {
+                width: u32::try_from(rect.w.max(1)).unwrap_or(1),
+                height: u32::try_from(rect.h.max(1)).unwrap_or(1),
+                refresh_mhz: PLANNED_REFRESH_MHZ,
+            },
+            rotation: Rotation::default(),
+            scale_pct: None,
+            hdr: None,
+            sdr_white_nits: None,
+            brightness: None,
+            contrast: None,
+            input: None,
+            mirror_of: None,
+            planned: true,
+            size_mm,
+            apply_on_connect: false,
+        }
+    }
+
     /// A monitor standing in for this one while it isn't connected, at `rect`: the Show
     /// panel and the blackout eye set up its screen for when it's back. Its display name
     /// is [`STAND_IN`] and its show id, so nothing finds it on the desktop; its number 0.
@@ -92,7 +277,8 @@ impl ProfileDisplay {
             scale_options: Vec::new(),
             mirror_of: None,
             nickname: Some(self.name.clone()),
-            size_override_mm: None,
+            // An anticipated monitor's size, as drawn; others' is in the prefs.
+            size_override_mm: self.size_mm,
             modes: Vec::new(),
             color: ColorState::default(),
             edid_raw: None,
@@ -153,8 +339,9 @@ impl Profile {
                             .find(|o| o.number == n && o.mirror_of.is_none())
                     })
                     .map(|o| o.key.clone()),
-                anticipated: false,
-                matched: false,
+                planned: false,
+                size_mm: None,
+                apply_on_connect: false,
             })
             .collect();
         Self {
@@ -163,6 +350,30 @@ impl Profile {
             displays,
             joins: Vec::new(),
         }
+    }
+
+    /// The same profile, also keeping `previous`'s monitors that aren't connected (its
+    /// anticipated ones among them) where it had them: saving over a setup doesn't drop
+    /// them; Remove from Setup does.
+    pub fn keeping_disconnected(
+        mut self,
+        previous: &Profile,
+        monitors: &[Monitor],
+        by: MatchBy,
+    ) -> Self {
+        let m = match_monitors(previous, monitors, by);
+        let (dx, dy) = previous.offset(monitors, by);
+        let planned = (0..previous.displays.len()).filter(|&i| previous.displays[i].planned);
+        for i in m.missing.into_iter().chain(planned) {
+            let mut d = previous.displays[i].clone();
+            if self.displays.iter().any(|o| o.key == d.key) {
+                continue;
+            }
+            d.x += dx;
+            d.y += dy;
+            self.displays.push(d);
+        }
+        self
     }
 
     /// The same profile, storing `joins`.
@@ -252,6 +463,77 @@ impl Profile {
 }
 
 impl Profile {
+    /// How far the connected monitors of the profile have moved from where it keeps them,
+    /// by the primary if it's one of them, else the first: the profile's displays that
+    /// aren't connected move as far (undocked, the laptop becomes the primary at 0, 0).
+    pub fn offset(&self, monitors: &[Monitor], by: MatchBy) -> (i32, i32) {
+        let m = match_monitors(self, monitors, by);
+        let anchor = m
+            .pairs
+            .iter()
+            .find(|&&(_, mi)| monitors[mi].primary)
+            .or_else(|| m.pairs.first());
+        anchor.map_or((0, 0), |&(pi, mi)| {
+            let d = &self.displays[pi];
+            (monitors[mi].rect.x - d.x, monitors[mi].rect.y - d.y)
+        })
+    }
+
+    /// Adds an anticipated monitor called `name` at Full HD, `size_mm` big, to the right
+    /// of the displays already here. Returns its key.
+    pub fn add_planned(&mut self, name: &str, size_mm: (f64, f64)) -> MonitorKey {
+        let key = planned_key(self.next_planned(&[]));
+        let (right, top) = self.bounds().map_or((0, 0), |(_, y0, x1, _)| (x1, y0));
+        let (w, h) = PLANNED_PHYSICAL_MODE;
+        let rect = IRect::new(
+            right,
+            top,
+            i32::try_from(w).unwrap_or(i32::MAX),
+            i32::try_from(h).unwrap_or(i32::MAX),
+        );
+        self.displays.push(ProfileDisplay::planned(
+            key.clone(),
+            name,
+            rect,
+            Some(size_mm),
+        ));
+        key
+    }
+
+    /// Takes out the displays no connected monitor matches, anticipated ones too. Returns
+    /// how many went.
+    pub fn remove_not_connected(&mut self, monitors: &[Monitor], by: MatchBy) -> usize {
+        let m = match_monitors(self, monitors, by);
+        let gone: Vec<MonitorKey> = m
+            .missing
+            .iter()
+            .map(|&i| self.displays[i].key.clone())
+            .chain(
+                self.displays
+                    .iter()
+                    .filter(|d| d.planned)
+                    .map(|d| d.key.clone()),
+            )
+            .collect();
+        self.displays.retain(|d| {
+            !gone.contains(&d.key) && !d.mirror_of.as_ref().is_some_and(|k| gone.contains(k))
+        });
+        self.joins
+            .retain(|j| !gone.contains(&j.a) && !gone.contains(&j.b));
+        gone.len()
+    }
+
+    /// The anticipated monitors' next free number.
+    pub fn next_planned(&self, also: &[MonitorKey]) -> u32 {
+        self.displays
+            .iter()
+            .map(|d| &d.key)
+            .chain(also)
+            .filter_map(planned_number)
+            .max()
+            .map_or(1, |n| n + 1)
+    }
+
     /// The profile's displays with no connected monitor, each where the profile has it
     /// beside the ones still connected: its saved place, moved as far as a connected
     /// monitor of the profile has moved since (undocked, the laptop becomes the primary
@@ -262,18 +544,11 @@ impl Profile {
         by: MatchBy,
     ) -> Vec<(&'a ProfileDisplay, IRect)> {
         let m = match_monitors(self, monitors, by);
-        // Moved by a connected one: the primary if it's one of them, else the first.
-        let anchor = m
-            .pairs
-            .iter()
-            .find(|&&(_, mi)| monitors[mi].primary)
-            .or_else(|| m.pairs.first());
-        let (dx, dy) = anchor.map_or((0, 0), |&(pi, mi)| {
-            let d = &self.displays[pi];
-            (monitors[mi].rect.x - d.x, monitors[mi].rect.y - d.y)
-        });
+        let (dx, dy) = self.offset(monitors, by);
+        let planned = (0..self.displays.len()).filter(|&i| self.displays[i].planned);
         m.missing
             .into_iter()
+            .chain(planned)
             .map(|i| &self.displays[i])
             .filter(|d| d.mirror_of.is_none())
             .map(|d| {
@@ -294,7 +569,8 @@ impl Profile {
 pub struct Match {
     /// (index in `profile.displays`, index in the monitor list)
     pub pairs: Vec<(usize, usize)>,
-    /// Profile displays with no connected monitor.
+    /// Profile displays with no connected monitor (anticipated ones aren't counted: they
+    /// were never connected).
     pub missing: Vec<usize>,
     /// Connected monitors the profile doesn't mention.
     pub extra: Vec<usize>,
@@ -310,7 +586,8 @@ pub struct Match {
 /// identical models in display-number order.
 pub fn match_monitors(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> Match {
     let mut used = vec![false; monitors.len()];
-    let mut paired = vec![false; profile.displays.len()];
+    // Anticipated monitors pair with nothing here: only `planned_fits` takes them over.
+    let mut paired: Vec<bool> = profile.displays.iter().map(|d| d.planned).collect();
     let mut m = Match::default();
     let mut pass = |same: &dyn Fn(&MonitorKey, &MonitorKey) -> bool| {
         for (pi, d) in profile.displays.iter().enumerate() {
@@ -521,7 +798,7 @@ pub fn matches_current(
 /// "Name", or "Name 2", "Name 3"… so it doesn't clash with `existing` (case-insensitive).
 pub fn unique_name(base: &str, existing: &[&str]) -> String {
     let base = base.trim();
-    let base = if base.is_empty() { "Group" } else { base };
+    let base = if base.is_empty() { "Setup" } else { base };
     let taken = |n: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(n));
     if !taken(base) {
         return base.to_owned();
@@ -745,29 +1022,17 @@ mod tests {
     }
 
     #[test]
-    fn a_real_monitor_takes_an_anticipated_ones_place_and_details() {
-        let real = mon(1, 10, 0, true);
-        let mut p = Profile::from_current("Desk", &[]);
-        let a = p.add_anticipated(27.0);
-        assert!(p.match_anticipated(&a, &real));
-        let d = &p.displays[0];
-        assert_eq!(d.key, real.key);
-        assert_eq!((d.mode.width, d.mode.height), (3840, 2160));
-        assert!(d.matched && !d.anticipated);
-        assert!(p.is_matched(&real.key));
-        // It's not offered again, and a monitor already in the group can't be matched.
-        assert!(!p.match_anticipated(&a, &real));
-        let b = p.add_anticipated(24.0);
-        assert!(!p.match_anticipated(&b, &real));
-        let again = Profile::from_toml(&p.to_toml()).unwrap();
-        assert!(again.displays[0].matched && again.displays[1].anticipated);
+    fn a_24_inch_full_hd_screen_is_about_531_by_299_mm() {
+        let (w, h) = size_from_diagonal(24.0, 16.0 / 9.0);
+        assert!((w - 531.3).abs() < 0.1 && (h - 298.9).abs() < 0.1);
     }
 
     #[test]
     fn removing_not_connected_keeps_what_is_connected() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
         let mut p = Profile::from_current("Desk", &ms);
-        p.add_anticipated(27.0);
+        p.add_planned("27″ Display", (597.0, 336.0));
+        assert_eq!(p.displays[2].x, 2 * 3840, "beside the others");
         assert_eq!(p.remove_not_connected(&ms[..1], MatchBy::ModelAndSerial), 2);
         assert_eq!(p.displays.len(), 1);
         assert_eq!(p.displays[0].key, ms[0].key);
@@ -1085,7 +1350,7 @@ mod tests {
     #[test]
     fn names_and_files() {
         assert_eq!(unique_name("Desk", &["desk", "Desk 2"]), "Desk 3");
-        assert_eq!(unique_name("  ", &[]), "Group");
+        assert_eq!(unique_name("  ", &[]), "Setup");
         assert!(file_name("Desk — Docked").starts_with("desk-docked-"));
         assert!(file_name("***").starts_with("profile-"));
         assert!(file_name("CON").starts_with("con-"));
@@ -1211,5 +1476,113 @@ mod tests {
         saved[0].scale_pct = Some(300);
         let p = Profile::from_current("R", &saved);
         assert!(matches_current(&p, &ms, &[], MatchBy::ModelAndSerial));
+    }
+
+    #[test]
+    fn an_anticipated_monitor_pairs_with_nothing_and_is_drawn_disconnected() {
+        let ms = vec![mon(1, 10, 0, true)];
+        let mut p = Profile::from_current("Desk", &ms);
+        let n = p.next_planned(&[]);
+        assert_eq!(n, 1);
+        p.displays.push(ProfileDisplay::planned(
+            planned_key(n),
+            "27″ Monitor",
+            IRect::new(3840, 0, 3840, 2160),
+            None,
+        ));
+        // Same make and model as a connected one would be, by its empty key: never paired.
+        let m = match_monitors(&p, &ms, MatchBy::ModelOnly);
+        assert_eq!(m.pairs, vec![(0, 0)]);
+        assert!(m.missing.is_empty(), "never connected: not missing");
+        let gone = p.disconnected(&ms, MatchBy::ModelAndSerial);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].1, IRect::new(3840, 0, 3840, 2160));
+        assert_eq!(p.next_planned(&[planned_key(4)]), 5);
+        assert_eq!(planned_number(&planned_key(7)), Some(7));
+        assert_eq!(planned_number(&ms[0].key), None);
+    }
+
+    #[test]
+    fn a_new_monitor_fits_by_resolution_or_size() {
+        let mut d =
+            ProfileDisplay::planned(planned_key(1), "x", IRect::new(0, 0, 2160, 3840), None);
+        let m = mon(2, 20, 0, false);
+        assert!(planned_fits(&d, &m), "the same resolution turned");
+        d.mode.width = 1920;
+        d.mode.height = 1080;
+        assert!(!planned_fits(&d, &m));
+        // The monitor reports no size in this test: by size only when both are known.
+        d.size_mm = Some((597.0, 336.0));
+        assert!(!planned_fits(&d, &m));
+        let mut sized = m.clone();
+        sized.size_override_mm = Some((600.0, 335.0));
+        assert!(planned_fits(&d, &sized), "within 5 % in diagonal and shape");
+        sized.size_override_mm = Some((700.0, 335.0));
+        assert!(!planned_fits(&d, &sized));
+        d.planned = false;
+        assert!(!planned_fits(&d, &m), "only anticipated ones");
+    }
+
+    #[test]
+    fn a_name_or_nickname_picks_the_anticipated_monitor_before_its_size() {
+        let m = mon(2, 20, 0, false); // DELL U2723QE, 3840 × 2160
+        assert!(name_cue("Dell", &m));
+        assert!(
+            name_cue("the u2723 on the arm", &m),
+            "the start of the model"
+        );
+        assert!(!name_cue("27″ Monitor", &m), "a size isn't a name");
+        assert!(!name_cue("LG UltraFine", &m));
+        let fhd = |n, name: &str| {
+            ProfileDisplay::planned(planned_key(n), name, IRect::new(0, 0, 1920, 1080), None)
+        };
+        let uhd = |n, name: &str| {
+            ProfileDisplay::planned(planned_key(n), name, IRect::new(0, 0, 3840, 2160), None)
+        };
+        // By size alone: the 4K one.
+        let (a, b) = (fhd(1, "24″ Monitor"), uhd(2, "27″ Monitor"));
+        assert_eq!(
+            planned_for(&m, &[(&a, None), (&b, None)]),
+            vec![planned_key(2)]
+        );
+        // A nickname that names it wins over a better size.
+        assert_eq!(
+            planned_for(&m, &[(&a, Some("Dell")), (&b, None)]),
+            vec![planned_key(1)]
+        );
+        // Two that name it: asked.
+        let c = fhd(3, "Dell left");
+        assert_eq!(planned_for(&m, &[(&a, Some("Dell")), (&c, None)]).len(), 2);
+    }
+
+    #[test]
+    fn saving_over_a_setup_keeps_its_disconnected_and_anticipated_monitors() {
+        let both = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut p = Profile::from_current("Desk", &both);
+        p.displays.push(ProfileDisplay::planned(
+            planned_key(1),
+            "x",
+            IRect::new(7680, 0, 1920, 1080),
+            Some((597.0, 336.0)),
+        ));
+        p.displays[1].apply_on_connect = true;
+        let one = vec![mon(1, 10, 0, true)];
+        let saved = Profile::from_current("Desk", &one).keeping_disconnected(
+            &p,
+            &one,
+            MatchBy::ModelAndSerial,
+        );
+        assert_eq!(saved.displays.len(), 3);
+        assert!(saved.displays[2].planned);
+        // Round trip: the anticipated fields are kept, absent ones read as false / none.
+        let back = Profile::from_toml(&saved.to_toml()).expect("reads back");
+        assert_eq!(back, saved);
+        assert!(!back.displays[0].planned);
+        assert_eq!(back.displays[2].size_mm, Some((597.0, 336.0)));
+        assert!(
+            back.displays[1].apply_on_connect,
+            "settings waiting for it are kept"
+        );
+        assert!(!back.displays[0].apply_on_connect);
     }
 }

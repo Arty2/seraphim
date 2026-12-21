@@ -327,6 +327,14 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     for (i, eye) in EYES.iter().enumerate() {
         eye.paint(ui, r, if i < live.len() { color } else { theme::TEXT });
     }
+    // The centre ring a little thicker, inwards (its outside still touches the gaps), so
+    // the red reads at the logo's size.
+    let unit = r.width() / LOGO_UNITS;
+    ui.painter().circle_stroke(
+        r.center(),
+        (CENTRE_RING_INNER - CENTRE_RING_THICKEN / 2.0) * unit,
+        egui::Stroke::new(CENTRE_RING_THICKEN * unit, color),
+    );
     let resp = resp
         .on_hover_text(
             app.i18n
@@ -337,6 +345,13 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(Some(first.key.clone())));
     }
 }
+
+/// `seraphim.svg`'s view box side, and its centre ring's inner radius, in its units.
+const LOGO_UNITS: f32 = 32.0;
+const CENTRE_RING_INNER: f32 = 3.3;
+/// How much the centre ring grows inwards while live, in the logo's units (its pupil,
+/// of radius 1.6, keeps a gap of a unit round it).
+const CENTRE_RING_THICKEN: f32 = 0.7;
 
 /// The ꙮ's eyes, the centre first.
 const EYES: [Icon; 7] = [
@@ -440,6 +455,19 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let quiet = |icon| Btn::icon(icon).kind(Kind::Quiet);
     // Ctrl+Shift+click on the close or widget button quits, whatever it's set to do.
     let force_quit = ui.input(|i| i.modifiers.command && i.modifiers.shift);
+    // While they're held the widget button shows what a click does then: an ×, Quit.
+    let widget_icon = if force_quit {
+        Icon::Close
+    } else {
+        Icon::ShrinkScreen
+    };
+    let widget_tip = |id: &str| {
+        if force_quit {
+            tip_with_keys(app, &t("quit"), Action::Quit)
+        } else {
+            tip_with_keys(app, &t(id), Action::WidgetMode)
+        }
+    };
     let widget_or_quit = |out: &mut Vec<Command>| {
         out.push(if force_quit {
             Command::Quit
@@ -455,12 +483,8 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         {
             out.push(Command::Quit);
         }
-    } else if quiet(Icon::ShrinkScreen)
-        .tip(&tip_with_keys(
-            app,
-            &t("widget-mode-close-tip"),
-            Action::WidgetMode,
-        ))
+    } else if quiet(widget_icon)
+        .tip(&widget_tip("widget-mode-close-tip"))
         .show(ui)
         .clicked()
     {
@@ -513,8 +537,8 @@ fn window_controls(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     }
     if app.close_quits() {
         divider(ui);
-        if quiet(Icon::ShrinkScreen)
-            .tip(&tip_with_keys(app, &t("widget-mode"), Action::WidgetMode))
+        if quiet(widget_icon)
+            .tip(&widget_tip("widget-mode"))
             .show(ui)
             .clicked()
         {

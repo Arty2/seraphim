@@ -40,7 +40,13 @@ impl SeraphimApp {
         // Always: the ring on the screens as if Seraphim were hidden.
         let always =
             self.settings.find_mouse.on_screen == seraphim_core::settings::FindMouseScreen::Always;
-        f.set_app_hidden(always || self.hidden || minimized);
+        // The pointer over Seraphim's own window: its previews show Seraphim's marker
+        // there, not the ring, so the ring goes on the screen as if it were hidden.
+        let over_self = self.self_rect.is_some_and(|r| {
+            seraphim_win::shell::cursor_pos()
+                .is_some_and(|(x, y)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+        });
+        f.set_app_hidden(always || self.hidden || minimized || over_self);
         let now = std::time::Instant::now();
         match f.take() {
             Some(Output::Show) => match seraphim_win::shell::cursor_pos() {

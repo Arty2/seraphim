@@ -532,7 +532,7 @@ fn page(
                             s.window.accent = v;
                         }
                     });
-                    // Preview and Live, each with Reset to its default.
+                    // Preview, Live and On Top, each with Reset to its default.
                     use seraphim_core::settings::Rgb;
                     for (label, sub, value, default) in [
                         (
@@ -546,6 +546,12 @@ fn page(
                             "set-live-color-sub",
                             &mut s.window.live_color,
                             Rgb::LIVE_RED,
+                        ),
+                        (
+                            "set-on-top-color",
+                            "set-on-top-color-sub",
+                            &mut s.window.on_top_color,
+                            Rgb::ON_TOP_PURPLE,
                         ),
                     ] {
                         row(ui, &t(label), Some(&t(sub)), |ui| {
@@ -641,6 +647,16 @@ fn page(
                             .collect();
                         if let Some(v) = dropdown(ui, s.canvas.nudge_shift_px, &opts, CONTROL_W) {
                             s.canvas.nudge_shift_px = v;
+                        }
+                    });
+                    row(ui, &t("set-measure"), Some(&t("set-measure-sub")), |ui| {
+                        use seraphim_core::settings::MeasureUnits;
+                        let opts = [
+                            (MeasureUnits::Centimeters, t("measure-unit-cm")),
+                            (MeasureUnits::Inches, t("measure-unit-in")),
+                        ];
+                        if let Some(v) = dropdown(ui, s.canvas.measure_units, &opts, CONTROL_W) {
+                            s.canvas.measure_units = v;
                         }
                     });
 
@@ -1280,9 +1296,12 @@ fn row_tinted(
     if let Some(g) = sub_g {
         p.galley(pos2(rect.left(), sub_top), g, sub_color);
     }
+    // The line under it in the middle of the gap to the next row, so the label and the
+    // control sit halfway between this line and the one above.
+    let gap = ui.spacing().item_spacing.y;
     p.hline(
         rect.x_range(),
-        rect.bottom() - 0.5,
+        (rect.bottom() + gap / 2.0).round() - 0.5,
         Stroke::new(1.0, ROW_LINE),
     );
     let used = ui
@@ -1358,6 +1377,7 @@ pub fn action_label(app: &SeraphimApp, a: Action) -> String {
         Action::Apply => "sc-apply",
         Action::Undo => "sc-undo",
         Action::Redo => "sc-redo",
+        Action::Mute => "sc-mute",
         Action::WidgetMode => "sc-widget-toggle",
         Action::Quit => "sc-quit",
     };
@@ -1491,10 +1511,6 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
             if clash {
                 clash_sign(ui);
             }
-            ui.add_space(4.0);
-        }
-        if list.is_empty() && rec.is_none() {
-            ui.label(RichText::new(t("shortcut-none")).color(theme::TEXT3));
             ui.add_space(4.0);
         }
         // + at the left, while there's room for another key.
@@ -1672,6 +1688,9 @@ struct Cap {
 /// A shortcut drawn as a key cap: an accent border while recording, a warning one when
 /// another app has the keys. A removable one has room on its right for a × shown on
 /// hover.
+/// The keys' size in a key cap.
+const KEY_FONT: f32 = 12.0;
+
 fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -> Cap {
     const X_W: f32 = 14.0;
     // Yellow wins: a refused or clashing key reads as a warning even while recording.
@@ -1689,7 +1708,7 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -
     };
     let g = ui
         .painter()
-        .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(12.0), color);
+        .layout_no_wrap(keys.to_owned(), egui::FontId::monospace(KEY_FONT), color);
     let extra = if removable { X_W } else { 0.0 };
     // As tall as the + button beside it; the keys and × in its middle.
     let (r, resp) = ui.allocate_exact_size(
@@ -1708,11 +1727,12 @@ fn key_cap(ui: &mut Ui, keys: &str, active: bool, warn: bool, removable: bool) -
         Stroke::new(1.0, edge),
         egui::StrokeKind::Inside,
     );
-    ui.painter().galley(
-        pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0),
-        g,
-        color,
-    );
+    // Centred on its capitals, not its line (the monospace font's line has more room
+    // below them than above).
+    let cap = KEY_FONT * crate::widgets::CAP_HEIGHT;
+    let top = r.center().y - cap / 2.0 - (crate::widgets::baseline(&g) - cap);
+    ui.painter()
+        .galley(pos2(r.left() + 8.0, top.round()), g, color);
     let mut remove = false;
     if removable && resp.hovered() {
         let x = Rect::from_min_max(pos2(r.right() - X_W - 4.0, r.top()), r.right_bottom());
@@ -1736,7 +1756,7 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
     row(ui, label, None, |ui| {
         let g = ui.painter().layout_no_wrap(
             keys.to_owned(),
-            egui::FontId::monospace(12.0),
+            egui::FontId::monospace(KEY_FONT),
             theme::TEXT,
         );
         // As tall as the editable keys' caps, the keys in its middle.
@@ -1750,11 +1770,10 @@ fn key_row(ui: &mut Ui, label: &str, keys: &str) {
             Stroke::new(1.0, theme::LINE),
             egui::StrokeKind::Inside,
         );
-        ui.painter().galley(
-            pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0),
-            g,
-            theme::TEXT,
-        );
+        let cap = KEY_FONT * crate::widgets::CAP_HEIGHT;
+        let top = r.center().y - cap / 2.0 - (crate::widgets::baseline(&g) - cap);
+        ui.painter()
+            .galley(pos2(r.left() + 8.0, top.round()), g, theme::TEXT);
     });
 }
 

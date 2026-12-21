@@ -518,21 +518,35 @@ fn cells(
     let normal = theme::TEXT;
 
     // The number, in its box, as on the canvas (the accent when selected). Not connected:
-    // a dashed square with the button that takes it out of the profile.
+    // the button that takes it out of the setup, alone.
     row.col(|ui| {
         let (r, resp) = ui.allocate_exact_size(vec2(40.0, ui.available_height()), Sense::click());
         let badge = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
         if gone {
-            let color = if app.is_audience(&m.key) {
-                theme::DANGER
-            } else if selected {
-                theme::accent()
-            } else {
-                dim
+            // The Remove from Setup icon alone, in the role's colour while selected;
+            // read-only, the empty square's border instead.
+            let color = match (selected, app.is_audience(&m.key)) {
+                (true, true) => theme::DANGER,
+                (true, false) => theme::accent(),
+                (false, _) => theme::TEXT2,
             };
-            super::canvas::dashed_rect(ui, badge.shrink(0.75), color);
-            if !app.read_only() {
-                super::canvas::forget_button(ui, app, badge, &m.key, out);
+            if app.read_only() {
+                ui.painter().rect_stroke(
+                    badge,
+                    egui::CornerRadius::ZERO,
+                    egui::Stroke::new(1.0, Color32::from_rgb(0x4a, 0x4a, 0x4a)),
+                    egui::StrokeKind::Inside,
+                );
+            } else {
+                super::canvas::forget_button(
+                    ui,
+                    app,
+                    badge,
+                    egui::Id::unique(("table forget", &m.key)),
+                    &m.key,
+                    color,
+                    out,
+                );
             }
             if resp.clicked() {
                 out.push(Command::Select(m.key.clone()));
@@ -578,7 +592,7 @@ fn cells(
             dim
         };
         crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
-        let held = crate::widgets::long_press(ui, &resp, marker.expand(3.0));
+        let clicks = crate::widgets::mark_clicks(ui, &resp, marker.expand(3.0));
         let tip = format!(
             "{}\n{}",
             i18n.t(if m.primary {
@@ -588,17 +602,17 @@ fn cells(
             }),
             i18n.t(crate::widgets::audience_hold_tip(m.primary, audience))
         );
-        let resp = resp
+        let _ = resp
             .on_hover_text(tip)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if held && can_stage {
-            out.push(Command::StagePrimary(m.key.clone()));
-        } else if held && m.primary {
-            // Already the primary (always so with one monitor): holding marks it instead.
-            out.push(Command::ToggleAudience(m.key.clone()));
-        }
-        if resp.double_clicked() {
-            out.push(Command::ToggleAudience(m.key.clone()));
+        match clicks {
+            Some(crate::widgets::MarkClick::Audience) => {
+                out.push(Command::ToggleAudience(m.key.clone()));
+            }
+            Some(crate::widgets::MarkClick::Primary) if can_stage => {
+                out.push(Command::StagePrimary(m.key.clone()));
+            }
+            _ => {}
         }
     });
     row.col(|ui| thumbnail(ui, app, m, gone));

@@ -3,7 +3,7 @@
 
 use egui::{Context, ViewportCommand};
 use seraphim_core::profiles;
-use seraphim_core::profiles::Profile;
+use seraphim_core::profiles::{Profile, ProfileDisplay};
 
 use super::{Displays, SeraphimApp, apply_prefs};
 
@@ -81,6 +81,23 @@ impl SeraphimApp {
     /// Returns whether it saved.
     pub(super) fn save_profile(&mut self, name: &str) -> bool {
         let mut p = Profile::from_current(name, self.monitors()).with_joins(&self.joins);
+        // Saved over the current setup: its monitors that aren't connected (anticipated
+        // ones too) stay, but for those staged to leave it; what's staged for them is
+        // saved as Apply would.
+        let by = self.settings.profiles.match_by;
+        let mut handed = Vec::new();
+        // What was taken off the staging, put back if the save fails.
+        let mut taken = None;
+        if let Some(prev) = self.active_profile().filter(|a| a.name == name) {
+            let mut prev = prev.clone();
+            let monitors = self.monitors().to_vec();
+            let t = self.take_for_setup();
+            prev.displays.extend(t.planned.iter().cloned());
+            Self::carry_out(&mut prev, &t, &monitors);
+            p = p.keeping_disconnected(&prev, &monitors, by);
+            handed.clone_from(&t.matched);
+            taken = Some(t);
+        }
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
@@ -92,8 +109,44 @@ impl SeraphimApp {
         let saved = self.store_profile(p);
         if saved {
             self.settings.ui.profile = name.to_owned();
+            self.hand_over_matched(&handed);
+        } else if let Some(t) = taken {
+            self.restage(t);
         }
         saved
+    }
+
+    /// Takes off the staging what's staged for the current setup's monitors that aren't
+    /// connected (Apply or Save writes it in the setup).
+    fn take_for_setup(&mut self) -> ForSetup {
+        let monitors = self.monitors().to_vec();
+        let (planned, matched) = self.staging.take_planned(&monitors);
+        ForSetup {
+            forgotten: self.staging.take_forgotten(&monitors),
+            moves: self.staging.take_relocated(&monitors),
+            planned,
+            matched,
+            prepared: self.staging.take_prepared(),
+        }
+    }
+
+    /// Stages again what was taken off the staging for a setup that couldn't be saved.
+    fn restage(&mut self, t: ForSetup) {
+        for k in &t.forgotten {
+            self.staging.forget(k);
+        }
+        for (k, (dx, dy)) in &t.moves {
+            self.staging.relocate(k, *dx, *dy);
+        }
+        for d in t.planned {
+            self.staging.plan(d);
+        }
+        for (placeholder, real) in &t.matched {
+            self.staging.stage_match(placeholder, real);
+        }
+        for d in t.prepared {
+            self.staging.requeue_prepared(d);
+        }
     }
 
     /// Quits without asking again.
@@ -135,16 +188,57 @@ impl SeraphimApp {
     /// staged to move in it, and saves it (Apply). Left staged if it can't be saved.
     pub(super) fn forget_staged(&mut self) {
         let monitors = self.monitors().to_vec();
-        let keys = self.staging.take_forgotten(&monitors);
-        let moves = self.staging.take_relocated(&monitors);
-        if keys.is_empty() && moves.is_empty() {
+        let t = self.take_for_setup();
+        if t.is_empty() {
             return;
         }
         let Some(mut p) = self.active_profile().cloned() else {
             return;
         };
-        p.displays.retain(|d| !keys.contains(&d.key));
-        for (key, (dx, dy)) in &moves {
+        p.displays.extend(t.planned.iter().cloned());
+        Self::carry_out(&mut p, &t, &monitors);
+        tracing::info!(
+            forgotten = t.forgotten.len(),
+            moved = t.moves.len(),
+            planned = t.planned.len(),
+            matched = t.matched.len(),
+            prepared = t.prepared.len(),
+            "disconnected monitors changed in the profile"
+        );
+        if self.store_profile(p) {
+            self.hand_over_matched(&t.matched);
+        } else {
+            self.restage(t);
+        }
+    }
+
+    /// Carries out in `p` what's staged for its monitors that aren't connected: takes out
+    /// the forgotten ones, writes the settings prepared for them, moves those to move
+    /// (with their mirrors), and turns each matched anticipated monitor into the
+    /// connected one taking it over, where it was.
+    fn carry_out(p: &mut Profile, t: &ForSetup, monitors: &[seraphim_core::model::Monitor]) {
+        p.displays.retain(|d| !t.forgotten.contains(&d.key));
+        for e in &t.prepared {
+            // To be the main display when it connects: the setup's only disconnected
+            // one. The connected main display stays so until then (Load Setup keeps
+            // it), and the setup's one is settled when it connects.
+            if e.primary {
+                for d in &mut p.displays {
+                    if !monitors.iter().any(|m| m.key == d.key) {
+                        d.primary = false;
+                    }
+                }
+            }
+            if let Some(d) = p.displays.iter_mut().find(|d| d.key == e.key) {
+                // Its place is the setup's (moves follow).
+                *d = ProfileDisplay {
+                    x: d.x,
+                    y: d.y,
+                    ..e.clone()
+                };
+            }
+        }
+        for (key, (dx, dy)) in &t.moves {
             // Its mirrors sit where it does.
             for d in p
                 .displays
@@ -155,17 +249,26 @@ impl SeraphimApp {
                 d.y += dy;
             }
         }
-        tracing::info!(
-            forgotten = keys.len(),
-            moved = moves.len(),
-            "disconnected monitors changed in the profile"
-        );
-        if !self.store_profile(p) {
-            for k in &keys {
-                self.staging.forget(k);
+        for (placeholder, real) in &t.matched {
+            let Some(m) = monitors.iter().find(|m| &m.key == real) else {
+                continue;
+            };
+            // Already in the profile under its own key (saved since): the placeholder goes.
+            if p.displays.iter().any(|d| &d.key == real) {
+                p.displays.retain(|d| &d.key != placeholder);
+                continue;
             }
-            for (k, (dx, dy)) in &moves {
-                self.staging.relocate(k, *dx, *dy);
+            if let Some(d) = p.displays.iter_mut().find(|d| &d.key == placeholder) {
+                d.key = real.clone();
+                d.name = m.nickname.clone().unwrap_or_else(|| m.model());
+                // Settings set for it beforehand are applied once it's saved (it's
+                // connected); else it keeps what it has.
+                if !d.apply_on_connect {
+                    d.mode = m.mode;
+                    d.rotation = m.rotation;
+                }
+                d.planned = false;
+                d.size_mm = None;
             }
         }
     }
@@ -413,5 +516,29 @@ impl SeraphimApp {
         if let Displays::Ready(monitors) = &mut self.displays {
             apply_prefs(&self.settings, monitors);
         }
+    }
+}
+
+/// What's staged for the current setup's monitors that aren't connected, taken off the
+/// staging to be written in the setup (Apply, Save).
+pub(super) struct ForSetup {
+    forgotten: Vec<seraphim_core::model::MonitorKey>,
+    moves: Vec<(seraphim_core::model::MonitorKey, (i32, i32))>,
+    planned: Vec<ProfileDisplay>,
+    matched: Vec<(
+        seraphim_core::model::MonitorKey,
+        seraphim_core::model::MonitorKey,
+    )>,
+    prepared: Vec<ProfileDisplay>,
+}
+
+impl ForSetup {
+    /// Whether nothing was staged.
+    fn is_empty(&self) -> bool {
+        self.forgotten.is_empty()
+            && self.moves.is_empty()
+            && self.planned.is_empty()
+            && self.matched.is_empty()
+            && self.prepared.is_empty()
     }
 }

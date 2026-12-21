@@ -844,6 +844,13 @@ impl SeraphimApp {
                     self.staging.edit(|s| s.nudge(&key, dx, dy));
                 }
             }
+            // Not connected: the primary once it connects.
+            Command::StagePrimary(key) if !self.monitors().iter().any(|m| m.key == key) => {
+                if let Some((_, mut d)) = self.gone_entry(&key) {
+                    d.primary = true;
+                    self.prepare_display(d);
+                }
+            }
             Command::StagePrimary(key) => self.staging.edit(|s| s.set_primary(&key)),
             Command::StageMode(key, mode) => self.staging.edit(|s| s.set_mode(&key, mode)),
             Command::StageRotation(key, r) => self.staging.edit(|s| s.set_rotation(&key, r)),
@@ -890,6 +897,13 @@ impl SeraphimApp {
                     s.relocate(k, *dx, *dy);
                 }
             }),
+            Command::PlanMonitor { rect, size_mm } => self.plan_monitor(rect, size_mm),
+            Command::MatchPlanned(placeholder, real) => {
+                self.planned_choice = None;
+                self.match_planned(&placeholder, &real);
+            }
+            Command::ClosePlannedChoice => self.planned_choice = None,
+            Command::PrepareDisplay(d) => self.prepare_display(*d),
             Command::DiscardStaged => {
                 let monitors = match &self.displays {
                     Displays::Ready(m) => m.as_slice(),
@@ -1034,23 +1048,33 @@ impl SeraphimApp {
                 self.settings.monitors.entry(key.id()).or_default().size_mm = size;
                 self.settings.monitors.retain(|_, p| !p.is_empty());
                 self.reapply_prefs();
-                // An anticipated monitor's resolution follows its new shape.
+                // A planned display's size is the setup's too: what a new display is
+                // matched by.
                 if let Some(size) = size {
-                    self.edit_active_profile(|p| p.resize_anticipated(&key, size));
+                    self.edit_active_profile(|p| {
+                        let d = p.displays.iter_mut().find(|d| d.key == key && d.planned);
+                        d.map(|d| d.size_mm = Some(size)).is_some()
+                    });
                 }
             }
-            Command::AddAnticipated(name) => {
+            Command::AddPlanned(name) => {
                 let Some(mut p) = self.profiles.iter().find(|p| p.name == name).cloned() else {
                     return;
                 };
-                let diag = seraphim_core::anticipated::DEFAULT_DIAGONAL_IN;
-                let key = p.add_anticipated(diag);
-                let (w, h) = seraphim_core::anticipated::DEFAULT_RESOLUTION;
-                let size = seraphim_core::anticipated::size_mm(diag, f64::from(w) / f64::from(h));
-                if self.store_profile(p) {
-                    self.settings.monitors.entry(key.id()).or_default().size_mm =
-                        Some(seraphim_core::settings::fit_size_mm(size));
-                }
+                let (w, h) = seraphim_core::profiles::PLANNED_PHYSICAL_MODE;
+                let size = seraphim_core::profiles::size_from_diagonal(
+                    seraphim_core::profiles::PLANNED_DIAGONAL_IN,
+                    f64::from(w) / f64::from(h),
+                );
+                let label = self.i18n.t_args(
+                    "planned-name",
+                    &[(
+                        "n",
+                        format!("{:.0}", seraphim_core::profiles::PLANNED_DIAGONAL_IN).into(),
+                    )],
+                );
+                p.add_planned(&label, size);
+                self.store_profile(p);
             }
             Command::RemoveNotConnected(name) => {
                 let Some(mut p) = self.profiles.iter().find(|p| p.name == name).cloned() else {
@@ -1066,44 +1090,12 @@ impl SeraphimApp {
                         .collect();
                     if self.store_profile(p) {
                         // Nothing of an anticipated monitor is left to keep.
-                        for d in before.iter().filter(|d| d.anticipated) {
+                        for d in before.iter().filter(|d| d.planned) {
                             self.settings.monitors.remove(&d.key.id());
                         }
                         if self.selected.as_ref().is_some_and(|k| gone.contains(k)) {
                             self.selected = None;
                         }
-                    }
-                }
-            }
-            Command::SetAnticipatedResolution(key, (w, h)) => {
-                let diag = self
-                    .settings
-                    .monitors
-                    .get(&key.id())
-                    .and_then(|p| p.size_mm)
-                    .map_or(
-                        seraphim_core::anticipated::DEFAULT_DIAGONAL_IN,
-                        |(sw, sh)| (sw * sw + sh * sh).sqrt() / 25.4,
-                    );
-                let size = seraphim_core::anticipated::size_mm(diag, f64::from(w) / f64::from(h));
-                self.edit_active_profile(|p| {
-                    p.set_anticipated_resolution(&key, (w, h));
-                    true
-                });
-                self.settings.monitors.entry(key.id()).or_default().size_mm =
-                    Some(seraphim_core::settings::fit_size_mm(size));
-                self.reapply_prefs();
-            }
-            Command::MatchAnticipated(anticipated, real) => {
-                let Some(m) = self.monitors().iter().find(|m| m.key == real).cloned() else {
-                    return;
-                };
-                let matched = self.edit_active_profile(|p| p.match_anticipated(&anticipated, &m));
-                if matched {
-                    // The real monitor reports its own size and name now.
-                    self.settings.monitors.remove(&anticipated.id());
-                    if self.selected.as_ref() == Some(&anticipated) {
-                        self.selected = Some(real);
                     }
                 }
             }

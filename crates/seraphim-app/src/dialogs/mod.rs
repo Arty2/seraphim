@@ -5,5 +5,6 @@ pub mod exit;
 #[cfg(feature = "apply")]
 pub mod keep;
 pub mod palette;
+pub mod planned;
 pub mod profiles;
 pub mod settings;

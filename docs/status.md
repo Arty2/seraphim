@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.4.20, unreleased: polish, ChArUco, pointer colours** (Linux-checked only: gates, fmt,
+**v0.4.22, unreleased: polish, ChArUco, pointer colours, on top of v0.4.21** (Linux-checked only: gates, fmt,
 core and CLI tests, clippy for Windows with the default and all features; OpenCV 4's
 ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 [plan-next.md](plan-next.md) 0d (fourth pass), 0e and B:
@@ -25,6 +25,58 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 
 Next: run the TESTING.md items these touch (Find My Mouse, Patterns, the demo script's
 ChArUco check) on Windows; `pwsh scripts/lint-ps1.ps1` (no PowerShell here).
+
+**v0.4.21, built when PR #38 was marked ready, not released** (PR #38's v0.4.17 work merged with main's v0.4.18–v0.4.20; Linux-checked only: gates, fmt, core and CLI tests, clippy for
+Windows with the default and all features; not seen in `--demo` or on Windows). Since v0.4.16:
+- Canvas corners: panic bottom-left (`panic_corner`), Pixels / Physical top-left, all
+  `CORNER` (= the Inspector's `HEADER_INSET`, 14) in; the soundboard's top margin matches.
+- Ruler (`views/measure.rs`): background right clicks snap to grid dots (a left click
+  or Esc drops a half-drawn line); lines kept in egui
+  memory in world units (never saved, cleared on a Pixels / Physical switch); Physical
+  measures in `canvas.measure_units` (cm / in, `layout::measured`), Pixels in pixels. A
+  diagonal draws its dashed rectangle, reads in inches (″; in Pixels by the density of the
+  monitor under it, else 96 dpi) and puts the rectangle's size under its bottom-left
+  corner (design/mockups/canvas-dimensions.html). Clicking a length types a new one in
+  place (the line keeps its first point and direction). The units button reads px, cm or in.
+- Profiles are called setups in every text (Manage Setups, Load Setup, Save Setup As;
+  default name Setup); the code, files and `seraphim-cli`'s words keep `profile`.
+- Anticipated monitors (docs/proposals/anticipated-monitors.md): the diagonal's monitor
+  button queues `Change::Plan` (a `planned` `ProfileDisplay`, Full HD in Physical); a
+  newly connected unknown monitor is matched by `profiles::planned_for` (name / nickname
+  cue first, then resolution or size): one silently (`Change::Match`, the number
+  square's dot and an Inspector note until saved), several through a dialog. Apply /
+  Save hands the placeholder's show, role and nickname over (`Show::hand_over`). Save
+  over the current setup now keeps its disconnected monitors (`keeping_disconnected`).
+  From main's version: Manage Setups → Add Planned Display (`Profile::add_planned`, 24″
+  Full HD beside the others), the Inspector's Match With for a planned display
+  (`Command::MatchPlanned`), Physical Size for disconnected displays, and the
+  remove-not-connected button (`Profile::remove_not_connected`, planned ones too). The
+  widget draws disconnected displays through `stand_ins` (`gone_tile`).
+- Settings for a disconnected or anticipated monitor (`views/prepare.rs`): staged as
+  `Change::Prepare` (`Staging::prepare`, a copy of the setup's entry), written by Apply
+  with `apply_on_connect`; when it connects, `stage_prepared_on_connect` stages them
+  (`Staging::stage_prepared`, mode by `model::nearest_mode`, also used by Load Setup)
+  and applies at once if nothing else was queued. Match Displays dialog
+  (design/mockups/screen-settings.html); the matched line takes DISCONNECTED's place.
+  Mark clicks (`widgets::mark_clicks`): click = audience, double-click / hold = primary.
+- Monitor → display in every word users read (UI, README, TESTING, PLAN, proposals, CLI
+  help); `seraphim-cli displays`, JSON contract version 2 (`displays`, `display`,
+  `display_input`, watch event `displays`); settings file `[displays."…"]`, not migrated (owner's
+  call). Code keeps `Monitor` / `show::Screen` (AGENTS.md "Words"); this file and
+  architecture.md stay in code terms. Inspector sections: Scale & Layout (`sec-display`),
+  Hardware; Role rows Main Display (Operator), Audience; a scheduled main display reads
+  On (Scheduled).
+- Disconnected monitors: solid number square, role mark (double-click: audience), Role
+  rows, eye and Show square in the Inspector; drag by header and footer; in the widget.
+  Tiles drag in Physical (canvas points converted by each monitor's px per mm).
+- On Top colour (`window.on_top_color`) for topmost-window outlines; `covered_by_others`
+  restacks a pinned widget every 500 ms. Borderless removed (docs/proposals/borderless-windows.md).
+- Keys: Ctrl+Shift+0 (stop sounds) caught by the volume-key hook while focused; `Action::Mute`
+  (Ctrl+Shift+Alt+0, in-app). Ctrl+Shift held shows × on the widget button (main window and widget).
+- Find My Mouse ring on screen when the pointer is over Seraphim; previews skip the
+  Larger pointer while its arrow shows. FTB in previews follows `blackout_level`.
+- Settings' red / yellow fringes round text (seen in demo too, so not a capture write):
+  preview pixels in the font atlas, suspected wgpu / DX12 driver; not fixed.
 
 **v0.4.15, released as the pre-release `v0.4.15-beta`** (Linux-checked only: gates, fmt, core and CLI
 tests, clippy for Windows with the default and all features and a `--no-default-features`

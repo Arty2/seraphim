@@ -101,12 +101,27 @@ pub fn docked(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(None));
         return;
     };
-    egui::Panel::left("patterns_dock")
+    let shown = egui::Panel::left("patterns_dock")
         .exact_size(DOCKED_W)
         .resizable(false)
         .frame(panel_frame())
         .show(ui, |ui| panel(ui, app, &m, "patterns_dock_scroll", out));
+    // Where it is on the desktop (points): undocked, it floats right there.
+    if let Some(window) = ui.ctx().input(|i| i.viewport().inner_rect) {
+        let at = window.min + shown.response.rect.min.to_vec2();
+        ui.ctx().data_mut(|d| d.insert_temp(docked_at_id(), at));
+    }
     escape_closes(ui, out);
+}
+
+/// Where the docked panel's top-left corner was last drawn, on the desktop (points).
+fn docked_at_id() -> egui::Id {
+    egui::Id::unique("show-panel-docked-at")
+}
+
+/// Where the person last moved the floating panel to, this session (points).
+fn moved_to_id() -> egui::Id {
+    egui::Id::unique("show-panel-moved-to")
 }
 
 /// The floating panel's own window.
@@ -184,6 +199,17 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             if ui.input(|i| i.viewport().close_requested()) {
                 out.push(Command::OpenPatternWindow(None));
             }
+            // Moved away from where it was put: that's its place the next time it floats.
+            let placed = ui.ctx().data(|d| d.get_temp::<egui::Pos2>(float_at_id()));
+            if let (Some(now), Some(placed)) =
+                (ui.input(|i| i.viewport().outer_rect.map(|r| r.min)), placed)
+                && (now - placed).length() > 1.0
+            {
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(moved_to_id(), now);
+                    d.insert_temp(float_at_id(), now);
+                });
+            }
             escape_closes(ui, out);
         });
     if let Some(style) = style {
@@ -196,11 +222,25 @@ fn float_at_id() -> egui::Id {
     egui::Id::unique("show-panel-float-at")
 }
 
-/// The floating panel's spot, chosen when it starts floating
-/// ([`seraphim_core::placement::float_panel`]) and kept until it docks or closes. `None`
-/// where the main window's place isn't known (the demo).
+/// The floating panel's spot, chosen when it starts floating and kept until it docks or
+/// closes: where the person last moved it, else where it was docked, else beside the
+/// window ([`seraphim_core::placement::float_panel`]). `None` where the main window's
+/// place isn't known (the demo).
 fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
     if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(float_at_id())) {
+        return Some(at);
+    }
+    // Where the person last put it; else, undocked from the full window, where it was
+    // docked; else beside the window (the widget).
+    let at = ctx
+        .data(|d| d.get_temp::<egui::Pos2>(moved_to_id()))
+        .or_else(|| {
+            (app.widget.is_none())
+                .then(|| ctx.data(|d| d.get_temp::<egui::Pos2>(docked_at_id())))
+                .flatten()
+        });
+    if let Some(at) = at {
+        ctx.data_mut(|d| d.insert_temp(float_at_id(), at));
         return Some(at);
     }
     let window = app.self_rect.filter(|_| !app.is_demo())?;

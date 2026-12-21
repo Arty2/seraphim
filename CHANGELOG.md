@@ -2,25 +2,26 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.20 · unreleased
+## v0.4.22 · unreleased
 
 ### New
-- Anticipated monitors: add one to a group (Manage Groups → Add Anticipated) to plan the layout before the hardware is here; its size sets its resolution, and a connected monitor can later take its place (Match With), which the Inspector then marks Matched
-- Remove Not Connected takes the group's missing monitors out of it
-- The widget shows the group's disconnected monitors too; their Show square and eye work there
-- Physical size can be set for disconnected monitors; Native Mode sits below Refresh Rate in the Inspector
-- The Show panel: Clear Everything (Alt+Enter), square inner corners on the Preview and Live buttons, an outlined Live and FTB, disconnected monitors in its monitor list; Panic has a new icon
-- Thinner tile borders on the canvas, a new app icon with no background, and the Settings tabs scroll in a short window
-- Settings opens in a window of its own, which can be dragged outside the main window; the widget's Show button is first on its left
-- A ChArUco board replaces the Checkerboard, for camera calibration and projection mapping: each extended screen shows its own markers; `seraphim-cli pattern <monitor> charuco` (`checkerboard` still works)
+- Groups are now setups (Manage Setups, Load Setup, Save Setup As) and monitors displays; `seraphim-cli displays` replaces `monitors` (JSON version 2 says `displays`, `display` and `display_input`). Nicknames and sizes set before are not read any more: set them again
+- Right-click two grid dots on the canvas to measure between them: in Physical in centimetres or inches (Settings → Canvas → Measure In), in Pixels in pixels; a diagonal reads in inches and draws its rectangle; click a length to type an exact one, or the line to remove it
+- Plan a display before it's here: a diagonal ruler line's display button, or Manage Setups → Add Planned Display; a new display takes its place by name, resolution or size (Match Displays asks when more than one fits), or pick one in the Inspector's Match With
+- Set a disconnected or planned display's resolution, refresh rate, orientation, scale, duplicate, HDR, physical size and main display in the Inspector: applied once it connects
+- Disconnected displays: a plain number square, the audience mark and Role rows; they drag by their header, show in the widget with their Show square and eye, and Remove from Setup sits beside DISCONNECTED; the remove-not-connected button takes them all out
+- The panic button is the canvas's bottom-left corner, Pixels / Physical its top-left (px, cm or in); thinner tile borders; a click on a display's mark marks it for the audience, a double-click or hold makes it the main display
+- Settings opens in a window of its own; the widget's Show button is first and keeps its place; the Show panel floats where it was docked or last put, with Clear Everything (Alt+Enter) and square, outlined Preview, Live and FTB buttons
+- Windows kept on top get a thin outline in the On Top colour (Settings → Appearance); the window menu lists Maximize or Restore and F11; Borderless is taken out for now; a new app icon with no background
+- Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit)
+- A ChArUco board replaces the Checkerboard, for camera calibration and projection mapping: each extended screen shows its own markers; `seraphim-cli pattern <display> charuco` (`checkerboard` still works)
 - The previews' larger pointer and Find My Mouse's arrow take your pointer's colours; with a show on a screen, the previews' pointer is edged in the Live colour where the audience sees it and in the Preview colour where an output window hides it
 
 ### Fixed
-- The widget shows no border or shadow until it is hovered (the shadow stayed on before)
-- Settings: the page scrolls again (its scrollbar had moved to the section list)
-- Esc deselects the monitor even when a button in the Inspector or Show panel has focus
-- Maximizing and restoring the window no longer leaves it Always On Top
-- Find My Mouse's arrow stays above blackouts and patterns; the Show panel keeps its width when Windows snaps it to a side
+- Ctrl+Shift+0 stops every sound again, playlists included; saving over the current setup keeps its disconnected displays
+- Find My Mouse works over Seraphim's own window and its arrow stays above blackouts and patterns; previews no longer draw the small pointer over it
+- The widget shows no border or shadow until it is hovered; Settings scrolls again, and Esc deselects the display even when a button in the Inspector or Show panel has focus
+- Maximizing and restoring the window no longer leaves it Always On Top; the Show panel keeps its width when Windows snaps it to a side
 
 ## v0.4.16 · 2026-12-15
 

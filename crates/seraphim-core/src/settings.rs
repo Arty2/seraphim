@@ -156,6 +156,8 @@ impl Rgb {
     pub const PREVIEW_GREEN: Rgb = Rgb([0x42, 0xbe, 0x65]);
     /// Live, as vision mixers mark Program: red, light to read on dark.
     pub const LIVE_RED: Rgb = Rgb([0xff, 0x6b, 0x72]);
+    /// Windows kept on top: Carbon's Purple 50, apart from the accent and the warnings.
+    pub const ON_TOP_PURPLE: Rgb = Rgb([0xa5, 0x6e, 0xff]);
 }
 
 impl std::fmt::Display for Rgb {
@@ -196,6 +198,11 @@ choice!(
 choice!(
     /// Canvas corner button: Pixels / Physical.
     CanvasUnits { Pixels = "pixels", Physical = "physical" } default Pixels
+);
+choice!(
+    /// Settings → Canvas → Measure In: the canvas ruler's unit in Physical (in Pixels it
+    /// measures pixels).
+    MeasureUnits { Centimeters = "cm", Inches = "in" } default Centimeters
 );
 choice!(
     /// Inspector tab.
@@ -780,6 +787,8 @@ pub struct CanvasSettings {
     pub guides: bool,
     pub snap_threshold_px: u32,
     pub nudge_shift_px: u32,
+    /// The unit of the lines measured on the canvas.
+    pub measure_units: MeasureUnits,
 }
 
 /// Settings → History.
@@ -823,6 +832,8 @@ pub struct WindowSettings {
     pub preview_color: Rgb,
     /// What's Live (on the screen): its switch, picture and outlines.
     pub live_color: Rgb,
+    /// Windows kept on top of the others: their outline in the previews.
+    pub on_top_color: Rgb,
     pub geometry: Option<WindowGeometry>,
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
     /// its own previews. On by default.
@@ -1005,6 +1016,7 @@ impl Default for Settings {
                 guides: true,
                 snap_threshold_px: 8,
                 nudge_shift_px: 10,
+                measure_units: MeasureUnits::default(),
             },
             safety: SafetySettings {
                 revert_seconds: 15,
@@ -1027,6 +1039,7 @@ impl Default for Settings {
                 accent_custom: Rgb::CYAN,
                 preview_color: Rgb::PREVIEW_GREEN,
                 live_color: Rgb::LIVE_RED,
+                on_top_color: Rgb::ON_TOP_PURPLE,
                 geometry: None,
                 hide_from_capture: true,
                 widget_transparent: false,
@@ -1091,6 +1104,7 @@ impl Settings {
             &mut c.nudge_shift_px,
             NUDGE_STEPS,
         );
+        v.choice("canvas", "measure_units", &mut c.measure_units);
 
         let s = &mut self.safety;
         v.range(
@@ -1126,6 +1140,7 @@ impl Settings {
         v.color("window", "accent_custom", &mut w.accent_custom);
         v.color("window", "preview_color", &mut w.preview_color);
         v.color("window", "live_color", &mut w.live_color);
+        v.color("window", "on_top_color", &mut w.on_top_color);
         v.geometry("window", "geometry", &mut w.geometry);
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
         v.bool("window", "widget_transparent", &mut w.widget_transparent);
@@ -1279,6 +1294,7 @@ impl Settings {
                 w.accent_custom = dw.accent_custom;
                 w.preview_color = dw.preview_color;
                 w.live_color = dw.live_color;
+                w.on_top_color = dw.on_top_color;
             }
             SettingsSection::Preview => self.preview = d.preview,
             SettingsSection::Canvas => self.canvas = d.canvas,
@@ -1406,7 +1422,7 @@ impl Settings {
             Some(_) => fixes.push(Fix::new("shortcuts", "not a table; defaults")),
             None => {}
         }
-        if let Some(v) = table.get("monitors") {
+        if let Some(v) = table.get("displays") {
             settings.monitors = read_monitors(v, &mut fixes);
         }
         if let Some(v) = table.get("window_apps") {
@@ -1414,7 +1430,7 @@ impl Settings {
         }
         const KEPT: &str = "unknown; kept in [unknown]";
         for (section, value) in &table {
-            if ["schema_version", "monitors", "window_apps", "shortcuts"]
+            if ["schema_version", "displays", "window_apps", "shortcuts"]
                 .contains(&section.as_str())
             {
                 continue;
@@ -1472,7 +1488,7 @@ impl Settings {
         if !monitors.is_empty() {
             writer
                 .table
-                .insert("monitors".into(), Value::Table(monitors));
+                .insert("displays".into(), Value::Table(monitors));
         }
         if !self.unknown.is_empty() {
             writer
@@ -1615,20 +1631,20 @@ fn read_window_apps(
         .collect()
 }
 
-/// `[monitors."DEL-A1D2-7F2K3J3"]` tables → preferences, fixing what it can.
+/// `[displays."DEL-A1D2-7F2K3J3"]` tables → preferences, fixing what it can.
 fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPrefs> {
     let mut out = BTreeMap::new();
     let Some(t) = v.as_table() else {
-        fixes.push(Fix::new("monitors", "expected a table; ignored"));
+        fixes.push(Fix::new("displays", "expected a table; ignored"));
         return out;
     };
     for (id, entry) in t {
         // Fixes show in Settings → Debug, so they name the monitor without its serial.
         let shown = redacted_id(id);
-        let at = |k: &str| format!("monitors.{shown}.{k}");
+        let at = |k: &str| format!("displays.{shown}.{k}");
         let Some(e) = entry.as_table() else {
             fixes.push(Fix::new(
-                format!("monitors.{shown}"),
+                format!("displays.{shown}"),
                 "expected a table; ignored",
             ));
             continue;
@@ -2568,6 +2584,8 @@ mod tests {
         s.window.accent_custom = Rgb([0x12, 0xab, 0xef]);
         s.window.preview_color = Rgb([0, 0xff, 0]);
         s.window.live_color = Rgb([0xee, 0, 0x10]);
+        s.window.on_top_color = Rgb([0x80, 0x20, 0xc0]);
+        s.canvas.measure_units = MeasureUnits::Inches;
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = false;
@@ -2749,8 +2767,8 @@ mod tests {
     fn monitor_prefs_are_checked() {
         let long = "x".repeat(60);
         let (s, fixes) = read(&format!(
-            "schema_version = 1\n[monitors.A]\nnickname = \"  {long}  \"\n[monitors.B]\nwidth_mm = 5\nheight_mm = 300\n\
-             [monitors.C]\nnickname = \"\"\ncolour = 3\n[monitors.D]\nwidth_mm = 600\nheight_mm = 340.5\n"
+            "schema_version = 1\n[displays.A]\nnickname = \"  {long}  \"\n[displays.B]\nwidth_mm = 5\nheight_mm = 300\n\
+             [displays.C]\nnickname = \"\"\ncolour = 3\n[displays.D]\nwidth_mm = 600\nheight_mm = 340.5\n"
         ));
         assert_eq!(
             s.monitors["A"].nickname.as_deref().map(str::len),
@@ -2765,8 +2783,8 @@ mod tests {
     #[test]
     fn monitor_fixes_never_show_the_serial() {
         let (_, fixes) = read(
-            "schema_version = 1\n[monitors.\"DEL-A1D2-7F2K3J3\"]\nwidth_mm = 5\n\
-             [monitors.\"my own name\"]\nnickname = 3\n",
+            "schema_version = 1\n[displays.\"DEL-A1D2-7F2K3J3\"]\nwidth_mm = 5\n\
+             [displays.\"my own name\"]\nnickname = 3\n",
         );
         let text = format!("{fixes:?}");
         assert!(text.contains("DEL-A1D2-<serial>"), "{text}");
@@ -2855,7 +2873,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("seraphim.conf.toml");
-        let bytes = b"schema_version = 1\n[monitors.A]\nnickname = \"B\xFCro\"\n";
+        let bytes = b"schema_version = 1\n[displays.A]\nnickname = \"B\xFCro\"\n";
         fs::write(&path, bytes).unwrap();
         let loaded = Settings::load(&path);
         let LoadOutcome::Corrupt {
