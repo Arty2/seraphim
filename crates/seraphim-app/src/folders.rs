@@ -374,8 +374,8 @@ fn read_patterns(dir: &Path, seen: &mut Option<Listing>) -> Option<PatternScan> 
 }
 
 /// A pattern file's tile preview, pixels: about a large canvas tile's own pixels, so a
-/// tile scales it down (smoothly, through mipmaps) rather than up. Smaller, the Grid's
-/// fine lines were stretched into blocks.
+/// tile scales it down (from the nearest of its halved copies) rather than up. Smaller,
+/// the Grid's fine lines were stretched into blocks.
 const PREVIEW: (u32, u32) = (480, 270);
 
 /// The playlists among the soundboard's `files`, read, each from its own folder (yours,
@@ -453,6 +453,33 @@ pub fn render_svg(svg: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
             .flat_map(|p| [p.blue(), p.green(), p.red(), 255])
             .collect(),
     )
+}
+
+/// `img` at half its size, each pixel the mean of four. None when it's too small to halve.
+pub fn halved(img: &egui::ColorImage) -> Option<egui::ColorImage> {
+    let [w, h] = img.size;
+    let (hw, hh) = (w / 2, h / 2);
+    if hw < 2 || hh < 2 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hw * hh);
+    for y in 0..hh {
+        for x in 0..hw {
+            let at = |dx: usize, dy: usize| img.pixels[(2 * y + dy) * w + 2 * x + dx];
+            let quad = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+            let mean = |c: fn(&egui::Color32) -> u8| {
+                let sum: u32 = quad.iter().map(|p| u32::from(c(p))).sum();
+                u8::try_from((sum + 2) / 4).unwrap_or(u8::MAX)
+            };
+            out.push(egui::Color32::from_rgba_premultiplied(
+                mean(egui::Color32::r),
+                mean(egui::Color32::g),
+                mean(egui::Color32::b),
+                mean(egui::Color32::a),
+            ));
+        }
+    }
+    Some(egui::ColorImage::new([hw, hh], out))
 }
 
 /// A pattern file drawn small, for its tile in the pattern window.

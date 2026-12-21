@@ -199,8 +199,8 @@ Fourth pass (type-checked, clippy and core tests only; not run on Windows): Find
 Mouse's on-screen arrow puts itself back on top every few ticks, so a restack doesn't
 leave it under a blackout or pattern, and the Tabular thumbnails draw the pointers after
 the blackout's dimming (the canvas already did); pattern-file miniatures (the Grid) are
-made at 480 × 270 and drawn mipmapped instead of stretched up from 136 × 80; the Show
-panel snapped to a side gets its own width back when Windows' Snap widened it
+made at 480 × 270 and drawn from the nearest of three halved copies (egui's wgpu
+renderer makes no mipmaps) instead of stretched up from 136 × 80; the Show panel snapped to a side gets its own width back when Windows' Snap widened it
 (`placement::snap_to_side` takes the width; a test reproduces it). The px / cm button is
 already a square icon button. Still left: the panel going transparent over the widget,
 the live camera preview, the Next / Live buttons (the owner confirms), the settings-log

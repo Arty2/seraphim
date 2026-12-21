@@ -53,7 +53,10 @@ pub fn snap_to_side(work: &IRect, panel: &IRect, width: i32) -> Option<IRect> {
         )
     } else if (panel.right() - work.right()).abs() <= SIDE_REACH {
         let to = IRect::new(work.right() - width, work.y, width, work.h);
-        (to, near(panel.right(), work.right()))
+        // Where it was put (its left edge), or flush with the side whatever its
+        // measured width.
+        let at_side = near(panel.x, to.x) || near(panel.right(), work.right());
+        (to, at_side)
     } else {
         return None;
     };
@@ -160,6 +163,11 @@ mod tests {
         assert_eq!(snap_to_side(&work, &IRect::new(0, 0, 363, 1040), 360), None);
         assert_eq!(
             snap_to_side(&work, &IRect::new(1920 - 363, 0, 363, 1040), 360),
+            None
+        );
+        // Put at the right side by its own width, then measured wider: where it was put.
+        assert_eq!(
+            snap_to_side(&work, &IRect::new(1920 - 360, 0, 363, 1040), 360),
             None
         );
     }

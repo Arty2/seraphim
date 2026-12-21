@@ -292,10 +292,21 @@ pub const FILE_PREVIEWS_KEY: &str = "pattern_file_previews";
 /// as a file from its file, so a replaced one shows as it is (black with no file).
 pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
     let painter = ui.painter_at(r);
-    let files: Option<std::sync::Arc<std::collections::HashMap<Pattern, TextureHandle>>> = ui
+    type Previews = std::sync::Arc<std::collections::HashMap<Pattern, Vec<TextureHandle>>>;
+    let files: Option<Previews> = ui
         .ctx()
         .data(|d| d.get_temp(egui::Id::unique(FILE_PREVIEWS_KEY)));
-    if let Some(tex) = p.and_then(|p| files.as_ref()?.get(&p).cloned()) {
+    // The smallest of its copies still as wide as the tile's pixels.
+    let wide = r.width() * ui.pixels_per_point();
+    let level = |levels: &Vec<TextureHandle>| {
+        levels
+            .iter()
+            .rev()
+            .find(|t| t.size()[0] as f32 >= wide)
+            .or_else(|| levels.first())
+            .cloned()
+    };
+    if let Some(tex) = p.and_then(|p| level(files.as_ref()?.get(&p)?)) {
         painter.image(
             tex.id(),
             r,

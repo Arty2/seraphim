@@ -36,9 +36,14 @@ pub fn colours() -> PointerColours {
 
 /// Notes that the pointer shapes are blanked (or back), so [`colours`] keeps the last.
 pub(crate) fn set_hidden(hidden: bool) {
-    if hidden {
+    // Under the lock, so a `colours` call can't read the arrow between this and the
+    // shapes being blanked.
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if hidden && !HIDDEN.load(Ordering::Relaxed) {
         // Read once more first, so the arrow drawn while it's hidden has them.
-        let _ = colours();
+        *last = read_arrow();
     }
     HIDDEN.store(hidden, Ordering::Relaxed);
 }
