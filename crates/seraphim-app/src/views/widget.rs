@@ -338,7 +338,7 @@ fn gone_tile(
 }
 
 /// Hover controls over a dark gradient: Interactive, the frame rate and the readout
-/// (left), Pin, Show and exit (right). No visible grip: the widget resizes from its edges and
+/// (left, after Show), Pin and exit (right). No visible grip: the widget resizes from its edges and
 /// corners, as the full window does.
 fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
@@ -366,7 +366,19 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
         &t("interactive-tip"),
         seraphim_core::keymap::Action::Interactive,
     );
+    // Show: the Show panel, floating beside the widget; first on the left.
+    let show_tip = t("show-button-tip");
     place(ui, rect.min + vec2(6.0, 6.0), &mut |ui| {
+        if Btn::icon(Icon::FitToScreen)
+            .on(app.pattern_window.is_some())
+            .tip(&show_tip)
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::OpenPatternWindow(super::canvas::show_toggle(app)));
+        }
+    });
+    place(ui, rect.min + vec2(12.0 + s, 6.0), &mut |ui| {
         if Btn::icon(Icon::Cursor1)
             .on(app.settings.ui.interactive)
             .tip(&interactive_tip)
@@ -383,7 +395,7 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
     let fps_right = ui
         .scope_builder(
             egui::UiBuilder::new().max_rect(Rect::from_min_size(
-                rect.min + vec2(12.0 + s, 6.0),
+                rect.min + vec2(18.0 + 2.0 * s, 6.0),
                 vec2(90.0, s),
             )),
             |ui| {
@@ -432,11 +444,11 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
         pos2(fps_right + 8.0, rect.top() + 6.0 + s / 2.0),
         Align2::LEFT_CENTER,
     );
-    // Right to left: exit, Show, Pin.
+    // Right to left: exit, Pin.
     let pin_tip = t("sc-pin");
     place(
         ui,
-        pos2(rect.right() - 3.0 * s - 18.0, rect.top() + 6.0),
+        pos2(rect.right() - 2.0 * s - 12.0, rect.top() + 6.0),
         &mut |ui| {
             if Btn::icon(Icon::Pin)
                 .on(app.settings.ui.pinned)
@@ -445,22 +457,6 @@ fn controls(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) 
                 .clicked()
             {
                 out.push(Command::TogglePin);
-            }
-        },
-    );
-    // Show: the Show panel, floating beside the widget.
-    let show_tip = t("show-button-tip");
-    place(
-        ui,
-        pos2(rect.right() - 2.0 * s - 12.0, rect.top() + 6.0),
-        &mut |ui| {
-            if Btn::icon(Icon::FitToScreen)
-                .on(app.pattern_window.is_some())
-                .tip(&show_tip)
-                .show(ui)
-                .clicked()
-            {
-                out.push(Command::OpenPatternWindow(super::canvas::show_toggle(app)));
             }
         },
     );

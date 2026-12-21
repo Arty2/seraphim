@@ -1,9 +1,17 @@
 # Plan: what's next
 
-Ideas kept for the next versions. Nothing here is built yet. Order agreed 2026-12-13:
-v0.4.8 the polish (section 0); v0.4.9 the updater alone (section A, it can break
-upgrades); v0.4.10 the rest (section B); then waiting music, then remote control. Built
+Ideas kept for the next versions. Nothing here is built yet unless a section says so. Built
 sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef908).
+
+**Stages (regrouped 2026-12-21: small UI work first, bigger features after):**
+1. **Polish** (sections 0 to 0e): UI changes and fixes only, nothing that adds a feature.
+   Includes this session's leftovers (0e): the settings window, the widget's frame,
+   preview cursors' colours, the noise pattern, the stale warning.
+2. **Updater and larger Show / canvas work** (A, B): the updater, disconnect grace and
+   log, camera effects, a picture per screen, the ArUco pattern (B), the preview cursor's
+   border that follows what covers it (0e).
+3. **Remote control** (section 2). The waiting music is built and has no open questions.
+
 Section 0 is agreed with the
 owner (2026-12-12) and needs no mockups; the rest are mocked up and agreed before they're
 built.
@@ -185,6 +193,32 @@ match; the Main Monitor's scheduled (On) indicator (what it should show isn't cl
 already skips `[monitors]`, so it needs the file that made it); and the Windows-only
 visual ones listed above.
 
+## 0e. Review of 2026-12-20 / 21 (polish; not run on Windows)
+
+Done in this session (type-checked and clippy only):
+- The widget's border and shadow: hidden by clearing `WS_CAPTION` and `WS_THICKFRAME`
+  (`shell::set_frame_shown`), put back on hover. Check it, and edge-resize, on Windows.
+- Settings is a window of its own (`show_viewport_immediate`), draggable by its header
+  outside the main window, centred on it when it opens. It no longer blocks the main
+  window: check what the Settings-open guards in `keys.rs` still cover.
+- Debug: the waiting music has its own `[Waiting music]` section, after the warnings.
+- Widget: the Show button is first on the left, then Interactive and the frame rate.
+
+Pending, stage 1:
+- Noise pattern works only some of the time: reproduce first (a test of `noise` / its
+  seed, then the output window), note what differs when it fails.
+- Debug log: `SetWindowPos(below) failed: Invalid window handle (0x80070578)` twice at
+  once, from `restack` placing an overlay below a window that's gone; skip a dead handle
+  rather than warn.
+- Tile previews, in the main window and the widget: the large cursor drawn in the
+  actual cursor's colours (white border and black inside when they can't be read). Same
+  for Find My Mouse's big cursor.
+
+Pending, stage 2:
+- That cursor's border in the Preview colour while an overlay covers it (the audience
+  can't see it) and in the Live colour when it's on top. Needs the overlay order and
+  which overlay covers the cursor's point (`restack`, the output windows).
+
 ## A. v0.4.9: the updater (release 2 of 3)
 
 Built (2026-12-14), Linux-checked only; needs checking on Windows with two published
@@ -225,6 +259,16 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
   camera filters the System NPU provides (Windows Studio Effects: background blur, eye
   contact, automatic framing). Disabled when the device offers none; None is the default.
   Needs a mockup before it's built.
+- **ArUco pattern, replacing the Checkerboard** (owner's choice, 2026-12-21): square
+  ArUco markers (one dictionary, the id in each) tiled over the screen, for cameras and
+  projection mapping to find the screen's corners and cells. Each marker is named as the
+  Checkerboard's squares were (row letter and column number, A1, A2 … B1, in the
+  seven-segment letters), so a spot can still be found by name. The Checkerboard's
+  other job, the black-to-white ramp over the overlap of joined projectors
+  ([`blend_ramp`]), moves into the new pattern so it isn't lost. A test: every marker
+  decodes back to its id (a decoder in the core tests, or a known-answer table). Settings
+  and files that name the Checkerboard read as ArUco (`Pattern::Checkerboard` is
+  renamed; its number 06 stays), the Grid's square size is kept for the cell size.
 - Media's picture per screen (the known limit below), so a screen's Preview can hold the
   next picture without changing the Live one.
 
@@ -232,21 +276,13 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
 - Media's picture is one for all screens: choosing another while Media is in Preview
   changes the screen's too. Holding the next one in Preview needs a picture per screen.
 
-## 1. Then: waiting music: soundboard button 00
+## 1. Waiting music: soundboard button 00 (built)
 
-Worked out in `docs/archive/plan-show-panel.md` (git history, 41ef908) (Ctrl+0 plays it; Stop All
-moves to Ctrl+Shift+0; it ducks under cues). The notes below are where it started.
-
-- A built-in button **00**, first on the soundboard, that plays music for waiting:
-  generated by Seraphim, endless, never repeating exactly. Inspired by the menu music of
-  the Nintendo DS and Wii Sports Resort: light, bright, calm.
-- Simple to build and adds almost nothing to the download: the music is generated as it
-  plays (a few short phrases and chords, varied by chance), not a recording.
-- Its icon: Carbon's **Partition Auto** (`partition--auto`, in `assets/icons/carbon`).
-- It always loops, so Loop in its right-click menu is shown but disabled (ticked).
-- Stopped like any sound: its own Ctrl+Shift key, or Ctrl+0, fading over a second.
-- Open: its key (Ctrl+0 is "stop all"), and whether its number 00 can be replaced by
-  a file `00_…` in the sounds folder.
+Built: Ctrl+0 plays and stops it (fading), Stop All is Ctrl+Shift+0, it ducks under cues,
+it has its own popup (seed, styles) and its seed is in Settings → Debug. A file `00_…` in
+the sounds folder is ignored, so 00 is always the generated music. The earlier open
+questions (its key; replacing it by a file) are answered, so nothing is open. How it's
+made and its decisions: `docs/archive/plan-show-panel.md` (git history, 41ef908).
 
 ## 2. Last: remote control: the Show panel on another device
 

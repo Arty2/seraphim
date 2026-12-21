@@ -7,8 +7,8 @@
 //! changed, so every control is a plain `&mut` binding.
 
 use egui::{
-    Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Modal, Rect, RichText,
-    ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Rect, RichText, ScrollArea,
+    Sense, Stroke, TextEdit, Ui, UiBuilder, pos2, vec2,
 };
 use seraphim_core::settings::{
     Accent, BackgroundPreview, CloseButton, FindMouseCtrl, FindMouseScreen, MatchBy, MouseEdges,
@@ -68,106 +68,178 @@ struct PageState {
     settle: u8,
 }
 
+/// Where the dialog's window starts, in points, kept until it closes.
+fn place_id() -> Id {
+    Id::unique("settings-window-at")
+}
+
+/// Forgets where the dialog's window was, so it opens centred on Seraphim's next time.
+pub fn forget_place(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<egui::Pos2>(place_id()));
+}
+
+/// The dialog's window centred on Seraphim's, chosen when it opens and kept so a drag
+/// isn't undone. `None` where Seraphim's place isn't known (the demo): the system picks.
+fn place(ctx: &egui::Context, app: &SeraphimApp, size: egui::Vec2) -> Option<egui::Pos2> {
+    if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(place_id())) {
+        return Some(at);
+    }
+    let window = app.self_rect.filter(|_| !app.is_demo())?;
+    let ppp = ctx
+        .input(|i| i.viewport().native_pixels_per_point)
+        .unwrap_or(1.0);
+    let centre = egui::pos2(
+        (window.x + window.w / 2) as f32 / ppp,
+        (window.y + window.h / 2) as f32 / ppp,
+    );
+    let at = (centre - size / 2.0).max(egui::Pos2::ZERO);
+    ctx.data_mut(|d| d.insert_temp(place_id(), at));
+    Some(at)
+}
+
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let ctx = ui.ctx().clone();
     let state_id = Id::unique("settings_page");
     let mut state: PageState = ctx.data(|d| d.get_temp(state_id)).unwrap_or_default();
     let mut s = app.settings.clone();
-    // Opened (not drawn last frame): go back to the section looked at last time.
-    let frame = ctx.cumulative_frame_nr();
-    if state.last_frame + 1 < frame || state.last_frame == 0 {
-        state.jump = Some(s.ui.settings_section);
-    }
-    state.last_frame = frame;
     let height = MAX_HEIGHT
         .min(ctx.content_rect().height() - 40.0)
         .max(300.0);
 
     let recording_before = recording(&ctx).is_some();
     let searching_before = !search_text(&ctx).is_empty();
-    let modal = Modal::new(Id::unique("settings_modal"))
-        .backdrop_color(Color32::from_black_alpha(140))
-        .frame(
-            Frame::new()
-                .fill(DIALOG_FILL)
-                .stroke(Stroke::new(1.0, theme::LINE2))
-                .corner_radius(CornerRadius::same(10)),
-        )
-        .show(&ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, height), Sense::hover());
-            let header = Rect::from_min_size(rect.min, vec2(WIDTH, HEADER_H));
-            let footer = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER_H), rect.max);
-            let body = Rect::from_min_max(
-                pos2(rect.left(), header.bottom()),
-                pos2(rect.right(), footer.top()),
-            );
-            let nav = Rect::from_min_size(body.min, vec2(NAV_W, body.height()));
-            let content = Rect::from_min_max(pos2(nav.right(), body.top()), body.max);
-
-            dialog_header(ui, app, header, out);
-            // The nav pane's fill first, then the lines over it: its top border shows as
-            // its bottom one does.
-            ui.painter().rect_filled(nav, CornerRadius::ZERO, theme::BG);
-            ui.painter().hline(
-                rect.x_range(),
-                header.bottom(),
-                Stroke::new(1.0, theme::LINE),
-            );
-            ui.painter()
-                .hline(rect.x_range(), footer.top(), Stroke::new(1.0, theme::LINE));
-            ui.painter()
-                .vline(nav.right(), nav.y_range(), Stroke::new(1.0, theme::LINE));
-
-            nav_list(ui, app, nav, &mut state);
-            reset_button(ui, app, nav, out);
-            ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
-                page(ui, app, &mut s, &mut state, out)
-            });
-            dialog_footer(ui, app, footer);
-        });
-
-    // Esc while recording a shortcut cancels the recording, not the window. (The flag is
-    // read before this frame's keys cleared it.)
-    // Esc while searching clears the search first, not the window.
-    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    if modal.should_close() && !recording_before {
-        if esc && searching_before {
-            ctx.data_mut(|d| d.insert_temp(search_id(), String::new()));
+    let mut builder = egui::ViewportBuilder::default()
+        .with_title(app.i18n.t("settings-title"))
+        .with_inner_size([WIDTH, height])
+        // The page is its own height; the window isn't resized.
+        .with_resizable(false)
+        // No title bar: the dialog's own header moves it and has Close.
+        .with_decorations(false)
+        .with_window_level(if app.overlays_up() {
+            egui::WindowLevel::AlwaysOnTop
         } else {
-            out.push(Command::OpenSettings(false));
-        }
-    }
-    // A recording whose row wasn't drawn this frame (another section, or a search that
-    // hides it) ends: it would otherwise keep the global shortcuts paused, unseen.
-    let pass = ctx.cumulative_pass_nr();
-    if recording(&ctx).is_some()
-        && ctx.data(|d| d.get_temp::<u64>(recording_seen_id())) != Some(pass)
-    {
-        ctx.data_mut(|d| {
-            d.remove::<(Action, usize)>(recording_id());
-            for a in Action::ALL {
-                d.remove::<String>(message_id(a));
-            }
+            egui::WindowLevel::Normal
         });
+    // The same spot every frame, so a drag isn't undone.
+    if let Some(at) = place(&ctx, app, vec2(WIDTH, height)) {
+        builder = builder.with_position(at);
     }
-    // Reset Defaults puts every shortcut back, and closing ends a recording: drop
-    // recordings and their messages.
-    if out.contains(&Command::ResetSettings) || out.contains(&Command::OpenSettings(false)) {
-        ctx.data_mut(|d| {
-            d.remove::<(Action, usize)>(recording_id());
-            for a in Action::ALL {
-                d.remove::<String>(message_id(a));
+    // Where the system can't give it a window of its own, egui draws one in Seraphim's.
+    ctx.show_viewport_immediate(
+        egui::ViewportId::from_hash_of("settings_window"),
+        builder,
+        |ui, _| {
+            let ctx = ui.ctx().clone();
+            // Opened (not drawn last frame): go back to the section looked at last time. The
+            // window's own frames are counted, not Seraphim's.
+            let frame = ctx.cumulative_frame_nr();
+            if state.last_frame + 1 < frame || state.last_frame == 0 {
+                state.jump = Some(s.ui.settings_section);
             }
-        });
-    }
-    // Reset Defaults replaces the settings; the page's edited copy is stale this frame.
-    if s != app.settings && !out.contains(&Command::ResetSettings) {
-        out.push(Command::UpdateSettings(Box::new(s)));
-    }
+            state.last_frame = frame;
+            egui::CentralPanel::default()
+                .frame(Frame::new().fill(DIALOG_FILL))
+                .show(ui, |ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, height), Sense::hover());
+                    let header = Rect::from_min_size(rect.min, vec2(WIDTH, HEADER_H));
+                    let footer =
+                        Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER_H), rect.max);
+                    let body = Rect::from_min_max(
+                        pos2(rect.left(), header.bottom()),
+                        pos2(rect.right(), footer.top()),
+                    );
+                    let nav = Rect::from_min_size(body.min, vec2(NAV_W, body.height()));
+                    let content = Rect::from_min_max(pos2(nav.right(), body.top()), body.max);
+
+                    dialog_header(ui, app, header, out);
+                    // The nav pane's fill first, then the lines over it: its top border shows as
+                    // its bottom one does.
+                    ui.painter().rect_filled(nav, CornerRadius::ZERO, theme::BG);
+                    ui.painter().hline(
+                        rect.x_range(),
+                        header.bottom(),
+                        Stroke::new(1.0, theme::LINE),
+                    );
+                    ui.painter()
+                        .hline(rect.x_range(), footer.top(), Stroke::new(1.0, theme::LINE));
+                    ui.painter()
+                        .vline(nav.right(), nav.y_range(), Stroke::new(1.0, theme::LINE));
+
+                    nav_list(ui, app, nav, &mut state);
+                    reset_button(ui, app, nav, out);
+                    ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
+                        page(ui, app, &mut s, &mut state, out)
+                    });
+                    dialog_footer(ui, app, footer);
+                });
+            // A window of its own has no edge without a title bar: a line round it.
+            if !ctx.embed_viewports() {
+                ui.painter().rect_stroke(
+                    ctx.content_rect(),
+                    0.0,
+                    Stroke::new(1.0, theme::LINE2),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            // Esc while recording a shortcut cancels the recording, not the window. (The flag is
+            // read before this frame's keys cleared it.)
+            // Esc while searching clears the search first, not the window.
+            let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+            let close = esc || ctx.input(|i| i.viewport().close_requested());
+            if close && !recording_before {
+                if esc && searching_before {
+                    ctx.data_mut(|d| d.insert_temp(search_id(), String::new()));
+                } else {
+                    out.push(Command::OpenSettings(false));
+                }
+            }
+            // A recording whose row wasn't drawn this frame (another section, or a search that
+            // hides it) ends: it would otherwise keep the global shortcuts paused, unseen.
+            let pass = ctx.cumulative_pass_nr();
+            if recording(&ctx).is_some()
+                && ctx.data(|d| d.get_temp::<u64>(recording_seen_id())) != Some(pass)
+            {
+                ctx.data_mut(|d| {
+                    d.remove::<(Action, usize)>(recording_id());
+                    for a in Action::ALL {
+                        d.remove::<String>(message_id(a));
+                    }
+                });
+            }
+            // Reset Defaults puts every shortcut back, and closing ends a recording: drop
+            // recordings and their messages.
+            if out.contains(&Command::ResetSettings) || out.contains(&Command::OpenSettings(false))
+            {
+                ctx.data_mut(|d| {
+                    d.remove::<(Action, usize)>(recording_id());
+                    for a in Action::ALL {
+                        d.remove::<String>(message_id(a));
+                    }
+                });
+            }
+            // Reset Defaults replaces the settings; the page's edited copy is stale this frame.
+            if s != app.settings && !out.contains(&Command::ResetSettings) {
+                out.push(Command::UpdateSettings(Box::new(s.clone())));
+            }
+        },
+    );
     ctx.data_mut(|d| d.insert_temp(state_id, state));
 }
 
 fn dialog_header(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
+    // In a window of its own the header moves it, anywhere the close button isn't (it's
+    // added after, so it takes the pointer first). Dragged past Seraphim's window or off
+    // it to another monitor, the dialog goes with it.
+    if !ui.ctx().embed_viewports() {
+        let grab = ui.interact(
+            rect,
+            Id::unique("settings-move-window"),
+            egui::Sense::drag(),
+        );
+        if grab.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+    }
     let icon = Rect::from_min_size(
         pos2(rect.left() + 18.0, rect.center().y - 9.0),
         vec2(18.0, 18.0),

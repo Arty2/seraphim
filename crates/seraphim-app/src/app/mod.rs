@@ -2263,6 +2263,8 @@ impl eframe::App for SeraphimApp {
         views::pattern_window::floating(ui, self, &mut cmds);
         if self.settings_open {
             dialogs::settings::show(ui, self, &mut cmds);
+        } else {
+            dialogs::settings::forget_place(ui.ctx());
         }
         if self.profiles_open {
             dialogs::profiles::show(ui, self, &mut cmds);
