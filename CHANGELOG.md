@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.21 · unreleased
+## v0.4.22 · unreleased
 
 ### New
 - Groups are now setups (Manage Setups, Load Setup, Save Setup As) and monitors displays; `seraphim-cli displays` replaces `monitors` (JSON version 2 says `displays`, `display` and `display_input`). Nicknames and sizes set before are not read any more: set them again
@@ -12,15 +12,16 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Disconnected displays: a plain number square, the audience mark and Role rows; they drag by their header, show in the widget with their Show square and eye, and Remove from Setup sits beside DISCONNECTED; the remove-not-connected button takes them all out
 - The panic button is the canvas's bottom-left corner, Pixels / Physical its top-left (px, cm or in); thinner tile borders; a click on a display's mark marks it for the audience, a double-click or hold makes it the main display
 - Settings opens in a window of its own; the widget's Show button is first and keeps its place; the Show panel floats where it was docked or last put, with Clear Everything (Alt+Enter) and square, outlined Preview, Live and FTB buttons
-- Windows kept on top get a thin outline in the On Top colour (Settings → Appearance); the window menu lists Maximize or Restore and F11; Borderless is taken out for now
-- Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit); a new app icon with no background
+- Windows kept on top get a thin outline in the On Top colour (Settings → Appearance); the window menu lists Maximize or Restore and F11; Borderless is taken out for now; a new app icon with no background
+- Mute and unmute with Ctrl+Shift+Alt+0; Ctrl+Shift held turns the widget button into an × (Quit)
+- A ChArUco board replaces the Checkerboard, for camera calibration and projection mapping: each extended screen shows its own markers; `seraphim-cli pattern <display> charuco` (`checkerboard` still works)
+- The previews' larger pointer and Find My Mouse's arrow take your pointer's colours; with a show on a screen, the previews' pointer is edged in the Live colour where the audience sees it and in the Preview colour where an output window hides it
 
 ### Fixed
 - Ctrl+Shift+0 stops every sound again, playlists included; saving over the current setup keeps its disconnected displays
-- Find My Mouse works over Seraphim's own window, and previews no longer draw the small pointer over its big arrow
-- The widget shows no border or shadow until it is hovered
-- Settings scrolls again, and Esc deselects the display even when a button in the Inspector or Show panel has focus
-- Maximizing and restoring the window no longer leaves it Always On Top
+- Find My Mouse works over Seraphim's own window and its arrow stays above blackouts and patterns; previews no longer draw the small pointer over it
+- The widget shows no border or shadow until it is hovered; Settings scrolls again, and Esc deselects the display even when a button in the Inspector or Show panel has focus
+- Maximizing and restoring the window no longer leaves it Always On Top; the Show panel keeps its width when Windows snaps it to a side
 
 ## v0.4.16 · 2026-12-15
 

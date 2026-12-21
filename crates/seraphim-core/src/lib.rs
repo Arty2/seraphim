@@ -5,6 +5,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod charuco;
 pub mod clicks;
 pub mod control;
 pub mod crash;
@@ -32,6 +33,7 @@ pub mod patterns;
 pub mod pixels;
 pub mod placement;
 pub mod playlist;
+pub mod pointer;
 pub mod profiles;
 pub mod published;
 pub mod rate;

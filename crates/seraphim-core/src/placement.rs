@@ -39,20 +39,34 @@ pub fn float_panel(screens: &[IRect], window: &IRect, panel: (i32, i32)) -> (i32
 /// there, pixels.
 pub const SIDE_REACH: i32 = 8;
 
-/// The floating panel against a side of `work` (its monitor less the taskbar): the
-/// work area's full height at that side, its width kept. `None` when it's at neither
-/// side, or already so (within a pixel).
-pub fn snap_to_side(work: &IRect, panel: &IRect) -> Option<IRect> {
-    let x = if (panel.x - work.x).abs() <= SIDE_REACH {
-        work.x
+/// The floating panel against a side of `work` (its monitor less the taskbar).
+///
+/// The work area's full height at that side, `width` wide (its own: Windows' Snap may
+/// have widened it). `None` when it's at neither side, or already so (within a pixel, its width
+/// within [`SIDE_REACH`]).
+pub fn snap_to_side(work: &IRect, panel: &IRect, width: i32) -> Option<IRect> {
+    let near = |a: i32, b: i32| (a - b).abs() <= 1;
+    let (to, at_side) = if (panel.x - work.x).abs() <= SIDE_REACH {
+        (
+            IRect::new(work.x, work.y, width, work.h),
+            near(panel.x, work.x),
+        )
     } else if (panel.right() - work.right()).abs() <= SIDE_REACH {
-        work.right() - panel.w
+        let to = IRect::new(work.right() - width, work.y, width, work.h);
+        // Where it was put (its left edge), or flush with the side whatever its
+        // measured width.
+        let at_side = near(panel.x, to.x) || near(panel.right(), work.right());
+        (to, at_side)
     } else {
         return None;
     };
-    let to = IRect::new(x, work.y, panel.w, work.h);
-    let near = |a: i32, b: i32| (a - b).abs() <= 1;
-    let same = near(to.x, panel.x) && near(to.y, panel.y) && near(to.h, panel.h);
+    // The width within the reach: the window's measured width can differ from `width`
+    // by its frame or rounding, which must not move it again every frame; Snap's
+    // widening is far more.
+    let same = at_side
+        && near(to.y, panel.y)
+        && (to.w - panel.w).abs() <= SIDE_REACH
+        && near(to.h, panel.h);
     (!same).then_some(to)
 }
 
@@ -113,19 +127,48 @@ mod tests {
         // Near the left side: there, full height, same width.
         let panel = IRect::new(5, 200, 360, 640);
         assert_eq!(
-            snap_to_side(&work, &panel),
+            snap_to_side(&work, &panel, 360),
             Some(IRect::new(0, 0, 360, 1040))
         );
         // Near the right side of a second monitor.
         let work2 = IRect::new(1920, 0, 2560, 1400);
         let panel = IRect::new(1920 + 2560 - 360 - 3, 100, 360, 640);
         assert_eq!(
-            snap_to_side(&work2, &panel),
+            snap_to_side(&work2, &panel, 360),
             Some(IRect::new(1920 + 2560 - 360, 0, 360, 1400))
         );
         // In the middle: left alone.
-        assert_eq!(snap_to_side(&work, &IRect::new(600, 100, 360, 640)), None);
+        assert_eq!(
+            snap_to_side(&work, &IRect::new(600, 100, 360, 640), 360),
+            None
+        );
         // Already there: nothing to do (no loop of moves).
-        assert_eq!(snap_to_side(&work, &IRect::new(0, 0, 360, 1040)), None);
+        assert_eq!(snap_to_side(&work, &IRect::new(0, 0, 360, 1040), 360), None);
+    }
+
+    #[test]
+    fn snapped_wide_by_windows_it_gets_its_own_width_back() {
+        // Windows' own Snap made it half the screen at either side: back to its width.
+        let work = IRect::new(0, 0, 1920, 1040);
+        assert_eq!(
+            snap_to_side(&work, &IRect::new(0, 0, 960, 1040), 360),
+            Some(IRect::new(0, 0, 360, 1040))
+        );
+        assert_eq!(
+            snap_to_side(&work, &IRect::new(960, 0, 960, 1040), 360),
+            Some(IRect::new(1920 - 360, 0, 360, 1040))
+        );
+        // Measured a few pixels off its own width (frame, rounding), at either side:
+        // already there, so not moved again every frame.
+        assert_eq!(snap_to_side(&work, &IRect::new(0, 0, 363, 1040), 360), None);
+        assert_eq!(
+            snap_to_side(&work, &IRect::new(1920 - 363, 0, 363, 1040), 360),
+            None
+        );
+        // Put at the right side by its own width, then measured wider: where it was put.
+        assert_eq!(
+            snap_to_side(&work, &IRect::new(1920 - 360, 0, 363, 1040), 360),
+            None
+        );
     }
 }

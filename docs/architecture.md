@@ -58,6 +58,8 @@ crates/
 │  │                picked ahead, Back and a pick from the popup)
 │  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
+│  ├─ charuco.rs    the ChArUco board: OpenCV's DICT_4X4_1000 (charuco/dict.rs), a block of ids per screen
+│  ├─ pointer.rs    the user's pointer's fill and edge colours, read from its picture
 │  ├─ update/       release JSON parsing, version comparison; the updater's checks
 │  │                (attest.rs: Sigstore bundle; unzip.rs; install.rs: swap, undo, rollback)
 │  ├─ findmouse.rs  Find My Mouse trigger detector (Ctrl twice, shake) and ring timing
@@ -82,6 +84,7 @@ crates/
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
 │  ├─ update.rs     WinHTTP update check thread; the updater's download
 │  ├─ findmouse.rs  low-level keyboard (+ mouse, only when needed) hooks for Find My Mouse
+│  ├─ pointer.rs    the system arrow's picture → its colours (kept while Find My Mouse hides it)
 │  ├─ volume_keys.rs  volume keys while focused (low-level keyboard hook)
 │  ├─ usage.rs      sampling thread: GetProcessTimes, K32GetProcessMemoryInfo
 │  └─ instance.rs   single instance: named mutex + message-only window

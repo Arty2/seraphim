@@ -68,6 +68,7 @@ impl SeraphimApp {
             scale: f64::from(look.scale_pct) / 100.0,
             offset: look.offset,
             span,
+            markers: self.marker_block(key),
             svgs: std::sync::Arc::clone(&self.folders.svgs),
             cues: Cues {
                 heads_up: self.settings.sounds.chime_at_warning,
@@ -75,6 +76,32 @@ impl SeraphimApp {
             },
             paused_label: self.i18n.t("show-paused"),
         }
+    }
+
+    /// The ChArUco markers screen `key`'s board uses: an equal share of the dictionary
+    /// for each screen of the extended desktop, left to right, so no marker shows on two.
+    /// A duplicate shows its source's; a joined pair, its leading screen's.
+    pub(super) fn marker_block(&self, key: &MonitorKey) -> seraphim_core::charuco::Block {
+        let monitors = self.monitors();
+        let mut screens: Vec<&seraphim_core::model::Monitor> =
+            monitors.iter().filter(|m| m.mirror_of.is_none()).collect();
+        screens.sort_by_key(|m| (m.rect.x, m.rect.y));
+        let lead = self
+            .span_of(key)
+            .map_or_else(|| key.clone(), |s| s.slices[0].0.clone());
+        let source = monitors.iter().find(|m| m.key == lead).map(|m| {
+            m.mirror_of
+                .and_then(|n| {
+                    monitors
+                        .iter()
+                        .find(|s| s.number == n && s.mirror_of.is_none())
+                })
+                .unwrap_or(m)
+        });
+        let index = source
+            .and_then(|s| screens.iter().position(|m| m.key == s.key))
+            .unwrap_or(0);
+        seraphim_core::charuco::Block::of(index, screens.len())
     }
 
     /// A timer key pressed on a screen showing its timer, with the keyboard there: what
@@ -571,6 +598,8 @@ pub(super) struct OutputState {
     offset: (i32, i32),
     /// For a joined screen: the pair's picture and the part this screen shows.
     span: Option<SpanCut>,
+    /// The ChArUco markers this screen's board uses: its own among the extended desktop's.
+    markers: seraphim_core::charuco::Block,
     /// The patterns drawn from files (`patterns\` beside the app).
     svgs: crate::folders::Svgs,
     /// The countdown's cues, marked above its digits.
@@ -616,7 +645,7 @@ pub(super) fn render_screen(
         return render_whole(st, p, w, h);
     };
     let mut whole = render_whole(st, p, cut.width, cut.height);
-    if p == Some(seraphim_core::patterns::Pattern::Checkerboard)
+    if p == Some(seraphim_core::patterns::Pattern::Charuco)
         && let Some((band, across)) = cut.overlap
     {
         seraphim_core::patterns::blend_ramp(&mut whole.pixels, cut.width, band, across);
@@ -664,6 +693,16 @@ pub(super) fn render_whole(
             text: None,
             clock: Vec::new(),
             next_in: Some(seraphim_core::patterns::NOISE_FRAME),
+        };
+    }
+    // ChArUco with this screen's own markers (a joined pair's board is the pair's).
+    if p == Some(Pattern::Charuco) {
+        let rgb = seraphim_core::charuco::render(w, h, st.markers);
+        return seraphim_win::pattern::Frame {
+            pixels: rgb.iter().flat_map(|&[r, g, b]| [b, g, r, 255]).collect(),
+            text: None,
+            clock: Vec::new(),
+            next_in: None,
         };
     }
     let mut screen = st.screen.clone();

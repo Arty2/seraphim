@@ -20,6 +20,9 @@ pub enum Picked {
     Closed,
 }
 
+/// How many halved copies a pattern file's preview has besides itself.
+const PREVIEW_LEVELS: usize = 3;
+
 impl SeraphimApp {
     /// What the folders' worker found: new sound files, or new pattern files, whose tile
     /// previews are made again and whose screens are drawn again.
@@ -33,17 +36,26 @@ impl SeraphimApp {
         seraphim_win::pattern::set_extra_patterns(self.folders.extra_patterns());
         let previews: std::collections::HashMap<
             seraphim_core::patterns::Pattern,
-            egui::TextureHandle,
+            Vec<egui::TextureHandle>,
         > = images
             .into_iter()
             .map(|(p, mut img)| {
                 crate::icons::guard_transparent(&mut img);
-                let tex = ctx.load_texture(
-                    format!("pattern-file-{}", p.name()),
-                    img,
-                    egui::TextureOptions::NEAREST,
-                );
-                (p, tex)
+                // egui's wgpu renderer makes no mipmaps: halved copies, made here, so a
+                // small tile draws from one near its size and the Grid's lines hold.
+                let mut levels = Vec::new();
+                let mut level = Some(img);
+                while let Some(img) = level {
+                    level = (levels.len() < PREVIEW_LEVELS)
+                        .then(|| crate::folders::halved(&img))
+                        .flatten();
+                    levels.push(ctx.load_texture(
+                        format!("pattern-file-{}-{}", p.name(), levels.len()),
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                }
+                (p, levels)
             })
             .collect();
         ctx.data_mut(|d| {

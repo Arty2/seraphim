@@ -870,9 +870,10 @@ fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool) {
     }
     // The ring maps the pointer on the monitor as it is now; a staged rotation or
     // resolution reshapes the thumbnail, so then there's no ring here (a move doesn't).
-    if let Some(now) = app.monitors().iter().find(|c| {
+    let now = app.monitors().iter().find(|c| {
         c.key == m.key && c.rect.w == m.rect.w && c.rect.h == m.rect.h && c.rotation == m.rotation
-    }) {
+    });
+    if let Some(now) = now {
         // What the screen shows over its desktop, as on the canvas (see-through or
         // solid by Settings), and Seraphim's own window covered.
         let mut layers = ui.new_child(egui::UiBuilder::new().max_rect(r));
@@ -881,13 +882,16 @@ fn thumbnail(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool) {
         }
         super::layers::paint(&layers, app, now, r);
         super::canvas::self_marker(ui, app, now, r);
-        super::find_mouse::paint(ui, app, now, r);
-        super::find_mouse::pointer(ui, app, now, r);
     }
     // Blacked out: dimmed, as the tile is.
     if app.is_blacked_out(&m.gdi_name) {
         ui.painter()
             .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(170));
+    }
+    // The pointers above everything the screen shows, the blackout's dimming too.
+    if let Some(now) = now {
+        super::find_mouse::paint(ui, app, now, r);
+        super::find_mouse::pointer(ui, app, now, r);
     }
     ui.painter().rect_stroke(
         r,

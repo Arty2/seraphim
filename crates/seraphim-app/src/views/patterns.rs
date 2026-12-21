@@ -24,9 +24,9 @@ const BLANK_ARM: f32 = 0.25;
 /// How often the Sync swatch is drawn again: its hand moves smoothly enough, with little
 /// redraw.
 const SYNC_PREVIEW_FPS: f64 = 20.0;
-/// The swatch's size in points is scaled by this before asking the Checkerboard for its
-/// square size, which works in whole pixels and never goes under 4.
-const CHECKER_SWATCH_SCALE: f32 = 1000.0;
+/// The swatch's size in points is scaled by this before asking the ChArUco board for its
+/// squares, which it works out in whole pixels.
+const CHARUCO_SWATCH_SCALE: f32 = 1000.0;
 /// The Noise miniature's texture side, in texels: one per physical pixel, repeated past
 /// it. Wider than most miniatures, so the repeat is rarely in view; each new frame
 /// uploads its square (a megabyte at 512).
@@ -292,10 +292,21 @@ pub const FILE_PREVIEWS_KEY: &str = "pattern_file_previews";
 /// as a file from its file, so a replaced one shows as it is (black with no file).
 pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
     let painter = ui.painter_at(r);
-    let files: Option<std::sync::Arc<std::collections::HashMap<Pattern, TextureHandle>>> = ui
+    type Previews = std::sync::Arc<std::collections::HashMap<Pattern, Vec<TextureHandle>>>;
+    let files: Option<Previews> = ui
         .ctx()
         .data(|d| d.get_temp(egui::Id::unique(FILE_PREVIEWS_KEY)));
-    if let Some(tex) = p.and_then(|p| files.as_ref()?.get(&p).cloned()) {
+    // The smallest of its copies still as wide as the tile's pixels.
+    let wide = r.width() * ui.pixels_per_point();
+    let level = |levels: &Vec<TextureHandle>| {
+        levels
+            .iter()
+            .rev()
+            .find(|t| t.size()[0] as f32 >= wide)
+            .or_else(|| levels.first())
+            .cloned()
+    };
+    if let Some(tex) = p.and_then(|p| level(files.as_ref()?.get(&p)?)) {
         painter.image(
             tex.id(),
             r,
@@ -330,29 +341,32 @@ pub fn paint_preview(ui: &Ui, r: Rect, p: Option<Pattern>) {
         // Moving, at the screen's own scale: a dot a pixel, a new frame as often as the
         // screen draws one.
         Some(Pattern::Noise) => paint_noise(ui, &painter, r),
-        Some(Pattern::Checkerboard) => {
-            // Its squares, four rows of them, in the two grays (no names: too small).
-            let [lr, lg, lb] = seraphim_core::patterns::CHECKER_LIGHT;
-            let [dr, dg, db] = seraphim_core::patterns::CHECKER_DARK;
-            solid(Color32::from_rgb(dr, dg, db));
-            // As many squares as the screen's own: its square size at this shape, scaled
-            // up for `checker_side`'s whole pixels.
-            let side = (seraphim_core::patterns::checker_side(
-                (r.width() * CHECKER_SWATCH_SCALE) as u32,
-                (r.height() * CHECKER_SWATCH_SCALE) as u32,
-            ) / f64::from(CHECKER_SWATCH_SCALE)) as f32;
-            let cols = (r.width() / side).ceil() as i32;
+        Some(Pattern::Charuco) => {
+            // The board as the screen has it (the same squares at this shape, scaled up
+            // for their whole pixels): black squares, and a black square for each white
+            // one's marker (its bits too small to show).
+            use seraphim_core::charuco::{Block, Layout, MODULES};
+            solid(Color32::WHITE);
+            let k = CHARUCO_SWATCH_SCALE;
+            let l = Layout::of((r.width() * k) as u32, (r.height() * k) as u32, Block::ALL);
             let p = painter.with_clip_rect(r);
-            let rows = (r.height() / side).ceil() as i32;
-            for row in 0..rows {
-                for col in 0..cols {
-                    if (row + col) % 2 == 0 {
-                        let sq = Rect::from_min_size(
-                            pos2(r.left() + col as f32 * side, r.top() + row as f32 * side),
-                            vec2(side, side),
-                        );
-                        p.rect_filled(sq, CornerRadius::ZERO, Color32::from_rgb(lr, lg, lb));
-                    }
+            let side = l.side as f32 / k;
+            let marker = (l.module * MODULES) as f32 / k;
+            for row in 0..l.rows {
+                for col in 0..l.cols {
+                    let (at, size) = if Layout::black(row, col) {
+                        let x = l.x as f32 + (col * l.side) as f32;
+                        let y = l.y as f32 + (row * l.side) as f32;
+                        ((x, y), side)
+                    } else {
+                        let (x, y) = l.marker_at(row, col);
+                        ((x as f32, y as f32), marker)
+                    };
+                    let at = Rect::from_min_size(
+                        pos2(r.left() + at.0 / k, r.top() + at.1 / k),
+                        vec2(size, size),
+                    );
+                    p.rect_filled(at, CornerRadius::ZERO, Color32::BLACK);
                 }
             }
         }

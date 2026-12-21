@@ -136,9 +136,21 @@ pub fn place_below(h: Hwnd, above: Hwnd) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         )
     };
-    if let Err(e) = r {
-        tracing::warn!(error = %e, "SetWindowPos(below) failed");
+    match r {
+        Err(e) if is_dead_handle(&e) => {
+            tracing::debug!("SetWindowPos(below) skipped: a window has closed");
+        }
+        Err(e) => tracing::warn!(error = %e, "SetWindowPos(below) failed"),
+        Ok(()) => {}
     }
+}
+
+/// Whether a window call failed only because one of its windows has closed meanwhile.
+///
+/// Overlays close on their own threads (a fade ending, a screen leaving), so a restack
+/// can name one that's just gone: nothing to put in order, so nothing to warn about.
+fn is_dead_handle(e: &windows::core::Error) -> bool {
+    e.code() == windows::Win32::Foundation::ERROR_INVALID_WINDOW_HANDLE.to_hresult()
 }
 
 /// Pins the window above normal windows, or unpins it.
@@ -156,8 +168,12 @@ pub fn set_topmost(h: Hwnd, on: bool) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         )
     };
-    if let Err(e) = r {
-        tracing::warn!("SetWindowPos(topmost={on}) failed: {e}");
+    match r {
+        Err(e) if is_dead_handle(&e) => {
+            tracing::debug!(on, "SetWindowPos(topmost) skipped: the window has closed");
+        }
+        Err(e) => tracing::warn!(on, error = %e, "SetWindowPos(topmost) failed"),
+        Ok(()) => {}
     }
 }
 
@@ -501,6 +517,80 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     // SAFETY: out-pointer to a POINT.
     unsafe { GetCursorPos(&mut p) }.ok()?;
     Some((p.x, p.y))
+}
+
+/// The top-level window over desktop pixel `x`, `y`, topmost first: click-through
+/// windows (blackouts, mask bars, Find My Mouse's arrow) are passed over, as Windows
+/// does. `None` over no window.
+///
+/// Read from the windows' z-order and places only, never by hit-testing: that sends a
+/// message to the window's thread (an output window's, busy drawing its next frame, or
+/// another app's, maybe hung) and would keep the caller waiting.
+pub fn window_at(x: i32, y: i32) -> Option<Hwnd> {
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+    let mut found = Found { x, y, hwnd: None };
+    // SAFETY: the callback only runs during this call, with `found` alive.
+    let _ = unsafe { EnumWindows(Some(first_at), LPARAM(&raw mut found as isize)) };
+    found.hwnd
+}
+
+/// [`window_at`]'s point and the window found there.
+struct Found {
+    x: i32,
+    y: i32,
+    hwnd: Option<Hwnd>,
+}
+
+/// Stops at the first shown, solid window whose place holds the point.
+extern "system" fn first_at(
+    h: HWND,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::core::BOOL {
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible, WS_EX_LAYERED,
+        WS_EX_TRANSPARENT,
+    };
+    // SAFETY: lparam is the `Found` passed by `window_at`, alive for the enumeration.
+    let found = unsafe { &mut *(lparam.0 as *mut Found) };
+    // SAFETY: plain queries on a window handle from EnumWindows; out-pointers to locals.
+    let hit = unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+            return windows::core::BOOL(1);
+        }
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let click_through = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
+        if ex & click_through == click_through {
+            return windows::core::BOOL(1);
+        }
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
+        if cloaked != 0 {
+            return windows::core::BOOL(1);
+        }
+        // Its visible frame (without the invisible resize borders round it), else its
+        // window rectangle.
+        let r = frame_bounds(Hwnd(h.0 as isize))
+            .map(|b| RECT {
+                left: b.x,
+                top: b.y,
+                right: b.right(),
+                bottom: b.bottom(),
+            })
+            .or_else(|| {
+                let mut r = RECT::default();
+                GetWindowRect(h, &mut r).is_ok().then_some(r)
+            });
+        r.is_some_and(|r| {
+            (r.left..r.right).contains(&found.x) && (r.top..r.bottom).contains(&found.y)
+        })
+    };
+    if hit {
+        found.hwnd = Some(Hwnd(h.0 as isize));
+        return windows::core::BOOL(0);
+    }
+    windows::core::BOOL(1)
 }
 
 /// Shows or removes the window's taskbar button (widget mode has none; the tray icon
