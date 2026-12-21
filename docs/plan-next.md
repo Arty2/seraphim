@@ -1,9 +1,18 @@
 # Plan: what's next
 
-Ideas kept for the next versions. Nothing here is built yet. Order agreed 2026-12-13:
-v0.4.8 the polish (section 0); v0.4.9 the updater alone (section A, it can break
-upgrades); v0.4.10 the rest (section B); then waiting music, then remote control. Built
+Ideas kept for the next versions. Nothing here is built yet unless a section says so. Built
 sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef908).
+
+**Stages (regrouped 2026-12-21: small UI work first, bigger features after):**
+1. **Polish** (sections 0 to 0e): UI changes and fixes only, nothing that adds a feature.
+   Includes this session's leftovers (0e): the settings window, the widget's frame,
+   preview cursors' colours, the noise pattern, the stale warning.
+2. **Updater and larger Show / canvas work** (A, B): the updater, disconnect grace and
+   log, camera effects, a picture per screen, the preview cursor's border that follows
+   what covers it (0e).
+3. **Waiting music** (section 1, built since; only its open questions are left), then
+   **remote control** (section 2).
+
 Section 0 is agreed with the
 owner (2026-12-12) and needs no mockups; the rest are mocked up and agreed before they're
 built.
@@ -184,6 +193,32 @@ match; the Main Monitor's scheduled (On) indicator (what it should show isn't cl
 "best fit in cm" (no best-fit exists to extend); the settings-log warning (the reader
 already skips `[monitors]`, so it needs the file that made it); and the Windows-only
 visual ones listed above.
+
+## 0e. Review of 2026-12-20 / 21 (polish; not run on Windows)
+
+Done in this session (type-checked and clippy only):
+- The widget's border and shadow: hidden by clearing `WS_CAPTION` and `WS_THICKFRAME`
+  (`shell::set_frame_shown`), put back on hover. Check it, and edge-resize, on Windows.
+- Settings is a window of its own (`show_viewport_immediate`), draggable by its header
+  outside the main window, centred on it when it opens. It no longer blocks the main
+  window: check what the Settings-open guards in `keys.rs` still cover.
+- Debug: the waiting music has its own `[Waiting music]` section, after the warnings.
+- Widget: the Show button is first on the left, then Interactive and the frame rate.
+
+Pending, stage 1:
+- Noise pattern works only some of the time: reproduce first (a test of `noise` / its
+  seed, then the output window), note what differs when it fails.
+- Debug log: `SetWindowPos(below) failed: Invalid window handle (0x80070578)` twice at
+  once, from `restack` placing an overlay below a window that's gone; skip a dead handle
+  rather than warn.
+- Tile previews, in the main window and the widget: the large cursor drawn in the
+  actual cursor's colours (white border and black inside when they can't be read). Same
+  for Find My Mouse's big cursor.
+
+Pending, stage 2:
+- That cursor's border in the Preview colour while an overlay covers it (the audience
+  can't see it) and in the Live colour when it's on top. Needs the overlay order and
+  which overlay covers the cursor's point (`restack`, the output windows).
 
 ## A. v0.4.9: the updater (release 2 of 3)
 

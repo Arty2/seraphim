@@ -112,13 +112,6 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         std::thread::available_parallelism().map_or(0, |n| n.get())
     )?;
 
-    let seed = app.music_pieces.now();
-    writeln!(
-        s,
-        "Waiting music: seed {seed}{} (--music-seed {seed} plays it again)",
-        if app.music_playing() { ", playing" } else { "" }
-    )?;
-
     // What went wrong first, under the version and build: what a bug report needs most.
     writeln!(s, "\n[Recent warnings and errors]")?;
     let recent = crate::errors::recent();
@@ -128,6 +121,14 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
     for line in recent {
         writeln!(s, "{line}")?;
     }
+
+    let seed = app.music_pieces.now();
+    writeln!(s, "\n[Waiting music]")?;
+    writeln!(
+        s,
+        "Seed {seed}{} (--music-seed {seed} plays it again)",
+        if app.music_playing() { ", playing" } else { "" }
+    )?;
     if let Some(crash) = crate::errors::last_crash() {
         writeln!(s, "\n[Crash before this start]")?;
         // The exception filter and Windows' record don't pass through `redact`.
