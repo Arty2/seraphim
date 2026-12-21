@@ -387,6 +387,10 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
                 continue;
             }
         };
+        if !is_local(from.ip()) {
+            tracing::warn!("remote: a connection from outside the local network, refused");
+            continue;
+        }
         let Some(slot) = Slot::take(shared, from.ip(), &socket) else {
             tracing::debug!("remote: too many connections; one let go");
             continue;
@@ -397,6 +401,15 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "remote: no thread for a connection");
         }
+    }
+}
+
+/// Whether an address is on a local network, or this PC's own: no other gets an answer.
+fn is_local(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local(),
+        // The server listens on IPv4 only.
+        IpAddr::V6(_) => false,
     }
 }
 
@@ -444,4 +457,25 @@ fn since_epoch() -> Duration {
 
 fn unix_now() -> i64 {
     since_epoch().as_secs() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_local_network_is_answered() {
+        for yes in [
+            "127.0.0.1",
+            "10.0.0.7",
+            "172.20.1.1",
+            "192.168.1.20",
+            "169.254.3.4",
+        ] {
+            assert!(is_local(yes.parse().unwrap()), "{yes}");
+        }
+        for no in ["8.8.8.8", "172.32.0.1", "192.169.1.1", "100.64.0.1", "::1"] {
+            assert!(!is_local(no.parse().unwrap()), "{no}");
+        }
+    }
 }
