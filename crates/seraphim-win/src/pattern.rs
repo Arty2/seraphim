@@ -38,13 +38,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
-    KillTimer, LWA_ALPHA, LWA_COLORKEY, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SetCursor, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowLongW, ShowWindow,
-    TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
-    WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER,
-    WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
+    HWND_TOPMOST, KillTimer, LWA_ALPHA, LWA_COLORKEY, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetTimer,
+    SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, ShowWindow, TranslateMessage,
+    ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER, WM_WINDOWPOSCHANGING,
+    WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
 };
 use windows::core::w;
 
@@ -2090,8 +2091,24 @@ fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
         };
         let src = POINT { x: 0, y: 0 };
         let mut shown: Option<((i32, i32), u8)> = None;
+        // Overlays put in order after it opened (a blackout, a mask, a picture: all
+        // topmost) would cover it: it goes back on top every few ticks.
+        const TOP_EVERY: u32 = 10;
+        let mut ticks = 0u32;
         loop {
             let now = Instant::now();
+            if ticks.is_multiple_of(TOP_EVERY) {
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+            ticks = ticks.wrapping_add(1);
             if dismissed.load(Ordering::Relaxed) {
                 ring.dismiss(now);
             }

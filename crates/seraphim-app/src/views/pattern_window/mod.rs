@@ -224,7 +224,7 @@ fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
 }
 
 /// Let go against a side of its monitor, the floating panel takes the monitor's full
-/// height there (less the taskbar), keeping its width
+/// height there (less the taskbar), at its own width
 /// ([`seraphim_core::placement::snap_to_side`]).
 fn snap_to_side(ui: &Ui, app: &SeraphimApp) {
     if ui.input(|i| i.pointer.any_down()) {
@@ -236,12 +236,14 @@ fn snap_to_side(ui: &Ui, app: &SeraphimApp) {
     let Some(work) = seraphim_win::winlist::work_area(now) else {
         return;
     };
-    let Some(to) = seraphim_core::placement::snap_to_side(&work, &now) else {
-        return;
-    };
     let ppp = ui
         .input(|i| i.viewport().native_pixels_per_point)
         .unwrap_or(1.0);
+    // Its own width, not what Windows' Snap may have made it.
+    let width = (PANEL_W * ppp).round() as i32;
+    let Some(to) = seraphim_core::placement::snap_to_side(&work, &now, width) else {
+        return;
+    };
     ui.ctx()
         .send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
             to.x as f32 / ppp,

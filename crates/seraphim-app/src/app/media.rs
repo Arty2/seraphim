@@ -41,7 +41,11 @@ impl SeraphimApp {
                 let tex = ctx.load_texture(
                     format!("pattern-file-{}", p.name()),
                     img,
-                    egui::TextureOptions::NEAREST,
+                    // Drawn smaller than made, at many sizes: mipmapped.
+                    egui::TextureOptions {
+                        mipmap_mode: Some(egui::TextureFilter::Linear),
+                        ..egui::TextureOptions::LINEAR
+                    },
                 );
                 (p, tex)
             })

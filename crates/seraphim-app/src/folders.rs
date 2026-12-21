@@ -373,8 +373,10 @@ fn read_patterns(dir: &Path, seen: &mut Option<Listing>) -> Option<PatternScan> 
     Some((Arc::new(svgs), previews, notes, names))
 }
 
-/// A pattern file's tile preview, pixels: the tiles' own size, drawn at twice it.
-const PREVIEW: (u32, u32) = (136, 80);
+/// A pattern file's tile preview, pixels: about a large canvas tile's own pixels, so a
+/// tile scales it down (smoothly, through mipmaps) rather than up. Smaller, the Grid's
+/// fine lines were stretched into blocks.
+const PREVIEW: (u32, u32) = (480, 270);
 
 /// The playlists among the soundboard's `files`, read, each from its own folder (yours,
 /// or the shipped one), its entries relative to that folder.
