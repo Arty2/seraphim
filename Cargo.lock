@@ -3849,6 +3849,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "seraphim-remote"
+version = "0.4.22"
+dependencies = [
+ "seraphim-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "seraphim-win"
 version = "0.4.22"
 dependencies = [

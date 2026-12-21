@@ -1,0 +1,21 @@
+[package]
+name = "seraphim-remote"
+description = "The remote's server: Seraphim's show on a phone, tablet or TV on the local network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# std's sockets only: no HTTP, TLS or WebSocket crate (deny.toml). TLS is Windows' own,
+# handed in by the app (`Secure`).
+[dependencies]
+seraphim-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

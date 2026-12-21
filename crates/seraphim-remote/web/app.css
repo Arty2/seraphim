@@ -1,0 +1,156 @@
+/* Seraphim's own colors (theme.rs), sizes for fingers. */
+:root {
+  --bg: #1c1c1c; --bg2: #232323; --bg3: #2b2b2b; --line: #363636; --line2: #444;
+  --text: #e4e4e4; --text2: #a8a8a8; --text3: #8c8c8c;
+  --accent: #33b1ff; --live: #fa4d56; --next: #42be65;
+  --tall: 44px; --gap: 8px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  font: 15px/1.35 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  color: var(--text); background: var(--bg);
+  overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+main { display: none; }
+body[data-view="pin"] #pin, body[data-view="watch"] #watch, body[data-view="control"] #control { display: flex; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.btn {
+  flex: 1 1 0; min-width: 0; min-height: var(--tall); padding: 0 10px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--bg3); border: 1px solid var(--line); border-radius: 6px;
+}
+.btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn svg, footer svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
+.btn:active { background: var(--line2); }
+.btn.fit { flex: 0 0 auto; min-width: 72px; }
+.btn.quiet { background: none; border-color: transparent; color: var(--text2); flex: 0 0 var(--tall); min-width: 0; padding: 0; }
+.btn.square { flex: 0 0 var(--tall); padding: 0; }
+.halves > * { flex: 1 1 0; }
+.btn.on { color: var(--accent); border-color: var(--accent); }
+.btn.danger.on { background: var(--live); border-color: var(--live); color: #000; }
+.btn:disabled { opacity: .35; }
+.row { display: flex; gap: var(--gap); }
+.check { display: flex; align-items: center; gap: 10px; min-height: var(--tall); }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.field {
+  flex: 1; min-width: 0; min-height: var(--tall); padding: 0 12px; font-size: 16px;
+  background: #161616; border: 1px solid var(--line); border-radius: 6px;
+  -webkit-user-select: text; user-select: text;
+}
+.field:read-only { color: var(--text2); }
+.note { color: var(--text3); font-size: 13px; }
+h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text3); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--next); flex: none; }
+
+/* A drawn screen; its black fades in and out over it. */
+.screen { display: block; width: 100%; height: 100%; }
+.screen .black { fill: #000; opacity: 0; transition: opacity .5s; pointer-events: none; }
+.screen .black.on { opacity: 1; }
+
+/* The PIN: the logo, four fields, Remember This Device. */
+#pin { min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; }
+/* The icon is drawn black, for light grounds too. */
+#pin img { filter: invert(.9); }
+.digits { position: relative; display: flex; gap: 12px; }
+.digits span {
+  width: 52px; height: 66px; display: grid; place-items: center;
+  border: 2px solid #555; border-radius: 8px; font: 700 30px Consolas, ui-monospace, monospace;
+}
+.digits:focus-within span.at { border-color: var(--accent); }
+.digits.bad span, .digits.bad:focus-within span.at { border-color: var(--live); color: var(--live); }
+.digits.wait span { border-color: var(--line); color: var(--line2); }
+.digits input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; }
+#wait { min-height: 1.4em; color: var(--text2); font-variant-numeric: tabular-nums; }
+
+/* Watch: the screen and nothing else; a tap brings its two buttons for a while. */
+#watch { position: fixed; inset: 0; background: #000; align-items: center; justify-content: center; }
+#watch nav { position: absolute; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#watch.touched nav, #watch nav:focus-within { opacity: 1; pointer-events: auto; }
+#watch nav .btn { flex: 0 0 auto; min-width: var(--tall); }
+#no-screen { position: absolute; color: var(--text3); padding: 24px; text-align: center; }
+
+/* Control, on a phone: the pictures on top, one tab under them. */
+#control { height: 100%; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+#control header { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+#screens { flex: 1; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+#screens button { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 6px; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--text2); }
+#screens button[aria-selected="true"] { border-color: var(--accent); color: var(--text); background: var(--bg3); }
+#screens b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; border-radius: 3px; color: var(--text); }
+#screens .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
+#control section { padding: 12px; display: flex; flex-direction: column; gap: var(--gap); }
+#pictures { border-bottom: 1px solid var(--line); }
+.pair { display: flex; gap: var(--gap); }
+.picture { flex: 1 1 0; min-width: 0; padding: 0; background: #181818; border: 2px solid; border-radius: 3px; overflow: hidden; display: block; }
+.picture.next { border-color: var(--next); }
+.picture.live { border-color: var(--live); }
+.picture .screen { max-height: 30vh; }
+.switch { flex: 1; display: flex; background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; }
+.switch button { flex: 1; min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: center; gap: 8px; background: none; border: 2px solid transparent; border-radius: 6px; color: var(--text2); }
+.switch [data-to="next"].on { color: var(--next); border-color: var(--next); }
+.switch [data-to="live"].on { color: var(--live); border-color: var(--live); }
+.radio { width: 13px; height: 13px; border: 1.5px solid; border-radius: 50%; }
+.on > .radio { background: radial-gradient(currentColor 42%, transparent 48%); }
+.head { display: flex; align-items: center; gap: var(--gap); }
+.head h2 { flex: 1; }
+.switch.small { flex: 0 1 230px; }
+.tab { flex: 1; overflow-y: auto; }
+#buttons { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--gap); }
+#buttons .btn { min-height: 60px; position: relative; -webkit-touch-callout: none; }
+#buttons small { position: absolute; left: 7px; top: 4px; color: var(--text3); font-size: 11px; }
+#buttons .loop svg { outline: 1.5px solid; outline-offset: 5px; border-radius: 50%; }
+#volume-row { align-items: center; }
+#volume { flex: 1; min-width: 0; height: var(--tall); accent-color: var(--accent); }
+#percent { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text2); }
+#stop-sounds { flex: none; }
+#control footer { display: flex; background: var(--bg2); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+#control footer button { flex: 1; position: relative; padding: 8px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0; font-size: 12px; color: var(--text2); }
+#control footer button[aria-selected="true"] { color: var(--accent); }
+#control footer .dot { position: absolute; top: 7px; left: calc(50% + 16px); background: var(--live); visibility: hidden; }
+#control footer .on .dot { visibility: visible; }
+
+@media not ((min-width: 860px) and (orientation: landscape)) {
+  body:not([data-tab="timer"]) #timer, body:not([data-tab="sounds"]) #sounds { display: none; }
+}
+/* Sideways or a laptop: pictures, sections, sounds, as the docked panel. */
+@media (min-width: 860px) and (orientation: landscape) {
+  #control { display: none; grid-template: auto 1fr / minmax(300px, 5fr) minmax(380px, 6fr) minmax(180px, 2fr); }
+  body[data-view="control"] #control { display: grid; }
+  #control header { grid-column: 1 / -1; }
+  #control footer { display: none; }
+  #control section { overflow-y: auto; min-height: 0; }
+  #pictures { border: 0; border-right: 1px solid var(--line); }
+  .pair { flex-direction: column-reverse; }
+  .picture { flex: none; }
+  #sounds { border-left: 1px solid var(--line); }
+}
+@media (max-width: 440px) { #timer .btn { padding: 0 6px; gap: 5px; font-size: 14px; } #timer .btn svg { width: 18px; height: 18px; } }
+@media (max-height: 520px) and (max-width: 859px) { .picture .screen { max-height: 22vh; } }
+
+/* The link is gone: a dashed frame, the timer kept going, the buttons off. */
+#lost, #toast { display: none; position: fixed; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 6px; background: #2a2a2a; border: 1px solid var(--line2); z-index: 5; text-align: center; width: max-content; max-width: calc(100vw - 32px); }
+#lost { top: calc(12px + env(safe-area-inset-top)); }
+#toast { bottom: 90px; }
+#toast.on { display: block; }
+body.lost #lost { display: block; }
+body.lost::after { content: ""; position: fixed; inset: 0; border: 3px dashed var(--text3); pointer-events: none; z-index: 4; }
+body.lost #control .dot { background: var(--text3); }
+body.lost #control :is(section, footer, header) :is(button, input) { pointer-events: none; }
+body.lost #control :is(.btn, .switch, .field) { opacity: .45; }
+
+dialog { margin: auto; min-width: 260px; max-width: 90vw; padding: 18px; background: #2a2a2a; color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
+dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+dialog h2 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / .55); }
+dialog .btn { flex: none; justify-content: flex-start; }
+
+#flash { display: none; position: fixed; inset: 0; z-index: 9; background: var(--accent); color: #000; place-items: center; text-align: center; font-size: 12vmin; font-weight: 700; }
+#flash.on { display: grid; animation: flash .5s steps(1) 5; }
+@keyframes flash { 50% { filter: invert(1); } }
+@media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } .screen .black { transition: none; } }
