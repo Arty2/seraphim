@@ -20,6 +20,10 @@ pub enum Picked {
     Closed,
 }
 
+/// How long after a camera's live picture ended it's tried again: the player starting on
+/// the screen has the camera by then.
+const LIVE_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// How many halved copies a pattern file's preview has besides itself.
 const PREVIEW_LEVELS: usize = 3;
 
@@ -631,6 +635,7 @@ impl SeraphimApp {
             self.live_video = None;
             self.live_video_tex = None;
             self.live_seen = None;
+            self.live_retry = None;
             return;
         };
         // Runs on from the last report while it plays (reports come 2–10 times a second).
@@ -646,6 +651,24 @@ impl SeraphimApp {
             now.duration_since(seen.1).as_secs_f64().min(1.0)
         };
         let target = seen.0 + run_on;
+        // A camera's reader that ended (the screen's player took the camera, or it was
+        // unplugged) leaves no frozen frame behind: the screen's own picture shows
+        // instead, and it's tried again.
+        if camera
+            && self
+                .live_video
+                .as_ref()
+                .is_some_and(|l| l.name == name && l.ended())
+        {
+            self.live_video_tex = None;
+            let again = *self.live_retry.get_or_insert(now + LIVE_RETRY);
+            if now < again {
+                ctx.request_repaint_after(again - now);
+                return;
+            }
+            self.live_retry = None;
+            self.live_video = None;
+        }
         if self.live_video.as_ref().is_none_or(|l| l.name != name) {
             self.live_video_tex = None;
             self.live_video =
@@ -662,6 +685,33 @@ impl SeraphimApp {
                     self.live_video_tex =
                         Some(ctx.load_texture("live video", img, egui::TextureOptions::LINEAR));
                 }
+            }
+        }
+    }
+
+    /// The camera shown (on a screen, or in the Show panel) has the effects chosen for it;
+    /// without any, or once it's not in use, it's left as Windows has it.
+    pub(super) fn sync_camera_effects(&mut self) {
+        let effects = seraphim_core::camera_effects::CameraEffects::parse(
+            &self.settings.test_pattern.camera_effects,
+        );
+        let in_use = self.live_video.is_some()
+            || self
+                .show
+                .screens
+                .values()
+                .any(|s| s.media.is_some() || s.on_air.media.is_some());
+        let camera = self
+            .pattern_video
+            .as_deref()
+            .and_then(seraphim_core::video::camera_of)
+            .filter(|_| in_use && !effects.is_empty() && !self.is_demo());
+        match (camera, &mut self.camera_effects) {
+            (None, kept) => *kept = None,
+            (Some(name), Some(k)) if k.camera == name => k.set(effects),
+            (Some(name), kept) => {
+                *kept = None;
+                *kept = seraphim_win::camera_effects::Keeper::start(name.to_owned(), effects);
             }
         }
     }

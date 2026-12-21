@@ -701,6 +701,14 @@ pw-link-downloading = { $count ->
     [one] Downloading 1 video…
    *[other] Downloading { $count } videos…
 }
+pw-camera-effects-tip = The camera's own effects (Windows Studio Effects). While the camera is in use here, other apps using it see them too.
+pw-camera-effects-none-tip = This camera has no Windows Studio Effects. They need a PC with an NPU and a camera that supports them.
+pw-camera-effects-unknown = The camera couldn't be asked
+camera-no-effects = None
+camera-background-blur = Background Blur
+camera-portrait-blur = Portrait Blur
+camera-eye-contact = Eye Contact
+camera-auto-framing = Automatic Framing
 pw-camera-size-own = Native
 pw-camera-size-tip = The picture size to request from the camera. An asterisk (*) marks the camera's native size. If the camera cannot send the chosen size, nothing shows; choose Native instead.
 pw-link-tip = Show a web video as the media, from its link. mpv plays it with the help of yt-dlp.

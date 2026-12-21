@@ -512,6 +512,11 @@ pub struct TestPatternSettings {
     pub flip: MediaFlip,
     /// The size a camera is asked to send, as `1920x1080`; empty for the camera's own.
     pub camera_size: String,
+    /// The camera's own effects turned on, as `background_blur, eye_contact`
+    /// ([`CameraEffects`]); empty for none.
+    ///
+    /// [`CameraEffects`]: crate::camera_effects::CameraEffects
+    pub camera_effects: String,
     /// Which player plays videos, links and cameras.
     pub video_player: VideoPlayer,
     /// The Sync pattern's click moved from the second, milliseconds (earlier when
@@ -706,6 +711,7 @@ impl Default for TestPatternSettings {
             rotation_deg: 0,
             flip: MediaFlip::None,
             camera_size: String::new(),
+            camera_effects: String::new(),
             sync_offset_ms: 0,
         }
     }
@@ -1229,6 +1235,11 @@ impl Settings {
             "test_pattern",
             "camera_size",
             &mut self.test_pattern.camera_size,
+        );
+        v.string(
+            "test_pattern",
+            "camera_effects",
+            &mut self.test_pattern.camera_effects,
         );
         v.range(
             "test_pattern",
@@ -2647,6 +2658,7 @@ mod tests {
             rotation_deg: 45,
             flip: MediaFlip::Vertical,
             camera_size: "1280x720".into(),
+            camera_effects: "portrait_blur, eye_contact".into(),
             sync_offset_ms: -120,
         };
         s.monitors.insert(

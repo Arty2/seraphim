@@ -707,6 +707,9 @@ impl SeraphimApp {
                     self.reopen_patterns(ctx);
                 }
             }
+            Command::SetCameraEffects(effects) => {
+                self.settings.test_pattern.camera_effects = effects.to_string();
+            }
             Command::UseLink(link) => {
                 if let Some(link) = seraphim_core::video::parse_link(&link) {
                     self.use_recent_image(ctx, &link);
@@ -721,14 +724,12 @@ impl SeraphimApp {
                         let mut found = seraphim_win::media::cameras();
                         tracing::info!(cameras = found.len(), "cameras listed");
                         if let Ok(mut l) = list.lock() {
-                            // A camera in use can't be asked its size: the one known
-                            // from before stays.
-                            for c in found.iter_mut().filter(|c| c.native.is_none()) {
-                                c.native = l
-                                    .iter()
-                                    .flatten()
-                                    .find(|old| old.name == c.name)
-                                    .and_then(|old| old.native);
+                            // A camera in use can't be asked: what's known from
+                            // before stays.
+                            for c in &mut found {
+                                let old = l.iter().flatten().find(|old| old.name == c.name);
+                                c.native = c.native.or_else(|| old?.native);
+                                c.effects = c.effects.or_else(|| old?.effects);
                             }
                             *l = Some(found);
                         }

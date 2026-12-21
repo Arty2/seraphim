@@ -262,6 +262,8 @@ pub enum Command {
     DownloadLink(String),
     /// The size cameras are asked for (`None`: their own).
     SetCameraSize(Option<(u32, u32)>),
+    /// The effects the camera puts on its own picture.
+    SetCameraEffects(seraphim_core::camera_effects::CameraEffects),
     /// Lists the cameras again (a worker; the Show panel's camera menu reads them).
     ListCameras,
     /// Digits typed over a tile for a countdown (screen, digits), or none.
@@ -496,6 +498,10 @@ pub struct SeraphimApp {
     /// (Settings → Show → Play Videos and Cameras in the Show Panel), and its newest frame.
     live_video: Option<crate::media::LiveVideo>,
     pub live_video_tex: Option<egui::TextureHandle>,
+    /// When a live picture that ended (its camera taken by the player, say) starts again.
+    live_retry: Option<std::time::Instant>,
+    /// Keeps the chosen effects on the camera in use.
+    camera_effects: Option<seraphim_win::camera_effects::Keeper>,
     /// The screen's position as last seen, and when: the picture runs on from it
     /// between the player's reports.
     live_seen: Option<(f64, std::time::Instant)>,
@@ -1141,6 +1147,8 @@ impl SeraphimApp {
             pattern_video: None,
             live_video: None,
             live_video_tex: None,
+            live_retry: None,
+            camera_effects: None,
             live_seen: None,
             preview_started: None,
             mpv: uses_mpv,
@@ -2011,6 +2019,7 @@ impl eframe::App for SeraphimApp {
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
         self.sync_live_video(ctx);
+        self.sync_camera_effects();
         self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update(ctx);

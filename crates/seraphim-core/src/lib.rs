@@ -5,6 +5,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod camera_effects;
 pub mod charuco;
 pub mod clicks;
 pub mod control;
