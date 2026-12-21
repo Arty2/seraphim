@@ -33,6 +33,7 @@ pub mod patterns;
 pub mod pixels;
 pub mod placement;
 pub mod playlist;
+pub mod pointer;
 pub mod profiles;
 pub mod published;
 pub mod rate;

@@ -125,9 +125,21 @@ pub fn place_below(h: Hwnd, above: Hwnd) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         )
     };
-    if let Err(e) = r {
-        tracing::warn!(error = %e, "SetWindowPos(below) failed");
+    match r {
+        Err(e) if is_dead_handle(&e) => {
+            tracing::debug!("SetWindowPos(below) skipped: a window has closed");
+        }
+        Err(e) => tracing::warn!(error = %e, "SetWindowPos(below) failed"),
+        Ok(()) => {}
     }
+}
+
+/// Whether a window call failed only because one of its windows has closed meanwhile.
+///
+/// Overlays close on their own threads (a fade ending, a screen leaving), so a restack
+/// can name one that's just gone: nothing to put in order, so nothing to warn about.
+fn is_dead_handle(e: &windows::core::Error) -> bool {
+    e.code() == windows::Win32::Foundation::ERROR_INVALID_WINDOW_HANDLE.to_hresult()
 }
 
 /// Pins the window above normal windows, or unpins it.
@@ -145,8 +157,12 @@ pub fn set_topmost(h: Hwnd, on: bool) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         )
     };
-    if let Err(e) = r {
-        tracing::warn!("SetWindowPos(topmost={on}) failed: {e}");
+    match r {
+        Err(e) if is_dead_handle(&e) => {
+            tracing::debug!(on, "SetWindowPos(topmost) skipped: the window has closed");
+        }
+        Err(e) => tracing::warn!(on, error = %e, "SetWindowPos(topmost) failed"),
+        Ok(()) => {}
     }
 }
 

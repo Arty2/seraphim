@@ -3,6 +3,7 @@
 
 use egui::{Rect, Stroke, Ui, pos2};
 use seraphim_core::model::Monitor;
+use seraphim_core::pointer::PointerColours;
 
 use crate::app::SeraphimApp;
 
@@ -24,20 +25,44 @@ pub fn paint(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         r.left() + (px - m.rect.x) as f32 / m.rect.w.max(1) as f32 * r.width(),
         r.top() + (py - m.rect.y) as f32 / m.rect.h.max(1) as f32 * r.height(),
     );
-    // A big inverted arrow (black, edged in white), its tip on the pointer's spot.
+    // A big arrow in the pointer's colours, its tip on the pointer's spot.
     let height = (r.height() * 0.3).clamp(16.0, 56.0) * ring.scale(now);
     let p = ui.painter().with_clip_rect(r);
+    let (fill, edge) = colours(ui.ctx(), app);
     arrow(
         &p,
         c,
         height,
-        egui::Color32::BLACK.gamma_multiply(alpha),
-        Stroke::new(
-            (height / 19.0 * 1.1).max(1.5),
-            egui::Color32::WHITE.gamma_multiply(alpha),
-        ),
+        fill.gamma_multiply(alpha),
+        Stroke::new((height / 19.0 * 1.1).max(1.5), edge.gamma_multiply(alpha)),
     );
 }
+
+/// The real pointer's fill and outline colours (black inside white when they can't be
+/// read, and in the demo), read again every [`COLOURS_EVERY`].
+fn colours(ctx: &egui::Context, app: &SeraphimApp) -> (egui::Color32, egui::Color32) {
+    let id = egui::Id::unique("pointer colours");
+    let now = std::time::Instant::now();
+    let kept: Option<(std::time::Instant, PointerColours)> = ctx.data(|d| d.get_temp(id));
+    let c = match kept {
+        Some((at, c)) if now.duration_since(at) < COLOURS_EVERY => c,
+        _ => {
+            let c = if app.is_demo() {
+                PointerColours::default()
+            } else {
+                seraphim_win::pointer::colours()
+            };
+            ctx.data_mut(|d| d.insert_temp(id, (now, c)));
+            c
+        }
+    };
+    let rgb = |[r, g, b]: [u8; 3]| egui::Color32::from_rgb(r, g, b);
+    (rgb(c.fill), rgb(c.edge))
+}
+
+/// How often the pointer's colours are read again: a change in Windows' settings shows
+/// within this.
+const COLOURS_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Windows' arrow, `height` points tall with its tip at `tip`: filled, then outlined.
 fn arrow(p: &egui::Painter, tip: egui::Pos2, height: f32, fill: egui::Color32, edge: Stroke) {
@@ -78,13 +103,8 @@ pub fn pointer(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
         r.top() + (py - m.rect.y) as f32 / m.rect.h.max(1) as f32 * r.height(),
     );
     let p = ui.painter().with_clip_rect(r);
-    arrow(
-        &p,
-        tip,
-        POINTER_H,
-        egui::Color32::WHITE,
-        Stroke::new(1.0, egui::Color32::BLACK),
-    );
+    let (fill, edge) = colours(ui.ctx(), app);
+    arrow(&p, tip, POINTER_H, fill, Stroke::new(1.0, edge));
     // While it moves, drawn again soon to follow it; still, the previews' own frames
     // are enough to see it start moving.
     let id = egui::Id::unique("drawn pointer");

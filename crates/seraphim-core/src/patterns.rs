@@ -754,11 +754,15 @@ pub const ARROW: [(f32, f32); 7] = [
     (11.5, 11.5),
 ];
 
-/// Find My Mouse's on-screen pointer: Windows' arrow, inverted, `height` pixels tall.
+/// Find My Mouse's on-screen pointer: Windows' arrow, `height` pixels tall, in the
+/// pointer's own colours.
 ///
-/// Black, outlined in white. Returns its picture's width and height and the
-/// premultiplied BGRA pixels; the arrow's tip is at (`ARROW_PAD`, `ARROW_PAD`).
-pub fn find_mouse_arrow(height: u32) -> (u32, u32, Vec<u8>) {
+/// Returns its picture's width and height and the premultiplied BGRA pixels; the
+/// arrow's tip is at (`ARROW_PAD`, `ARROW_PAD`).
+pub fn find_mouse_arrow(
+    height: u32,
+    colours: crate::pointer::PointerColours,
+) -> (u32, u32, Vec<u8>) {
     let unit = height.max(19) as f32 / 19.0;
     let pad = ARROW_PAD as f32;
     let pts: Vec<(f32, f32)> = ARROW
@@ -767,7 +771,7 @@ pub fn find_mouse_arrow(height: u32) -> (u32, u32, Vec<u8>) {
         .collect();
     let w = (pad * 2.0 + 11.5 * unit).ceil() as u32;
     let h = (pad * 2.0 + 19.0 * unit).ceil() as u32;
-    // The white edge: about Windows' own, in proportion; half outside, half inside.
+    // The edge: about Windows' own, in proportion; half outside, half inside.
     let edge = (unit * 1.1).max(1.5);
     let mut out = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
@@ -778,11 +782,15 @@ pub fn find_mouse_arrow(height: u32) -> (u32, u32, Vec<u8>) {
             if shape <= 0.0 {
                 continue;
             }
-            let black = (0.5 - (d + edge / 2.0)).clamp(0.0, 1.0);
-            // White where it's edge, black inside; premultiplied by the shape's cover.
-            let white = ((shape - black) * 255.0).round() as u8;
+            let inner = (0.5 - (d + edge / 2.0)).clamp(0.0, 1.0);
+            // The edge colour where it's edge, the fill inside; premultiplied by the
+            // shape's cover (the two covers add up to it).
+            let mix = |k: usize| {
+                (f32::from(colours.edge[k]) * (shape - inner) + f32::from(colours.fill[k]) * inner)
+                    .round() as u8
+            };
             let i = ((y * w + x) * 4) as usize;
-            out[i..i + 4].copy_from_slice(&[white, white, white, (shape * 255.0).round() as u8]);
+            out[i..i + 4].copy_from_slice(&[mix(2), mix(1), mix(0), (shape * 255.0).round() as u8]);
         }
     }
     (w, h, out)
@@ -1517,8 +1525,8 @@ mod tests {
     }
 
     #[test]
-    fn find_mouse_arrow_is_black_edged_white_and_premultiplied() {
-        let (w, h, buf) = find_mouse_arrow(95);
+    fn find_mouse_arrow_is_in_the_pointers_colours_and_premultiplied() {
+        let (w, h, buf) = find_mouse_arrow(95, crate::pointer::PointerColours::default());
         assert_eq!(buf.len(), (w * h * 4) as usize);
         assert!(h >= 95 && w < h);
         let at = |x: u32, y: u32| {
@@ -1537,6 +1545,19 @@ mod tests {
             buf.chunks(4)
                 .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3])
         );
+        // Another pointer's colours: its fill inside (BGRA), its edge on the side.
+        let colours = crate::pointer::PointerColours {
+            fill: [200, 30, 120],
+            edge: [0, 0, 255],
+        };
+        let (w2, _, buf) = find_mouse_arrow(95, colours);
+        let at = |x: u32, y: u32| {
+            let i = ((y * w2 + x) * 4) as usize;
+            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+        };
+        assert_eq!(at(pad + 2 * unit, pad + 9 * unit), [120, 30, 200, 255]);
+        let side = at(pad, pad + 8 * unit);
+        assert!(side[0] > 200 && side[2] < 40);
     }
 
     fn px(buf: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {

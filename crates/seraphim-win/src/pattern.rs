@@ -1958,6 +1958,7 @@ fn hide_real_cursor() {
         OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENS, OCR_SIZENWSE, OCR_SIZEWE, OCR_UP,
         OCR_WAIT, SetSystemCursor,
     };
+    crate::pointer::set_hidden(true);
     let _ = std::fs::write(cursor_marker(), b"");
     // 32 × 32, 1 bit a pixel: AND all set, XOR clear, which leaves the screen as it is.
     let and = [0xffu8; 128];
@@ -2005,6 +2006,7 @@ fn show_real_cursor() {
         )
     };
     let _ = std::fs::remove_file(cursor_marker());
+    crate::pointer::set_hidden(false);
 }
 
 /// The real pointer was hidden for Find My Mouse when Seraphim last stopped (it was
@@ -2029,7 +2031,8 @@ fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
         return;
     }
     let height = ((height as f32 * scale_at(p)).round() as u32).max(24);
-    let (w, h, pixels) = find_mouse_arrow(height);
+    // In the pointer's own colours, read before it's hidden.
+    let (w, h, pixels) = find_mouse_arrow(height, crate::pointer::colours());
     // The arrow's tip sits on the pointer's spot.
     let pad = ARROW_PAD as i32;
     let mut ring = Ring::new((p.x, p.y), Instant::now());

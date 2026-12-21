@@ -23,6 +23,7 @@ pub mod os;
 pub mod overlap;
 pub mod overlay;
 pub mod pattern;
+pub mod pointer;
 pub mod shell;
 pub mod snap;
 pub mod sound;
