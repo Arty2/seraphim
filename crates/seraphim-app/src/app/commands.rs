@@ -74,7 +74,10 @@ impl SeraphimApp {
                         std::time::Duration::from_secs(24 * 60 * 60),
                         move || repaint.request_repaint(),
                     )
-                    .inspect_err(|e| tracing::warn!(error = %e, "update check thread"))
+                    .inspect_err(|e| {
+                        tracing::warn!(error = %e, "update check thread");
+                        self.update_status = format!("failed: {e}");
+                    })
                     .ok();
                 }
             }

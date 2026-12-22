@@ -97,7 +97,7 @@ async function start() {
   clearTimeout(retry);
   let status;
   try {
-    ({ status } = await fetch("/me"));
+    ({ status } = await fetch("/me", { signal: AbortSignal.timeout(QUIET_MS) }));
   } catch {
     return lose();
   }
@@ -118,7 +118,12 @@ async function start() {
   events.addEventListener("state", (e) => {
     heard();
     body.classList.remove("lost");
-    const next = JSON.parse(e.data);
+    const named = new Set();
+    const next = JSON.parse(e.data, (k, v) => {
+      if (k === "picture" || k === "pattern_picture") named.add(v);
+      return v;
+    });
+    keepPictures(named);
     // Counted from 0 again when Seraphim restarts: fewer isn't a flash.
     if (me && next.me.flash > me.flash) flash(next.me.name);
     me = next.me;
@@ -163,10 +168,18 @@ let waiting = 0;
 function askPin() {
   me = null;
   show = null;
+  keepPictures(new Set());
+  for (const svg of all("svg")) {
+    if (svg.still) {
+      svg.still = null;
+      svg.replaceChildren();
+    }
+  }
   body.classList.remove("lost");
   body.dataset.view = "pin";
   for (const d of all("dialog[open]")) d.close();
   $("digits").value = "";
+  $("wait").textContent = "";
   drawPin();
   $("digits").focus();
 }
@@ -213,6 +226,13 @@ async function join(pin, remember) {
     return;
   }
   if (body.dataset.view !== "pin") askPin();
+  // The PIN was right, but Seraphim can't let another device in.
+  if (answer.status === 503) {
+    $("digits").value = "";
+    drawPin();
+    $("wait").textContent = t("remote-failed");
+    return;
+  }
   const box = document.querySelector(".digits");
   box.classList.add("bad");
   setTimeout(() => {
@@ -274,7 +294,10 @@ function picture(id) {
     pictures.set(id, null);
     fetch(`/picture/${id}`).then(async (r) => {
       if (!r.ok) throw new Error(r.status);
-      pictures.set(id, URL.createObjectURL(await r.blob()));
+      const blob = await r.blob();
+      // Dropped meanwhile, or here already from an earlier request.
+      if (pictures.get(id) !== null) return;
+      pictures.set(id, URL.createObjectURL(blob));
       if (show) update();
     }).catch(() => setTimeout(() => {
       pictures.delete(id);
@@ -283,6 +306,16 @@ function picture(id) {
     }, PICTURE_RETRY_MS));
   }
   return pictures.get(id);
+}
+
+/** Lets go of the stills not in `named`: a page left open for days would gather every
+    one shown. */
+function keepPictures(named) {
+  for (const [id, url] of pictures) {
+    if (named.has(id)) continue;
+    pictures.delete(id);
+    if (url) URL.revokeObjectURL(url);
+  }
 }
 
 const screen = () => show?.screens.find((s) => s.key === chosen);

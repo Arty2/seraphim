@@ -128,7 +128,7 @@ impl SeraphimApp {
         if matches!(self.updater, Updater::Ready(_)) {
             self.install_update(ctx);
         } else if self.update.is_some() {
-            self.download_update(ctx);
+            self.download_and_restart(ctx);
         } else {
             self.dispatch(ctx, super::Command::CheckUpdates);
             // The check didn't start (turned off): nothing to carry on.
@@ -177,10 +177,16 @@ impl SeraphimApp {
         } else if matches!(self.updater, Updater::Ready(_)) {
             self.install_update(ctx);
         } else if !self.updater.busy() {
-            self.download_update(ctx);
-            if !self.updater.busy() {
-                self.update_then_restart = false;
-            }
+            self.download_and_restart(ctx);
+        }
+    }
+
+    /// Update and Restart's download. Refused at once, nothing carries on: a later
+    /// download of its own mustn't restart Seraphim.
+    fn download_and_restart(&mut self, ctx: &Context) {
+        self.download_update(ctx);
+        if !self.updater.busy() {
+            self.update_then_restart = false;
         }
     }
 

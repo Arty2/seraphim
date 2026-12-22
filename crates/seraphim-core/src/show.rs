@@ -1105,6 +1105,40 @@ impl Screen {
         self.go_live(s);
     }
 
+    /// What the screen shows of section `s` gone; what waits in Preview keeps waiting.
+    pub fn take_off_screen(&mut self, s: Section) {
+        if self.staged.get(s) {
+            self.on_air.take_off(s);
+        } else {
+            self.take_off(s);
+        }
+    }
+
+    /// Its window closed by hand (Esc, Alt+F4): all the window showed is off the screen.
+    pub fn window_closed(&mut self) {
+        for s in [Section::Pattern, Section::Media, Section::Timer] {
+            self.take_off_screen(s);
+        }
+    }
+
+    /// The pattern on the screen changed to `p` there (← →).
+    pub fn set_shown_pattern(&mut self, p: Pattern) {
+        if self.staged.pattern {
+            self.on_air.pattern = Some(p);
+        } else {
+            self.pattern = Some(p);
+        }
+    }
+
+    /// The clock on the screen, not one waiting in Preview.
+    pub fn shown_clock_mut(&mut self) -> Option<&mut Clock> {
+        if self.staged.timer {
+            self.on_air.clock.as_mut()
+        } else {
+            self.clock.as_mut()
+        }
+    }
+
     /// Everything waiting in Preview gone ([`Self::clear`] on each section with something
     /// waiting); the Live sections, and what the screen shows, stay. The long-click on a
     /// tile's Show square.
@@ -3194,6 +3228,54 @@ mod tests {
         assert_eq!(s.live().message, "Doors open");
         assert_eq!(s.message, "Doors open");
         assert!(s.staged.is_none() && s.on_air.is_empty());
+    }
+
+    #[test]
+    fn what_happens_on_the_screen_leaves_what_waits_in_preview() {
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            media: Some(Media::picked()),
+            clock: Some(Clock::new(ClockMode::Minutes { secs: 600 })),
+            message: "Doors open".into(),
+            ..Default::default()
+        };
+        for x in [Section::Pattern, Section::Media, Section::Timer] {
+            s.to_preview(x);
+        }
+        s.pattern = Some(Pattern::ColorBars);
+        let next = Clock::new(ClockMode::Minutes { secs: 60 });
+        s.clock = Some(next.clone());
+        // The arrow keys over the screen change the pattern it shows, not the next one.
+        s.set_shown_pattern(Pattern::Noise);
+        assert_eq!(s.live().pattern, Some(Pattern::Noise));
+        assert_eq!(s.pattern, Some(Pattern::ColorBars));
+        // The countdown stopped at zero is the one on the screen.
+        s.shown_clock_mut().unwrap().paused_at = Some(5);
+        assert_eq!(s.live().clock.unwrap().paused_at, Some(5));
+        assert_eq!(s.clock, Some(next.clone()));
+        // Esc on the screen: nothing left on it, and what's next still waits.
+        s.take_off_screen(Section::Media);
+        assert_eq!(s.live().media, None);
+        s.window_closed();
+        assert!(!s.live().takes_input(), "nothing opens the window again");
+        assert_eq!(s.pattern, Some(Pattern::ColorBars));
+        assert_eq!(s.clock, Some(next));
+    }
+
+    #[test]
+    fn closing_the_window_empties_live_sections() {
+        let mut s = Screen {
+            pattern: Some(Pattern::Grid),
+            clock: Some(Clock::new(ClockMode::Clock)),
+            message: "Doors open".into(),
+            mask: Some(Mask::Aspect { w: 16, h: 9 }),
+            ..Default::default()
+        };
+        s.set_shown_pattern(Pattern::Noise);
+        assert_eq!(s.pattern, Some(Pattern::Noise));
+        s.window_closed();
+        assert!(!s.live().takes_input(), "the message goes too");
+        assert!(s.mask.is_some(), "the bars are windows of their own");
     }
 
     #[test]

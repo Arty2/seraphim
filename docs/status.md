@@ -9,6 +9,13 @@ lives in Git and `CHANGELOG.md`.
 core and CLI tests, clippy for Windows with the default and all features; OpenCV 4's
 ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 [plan-next.md](plan-next.md) 0d (fourth pass), 0e and B:
+- Review fixes since the release (Linux-checked only; try them on Windows): with a section
+  in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
+  shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,
+  `take_off_screen`, `shown_clock_mut`); Esc takes the message off too; `clear all` clears
+  once with Sync Settings on or displays joined; an Update and Restart whose download is
+  refused at once no longer restarts after a later Download; the remote's page lets go of
+  pictures it no longer shows, and says so when Seraphim can't take another device.
 - A ChArUco board replaces the Checkerboard (`seraphim_core::charuco`, OpenCV's
   `DICT_4X4_1000`; number 06, `checkerboard` reads as `charuco`; no text); each extended
   screen has its own block of marker ids (`marker_block`). Every marker decodes to its
