@@ -144,7 +144,13 @@ impl SeraphimApp {
             if !self.show.screens.contains_key(&to) {
                 self.hand_over_media(&from, &to);
             }
+            // With Sync Settings on, `to` may have layers only because it matched the others:
+            // the blackout set for the anticipated one is still its own to have.
+            let black = self.settings.ui.sync_screens && self.show.screen(&from).blackout;
             self.show.hand_over(&from, &to);
+            if black {
+                self.show.update(&to, |s| s.blackout = true);
+            }
             if let Some(prefs) = self.settings.monitors.remove(&from) {
                 self.settings.monitors.entry(to).or_insert(prefs);
             }

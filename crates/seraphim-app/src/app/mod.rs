@@ -1692,6 +1692,10 @@ impl SeraphimApp {
                         self.open_show_at_start();
                     }
                 }
+                // (Not on the first reading: the show isn't restored yet.)
+                if !first {
+                    self.sync_left();
+                }
                 self.sync_arrived(&arrived);
                 self.restore_active_profile(&arrived);
                 // A reverted Apply: what was applied goes back into Staged.

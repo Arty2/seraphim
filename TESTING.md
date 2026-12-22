@@ -1382,6 +1382,8 @@ request #3, in rough order of risk.
 - [ ] Sync Settings (right of Live) on: the other screens match at once, then follow the
       timer, media, masks and patterns, and Live. A blackout stays one screen's. Off: they
       stay as they are, each set on its own again.
+- [ ] Sync Settings on: quit, connect another display, start: it matches the display last
+      edited.
 - [ ] `seraphim-cli media 2 1` changes screen 2 only.
 - [ ] A camera with Windows Studio Effects (a PC with an NPU): the Effects button lists
       them, several can be on, the picture shows them (with mpv and Windows' player), and

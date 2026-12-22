@@ -1271,6 +1271,10 @@ mod pattern_name {
 /// Every screen's layers and the audience marks, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Show {
+    /// The screen last edited with Sync Settings on, by its id: the others match it when
+    /// Seraphim starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_edited: Option<String>,
     /// By [`crate::model::MonitorKey::id`]; screens that aren't connected keep theirs for
     /// when they come back.
     #[serde(default)]
@@ -1442,12 +1446,59 @@ impl Show {
     /// Gives screen `to` what was set up for `from` (an anticipated monitor's, taken over
     /// by a connected one): its layers, unless `to` has its own, and its audience mark.
     pub fn hand_over(&mut self, from: &str, to: &str) {
-        if let Some(screen) = self.screens.remove(from) {
+        let keeps_own = self.screens.contains_key(to);
+        let had_layers = if let Some(screen) = self.screens.remove(from) {
             self.screens.entry(to.to_owned()).or_insert(screen);
-        }
+            true
+        } else {
+            false
+        };
         if self.is_audience(from) {
             self.set_audience(from, false);
             self.set_audience(to, true);
+        }
+        if self.last_edited.as_deref() == Some(from) {
+            // With layers of its own, `to` isn't what was last edited: none is known.
+            self.last_edited = (!keeps_own).then(|| to.to_owned());
+        } else if self.last_edited.as_deref() == Some(to) && had_layers && !keeps_own {
+            // Left clear when it was last edited, `to` has others' layers now.
+            self.last_edited = None;
+        }
+    }
+
+    /// The last edited screen left: one of `connected` that matches it stands for it.
+    ///
+    /// What changes from here reaches only the connected ones, and only a connected one is
+    /// matched when Seraphim starts. Nothing when it's still there, or none matches it.
+    pub fn last_edited_left(&mut self, connected: &[String]) {
+        let Some(gone) = self
+            .last_edited
+            .as_ref()
+            .filter(|id| !connected.contains(id))
+        else {
+            return;
+        };
+        let from = self.screen(gone);
+        let same = connected.iter().find(|id| {
+            let own = self.screen(id);
+            let mut synced = own.clone();
+            synced.take_sections(&from);
+            synced == own
+        });
+        if let Some(id) = same.cloned() {
+            self.last_edited = Some(id);
+        }
+    }
+
+    /// The screens `connected` other than the one last edited take its sections (Sync
+    /// Settings, when Seraphim starts); nothing when that one isn't among them.
+    pub fn match_last_edited(&mut self, connected: &[String]) {
+        let Some(from_id) = self.last_edited.clone().filter(|id| connected.contains(id)) else {
+            return;
+        };
+        let from = self.screen(&from_id);
+        for id in connected.iter().filter(|id| **id != from_id) {
+            self.update(id, |s| s.take_sections(&from));
         }
     }
 
@@ -2609,6 +2660,7 @@ mod tests {
         show.update("C", |s| s.message = "Doors open".into());
         show.update("B", |s| s.blackout = true);
         show.set_audience("B", true);
+        show.last_edited = Some("A".into());
         show.update("B", |s| s.blackout = false);
         assert!(!show.screens.contains_key("B"), "nothing left on B");
         assert!(show.is_audience("B"));
@@ -2834,6 +2886,83 @@ mod tests {
             .collect();
         assert_ne!(older, text);
         assert!(!read(&older).saved_per_screen());
+    }
+
+    #[test]
+    fn at_start_the_others_match_the_last_edited() {
+        let mut show = Show::default();
+        show.update("a", |s| s.message = "Back soon".into());
+        show.update("b", |s| {
+            s.pattern = Some(Pattern::Grid);
+            s.blackout = true;
+        });
+        show.update("away", |s| s.pattern = Some(Pattern::Grid));
+        let before = show.clone();
+        let here = ["a".to_owned(), "b".to_owned(), "new".to_owned()];
+        // None known, or one that isn't connected: nothing changes.
+        show.match_last_edited(&here);
+        assert_eq!(show, before);
+        show.last_edited = Some("away".into());
+        show.match_last_edited(&here);
+        assert_eq!(show.screens, before.screens);
+        show.last_edited = Some("a".into());
+        show.match_last_edited(&here);
+        assert_eq!(show.screen("new"), show.screen("a"));
+        assert_eq!(show.screen("b").message, "Back soon");
+        assert_eq!(show.screen("b").pattern, None);
+        assert!(show.screen("b").blackout, "its own");
+        assert_eq!(show.screen("away"), before.screen("away"));
+    }
+
+    #[test]
+    fn handed_over_the_last_edited_goes_along_only_with_its_layers() {
+        let mut show = Show::default();
+        show.update("planned", |s| s.message = "Back soon".into());
+        show.last_edited = Some("planned".into());
+        let mut own = show.clone();
+        show.hand_over("planned", "real");
+        assert_eq!(show.last_edited.as_deref(), Some("real"));
+        assert_eq!(show.screen("real").message, "Back soon");
+        // One keeping its own layers isn't what the others should match.
+        own.update("real", |s| s.pattern = Some(Pattern::Grid));
+        own.update("other", |s| s.message = "Back soon".into());
+        own.hand_over("planned", "real");
+        own.match_last_edited(&["real".to_owned(), "other".to_owned()]);
+        assert_eq!(own.screen("other").message, "Back soon");
+        assert_eq!(own.screen("other").pattern, None);
+    }
+
+    #[test]
+    fn handed_layers_a_clear_last_edited_screen_is_no_longer_it() {
+        let mut show = Show::default();
+        show.update("planned", |s| s.message = "Old".into());
+        show.last_edited = Some("real".into());
+        show.hand_over("planned", "real");
+        show.match_last_edited(&["real".to_owned(), "other".to_owned()]);
+        assert_eq!(show.screen("real").message, "Old");
+        assert_eq!(show.screen("other"), Screen::default(), "left clear");
+    }
+
+    #[test]
+    fn when_the_last_edited_leaves_one_that_matches_stands_for_it() {
+        let mut show = Show::default();
+        show.update("odd", |s| s.pattern = Some(Pattern::Grid));
+        show.update("a", |s| s.message = "Back soon".into());
+        show.update("b", |s| {
+            s.message = "Back soon".into();
+            s.blackout = true;
+        });
+        show.last_edited = Some("a".into());
+        let ids = |l: &[&str]| l.iter().map(|&s| s.to_owned()).collect::<Vec<_>>();
+        show.last_edited_left(&ids(&["odd", "b", "a"]));
+        assert_eq!(show.last_edited.as_deref(), Some("a"), "still there");
+        show.last_edited_left(&ids(&["odd"]));
+        assert_eq!(show.last_edited.as_deref(), Some("a"), "none matches it");
+        show.last_edited_left(&ids(&["odd", "b"]));
+        assert_eq!(show.last_edited.as_deref(), Some("b"));
+        // Another connected while Seraphim was closed matches it at the next start.
+        show.match_last_edited(&ids(&["b", "new"]));
+        assert_eq!(show.screen("new").message, "Back soon");
     }
 
     #[test]
