@@ -140,16 +140,14 @@ impl SeraphimApp {
             .map(|i| i.name.clone())
             .or_else(|| self.pattern_video.clone());
         if let Some(was) = was.filter(|w| w != now) {
-            let own: Vec<String> = self.screen_media.keys().cloned().collect();
-            let owners: std::collections::HashMap<String, String> = self
+            let taking: std::collections::HashSet<String> = self
                 .show
                 .screens
                 .keys()
-                .map(|id| (id.clone(), self.media_owner(id)))
+                .filter(|id| self.shows_panel_media(id) && !self.keeps_saved_media(id))
+                .cloned()
                 .collect();
-            self.show.media_picked(now, &was, |id| {
-                !owners.get(id).is_some_and(|o| own.contains(o))
-            });
+            self.show.media_picked(now, &was, |id| taking.contains(id));
         }
     }
 
@@ -473,6 +471,17 @@ impl SeraphimApp {
         for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
             let on = done.dropped.as_ref().map_or(&done.on, |g| g);
             if let Some(g) = on {
+                if self.screen_id(g).is_none() {
+                    // Its screen left meanwhile: kept in a place, and not shown on
+                    // whichever screen the panel works on now.
+                    let tp = &mut self.settings.test_pattern;
+                    if Self::media_name_ok(&done.name)
+                        && let Some(slot) = tp.place_for_new(&done.name, &tp.image)
+                    {
+                        tp.put(slot, &done.name);
+                    }
+                    continue;
+                }
                 self.media_target(ctx, g);
             }
             if done.dropped.is_some() {
@@ -731,7 +740,9 @@ impl SeraphimApp {
                     .filter(|_| self.live_video.is_some())
                     .and_then(camera_name),
             );
-            cameras.extend(self.monitors().iter().filter_map(|m| {
+            // (A duplicate has no output window of its own.)
+            let screens = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+            cameras.extend(screens.filter_map(|m| {
                 let id = m.key.id();
                 let live = self.show.live(&id);
                 self.media_shown(&id, &live, true).1.and_then(camera_name)

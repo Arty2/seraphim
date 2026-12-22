@@ -1403,6 +1403,10 @@ request #3, in rough order of risk.
       they go back to what they were when the camera stops.
 - [ ] Pull a display's cable and put it back within 3 s: its tile stays, dashed; after 3 s
       without it the layout closes up. Settings → Debug lists both with their times.
+- [ ] The same within 3 s with a scale or resolution staged for it, not applied: it's
+      staged again.
+- [ ] The pinned widget, Transparent Until Hovered: drag the floating Show panel over it.
+      The panel stays solid and above it, also after clicking the widget.
 - [ ] In cm / in, the displays are as big as in px, and dragging one shows snap guides.
 - [ ] Match a new display with a planned one, change its resolution: a dot after the label.
 

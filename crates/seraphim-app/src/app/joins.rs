@@ -172,6 +172,10 @@ impl SeraphimApp {
             .collect();
         for g in gdis {
             self.refresh_output(ctx, &g);
+            // The pair's video pauses or plays on both, whatever each did before.
+            if let (Some(o), Some(id)) = (self.outputs.get(&g), self.screen_id(&g)) {
+                o.win.set_video_paused(self.media_set(&id).paused);
+            }
             self.refresh_masks(&g, false);
         }
         self.refresh_seams();

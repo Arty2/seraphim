@@ -154,9 +154,13 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         // No title bar: the panel's own header moves it and has Close, Dock and Pin. The
         // title still names it on the taskbar (the timer first while one runs).
         .with_decorations(false)
-        // Pinned, or while an overlay covers a screen: never under the overlays.
+        // Pinned, or while an overlay covers a screen: never under the overlays. Nor under
+        // the pinned widget, which would show over it, see-through.
         .with_window_level(
-            if app.pattern_window.as_ref().is_some_and(|w| w.on_top) || app.overlays_up() {
+            if app.pattern_window.as_ref().is_some_and(|w| w.on_top)
+                || app.overlays_up()
+                || app.widget_pinned()
+            {
                 egui::WindowLevel::AlwaysOnTop
             } else {
                 egui::WindowLevel::Normal

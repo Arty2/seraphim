@@ -585,6 +585,8 @@ pub struct SeraphimApp {
     restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
     /// Disconnected displays keeping their place, and the log of comings and goings.
     pub grace: seraphim_core::grace::Grace,
+    /// Staged edits a disconnect dropped, staged again if the display is back by then.
+    lost_edits: Vec<(std::time::Instant, seraphim_core::staging::LostEdits)>,
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
     /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
     pub joins: Vec<seraphim_core::join::Join>,
@@ -1209,6 +1211,7 @@ impl SeraphimApp {
             staging: seraphim_core::staging::Staging::default(),
             restage: None,
             grace: Default::default(),
+            lost_edits: Vec::new(),
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
             seams: Vec::new(),
@@ -1652,6 +1655,19 @@ impl SeraphimApp {
                         .collect(),
                     _ => Vec::new(),
                 };
+                // With Sync Settings on, one that stopped being a duplicate missed what
+                // changed meanwhile, as one that just connected.
+                let to_match: Vec<seraphim_core::model::MonitorKey> = match &self.displays {
+                    Displays::Ready(prev) => monitors
+                        .iter()
+                        .filter(|m| {
+                            arrived.contains(&m.key)
+                                || prev.iter().any(|p| p.key == m.key && p.mirror_of.is_some())
+                        })
+                        .map(|m| m.key.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                };
                 self.share_pair_media();
                 if let Displays::Ready(prev) = &self.displays {
                     let delay = std::time::Duration::from_secs(u64::from(
@@ -1665,6 +1681,13 @@ impl SeraphimApp {
                     if let Some(next) = self.grace.next_release() {
                         ctx.request_repaint_after(next.saturating_duration_since(now));
                     }
+                    self.lost_edits.retain(|(until, _)| *until > now);
+                    self.lost_edits.extend(
+                        self.staging
+                            .lost_to(prev, &monitors)
+                            .into_iter()
+                            .map(|l| (now + delay, l)),
+                    );
                 }
                 match &self.displays {
                     Displays::Ready(prev) => {
@@ -1676,6 +1699,14 @@ impl SeraphimApp {
                         }
                     }
                     _ => self.staging = seraphim_core::staging::Staging::new(&monitors),
+                }
+                // Back within the disconnect delay: with what was staged for it.
+                let (back, away): (Vec<_>, Vec<_>) = std::mem::take(&mut self.lost_edits)
+                    .into_iter()
+                    .partition(|(_, l)| l.can_return(&monitors));
+                self.lost_edits = away;
+                for (_, l) in back {
+                    self.staging.stage_again(&l, &monitors);
                 }
                 let first = !matches!(self.displays, Displays::Ready(_));
                 self.watch_ddc(&monitors);
@@ -1696,7 +1727,7 @@ impl SeraphimApp {
                 if !first {
                     self.sync_left();
                 }
-                self.sync_arrived(&arrived);
+                self.sync_arrived(&to_match);
                 self.restore_active_profile(&arrived);
                 // A reverted Apply: what was applied goes back into Staged.
                 if let Some(setup) = self.restage.take() {
@@ -2296,7 +2327,11 @@ impl eframe::App for SeraphimApp {
         }
 
         if self.widget.is_some() {
+            let was_hovered = self.widget_hovered;
             self.widget_hovered = ctx.input(|i| i.pointer.hover_pos().is_some());
+            if was_hovered && self.widget_see_through() {
+                self.widget_under_panel(&ctx);
+            }
             // Its border and shadow only while hovered (or held, as when resizing).
             let framed = self.widget_hovered || ctx.input(|i| i.pointer.any_down());
             if let Some(h) = self.hwnd

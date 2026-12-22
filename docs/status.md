@@ -19,15 +19,16 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   previews' pointer is edged Live where the audience sees it, Preview where an output
   window hides it (`pointer_seen`).
 - A disconnected display keeps its place for 3 s (Settings → General → `disconnect_grace_s`,
-  0 for off), and Settings → Debug logs each disconnect and reconnect (`grace.rs`). Its
-  staged edits and blackout still drop at once.
+  0 for off), and Settings → Debug logs each disconnect and reconnect (`grace.rs`). Back
+  by then, it has its staged edits again (`Staging::stage_again`); a blackout always
+  returns with its display.
 - Media per screen: what it is, fit, size, offset, turn, and pause, loop, volume, mute.
   The Show panel's fields are its screen's; the others' are in `app/screen_media.rs` and
   `seraphim.show.toml`. Sync Settings (right of Live, `ui.sync_screens`) sets every
   screen's sections together, matching at once when switched on, and at start matching
   the last edited one (if it's connected; `Show::last_edited`; when it leaves while
-  Seraphim runs, one that matches it stands for it); a display that connects then matches
-  too.
+  Seraphim runs, one that matches it stands for it); a display that connects then, or stops
+  being a duplicate, matches too (a planned display's own sections give way to it).
 - Camera effects (Windows Studio Effects) in the Media section, several at once. Whether
   they reach a camera mpv plays is unknown until tried on a PC with an NPU. A live camera
   preview that ended is dropped and retried every 2 s instead of staying frozen.

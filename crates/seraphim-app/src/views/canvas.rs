@@ -358,10 +358,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .iter()
         .map(|m| IRect::new(m.rect.x + shift.0, m.rect.y + shift.1, m.rect.w, m.rect.h))
         .collect();
+    // The others stay where they were beside it, though Windows has closed the gap.
+    let kept_shift = |m: &Monitor| app.grace.displaced(&m.key);
     // The virtual screens, right of them all.
     let displays: Vec<IRect> = monitors
         .iter()
-        .map(|m| m.rect)
+        .map(|m| {
+            let (kx, ky) = kept_shift(m);
+            IRect::new(m.rect.x + kx, m.rect.y + ky, m.rect.w, m.rect.h)
+        })
         .chain(gone.iter().map(|(_, r)| *r))
         .chain(held_at.iter().copied())
         .collect();
@@ -372,8 +377,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .iter()
                 .map(|m| {
                     let (dx, dy) = joined_shift(m);
+                    let (kx, ky) = kept_shift(m);
                     let r = RectF::from(m.rect);
-                    RectF::new(r.x + dx, r.y + dy, r.w, r.h)
+                    RectF::new(r.x + dx + f64::from(kx), r.y + dy + f64::from(ky), r.w, r.h)
                 })
                 .chain(before.iter().map(|r| RectF::from(*r)))
                 .chain(gone.iter().map(|(_, r)| RectF::from(*r)))
@@ -386,7 +392,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             // The placeholders after the monitors, as `rects` is split below.
             let input: Vec<_> = monitors
                 .iter()
-                .map(|m| (m.rect, m.size_mm()))
+                .map(|m| {
+                    let (kx, ky) = kept_shift(m);
+                    let r = IRect::new(m.rect.x + kx, m.rect.y + ky, m.rect.w, m.rect.h);
+                    (r, m.size_mm())
+                })
                 // An anticipated monitor drawn in Physical keeps its size.
                 .chain(gone.iter().map(|(d, r)| (*r, d.size_mm)))
                 .chain(held_at.iter().zip(&held).map(|(r, m)| (*r, m.size_mm())))

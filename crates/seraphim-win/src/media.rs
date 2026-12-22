@@ -7,6 +7,7 @@
 //! A GIF's frames come as patches; `seraphim_core::animation` puts them together.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use seraphim_core::animation::{Disposal, Patch};
 use seraphim_core::model::IRect;
@@ -805,10 +806,26 @@ pub(crate) fn camera_source(
 ) -> Option<windows::Win32::Media::MediaFoundation::IMFMediaSource> {
     let (_, device) = camera_devices().into_iter().find(|(n, _)| n == name)?;
     // SAFETY: a device Media Foundation listed, activated on this thread.
-    unsafe { device.ActivateObject() }
-        .inspect_err(|e| tracing::warn!(error = %e, "camera didn't open"))
-        .ok()
+    let opened = unsafe { device.ActivateObject() };
+    let mut told = NOT_OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+    match opened {
+        Ok(source) => {
+            told.retain(|n| n != name);
+            Some(source)
+        }
+        Err(e) => {
+            if !told.iter().any(|n| n == name) {
+                told.push(name.to_owned());
+                tracing::warn!(error = %e, "camera didn't open");
+            }
+            None
+        }
+    }
 }
+
+/// The cameras that didn't open when last tried, by name: warned about once each until
+/// they do, as they're tried again every few seconds.
+static NOT_OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The video capture devices, by name. COM and Media Foundation must be up.
 fn camera_devices() -> Vec<(String, windows::Win32::Media::MediaFoundation::IMFActivate)> {
