@@ -1,7 +1,8 @@
 //! The remote's page with a made-up show and no Windows: for working on the page, and
 //! for driving it in a browser. In the clear and to this PC only.
 //!
-//! `cargo run -p seraphim-remote --example demo` prints the link to open. Typed here,
+//! `cargo run -p seraphim-remote --example demo -- [port] [a video file]` prints the link
+//! to open; the video is the second place's, played by the devices. Typed here,
 //! `watch`, `control`, `flash` and `off` act on every device; `stop` ends it.
 
 use std::collections::HashMap;
@@ -110,11 +111,14 @@ struct Stills {
     photo: Picture,
     patterns: Vec<(Pattern, Picture)>,
     media: MediaState,
+    /// The second place's video is a real file, whose length devices find in it.
+    real: bool,
     /// Where the video was, ms, and when.
     from: (u64, u64),
 }
 
 const VIDEO_MS: u64 = 95_000;
+const VIDEO_ID: &str = "opening";
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -130,7 +134,11 @@ impl Stills {
         } else {
             now_ms() - since
         };
-        (at + on) % VIDEO_MS
+        if self.real {
+            at + on
+        } else {
+            (at + on) % VIDEO_MS
+        }
     }
 }
 
@@ -139,8 +147,9 @@ impl Tell for Stills {
         let m = &self.media;
         let video = m.kind == MediaKind::Video;
         MediaState {
+            video: (video && self.real).then(|| VIDEO_ID.into()),
             played: video.then(|| Played {
-                length_ms: VIDEO_MS,
+                length_ms: (!self.real).then_some(VIDEO_MS),
                 at_ms: self.at_ms(),
                 since_ms: (!m.paused).then(now_ms),
             }),
@@ -208,6 +217,7 @@ impl Demo {
                 media: MediaState {
                     kind: MediaKind::Picture,
                     picture: Some(photo.id().into()),
+                    video: None,
                     size: Some((1920, 1080)),
                     fit: ImageFit::Cover,
                     size_pct: 100,
@@ -222,6 +232,7 @@ impl Demo {
                     played: None,
                 },
                 photo,
+                real: false,
                 patterns: patterns.to_vec(),
                 from: (0, now_ms()),
             },
@@ -514,6 +525,10 @@ fn main() -> std::io::Result<()> {
         }
     });
     let mut demo = Demo::new();
+    if let Some(file) = std::env::args_os().nth(2) {
+        demo.stills.real = true;
+        server.set_videos(HashMap::from([(VIDEO_ID.to_owned(), file.into())]));
+    }
     let patterns = demo.stills.patterns.iter().map(|(_, p)| p);
     server.set_pictures(patterns.chain([&demo.stills.photo]).cloned());
     loop {

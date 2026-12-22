@@ -65,7 +65,7 @@ crates/
 │  ├─ virtuals.rs   virtual screens (V1…): ids, keys, sizes, where the canvas has them
 │  ├─ remote/       the remote: PIN and attempts, devices file, state sent to a device,
 │  │                which requests one may send (mod.rs), its stills
-│  │                (picture.rs), QR code
+│  │                (picture.rs), the videos devices play (videos.rs), QR code
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ charuco.rs    the ChArUco board: OpenCV's DICT_4X4_1000 (charuco/dict.rs), a block of ids per screen
 │  ├─ pointer.rs    the user's pointer's fill and edge colours, read from its picture
@@ -100,8 +100,10 @@ crates/
 │  ├─ tls.rs        the remote's TLS 1.2 (Schannel) and its certificate; the PC's addresses
 │  └─ instance.rs   single instance: named mutex + message-only window
 ├─ seraphim-remote/
-│  ├─ src/          lib (listener, connections, devices), http, serve (routes), words
-│  ├─ web/          the page: app.js, face.js (the timer's face, as core's), draw.js
+│  ├─ src/          lib (listener, connections, devices), http, serve (routes), video (files, in
+│  │                parts), words
+│  ├─ web/          the page: app.js, face.js (the timer's face, as core's), draw.js,
+│  │                video.js (a video behind the drawing, in step with the PC's)
 │  └─ examples/demo.rs  a made-up show, to try the page without Windows
 └─ seraphim-app/src/
    ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start

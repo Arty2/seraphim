@@ -27,6 +27,10 @@ pub struct MediaState {
     /// The still to draw it with ([`super::picture::Picture::id`]); none for a link or a
     /// camera, or until it's made.
     pub picture: Option<String>,
+    /// The file a device plays it from itself ([`super::videos::id`]), for a video on the
+    /// screen; none for anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
     /// The media's own size, pixels; none until it's known.
     pub size: Option<(u32, u32)>,
     pub fit: ImageFit,
@@ -49,16 +53,21 @@ pub struct MediaState {
 /// Where a video plays, told so that it needn't be told again while it simply plays on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Played {
-    pub length_ms: u64,
+    /// None when only the file itself says ([`super::videos::Counted`]).
+    pub length_ms: Option<u64>,
     pub at_ms: u64,
     /// When it was at `at_ms`, by the PC's clock (ms since 1970); none while it's paused.
     pub since_ms: Option<u64>,
 }
 
 impl Played {
-    /// Whether this is only `before` played on: about where it would be by now (the
-    /// players tell their position up to half a second late).
+    /// Whether this is only `before` played on: about where it would be by now.
+    ///
+    /// The players tell their position up to half a second late, never early: a place
+    /// further on than expected is the better one, and devices play by it.
     fn goes_on(&self, before: &Self, looping: bool) -> bool {
+        /// Further ahead than this, the place told before was a late one.
+        const AHEAD_MS: u64 = 100;
         const NEAR_MS: u64 = 1000;
         let (Some(now), Some(then)) = (self.since_ms, before.since_ms) else {
             return self == before;
@@ -67,12 +76,20 @@ impl Played {
             return false;
         }
         let mut due = before.at_ms.saturating_add(now.saturating_sub(then));
-        if looping {
-            due %= self.length_ms.max(1);
-        }
-        let off = due.abs_diff(self.at_ms);
         // Round the end of a loop, just before and just after are close too.
-        off <= NEAR_MS || looping && self.length_ms.saturating_sub(off) <= NEAR_MS
+        let round = self.length_ms.filter(|l| looping && *l > 0);
+        if let Some(length) = round {
+            due %= length;
+        }
+        let near = |ahead: u64, behind: u64| ahead <= AHEAD_MS || behind <= NEAR_MS;
+        match round {
+            Some(length) => {
+                let ahead = (self.at_ms % length + length - due) % length;
+                near(ahead, length - ahead)
+            }
+            None if self.at_ms >= due => self.at_ms - due <= AHEAD_MS,
+            None => due - self.at_ms <= NEAR_MS,
+        }
     }
 }
 
@@ -271,6 +288,12 @@ impl State {
 }
 
 impl State {
+    /// Whether a device sent this state may play the video `id`: a screen shows it now.
+    pub fn plays(&self, id: &str) -> bool {
+        let video = |s: &ScreenState| s.live.media.as_ref()?.video.clone();
+        self.screens.iter().any(|s| video(s).as_deref() == Some(id))
+    }
+
     /// Whether a device sent this state may have the picture `id`.
     pub fn draws(&self, id: &str) -> bool {
         let is = |p: &Option<String>| p.as_deref() == Some(id);
@@ -346,6 +369,7 @@ mod tests {
             MediaState {
                 kind: MediaKind::Picture,
                 picture: Some(if on_air { "live" } else { "next" }.into()),
+                video: Some(if on_air { "live" } else { "next" }.into()),
                 size: Some((400, 300)),
                 fit: ImageFit::Fit,
                 size_pct: 100,
@@ -368,29 +392,33 @@ mod tests {
     #[test]
     fn a_video_playing_on_is_no_news() {
         let at = |at_ms, since_ms| Played {
-            length_ms: 60_000,
+            length_ms: Some(60_000),
             at_ms,
             since_ms,
         };
         let told = at(10_000, Some(0));
         for (now, looping, on) in [
             (at(14_400, Some(5_000)), false, true),
+            (at(15_080, Some(5_000)), false, true),
+            // Told late before: this is where it really is.
+            (at(15_400, Some(5_000)), false, false),
+            (at(15_400, Some(5_000)), true, false),
             (at(15_000, Some(5_000)), true, true),
             // A seek, a pause, another video.
             (at(30_000, Some(5_000)), false, false),
             (at(15_000, None), false, false),
             (
                 Played {
-                    length_ms: 61_000,
+                    length_ms: Some(61_000),
                     ..at(15_000, Some(5_000))
                 },
                 false,
                 false,
             ),
             // Round again: at 0:01 after 51 s, or still just before its end.
-            (at(1_000, Some(51_000)), true, true),
+            (at(600, Some(51_000)), true, true),
             (at(59_800, Some(50_300)), true, true),
-            (at(1_000, Some(51_000)), false, false),
+            (at(600, Some(51_000)), false, false),
         ] {
             assert_eq!(now.goes_on(&told, looping), on, "{now:?} {looping}");
         }
@@ -404,7 +432,7 @@ mod tests {
             let mut s = state();
             let mut m = Stills.media(&Screen::default(), true);
             m.played = Some(Played {
-                length_ms: 60_000,
+                length_ms: Some(60_000),
                 at_ms,
                 since_ms: Some(since_ms),
             });
@@ -480,6 +508,9 @@ mod tests {
         }
         let watch = all.for_watch(Some("a"));
         assert!(watch.draws("live"));
+        // What waits in Next isn't played on any device, a Control one either.
+        assert!(watch.plays("live") && all.plays("live"));
+        assert!(!watch.plays("next") && !all.plays("next") && !all.plays(""));
         for id in ["next", "grid", "place", ""] {
             assert!(!watch.draws(id), "{id}");
         }

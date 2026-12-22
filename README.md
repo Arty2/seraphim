@@ -62,7 +62,7 @@ Between acts, Clear All in the Show panel takes everything off one screen at onc
 
 Switch on **Devices** in the Show panel's title bar and scan its QR code, or type the
 address and the PIN: any browser on the same network then shows one of your screens, full
-size, with its timer to the second. Give a device Control to run every screen's timer,
+size, with its timer to the second and its video playing. Give a device Control to run every screen's timer,
 message and blackout, and the soundboard, from it. A **virtual screen** has no display
 behind it: a timer only the speaker sees, or a copy of a display for another room. Nothing
 goes through the internet. Browsers show a security warning the first time, because

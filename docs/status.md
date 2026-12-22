@@ -13,6 +13,13 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   `state` twice a second and prints it when it changes, digits aside (`watch_show`, tested
   against a stand-in app; not against the real one); `state` has each clock's `ends_at`
   and `paused_at`; the remote's page says when the device list is full.
+- v0.5.1, video on devices (Linux-checked: core and server tests; the page in Chromium with
+  WebM and H.264 clips from the demo, in step to a few hundredths of a second, with pause,
+  seek, loop, mute and a clip it can't play; clippy for Windows): the app's part
+  (`remote_videos`, `count_videos`) and the way through Schannel haven't run, and no real
+  phone, tablet or TV has played one. Safari may refuse to stream from Seraphim's own
+  certificate; the page then reads a file of up to 256 MB whole (`web/video.js`), which is
+  untested. Next here: the live picture of a screen (proposals/virtual-screens.md).
 - v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
   in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
   shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,

@@ -226,7 +226,10 @@ impl SeraphimApp {
             return Ok(());
         }
         if let MediaChange::Seek(ms) = change {
-            return if self.seek_on(gdi, f64::from(ms) / 1000.0) {
+            let counted = self
+                .screen_id(gdi)
+                .is_some_and(|id| self.seek_counted(&id, ms));
+            return if counted || self.seek_on(gdi, f64::from(ms) / 1000.0) {
                 Ok(())
             } else {
                 Err("no video playing on that screen")

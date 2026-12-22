@@ -3,6 +3,7 @@
 // state it's sent and asks for changes, as seraphim-cli does.
 
 import { draw } from "./draw.js";
+import { Player } from "./video.js";
 import {
   canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
   running, SECTIONS,
@@ -168,6 +169,7 @@ let waiting = 0;
 function askPin() {
   me = null;
   show = null;
+  for (const p of Object.values(players)) p.stop();
   keepPictures(new Set());
   for (const svg of all("svg")) {
     if (svg.still) {
@@ -320,6 +322,39 @@ function keepPictures(named) {
 
 const screen = () => show?.screens.find((s) => s.key === chosen);
 
+/** Where the screen's video plays: full size on a Watch device, small and silent in a
+    Control one's Live picture. */
+const players = {
+  watch: new Player($("watch-stage"), () => drawScreens()),
+  live: new Player($("live-stage"), () => drawScreens()),
+};
+
+/** Draws what a screen shows, its video moving behind it. */
+function drawLive(player, s, at, desktop) {
+  const plays = player.follow(s, s?.live.media, Date.now() + offset);
+  if (s) draw(player.svg, s, s.live, at, show.cues, drawWords, desktop, plays);
+}
+
+let watched = null;
+/** Watch's own: the note when its video can't play here, and the sound's button. */
+function drawWatched(media) {
+  const { player, button } = { player: players.watch, button: $("sound-here") };
+  $("cant-play").hidden = !player.failed;
+  button.hidden = !player.shows;
+  // Muted on the PC, it's silent whatever this device says.
+  button.disabled = Boolean(media?.muted);
+  const on = player.sound && !media?.muted;
+  button.setAttribute("aria-pressed", on);
+  button.querySelector("use").setAttribute("href", `/icons.svg#volume--${on ? "up" : "mute"}`);
+  // A video that starts shows for a moment that its sound can be turned on.
+  if (player.shows && watched !== player.id) {
+    watched = player.id;
+    touch();
+  } else if (!player.id) {
+    watched = null;
+  }
+}
+
 function drawScreens() {
   if (!show) return;
   const at = now();
@@ -327,14 +362,17 @@ function drawScreens() {
     const s = show.screens[0];
     $("no-screen").hidden = Boolean(s);
     $("watch-screen").style.display = s ? "" : "none";
-    if (s) draw($("watch-screen"), s, s.live, at, show.cues, drawWords, "#000000");
+    players.live.stop();
+    drawLive(players.watch, s, at, "#000000");
+    drawWatched(s?.live.media);
     return;
   }
+  players.watch.stop();
   const s = screen();
-  if (!s) return;
+  if (!s) return players.live.stop();
   const next = show.preview_on ? preview(s) : s.live;
   draw($("next-picture").firstElementChild, s, next, at, show.cues, drawWords, "#181818");
-  draw($("live-picture").firstElementChild, s, s.live, at, show.cues, drawWords, "#181818");
+  drawLive(players.live, s, at, "#181818");
   drawTime(s, at);
   drawSeek(s.own.media);
 }
@@ -357,7 +395,9 @@ function dress(button, icon, text) {
 /** The seek bar: where the video is, unless it's being dragged or has just been. */
 const seeking = { dragged: false, from: null };
 function drawSeek(media) {
-  const played = media?.played;
+  // The length of one on a virtual screen comes from the file, once it's here.
+  const length_ms = media?.played?.length_ms ?? players.live.length;
+  const played = media?.played && length_ms && { ...media.played, length_ms };
   $("seek-row").hidden = !played;
   if (!played) {
     seeking.dragged = false;
@@ -877,11 +917,18 @@ addEventListener("keydown", (e) => {
 // --- Watch, the menu, the rest --------------------------------------------------------
 
 let touched = 0;
-$("watch").addEventListener("pointerdown", () => {
+/** Shows Watch's buttons for a while. */
+function touch() {
   $("watch").classList.add("touched");
   clearTimeout(touched);
   touched = setTimeout(() => $("watch").classList.remove("touched"), 4000);
-});
+}
+for (const e of ["pointerdown", "pointermove"]) $("watch").addEventListener(e, touch);
+// A browser lets a page play sound only from a press: this one.
+$("sound-here").onclick = () => {
+  players.watch.setSound(!players.watch.sound);
+  drawScreens();
+};
 // iPhone's Safari has no full screen for a page: Add to Home Screen gives one.
 $("full").hidden = !document.documentElement.requestFullscreen;
 $("full").onclick = () => (document.fullscreenElement

@@ -26,11 +26,13 @@
 </main>
 
 <main id="watch">
-  <svg class="screen" id="watch-screen" role="img"></svg>
+  <div class="stage" id="watch-stage"><svg class="screen" id="watch-screen" role="img"></svg></div>
+  <p id="cant-play" data-t="remote-cant-play" hidden></p>
   <p id="no-screen" data-t="remote-no-screen"></p>
   <nav>
     <button id="full" class="btn"><svg><use href="/icons.svg#maximize"/></svg><span data-t="remote-full-screen"></span></button>
     <button class="btn menu" data-label="remote-menu"><svg><use href="/icons.svg#settings"/></svg></button>
+    <button class="btn" id="sound-here" data-label="remote-sound-here" aria-pressed="false" hidden><svg><use href="/icons.svg#volume--mute"/></svg></button>
   </nav>
 </main>
 
@@ -59,7 +61,7 @@
     </div>
     <div class="pair">
       <button class="picture next" id="next-picture" data-label="show-stage"><svg class="screen"></svg></button>
-      <button class="picture live" id="live-picture" data-label="show-live"><svg class="screen"></svg></button>
+      <button class="picture live" id="live-picture" data-label="show-live"><span class="stage" id="live-stage"><svg class="screen"></svg></span></button>
     </div>
     <div class="row">
       <button class="btn square" id="preview" data-label="remote-preview"><svg><use href="/icons.svg#split-screen"/></svg></button>

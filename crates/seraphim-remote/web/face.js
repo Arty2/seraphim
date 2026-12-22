@@ -187,9 +187,26 @@ export function preview(screen) {
 
 /** Where a video is now, ms; it plays on by itself, round again when it loops. */
 export function playedAt(played, looping, nowMs) {
-  if (played.since_ms === null) return played.at_ms;
-  const at = played.at_ms + Math.max(0, nowMs - played.since_ms);
-  return looping ? at % played.length_ms : Math.min(at, played.length_ms);
+  const on = played.since_ms === null ? 0 : Math.max(0, nowMs - played.since_ms);
+  const at = played.at_ms + on;
+  // Only a video on a virtual screen has no length told, until its file says.
+  if (!played.length_ms) return at;
+  return looping && (on || at > played.length_ms) ? at % played.length_ms : Math.min(at, played.length_ms);
+}
+
+/** A video as far as this from the PC's is sent there; as close, left alone; between,
+    it catches up `over` this long, at `most` this much faster or slower. */
+const CHASE = { far: 1500, close: 40, over: 2000, most: 0.1 };
+
+/** How a video `at` ms gets to where the PC's is, `wanted`: played a little faster or
+    slower (`rate`) when it's close, sent there (`seek`) when it's far. */
+export function chase(at, wanted, length, looping) {
+  let off = at - wanted;
+  // Just before the end and just after the start are close, in a loop.
+  if (looping && length) off -= Math.round(off / length) * length;
+  if (Math.abs(off) > CHASE.far) return { seek: true, rate: 1 };
+  if (Math.abs(off) < CHASE.close) return { seek: false, rate: 1 };
+  return { seek: false, rate: 1 - clamp(off / CHASE.over, -CHASE.most, CHASE.most) };
 }
 
 /** 0:07, 12:34 or 1:02:03. */

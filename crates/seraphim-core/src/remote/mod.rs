@@ -2,7 +2,7 @@
 //! the show from a web page Seraphim serves (docs/proposals/remote-control.md).
 //!
 //! Pure: what a device is sent ([`state`]), who the devices are ([`devices`]), the PIN
-//! and its limits ([`pin`]), the QR code ([`qr`]) and which requests a device may make
+//! and its limits ([`pin`]), the QR code ([`qr`]), the videos it plays ([`videos`]) and which requests a device may make
 //! ([`check`]). The server itself is the `seraphim-remote` crate.
 
 pub mod devices;
@@ -10,6 +10,7 @@ pub mod picture;
 pub mod pin;
 pub mod qr;
 pub mod state;
+pub mod videos;
 
 use crate::control::{MaskChange, MediaChange, Request, Target, Timer};
 use crate::settings::{IMAGE_SCALE, MEDIA_SLOTS, VIDEO_VOLUME};

@@ -274,6 +274,18 @@ Needs a phone or tablet on the PC's network; two are better.
       With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
       and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
       the PC with the Show panel closed still shows on the device.
+- [ ] **A video on a device**: on an iPhone, an Android phone, a TV and a PC's browser, a
+      Watch device on a screen playing an MP4 (H.264) plays it silently, by itself, within
+      about half a second of the screen; the timer, masks and FTB lie over it. The button
+      at the bottom right turns its sound on there; the PC's Mute and volume act on it too
+      (an iPhone keeps its own volume). Pause, over 30 s too, seek, Loop, another fit, size,
+      turn and flip: it follows. With mpv and with Windows' player. On a Control device the
+      Live picture moves, silently; Next is a still. A WMV or AVI: the still, and the note
+      at the bottom left. Lock the phone and open it again: back in step.
+- [ ] **A video on a virtual screen** with a show of its own: it plays on the devices, though
+      nothing on the PC plays it; Pause and the device's seek bar act on it.
+- [ ] **A large video (over 2 GB) and the show**: with two devices playing it, the PC's own
+      playback and the timer stay smooth; Task Manager shows no growing memory.
 - [ ] **Stop on the soundboard** (main window, above its volume): stops every sound and the
       music; bright while one plays, dimmed otherwise. `100 %` still fits the narrower volume.
 - [ ] **Volume and seeking from a device**: pick 5 % then 65 % for the PC and for a video: each

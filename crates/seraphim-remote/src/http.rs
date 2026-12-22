@@ -197,7 +197,7 @@ fn parse_head(head: &[u8]) -> Result<(Request, usize), Bad> {
 
 /// What only this page may do in the browser: its own scripts, styles and connections.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
-    img-src 'self' data: blob:; media-src 'self' data:; connect-src 'self'; manifest-src 'self'; \
+    img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; \
     base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// An answer.
@@ -237,20 +237,42 @@ impl Response {
     }
 
     pub fn write(&self, to: &mut impl Write, keep: bool) -> io::Result<()> {
-        let mut out = head(self.status, self.kind);
-        for (n, v) in &self.extra {
-            out.push_str(&format!("{n}: {v}\r\n"));
-        }
-        out.push_str(&format!(
-            "Content-Length: {}\r\nConnection: {}\r\n\r\n",
-            self.body.len(),
-            if keep { "keep-alive" } else { "close" }
-        ));
-        let mut bytes = out.into_bytes();
+        let length = self.body.len() as u64;
+        let mut bytes = whole_head(self.status, self.kind, &self.extra, length, keep).into_bytes();
         bytes.extend_from_slice(&self.body);
         to.write_all(&bytes)?;
         to.flush()
     }
+}
+
+/// The head of an answer whose body, `length` bytes, is written after it in pieces.
+pub(crate) fn write_head(
+    to: &mut impl Write,
+    status: u16,
+    kind: &str,
+    extra: &[(&'static str, String)],
+    length: u64,
+    keep: bool,
+) -> io::Result<()> {
+    to.write_all(whole_head(status, kind, extra, length, keep).as_bytes())
+}
+
+fn whole_head(
+    status: u16,
+    kind: &str,
+    extra: &[(&'static str, String)],
+    length: u64,
+    keep: bool,
+) -> String {
+    let mut out = head(status, kind);
+    for (n, v) in extra {
+        out.push_str(&format!("{n}: {v}\r\n"));
+    }
+    out.push_str(&format!(
+        "Content-Length: {length}\r\nConnection: {}\r\n\r\n",
+        if keep { "keep-alive" } else { "close" }
+    ));
+    out
 }
 
 /// The start of a stream of events: one long answer, closed by its end.
@@ -264,6 +286,7 @@ pub(crate) fn write_events_head(to: &mut impl Write) -> io::Result<()> {
 fn head(status: u16, kind: &str) -> String {
     let reason = match status {
         200 => "OK",
+        206 => "Partial Content",
         302 => "Found",
         400 => "Bad Request",
         401 => "Unauthorized",
@@ -272,6 +295,7 @@ fn head(status: u16, kind: &str) -> String {
         405 => "Method Not Allowed",
         411 => "Length Required",
         413 => "Content Too Large",
+        416 => "Range Not Satisfiable",
         429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         503 => "Service Unavailable",

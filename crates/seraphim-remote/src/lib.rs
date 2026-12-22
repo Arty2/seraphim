@@ -11,11 +11,13 @@
 
 mod http;
 mod serve;
+mod video;
 mod words;
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -117,6 +119,8 @@ struct Inner {
     state: Arc<State>,
     /// The stills the state names, by id.
     pictures: HashMap<String, Picture>,
+    /// The videos' files, by the ids the state names them with.
+    videos: HashMap<String, PathBuf>,
     /// Counts every change a device may have to hear of.
     revision: u64,
     devices: Devices,
@@ -221,6 +225,7 @@ impl Server {
             inner: Mutex::new(Inner {
                 state: Arc::new(State::default()),
                 pictures: HashMap::new(),
+                videos: HashMap::new(),
                 revision: 0,
                 devices: config.devices,
                 unsaved: false,
@@ -276,6 +281,13 @@ impl Server {
             .into_iter()
             .map(|p| (p.id().to_owned(), p))
             .collect();
+    }
+
+    /// The files of the videos the states to come name, by their ids
+    /// ([`seraphim_core::remote::videos::id`]). A device gets one only while a screen it
+    /// is told of shows it.
+    pub fn set_videos(&self, videos: HashMap<String, PathBuf>) {
+        self.shared.lock().videos = videos;
     }
 
     /// What devices asked for since the last call, but for what they no longer wait for:

@@ -155,6 +155,7 @@ impl Tell for Picked {
         MediaState {
             kind: MediaKind::Picture,
             picture: None,
+            video: None,
             size: None,
             fit: ImageFit::Fit,
             size_pct: 100,

@@ -1,6 +1,6 @@
 # Plan: the gaps between the show tools
 
-| Status | Draft, 2026-12-22. Nothing here is built; what's agreed is under Decided |
+| Status | Draft, 2026-12-22. Video files on devices are built (Decided, 5); the rest isn't |
 |---|---|
 | Follows | [plan-next.md](plan-next.md), whose open Windows checks come first |
 
@@ -39,7 +39,16 @@ By the owner, 2026-12-22:
 4. `seraphim-cli` tells which section of the Show panel has the focus, and can move it
    (E below).
 
-Still open: which big feature is designed first (Run of Show is suggested).
+5. First of all, **video on phones, tablets and TVs**: files (built), then the live picture
+   of a screen ([virtual-screens.md](proposals/virtual-screens.md), "The live picture").
+6. The version after has the timer warning's setting, Keep Awake While Live, the Show
+   panel's focus from the CLI, and the same colors and shortcuts on the remote (F).
+7. `focus` brings Seraphim to the front only with `--front`.
+8. For the Show panel and the remote after that: one set of rules for both (the panel
+   model) and tabs in a short panel. More media on devices, and showing who changed
+   what, wait.
+
+Still open: which big feature is designed first; none for now.
 
 ## Improve what's there
 
@@ -207,19 +216,19 @@ wanted.
 | Stage | What | Why here |
 |---|---|---|
 | 0 | Run TESTING.md on Windows with two or more displays, and fix what turns up | The last recorded run is of 2026-11-25; remote devices, virtual screens and much else have never run on Windows. Everything below stands on them |
-| 1 | Improvements 1 and 4, in the next version; the focus from the CLI (E) with F1 and F2; then improvements 2, 6, 8 | Small, useful alone, no new ideas to learn |
+| 1 | The live picture on devices; then improvements 1 and 4; the focus from the CLI (E) with F1 and F2; then improvements 2, 6, 8 | Small, useful alone, no new ideas to learn |
 | 2 | Show Check (A) | Medium, low risk, sets Seraphim apart |
 | 3 | The panel model (F), Timer first; then Run of Show (B) | The model saves building Run of Show twice. The largest gain; its mockups can start during stage 1 |
 | 4 | OSC in (C1) | Worth most once there is a Go to trigger |
 | 5 | Window on a screen and Freeze (D, 3), a folder as media (5), windows in setups (7) | Each on its own, in any order |
-| Later | PJLink, overflow video, OSC out, OBS and vMix directly | When someone needs them |
+| Later | PJLink, OSC out, OBS and vMix directly | When someone needs them |
 
 If only two are built: **Keep Awake While Live** now, and **Run of Show** as the next big
 feature.
 
 ## Not doing
 
-- Streaming, recording, scene mixing, transitions beyond a fade: OBS, vMix.
+- Streaming to the internet, recording, scene mixing, transitions beyond a fade: OBS, vMix.
 - Titles and lower thirds: OBS, vMix. The message stays a note to a person.
 - Timelines, multichannel sound, light cues, timecode: QLab.
 - Warping, software edge blending, shaders: TouchDesigner. Seraphim gives the patterns to

@@ -13,10 +13,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::http::{self, Bad, Method, Request, Response};
+use crate::video::{self, VIDEO};
 use crate::{Ask, Connection, REPLY_WAIT, Shared, since_epoch, unix_now};
 
 /// How long one read or write may take: past it the device is gone.
-const SOCKET_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const SOCKET_WAIT: Duration = Duration::from_secs(10);
 /// How long a connection may sit between requests, and one request take to arrive.
 const REQUEST_WAIT: Duration = Duration::from_secs(30);
 /// How often an event stream says it's still there; the page takes three missed ones for
@@ -55,6 +56,11 @@ const FILES: &[(&str, &str, &[u8])] = &[
         include_bytes!("../web/face.js"),
     ),
     (
+        "/video.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/video.js"),
+    ),
+    (
         "/draw.js",
         "text/javascript; charset=utf-8",
         include_bytes!("../web/draw.js"),
@@ -85,6 +91,10 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
     if limits.is_err() {
         return;
     }
+    // Its time limits, once TLS has the socket itself.
+    let Ok(limits) = socket.try_clone() else {
+        return;
+    };
     let mut stream: Box<dyn Connection> = match &shared.secure {
         None => Box::new(socket),
         Some(tls) => {
@@ -113,6 +123,11 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
                 // It ends when the device goes; an error only says so.
                 let _ = events(shared, &mut *stream, &r);
                 return;
+            }
+            Ok(r) if r.method == Method::Get && r.path.starts_with(VIDEO) => {
+                if !matches!(video::send(shared, &mut stream, &limits, &r), Ok(true)) {
+                    return;
+                }
             }
             Ok(r) => {
                 let answer = answer(shared, &r, from);
@@ -152,7 +167,7 @@ fn to_https(mut socket: TcpStream) {
 }
 
 /// The device a request comes from, if it's in.
-fn device(shared: &Shared, r: &Request) -> Option<DeviceId> {
+pub(crate) fn device(shared: &Shared, r: &Request) -> Option<DeviceId> {
     let mut i = shared.lock();
     i.forget_gone();
     i.devices.find(r.cookie(COOKIE)?)
@@ -405,7 +420,7 @@ impl Drop for Stream<'_> {
 }
 
 /// The show as a device's role gets it.
-fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
+pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
     use std::borrow::Cow;
     let d = i.devices.get(id)?;
     Some(match d.role {
