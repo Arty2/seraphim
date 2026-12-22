@@ -293,8 +293,9 @@ made and its decisions: `docs/archive/plan-show-panel.md` (git history, 41ef908)
 
 ## 2. Remote control: the Show panel on another device (first release built)
 
-Built, not yet run on Windows: Devices, Watch and Control, virtual screens. Left: media,
-masks and patterns from a device, sound on a device
+Built, not yet run on Windows: Devices, Watch and Control, virtual screens, and media, masks
+and patterns from a device. Left: Seraphim's folders, links and cameras, seeking and the
+media's place and turn from a device; sound on a device
 ([proposals/remote-control.md](proposals/remote-control.md), "As built").
 
 Worked out in [proposals/remote-control.md](proposals/remote-control.md) (decisions and designs);

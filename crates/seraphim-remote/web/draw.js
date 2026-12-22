@@ -1,7 +1,7 @@
 // A screen drawn from its state, as an SVG the size of the screen: sharp at any size.
 // The layout is show::clock_art's, with this device's own font measured the same way.
 
-import { BLACK, COLORS, WHITE, face, ground, ink, isClear, marks, visible } from "./face.js";
+import { BLACK, COLORS, WHITE, face, ground, ink, isClear, lay, marks, visible } from "./face.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif';
@@ -148,11 +148,11 @@ function clock(layers, area, now, cues, paused) {
   return out;
 }
 
-/** What stands for media and patterns, which this release only names. */
+/** What stands for media and patterns there's no still of. */
 function named(layers, w, h, words) {
   const what = layers.pattern
     ? ["grid", words.pattern(layers.pattern)]
-    : [layers.media === "video" || layers.media === "camera" ? "video" : "image", words.media(layers.media)];
+    : [layers.media.kind === "picture" ? "image" : "video", words.media(layers.media.kind)];
   const alone = layers.pattern || !(layers.clock || layers.message);
   const side = Math.min(w, h) * (alone ? 0.16 : 0.08);
   const fill = ink({ ...layers, timer_white: layers.media_white }, "#8c8c8c");
@@ -165,10 +165,52 @@ function named(layers, w, h, words) {
   ];
 }
 
+let tiles = 0;
+
+/** The media's still, lying as on the screen; for a video, whether it plays. */
+function still(svg, media, w, h, url) {
+  const at = lay(media, w, h);
+  const [pw, ph] = media.size;
+  const flip = { horizontal: "scale(-1 1)", vertical: "scale(1 -1)" }[media.flip] ?? "";
+  const placed = (x, y) => {
+    // The same element from draw to draw, so it isn't decoded every second.
+    svg.stills ??= new Map();
+    let image = svg.stills.get(url);
+    if (!image) {
+      image = el("image", { href: url, preserveAspectRatio: "none" });
+      svg.stills.set(url, image);
+    }
+    for (const [k, v] of Object.entries({ x: -pw / 2, y: -ph / 2, width: pw, height: ph })) image.setAttribute(k, v);
+    const g = el("g", { transform: `translate(${x} ${y}) scale(${at.sx} ${at.sy}) rotate(${media.rotation_deg}) ${flip}` });
+    g.append(image);
+    return g;
+  };
+  const out = [];
+  if (media.fit === "tile") {
+    svg.tile ??= `tile-${tiles += 1}`;
+    const p = el("pattern", { id: svg.tile, patternUnits: "userSpaceOnUse", x: at.x, y: at.y, width: at.w, height: at.h });
+    p.append(placed(at.w / 2, at.h / 2));
+    out.push(p, box({ x: 0, y: 0, w, h }, `url(#${svg.tile})`));
+  } else {
+    // A picture turned by an odd angle has black in its corners.
+    if (media.rotation_deg % 90) out.push(box(at, BLACK));
+    out.push(placed(at.x + at.w / 2, at.y + at.h / 2));
+  }
+  if (media.kind === "video") {
+    const side = Math.min(w, h) * 0.08;
+    out.push(
+      el("circle", { cx: side, cy: side, r: side * 0.7, fill: BLACK, "fill-opacity": 0.6 }),
+      icon(media.paused ? "pause" : "play", { x: side / 2, y: side / 2, w: side, h: side }, WHITE),
+    );
+  }
+  return out;
+}
+
 const PLAIN = { black: BLACK, white: WHITE, gray: "#808080" };
 
 /**
- * Draws a screen's layers into `svg`. `words`: {paused, pattern(name), media(kind)};
+ * Draws a screen's layers into `svg`. `words`: {paused, pattern(name), media(kind)} and
+ * picture(id), a still's address once it's here;
  * `desktop`: the color where nothing covers the desktop.
  */
 export function draw(svg, screen, layers, now, cues, words, desktop) {
@@ -179,13 +221,21 @@ export function draw(svg, screen, layers, now, cues, words, desktop) {
   if (layers.pattern) {
     const plain = PLAIN[layers.pattern];
     out.push(box(all, plain ?? "#202020"));
-    if (!plain) out.push(...named(layers, w, h, words));
+    const url = !plain && words.picture(layers.pattern_picture);
+    if (url) {
+      out.push(el("image", { href: url, x: 0, y: 0, width: w, height: h, preserveAspectRatio: "xMidYMid slice" }));
+    } else if (!plain) {
+      out.push(...named(layers, w, h, words));
+    }
   } else if (isClear(layers)) {
     out.push(box(all, desktop));
   } else {
     const shows = layers.media || layers.clock || layers.message;
     out.push(box(all, shows ? ground(layers) : desktop));
-    if (layers.media) out.push(...named(layers, w, h, words));
+    if (layers.media) {
+      const url = layers.media.size && words.picture(layers.media.picture);
+      out.push(...(url ? still(svg, layers.media, w, h, url) : named(layers, w, h, words)));
+    }
     const area = visible(layers.mask, w, h);
     if (layers.clock) {
       out.push(...clock(layers, area, now, cues, words.paused));

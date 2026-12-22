@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use seraphim_core::pattern_files;
 use seraphim_core::patterns::Pattern;
+use seraphim_core::remote::picture::Picture;
 use seraphim_core::sounds;
 
 /// How often the folders are looked at again.
@@ -27,12 +28,14 @@ type Listing = Vec<(String, u64, Option<SystemTime>)>;
 /// A pattern file that isn't an SVG: its name, and what its contents are instead.
 pub type PatternNotes = HashMap<Pattern, (String, seraphim_core::filetype::Mismatch)>;
 
-/// The patterns as read: their SVGs, tile previews, and the files that aren't SVGs.
+/// The patterns as read: their SVGs, tile previews, the files that aren't SVGs, every
+/// file's name and the remote's stills.
 type PatternScan = (
     Svgs,
     Vec<(Pattern, egui::ColorImage)>,
     PatternNotes,
     HashMap<Pattern, String>,
+    HashMap<Pattern, Picture>,
 );
 
 /// Why a playlist in the sounds folder can't be played.
@@ -78,6 +81,8 @@ pub struct Folders {
     pub pattern_notes: PatternNotes,
     /// Each pattern's file name, by pattern (your own are named by theirs).
     pub pattern_files: HashMap<Pattern, String>,
+    /// Each pattern as the remote's devices show it.
+    pub stills: HashMap<Pattern, Picture>,
     /// The worker that looks at the folders ([`Self::watch`]), once started.
     scans: Option<Receiver<Scan>>,
 }
@@ -139,6 +144,7 @@ impl Folders {
             pattern_notes: HashMap::new(),
             pattern_files: HashMap::new(),
             sounds_revision: 0,
+            stills: HashMap::new(),
             scans: None,
             sounds_dir,
             patterns_dir,
@@ -197,7 +203,8 @@ impl Folders {
             self.sound_files = sounds.into_iter().map(|(n, _)| n).collect();
             self.playlists = playlists;
             self.sounds_revision += 1;
-            if let Some((svgs, p, notes, files)) = patterns {
+            if let Some((svgs, p, notes, files, stills)) = patterns {
+                self.stills = stills;
                 self.svgs = svgs;
                 self.pattern_notes = notes;
                 self.pattern_files = files;
@@ -370,7 +377,30 @@ fn read_patterns(dir: &Path, seen: &mut Option<Listing>) -> Option<PatternScan> 
         .collect();
     *seen = (!unread).then_some(now);
     tracing::info!(patterns = svgs.len(), "pattern files read");
-    Some((Arc::new(svgs), previews, notes, names))
+    let stills = stills(&previews);
+    Some((Arc::new(svgs), previews, notes, names, stills))
+}
+
+/// The patterns for the remote's devices: from the files' previews, the others as
+/// Seraphim draws them.
+fn stills(previews: &[(Pattern, egui::ColorImage)]) -> HashMap<Pattern, Picture> {
+    let (w, h) = PREVIEW;
+    let from_files = previews.iter().filter_map(|(p, img)| {
+        let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+        let [w, h] = img.size.map(|s| u32::try_from(s).unwrap_or(0));
+        Some((*p, crate::media::still(&rgba, w, h, true)?))
+    });
+    let drawn = Pattern::ALL
+        .into_iter()
+        .filter(|p| pattern_files::file_name(*p).is_none())
+        .filter_map(|p| {
+            let mut px = seraphim_core::patterns::render(p, w, h);
+            for c in px.chunks_exact_mut(4) {
+                c.swap(0, 2);
+            }
+            Some((p, crate::media::still(&px, w, h, true)?))
+        });
+    from_files.chain(drawn).collect()
 }
 
 /// A pattern file's tile preview, pixels: about a large canvas tile's own pixels, so a

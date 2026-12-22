@@ -38,7 +38,7 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   width when Windows snaps it.
 - The updater verifies v0.4.19-beta's real attestation (checked here, not in a test).
 
-- **Devices and virtual screens** (Linux-checked: core, CLI and server tests over real
+- **Devices and virtual screens**, media, masks and patterns from a device included (Linux-checked: core, CLI and server tests over real
   sockets, the page in Chromium at phone and tablet size against a made-up show, clippy for
   Windows). **Not run:** the app's own part (Devices, Settings → Remote, virtual screens on
   the canvas) hasn't been seen drawn; TLS (`seraphim_win::tls`) has only been compiled, as
@@ -667,6 +667,6 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 ## Next action
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
-`seraphim.exe --demo`, then the real monitors, and record the results here. Then the
-remote control's second release ([plan-next.md](plan-next.md) §2) is the one feature left in
-the plan.
+`seraphim.exe --demo`, then the real monitors, and record the results here. Then what's
+left of the remote control's second release ([plan-next.md](plan-next.md) §2) is the one
+feature left in the plan.

@@ -268,6 +268,12 @@ Needs a phone or tablet on the PC's network; two are better.
       another screen's number for it; Flash shows which device it is; FTB blacks both out.
 - [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
       sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
+- [ ] **Media, masks and patterns from a device**: the four places show their pictures, a
+      video's a frame. Tap one: it's on the screen; again: off. Pause, Loop, Mute, volume, fit and
+      size act on the video on that screen only, and the Show panel goes on working on its own.
+      With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
+      and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
+      the PC with the Show panel closed still shows on the device.
 - [ ] **Remembered**: with Remember This Device ticked, quit and start Seraphim: the device
       comes back by itself. Disconnect: it needs the PIN again. New PIN: the old QR code
       doesn't work.
@@ -280,7 +286,8 @@ Needs a phone or tablet on the PC's network; two are better.
       it and no display does. Portrait turns it. Following display 2, it shows what 2 does and
       the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
       choose a screen.
-- [ ] **CLI**: `seraphim-cli timer V1 5` starts its countdown; `state` lists it under
+- [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
+      `media 1 size 50`. `seraphim-cli timer V1 5` starts its countdown; `state` lists it under
       `virtual_screens`.
 
 ### Earlier: main after the Show panel rework and the waiting music (PRs #11 and #12)

@@ -201,6 +201,46 @@ impl SeraphimApp {
             .collect()
     }
 
+    /// Changes how screen `gdi`'s media plays or lies, as the Show panel's Media section
+    /// does for the screen it works on; or why it can't be.
+    fn set_media(
+        &mut self,
+        ctx: &Context,
+        gdi: &str,
+        change: seraphim_core::control::MediaChange,
+    ) -> Result<(), &'static str> {
+        use seraphim_core::control::MediaChange;
+        use seraphim_core::settings::ImageFit;
+        if let MediaChange::White(to) = change {
+            let white = self
+                .screen_id(gdi)
+                .is_some_and(|id| self.show.screen(&id).media_white);
+            let edit = ScreenEdit::MediaWhite(to.wants(white));
+            self.dispatch(ctx, Command::Screen(gdi.to_owned(), edit));
+            return Ok(());
+        }
+        // The panel goes back to its own screen's on the next frame.
+        self.media_target(ctx, gdi);
+        let video = self.pattern_video.is_some();
+        let tp = &self.settings.test_pattern;
+        let command = match change {
+            MediaChange::Pause(_) if !video => return Err("no video on that screen"),
+            MediaChange::Pause(to) if to.wants(self.video_paused) == self.video_paused => {
+                return Ok(());
+            }
+            MediaChange::Pause(_) => Command::ToggleVideoPause,
+            MediaChange::Loop(to) => Command::SetVideoLoop(to.wants(tp.video_loop)),
+            MediaChange::Mute(to) => Command::SetVideoMuted(to.wants(tp.video_muted)),
+            MediaChange::Volume(pct) => Command::SetVideoVolume(pct),
+            MediaChange::Fit(ImageFit::Tile) if video => return Err("a video can't be tiled"),
+            MediaChange::Fit(fit) => Command::SetImageFit(fit),
+            MediaChange::Size(pct) => Command::SetImageScale(pct),
+            MediaChange::White(_) => return Ok(()),
+        };
+        self.dispatch(ctx, command);
+        Ok(())
+    }
+
     pub(super) fn control(
         &mut self,
         ctx: &Context,
@@ -229,7 +269,11 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
-            Request::Pattern { target, pattern } => {
+            Request::Pattern {
+                target,
+                pattern,
+                hold,
+            } => {
                 let pattern = match pattern
                     .as_deref()
                     .map(seraphim_core::patterns::Pattern::from_name)
@@ -249,11 +293,60 @@ impl SeraphimApp {
                     Err(r) => return r,
                 };
                 // A script acts on the screen: the section goes Live, after the change
-                // (so a pattern held on Stage never shows on the way).
+                // (so a pattern held on Stage never shows on the way). A remote's stays
+                // where the section is (`hold`).
                 for g in gdis {
                     let live = ScreenEdit::Stage(seraphim_core::show::Section::Pattern, false);
                     self.show_pattern(ctx, g.clone(), pattern);
-                    self.dispatch(ctx, Command::Screen(g, live));
+                    if !hold {
+                        self.dispatch(ctx, Command::Screen(g, live));
+                    }
+                }
+                Reply::ok()
+            }
+            Request::Mask {
+                target,
+                change,
+                hold,
+            } => {
+                use seraphim_core::control::MaskChange;
+                use seraphim_core::show::{Mask, Section};
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in self.set_apart(gdis) {
+                    let edit = match change {
+                        MaskChange::Shape { w, h } => ScreenEdit::Mask(Some(Mask::Aspect { w, h })),
+                        MaskChange::White(to) => {
+                            let white = self
+                                .screen_id(&g)
+                                .is_some_and(|id| self.show.screen(&id).mask_white);
+                            ScreenEdit::MaskWhite(to.wants(white))
+                        }
+                        MaskChange::Off if hold => ScreenEdit::Mask(None),
+                        // Off the screen too, even while the mask waits in Next.
+                        MaskChange::Off => ScreenEdit::SwitchOff(Section::Mask),
+                    };
+                    self.dispatch(ctx, Command::Screen(g.clone(), edit));
+                    if !hold && matches!(change, MaskChange::Shape { .. }) {
+                        self.dispatch(
+                            ctx,
+                            Command::Screen(g, ScreenEdit::Stage(Section::Mask, false)),
+                        );
+                    }
+                }
+                Reply::ok()
+            }
+            Request::MediaSet { target, change } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in self.set_apart(gdis) {
+                    if let Err(why) = self.set_media(ctx, &g, change) {
+                        return Reply::failed(why);
+                    }
                 }
                 Reply::ok()
             }
@@ -522,7 +615,11 @@ impl SeraphimApp {
                 self.dispatch(ctx, Command::BlackoutOthers(keep.clone(), on));
                 Reply::ok()
             }
-            Request::Media { target, recent } => {
+            Request::Media {
+                target,
+                recent,
+                hold,
+            } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
                     Err(r) => return r,
@@ -542,17 +639,18 @@ impl SeraphimApp {
                     None => None,
                 };
                 // Live, as Alt+1 … Alt+4 do; off takes it off the screen (what waits in
-                // Next too).
+                // Next too). A remote's stays where the section is (`hold`).
                 for g in gdis {
                     if let Some(name) = &name {
                         self.dispatch(ctx, Command::UseRecentOn(g.clone(), name.clone()));
                     }
                     let edit = match recent {
                         Some(_) => ScreenEdit::Media(true),
+                        None if hold => ScreenEdit::Media(false),
                         None => ScreenEdit::SwitchOff(seraphim_core::show::Section::Media),
                     };
                     self.dispatch(ctx, Command::Screen(g.clone(), edit));
-                    if recent.is_some() {
+                    if recent.is_some() && !hold {
                         self.dispatch(
                             ctx,
                             Command::Screen(

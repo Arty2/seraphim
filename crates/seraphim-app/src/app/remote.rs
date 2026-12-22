@@ -2,6 +2,7 @@
 //! tells it what the screens show and carries out what devices ask, as `seraphim-cli`'s
 //! requests (docs/proposals/remote-control.md).
 
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, TcpStream};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -9,9 +10,11 @@ use std::time::{Duration, Instant};
 
 use egui::Context;
 use seraphim_core::remote::devices::{DeviceId, Devices, Role};
+use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
 use seraphim_core::remote::state::{
-    CueState, MediaKind, ScreenState, SoundButton, State, VERSION, Volume,
+    CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
+    VERSION, Volume,
 };
 use seraphim_remote::{DeviceView, Server};
 
@@ -79,6 +82,10 @@ pub struct Remote {
     addresses_read: Option<Instant>,
     /// The address chosen in Devices, while the PC has it.
     chosen: Option<Ipv4Addr>,
+    /// The media's stills, by its name in the recent list.
+    stills: HashMap<String, Picture>,
+    /// They, or the patterns', changed since the server had them.
+    pub(super) stills_changed: bool,
 }
 
 /// What Devices shows of a server that's on.
@@ -146,6 +153,20 @@ fn wait_for_port(port: u16) {
 }
 
 impl Remote {
+    pub(super) fn keep_still(&mut self, name: &str, still: Picture) {
+        self.stills.insert(name.to_owned(), still);
+        self.stills_changed = true;
+    }
+
+    pub(super) fn drop_still(&mut self, name: &str) {
+        self.stills_changed |= self.stills.remove(name).is_some();
+    }
+
+    /// The id of media `name`'s still, once it's made.
+    fn still_of(&self, name: &str) -> Option<String> {
+        self.stills.get(name).map(|p| p.id().to_owned())
+    }
+
     /// Switched on (listening, or about to).
     pub fn is_on(&self) -> bool {
         !matches!(self.step, Step::Off)
@@ -259,7 +280,10 @@ impl SeraphimApp {
     pub(super) fn remote_tick(&mut self, ctx: &Context) {
         if let Step::Starting(rx) = &self.remote.step {
             match rx.try_recv() {
-                Ok(Ok(r)) => self.remote.step = Step::On(Box::new(r)),
+                Ok(Ok(r)) => {
+                    self.remote.step = Step::On(Box::new(r));
+                    self.remote.stills_changed = true;
+                }
                 Ok(Err(why)) => {
                     self.remote.step = Step::Off;
                     self.remote.trouble = Some(why);
@@ -298,6 +322,12 @@ impl SeraphimApp {
         }
         let state = self.remote_state();
         if let Step::On(r) = &self.remote.step {
+            // Before the state that names them.
+            if std::mem::take(&mut self.remote.stills_changed) {
+                let media = self.remote.stills.values();
+                r.server
+                    .set_pictures(media.chain(self.folders.stills.values()).cloned());
+            }
             r.server.publish(state);
         }
         self.save_devices();
@@ -346,7 +376,7 @@ impl SeraphimApp {
                     crate::specs::title(m),
                     (m.rect.w.unsigned_abs(), m.rect.h.unsigned_abs()),
                     &self.show.screen(&id),
-                    |media| self.media_kind(&id, media),
+                    &Told { app: self, id: &id },
                 );
                 s.audience = self.show.is_audience(&id);
                 s.blackout = self.is_blacked_out(&m.gdi_name);
@@ -362,7 +392,10 @@ impl SeraphimApp {
                 crate::specs::title(&m),
                 (m.rect.w.unsigned_abs(), m.rect.h.unsigned_abs()),
                 &self.show.screen(source),
-                |media| self.media_kind(source, media),
+                &Told {
+                    app: self,
+                    id: source,
+                },
             );
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
@@ -405,6 +438,8 @@ impl SeraphimApp {
                 fade_out: cues.fade_at_zero,
             },
             screens,
+            places: self.remote_places(),
+            patterns: self.remote_patterns(),
             sounds,
             music: self.music_playing(),
             volume: self.audio_state.as_ref().map(|a| Volume {
@@ -414,22 +449,61 @@ impl SeraphimApp {
         }
     }
 
-    /// What kind of media a section of screen `id` holds, never which.
-    fn media_kind(&self, id: &str, m: &seraphim_core::show::Media) -> MediaKind {
-        let path = if m.path.is_empty() {
-            self.media_set(id).name
-        } else {
-            &m.path
+    /// The Media section's places.
+    fn remote_places(&self) -> Vec<Option<Place>> {
+        let place = |name: &str| {
+            let kind = media_kind(name);
+            Place {
+                kind,
+                name: match kind {
+                    // Its address could hold a key.
+                    MediaKind::Link => String::new(),
+                    MediaKind::Camera => seraphim_core::video::camera_of(name)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    MediaKind::Picture | MediaKind::Video => std::path::Path::new(name)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                },
+                picture: self.remote.still_of(name),
+            }
         };
-        if seraphim_core::video::camera_of(path).is_some() {
-            MediaKind::Camera
-        } else if path.contains("://") {
-            MediaKind::Link
-        } else if seraphim_core::video::is_video(path) {
-            MediaKind::Video
-        } else {
-            MediaKind::Picture
-        }
+        let slots = self.settings.test_pattern.slots();
+        slots.iter().map(|s| s.map(place)).collect()
+    }
+
+    fn remote_patterns(&self) -> Vec<PatternChoice> {
+        use seraphim_core::patterns::Pattern;
+        Pattern::ALL
+            .into_iter()
+            .chain(
+                self.folders
+                    .extra_patterns()
+                    .into_iter()
+                    .map(Pattern::Extra),
+            )
+            .map(|p| PatternChoice {
+                name: p.name().into_owned(),
+                label: self.folders.extra_label(p),
+                picture: self.pattern_still(p),
+            })
+            .collect()
+    }
+
+    fn pattern_still(&self, p: seraphim_core::patterns::Pattern) -> Option<String> {
+        self.folders.stills.get(&p).map(|s| s.id().to_owned())
+    }
+
+    /// While the remote is on, the media any screen has, for its still.
+    pub(super) fn remote_media(&self) -> impl Iterator<Item = &str> {
+        let on = self.remote.is_on();
+        self.show
+            .screens
+            .iter()
+            .filter(move |(_, s)| on && (s.media.is_some() || s.on_air.media.is_some()))
+            .map(|(id, _)| self.media_set(id).name)
+            .filter(|n| Self::media_name_ok(n) && media_kind(n) != MediaKind::Camera)
     }
 
     /// The PC's addresses read again, while Devices is open: it may have joined another
@@ -484,6 +558,64 @@ impl SeraphimApp {
             Ask::Disconnect(id) => server.disconnect(id),
             Ask::On(_) | Ask::Address(_) => {}
         }
+    }
+}
+
+/// What kind of media the recent list's `name` is.
+fn media_kind(name: &str) -> MediaKind {
+    if seraphim_core::video::camera_of(name).is_some() {
+        MediaKind::Camera
+    } else if seraphim_core::video::is_stream(name) {
+        MediaKind::Link
+    } else if seraphim_core::video::is_video(name) {
+        MediaKind::Video
+    } else {
+        MediaKind::Picture
+    }
+}
+
+/// What the app tells devices of the media and patterns on screen `id`.
+struct Told<'a> {
+    app: &'a SeraphimApp,
+    id: &'a str,
+}
+
+impl Tell for Told<'_> {
+    fn media(&self, s: &seraphim_core::show::Screen, on_air: bool) -> MediaState {
+        let set = if on_air {
+            self.app.shown_set(self.id, s)
+        } else {
+            self.app.media_set(self.id)
+        };
+        // Its picture is still being decoded: named all the same.
+        let name = match set.name {
+            "" => self.app.media_set(self.id).name,
+            n => n,
+        };
+        let decoded = set.picture.filter(|p| p.name == name);
+        let tp = &self.app.settings.test_pattern;
+        MediaState {
+            kind: media_kind(name),
+            picture: self.app.remote.still_of(name),
+            size: self
+                .app
+                .recent_size(name)
+                .or_else(|| decoded.map(|p| (p.width, p.height))),
+            fit: set.look.fit,
+            size_pct: set.look.scale_pct,
+            offset: set.look.offset,
+            rotation_deg: set.look.rotation_deg,
+            flip: set.look.flip,
+            place: tp.slot_of(name).map(|i| i + 1),
+            paused: set.paused,
+            looping: set.looping,
+            muted: set.muted,
+            volume_pct: set.volume_pct,
+        }
+    }
+
+    fn pattern(&self, p: seraphim_core::patterns::Pattern) -> Option<String> {
+        self.app.pattern_still(p)
     }
 }
 

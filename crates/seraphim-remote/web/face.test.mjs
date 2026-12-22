@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { WHITE, canTakeOff, face, ground, ink, parseTyped, preview, running, visible } from "./face.js";
+import { WHITE, canTakeOff, cuts, face, ground, ink, lay, parseAspect, parseTyped, preview, running, visible } from "./face.js";
 
 const v = JSON.parse(readFileSync(new URL("./vectors.json", import.meta.url), "utf8"));
 
@@ -19,7 +19,10 @@ test("the timer's face", () => {
 });
 
 test("what a mask leaves showing", () => {
-  for (const c of v.masks) assert.deepEqual(visible(c.mask, c.w, c.h), c.visible, JSON.stringify(c));
+  for (const c of v.masks) {
+    assert.deepEqual(visible(c.mask, c.w, c.h), c.visible, JSON.stringify(c));
+    assert.equal(cuts(c.mask, c.w, c.h), c.cuts, JSON.stringify(c));
+  }
 });
 
 test("Live and Preview, their ground and ink", () => {
@@ -32,4 +35,21 @@ test("Live and Preview, their ground and ink", () => {
 
 test("a typed timer", () => {
   for (const c of v.typed) assert.deepEqual(parseTyped(c.typed), c.mode, JSON.stringify(c));
+});
+
+test("a typed shape", () => {
+  for (const c of v.shapes) assert.deepEqual(parseAspect(c.typed), c.shape, JSON.stringify(c));
+});
+
+test("where the media lies", () => {
+  const at = (change) => {
+    const { x, y, w, h } = lay({ size: [400, 300], fit: "fit", size_pct: 100, offset: [0, 0], rotation_deg: 0, ...change }, 1600, 900);
+    return [x, y, w, h].map(Math.round);
+  };
+  assert.deepEqual(at({}), [200, 0, 1200, 900]);
+  assert.deepEqual(at({ size_pct: 50, offset: [10, -20] }), [510, 205, 600, 450]);
+  assert.deepEqual(at({ fit: "cover" }), [0, -150, 1600, 1200]);
+  assert.deepEqual(at({ fit: "stretch", size_pct: 50 }), [0, 0, 1600, 900]);
+  assert.deepEqual(at({ fit: "tile", size_pct: 200 }), [400, 150, 800, 600]);
+  assert.deepEqual(at({ rotation_deg: 90 }), [463, 0, 675, 900]);
 });

@@ -1,6 +1,6 @@
 # Virtual screens: the show on a browser or as NDI
 
-| Status | Timer, clock, message, masks and blackout built for v0.4.22, not yet run on Windows; pictures, video and NDI not |
+| Status | Timer, clock, message, masks, patterns, stills and blackout built for v0.4.22, not yet run on Windows; video and NDI not |
 |---|---|
 | Size | Large: a new kind of screen in core and on the canvas, shown through the remote's Watch role; video with sound after; NDI not scheduled |
 | Depends on | [remote-control.md](remote-control.md) R1–R3 (operations enum, server, state and clock offset): that proposal builds them, this one reuses them |

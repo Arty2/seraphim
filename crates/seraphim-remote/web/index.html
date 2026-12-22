@@ -63,6 +63,7 @@
     </div>
   </section>
 
+  <div id="sections">
   <section id="timer" class="tab">
     <div class="head">
       <h2 data-t="pw-clock"></h2>
@@ -99,11 +100,71 @@
     </form>
   </section>
 
+  <section id="media" class="tab">
+    <div class="head">
+      <h2 data-t="pw-media"></h2>
+      <div class="switch small" id="media-switch">
+        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
+        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
+      </div>
+      <button class="btn quiet" id="media-clear" data-label="pw-clear"><svg><use href="/icons.svg#reset--alt"/></svg></button>
+    </div>
+    <div id="places"></div>
+    <div class="row" id="player">
+      <button class="btn" id="play"><svg><use href="/icons.svg#play"/></svg><span></span></button>
+      <button class="btn square" id="loop" data-label="remote-loop"><svg><use href="/icons.svg#repeat"/></svg></button>
+      <button class="btn square" id="video-mute" data-label="remote-mute"><svg><use href="/icons.svg#volume--up"/></svg></button>
+    </div>
+    <div class="row slide" id="video-volume-row">
+      <input type="range" id="video-volume" min="0" max="200" step="5" data-label="remote-video-volume">
+      <output id="video-percent"></output>
+    </div>
+    <div class="row" id="fits">
+      <button class="btn" data-fit="fit" data-label="fit-fit"><svg><use href="/icons.svg#center-to-fit"/></svg></button>
+      <button class="btn" data-fit="cover" data-label="fit-cover"><svg><use href="/icons.svg#fit-to-height"/></svg></button>
+      <button class="btn" data-fit="stretch" data-label="fit-stretch"><svg><use href="/icons.svg#maximize"/></svg></button>
+      <button class="btn" data-fit="tile" data-label="fit-tile"><svg><use href="/icons.svg#grid"/></svg></button>
+      <button class="btn square" id="media-white" data-label="remote-media-white"><svg><use href="/icons.svg#color-switch"/></svg></button>
+    </div>
+    <div class="row" id="sizes">
+      <button class="btn square" data-by="-10" data-label="remote-smaller"><svg><use href="/icons.svg#subtract"/></svg></button>
+      <button class="btn" id="size" data-label="remote-size"></button>
+      <button class="btn square" data-by="10" data-label="remote-larger"><svg><use href="/icons.svg#add"/></svg></button>
+    </div>
+  </section>
+
+  <section id="layers" class="tab">
+    <div class="head">
+      <h2 data-t="pw-masks"></h2>
+      <div class="switch small" id="mask-switch">
+        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
+        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
+      </div>
+      <button class="btn quiet" id="mask-clear" data-label="pw-clear"><svg><use href="/icons.svg#reset--alt"/></svg></button>
+    </div>
+    <div class="row" id="shapes"></div>
+    <form class="row" id="shape-form">
+      <input class="field" id="shape" autocomplete="off" maxlength="12" data-hint="pw-mask-custom-hint" data-label="remote-shape" enterkeyhint="go">
+      <button class="btn fit" id="shape-set" data-t="pw-set"></button>
+      <button class="btn square" type="button" id="mask-white" data-label="remote-mask-white"><svg><use href="/icons.svg#color-switch"/></svg></button>
+    </form>
+    <div class="head">
+      <h2 data-t="pw-patterns"></h2>
+      <div class="switch small" id="pattern-switch">
+        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
+        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
+      </div>
+      <button class="btn quiet" id="pattern-clear" data-label="pw-clear"><svg><use href="/icons.svg#reset--alt"/></svg></button>
+    </div>
+    <div id="patterns"></div>
+  </section>
+  </div>
+
   <section id="sounds" class="tab">
     <h2 data-t="remote-sounds"></h2>
     <div id="buttons"></div>
     <button class="btn" id="stop-sounds"><svg><use href="/icons.svg#stop--filled"/></svg><span data-t="remote-stop-sounds"></span></button>
-    <div class="row" id="volume-row">
+    <div class="row slide" id="volume-row">
       <button class="btn quiet fit" id="mute" data-label="remote-mute"><svg><use href="/icons.svg#volume--up"/></svg></button>
       <input type="range" id="volume" min="0" max="100" data-label="remote-volume">
       <output id="percent"></output>
@@ -112,6 +173,8 @@
 
   <footer role="tablist">
     <button data-tab="timer"><svg><use href="/icons.svg#timer"/></svg><span data-t="pw-clock"></span><i class="dot"></i></button>
+    <button data-tab="media"><svg><use href="/icons.svg#image"/></svg><span data-t="pw-media"></span><i class="dot"></i></button>
+    <button data-tab="layers"><svg><use href="/icons.svg#crop"/></svg><span data-t="remote-layers"></span><i class="dot"></i></button>
     <button data-tab="sounds"><svg><use href="/icons.svg#music"/></svg><span data-t="remote-sounds"></span><i class="dot"></i></button>
   </footer>
 </main>

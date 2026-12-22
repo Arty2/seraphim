@@ -107,6 +107,45 @@ export function visible(mask, w, h) {
   return { x: l, y: t, w: Math.max(1, w - l - r), h: Math.max(1, h - t - b) };
 }
 
+/** Whether a mask blacks out anything on a w × h screen: a pixel's bar is rounding. */
+export function cuts(mask, w, h) {
+  const v = visible(mask, w, h);
+  return v.x > 1 || v.y > 1 || w - v.x - v.w > 1 || h - v.y - v.h > 1;
+}
+
+/** A mask's shape as typed (1.85:1, 21:9, 4/3, 2.39), read as show::parse_aspect does:
+    [w, h] in lowest terms, or null. */
+export function parseAspect(text) {
+  const m = /^\s*(\d+\.?\d*|\.\d+)\s*(?:[:\/xX×]\s*(\d+\.?\d*|\.\d+)\s*)?$/.exec(text);
+  if (!m) return null;
+  const sides = [Number(m[1]), Number(m[2] ?? 1)];
+  if (sides.some((s) => s > 1000)) return null;
+  const [w, h] = sides.map((s) => Math.round(s * 100));
+  if (!w || !h || w / h < 0.1 || w / h > 10) return null;
+  let [x, y] = [w, h];
+  while (y) [x, y] = [y, x % y];
+  return w / x > 65535 || h / x > 65535 ? null : [w / x, h / x];
+}
+
+/** Where media lies on a w × h screen, as patterns::compose_image_placed puts it: the
+    box its turned picture fills, and how much its own pixels are scaled. */
+export function lay(media, w, h) {
+  const [pw, ph] = media.size;
+  const turn = (media.rotation_deg % 360) * Math.PI / 180;
+  const [c, s] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const [bw, bh] = [pw * c + ph * s, pw * s + ph * c];
+  let [sx, sy] = [w / bw, h / bh];
+  if (media.fit !== "stretch") {
+    const base = { fit: Math.min(sx, sy), cover: Math.max(sx, sy), tile: 1 }[media.fit];
+    sx = base * media.size_pct / 100;
+    sy = sx;
+  }
+  return {
+    x: (w - bw * sx) / 2 + media.offset[0], y: (h - bh * sy) / 2 + media.offset[1],
+    w: bw * sx, h: bh * sy, sx, sy,
+  };
+}
+
 /** The ground under the timer and round the media. */
 export const ground = (layers) =>
   ((layers.media ? layers.media_white : layers.timer_white) ? WHITE : BLACK);
@@ -127,7 +166,7 @@ const FIELDS = {
   timer: ["clock", "message", "timer_white"],
   media: ["media", "media_white"],
   mask: ["mask", "mask_white"],
-  pattern: ["pattern"],
+  pattern: ["pattern", "pattern_picture"],
 };
 export const SECTIONS = Object.keys(HAS);
 

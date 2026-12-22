@@ -1,6 +1,6 @@
 # Remote control of the Show panel
 
-| Status | R1–R5 built for v0.4.22, not yet run on Windows; R7 planned |
+| Status | R1–R5 and part of R7 built for v0.4.22, not yet run on Windows |
 |---|---|
 | Size | Large (new crate, web app, phases R1–R6) |
 | Depends on | `seraphim-cli`'s requests (`core/control.rs`): a device sends the same ones |
@@ -37,8 +37,14 @@ directly on the local network, so no discovery, signalling or relay is needed.
 - The certificate isn't made again when the PC's address changes: a browser remembers it by
   itself, and a new one would bring its warning back. It's renewed in its last month.
 - Remembered devices are in `seraphim.devices.toml`.
-- Not built: sound on a device (decision 6), stills of the desktop, media, masks and
-  patterns to control (R7); a device without Screen Wake Lock may go to sleep.
+- Media, masks and patterns are run from a device: the Media section's four places, a
+  video's pause, Loop, Mute and volume, fit, size and the ground's color; the mask shapes
+  and one of your own; every pattern. The page draws them from small stills (720 × 405 at
+  most) the PC already makes for its own previews, named by their contents, so nothing
+  tells the file. A Watch device is given only those its own screen shows.
+- Not built (R7): Seraphim's folders, a link or a camera chosen on a device, seeking, X / Y,
+  turn and mirror, Sync's offset, stills of the desktop and of a camera; sound on a device
+  (decision 6). A device without Screen Wake Lock may go to sleep.
 - To check on Windows: TLS with real phones, the firewall's prompt, sleep and Wi-Fi drops
   (TESTING.md, "Devices").
 

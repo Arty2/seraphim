@@ -4,12 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::settings::{ImageFit, MediaFlip};
 use crate::show::{Clock, Mask, Screen, Section, Staged};
 
 /// The format's version; the page is served by the same Seraphim, so they always agree.
 pub const VERSION: u32 = 1;
 
-/// What the media on a screen is: the first release draws none, only says which.
+/// What the media on a screen is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaKind {
@@ -19,34 +20,88 @@ pub enum MediaKind {
     Link,
 }
 
+/// A screen's media: which picture stands for it, how it lies and how it plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaState {
+    pub kind: MediaKind,
+    /// The still to draw it with ([`super::picture::Picture::id`]); none for a link or a
+    /// camera, or until it's made.
+    pub picture: Option<String>,
+    /// The media's own size, pixels; none until it's known.
+    pub size: Option<(u32, u32)>,
+    pub fit: ImageFit,
+    pub size_pct: u32,
+    /// Moved from the centre, screen pixels.
+    pub offset: (i32, i32),
+    pub rotation_deg: u32,
+    pub flip: MediaFlip,
+    /// Its place in the Show panel, 1 to 4.
+    pub place: Option<usize>,
+    pub paused: bool,
+    pub looping: bool,
+    pub muted: bool,
+    pub volume_pct: u32,
+}
+
+/// One of the Media section's places.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub kind: MediaKind,
+    /// The file's name without its folder; empty for a link.
+    pub name: String,
+    pub picture: Option<String>,
+}
+
+/// A pattern to choose.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PatternChoice {
+    /// Its name in scripts (`color_bars`, `07`).
+    pub name: String,
+    /// Your own's, from its file; none for the built-in ones, which the page names.
+    pub label: Option<String>,
+    pub picture: Option<String>,
+}
+
 /// A screen's layers, as drawn: bottom to top media, clock and message, mask, pattern.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Layers {
     pub clock: Option<Clock>,
     pub message: String,
     pub timer_white: bool,
-    pub media: Option<MediaKind>,
+    pub media: Option<MediaState>,
     pub media_white: bool,
     pub mask: Option<Mask>,
     pub mask_white: bool,
     /// By its name in scripts (`color_bars`).
     pub pattern: Option<String>,
+    /// The still to draw it with.
+    pub pattern_picture: Option<String>,
 }
 
 impl Layers {
-    /// The layers of `s`'s own fields; `kind` says what its media is.
-    pub fn of(s: &Screen, kind: impl FnOnce(&crate::show::Media) -> MediaKind) -> Self {
+    /// The layers of `s`'s own fields, with what `tell` knows of its media and pattern.
+    fn of(s: &Screen, tell: &impl Tell, on_air: bool) -> Self {
         Self {
             clock: s.clock.clone(),
             message: s.message.clone(),
             timer_white: s.timer_white,
-            media: s.media.as_ref().map(kind),
+            media: s.media.is_some().then(|| tell.media(s, on_air)),
             media_white: s.media_white,
             mask: s.mask,
             mask_white: s.mask_white,
             pattern: s.pattern.map(|p| p.name().into_owned()),
+            pattern_picture: s.pattern.and_then(|p| tell.pattern(p)),
         }
     }
+}
+
+/// What the app knows of a screen's media and patterns that its [`Screen`] doesn't say.
+pub trait Tell {
+    /// The media of `s`, which has some; `on_air`: as the screen shows it, else as it
+    /// would go Live.
+    fn media(&self, s: &Screen, on_air: bool) -> MediaState;
+    /// The still for a pattern.
+    fn pattern(&self, p: crate::patterns::Pattern) -> Option<String>;
 }
 
 /// One screen.
@@ -113,6 +168,9 @@ pub struct State {
     pub panic: bool,
     pub cues: CueState,
     pub screens: Vec<ScreenState>,
+    /// The Media section's places, left to right.
+    pub places: Vec<Option<Place>>,
+    pub patterns: Vec<PatternChoice>,
     pub sounds: Vec<SoundButton>,
     pub music: bool,
     pub volume: Option<Volume>,
@@ -155,6 +213,20 @@ impl State {
     }
 }
 
+impl State {
+    /// Whether a device sent this state may have the picture `id`.
+    pub fn draws(&self, id: &str) -> bool {
+        let is = |p: &Option<String>| p.as_deref() == Some(id);
+        let layers =
+            |l: &Layers| is(&l.pattern_picture) || l.media.as_ref().is_some_and(|m| is(&m.picture));
+        self.screens
+            .iter()
+            .any(|s| layers(&s.live) || layers(&s.own))
+            || self.places.iter().flatten().any(|p| is(&p.picture))
+            || self.patterns.iter().any(|p| is(&p.picture))
+    }
+}
+
 impl ScreenState {
     /// `s` as a device is told of it; `key` is how the device names it.
     pub fn new(
@@ -163,7 +235,7 @@ impl ScreenState {
         name: String,
         (width, height): (u32, u32),
         s: &Screen,
-        kind: impl Fn(&crate::show::Media) -> MediaKind,
+        tell: &impl Tell,
     ) -> Self {
         // Only what's in Preview differs from what shows; the page tells them apart by
         // `staged`.
@@ -175,9 +247,9 @@ impl ScreenState {
             height,
             audience: false,
             blackout: s.blackout,
-            live: Layers::of(&s.live(), &kind),
+            live: Layers::of(&s.live(), tell, true),
             staged: s.staged,
-            own: Layers::of(s, &kind),
+            own: Layers::of(s, tell, false),
         }
     }
 
@@ -205,8 +277,33 @@ mod tests {
             "Projector".into(),
             (1920, 1080),
             s,
-            |_| MediaKind::Picture,
+            &Stills,
         )
+    }
+
+    /// Media drawn with `live` or `next`, a pattern with its own name.
+    struct Stills;
+    impl Tell for Stills {
+        fn media(&self, _: &Screen, on_air: bool) -> MediaState {
+            MediaState {
+                kind: MediaKind::Picture,
+                picture: Some(if on_air { "live" } else { "next" }.into()),
+                size: Some((400, 300)),
+                fit: ImageFit::Fit,
+                size_pct: 100,
+                offset: (0, 0),
+                rotation_deg: 0,
+                flip: MediaFlip::None,
+                place: Some(1),
+                paused: false,
+                looping: false,
+                muted: false,
+                volume_pct: 100,
+            }
+        }
+        fn pattern(&self, p: crate::patterns::Pattern) -> Option<String> {
+            Some(p.name().into_owned())
+        }
     }
 
     fn state() -> State {
@@ -236,6 +333,40 @@ mod tests {
         assert!(json.contains("Welcome"));
         for no in ["Secret", "SERIAL", "Projector", "\"key\":\"1\""] {
             assert!(!json.contains(no), "{no} in {json}");
+        }
+    }
+
+    #[test]
+    fn a_watch_device_gets_only_its_screens_pictures() {
+        let mut s = Screen {
+            media: Some(crate::show::Media::picked()),
+            ..Screen::default()
+        };
+        s.to_preview(Section::Media);
+        s.media = Some(crate::show::Media::picked());
+        let other = Screen {
+            pattern: Some(crate::patterns::Pattern::Grid),
+            ..Screen::default()
+        };
+        let all = State {
+            screens: vec![screen("a", "1", &s), screen("b", "2", &other)],
+            places: vec![
+                None,
+                Some(Place {
+                    kind: MediaKind::Picture,
+                    name: "b.png".into(),
+                    picture: Some("place".into()),
+                }),
+            ],
+            ..State::default()
+        };
+        for id in ["live", "next", "grid", "place"] {
+            assert!(all.draws(id), "{id}");
+        }
+        let watch = all.for_watch(Some("a"));
+        assert!(watch.draws("live"));
+        for id in ["next", "grid", "place", ""] {
+            assert!(!watch.draws(id), "{id}");
         }
     }
 

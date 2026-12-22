@@ -94,6 +94,38 @@ pub enum SoundAction {
     Loop(Switch),
 }
 
+/// How a screen's media plays and lies, for [`Request::MediaSet`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaChange {
+    /// A video paused (`On`) or playing (`Off`).
+    Pause(Switch),
+    Loop(Switch),
+    /// The video's own sound.
+    Mute(Switch),
+    /// The video's own volume, percent ([`crate::settings::VIDEO_VOLUME`]).
+    Volume(u32),
+    Fit(crate::settings::ImageFit),
+    /// The size on top of its fit, percent ([`crate::settings::IMAGE_SCALE`]).
+    Size(u32),
+    /// The ground round it white, or black.
+    White(Switch),
+}
+
+/// What [`Request::Mask`] changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskChange {
+    /// The largest area of this shape stays showing.
+    Shape {
+        w: u16,
+        h: u16,
+    },
+    /// The bars white, or black.
+    White(Switch),
+    Off,
+}
+
 /// What `reset` clears; all three when none is named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -236,6 +268,17 @@ pub enum Request {
     Pattern {
         target: Target,
         pattern: Option<String>,
+        /// As [`Request::Timer`]'s.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hold: bool,
+    },
+    /// The mask on a screen: a shape, its bars' color, or none.
+    Mask {
+        target: Target,
+        change: MaskChange,
+        /// As [`Request::Timer`]'s.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hold: bool,
     },
     Audience {
         target: Target,
@@ -322,6 +365,14 @@ pub enum Request {
         target: Target,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recent: Option<usize>,
+        /// As [`Request::Timer`]'s.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hold: bool,
+    },
+    /// How a screen's media plays and lies; it goes neither Live nor off.
+    MediaSet {
+        target: Target,
+        change: MediaChange,
     },
     /// A camera, by its name (see [`crate::video::find_camera`]), becomes the media and
     /// goes Live on a screen. No name: the only camera there is.
@@ -411,6 +462,7 @@ impl Request {
             | Self::Volume { .. }
             | Self::Mute { .. }
             | Self::Cue { .. }
+            | Self::MediaSet { .. }
             | Self::Window {
                 action: WindowAction::Hide,
             }
@@ -425,6 +477,7 @@ impl Request {
             | Self::Preview { state } => *state != Off,
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
+            Self::Mask { change, .. } => matches!(change, MaskChange::Shape { .. }),
             Self::Timer { timer, .. } => !matches!(
                 timer,
                 Timer::Off | Timer::Pause | Timer::Reset | Timer::Lap | Timer::Adjust { .. }
@@ -540,6 +593,22 @@ fn parse_percent(s: &str) -> Result<u8, String> {
         .ok_or_else(|| format!("{s}: 0 to 100"))
 }
 
+/// `150` or `150%`, within `range`.
+fn parse_percent_in(s: &str, range: std::ops::RangeInclusive<u32>) -> Result<u32, String> {
+    s.trim_end_matches('%')
+        .parse::<u32>()
+        .ok()
+        .filter(|p| range.contains(p))
+        .ok_or_else(|| format!("{s}: {} to {}", range.start(), range.end()))
+}
+
+fn media_set(target: &str, change: MediaChange) -> Request {
+    Request::MediaSet {
+        target: parse_target(target),
+        change,
+    }
+}
+
 /// `15m`, `90s`, `1h`, `1h30m`, or plain minutes (`15`).
 pub fn parse_duration(s: &str) -> Option<i64> {
     if let Ok(m) = s.parse::<i64>() {
@@ -606,6 +675,23 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["pattern", t, p] => Ok(Request::Pattern {
             target: parse_target(t),
             pattern: (!matches!(*p, "none" | "off")).then(|| (*p).to_owned()),
+            hold: false,
+        }),
+        ["mask", t, "white", rest @ ..] if rest.len() <= 1 => Ok(Request::Mask {
+            target: parse_target(t),
+            change: MaskChange::White(parse_switch(rest.first().copied())?),
+            hold: false,
+        }),
+        ["mask", t, shape] => Ok(Request::Mask {
+            target: parse_target(t),
+            change: if matches!(*shape, "none" | "off") {
+                MaskChange::Off
+            } else {
+                let (w, h) = crate::show::parse_aspect(shape)
+                    .ok_or_else(|| format!("{shape}: a shape like 16:9 or 2.39:1, white or off"))?;
+                MaskChange::Shape { w, h }
+            },
+            hold: false,
         }),
         // A camera's name can have spaces: the rest of the words, quoted or not. None
         // (or blank): the only camera there is.
@@ -614,6 +700,35 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             name: Some(name.join(" ").trim().to_owned()).filter(|n| !n.is_empty()),
         }),
         ["cameras"] => Ok(Request::Cameras),
+        ["media", t, "play"] => Ok(media_set(t, MediaChange::Pause(Switch::Off))),
+        ["media", t, what @ ("pause" | "loop" | "mute" | "white"), rest @ ..]
+            if rest.len() <= 1 =>
+        {
+            let to = parse_switch(rest.first().copied())?;
+            Ok(media_set(
+                t,
+                match *what {
+                    "pause" => MediaChange::Pause(to),
+                    "loop" => MediaChange::Loop(to),
+                    "mute" => MediaChange::Mute(to),
+                    _ => MediaChange::White(to),
+                },
+            ))
+        }
+        ["media", t, "volume", pct] => {
+            parse_percent_in(pct, crate::settings::VIDEO_VOLUME).map(|p| media_set(t, MediaChange::Volume(p)))
+        }
+        ["media", t, "size", pct] => {
+            parse_percent_in(pct, crate::settings::IMAGE_SCALE).map(|p| media_set(t, MediaChange::Size(p)))
+        }
+        ["media", t, "fit", how] => {
+            use crate::settings::{Choice as _, ImageFit};
+            ImageFit::ALL
+                .iter()
+                .find(|(_, name)| name == how)
+                .map(|(fit, _)| media_set(t, MediaChange::Fit(*fit)))
+                .ok_or_else(|| format!("{how}: fit, cover, stretch or tile"))
+        }
         ["reset", rest @ ..] if rest.len() <= 1 => Ok(Request::Reset {
             part: match rest.first().copied() {
                 None | Some("all") => None,
@@ -636,6 +751,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                         })?,
                 ),
             },
+            hold: false,
         }),
         ["sync", "settings", t, rest @ ..] if rest.len() <= 1 => Ok(Request::SyncScreens {
             target: parse_target(t),
@@ -1054,14 +1170,16 @@ mod tests {
             p("media 1 2"),
             Ok(Request::Media {
                 target: Target::Number(1),
-                recent: Some(2)
+                recent: Some(2),
+                hold: false
             })
         );
         assert_eq!(
             p("media 1 off"),
             Ok(Request::Media {
                 target: Target::Number(1),
-                recent: None
+                recent: None,
+                hold: false
             })
         );
         p("media 1 9").unwrap_err();
@@ -1103,7 +1221,8 @@ mod tests {
             p("pattern 1 none"),
             Ok(Request::Pattern {
                 target: Target::Number(1),
-                pattern: None
+                pattern: None,
+                hold: false
             })
         );
         assert_eq!(timer("timer 1 99999"), None);
@@ -1320,7 +1439,8 @@ mod tests {
             parse(&words("pattern all off")),
             Ok(Request::Pattern {
                 target: Target::All,
-                pattern: None
+                pattern: None,
+                hold: false
             })
         );
         parse(&words("timer 1 start soon")).unwrap_err();
@@ -1414,6 +1534,49 @@ mod tests {
         let r = Reply::not_found("no monitor 9");
         let back: Reply = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
         assert_eq!(back, r);
+    }
+
+    #[test]
+    fn masks_and_how_media_plays_are_read() {
+        let p = |s: &str| {
+            let words: Vec<String> = s.split(' ').map(str::to_owned).collect();
+            parse(&words)
+        };
+        let mask = |change| Request::Mask {
+            target: Target::Number(1),
+            change,
+            hold: false,
+        };
+        assert_eq!(
+            p("mask 1 2.39:1"),
+            Ok(mask(MaskChange::Shape { w: 239, h: 100 }))
+        );
+        assert_eq!(p("mask 1 off"), Ok(mask(MaskChange::Off)));
+        assert_eq!(
+            p("mask 1 white"),
+            Ok(mask(MaskChange::White(Switch::Toggle)))
+        );
+        p("mask 1 wide").unwrap_err();
+        for (words, change) in [
+            ("play", MediaChange::Pause(Switch::Off)),
+            ("pause", MediaChange::Pause(Switch::Toggle)),
+            ("loop on", MediaChange::Loop(Switch::On)),
+            ("mute off", MediaChange::Mute(Switch::Off)),
+            ("volume 150%", MediaChange::Volume(150)),
+            ("size 10", MediaChange::Size(10)),
+            (
+                "fit stretch",
+                MediaChange::Fit(crate::settings::ImageFit::Stretch),
+            ),
+        ] {
+            let r = p(&format!("media 1 {words}")).unwrap();
+            assert_eq!(r, media_set("1", change), "{words}");
+            let line = serde_json::to_string(&r).unwrap();
+            assert_eq!(serde_json::from_str::<Request>(&line).unwrap(), r);
+        }
+        for no in ["volume 201", "size 9", "fit wide", "pause now", "play on"] {
+            p(&format!("media 1 {no}")).unwrap_err();
+        }
     }
 
     /// A folder of its own under the temp folder, for one test.

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Envelope, Reply, VERSION};
 use seraphim_core::remote::devices::{DeviceId, Role, TokenHash, name_from_agent};
+use seraphim_core::remote::state::State;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -27,6 +28,9 @@ const TLS_HANDSHAKE: u8 = 0x16;
 const COOKIE: &str = "seraphim";
 /// How long a remembered device's cookie lasts: 400 days, the most browsers keep one.
 const COOKIE_SECS: u64 = 400 * 24 * 3600;
+
+/// Where the stills are: their ids follow.
+const PICTURE: &str = "/picture/";
 
 /// The page's files, in the exe: (path, type, bytes).
 const FILES: &[(&str, &str, &[u8])] = &[
@@ -167,6 +171,9 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
             200,
             &json!({ "ms": u64::try_from(since_epoch().as_millis()).unwrap_or(u64::MAX) }),
         ),
+        (Method::Get, path) if path.starts_with(PICTURE) => {
+            picture(shared, r, &path[PICTURE.len()..])
+        }
         (Method::Get, path) => FILES.iter().find(|(p, _, _)| *p == path).map_or_else(
             || Response::status(404),
             |(_, kind, bytes)| Response::new(200, kind, *bytes),
@@ -191,6 +198,23 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
             }
         }
     }
+}
+
+/// A still, to a device in, if what it's sent of the show has it.
+fn picture(shared: &Shared, r: &Request, id: &str) -> Response {
+    let Some(device) = device(shared, r) else {
+        return Response::status(401);
+    };
+    let found = {
+        let i = shared.lock();
+        shown(&i, device)
+            .filter(|show| show.draws(id))
+            .and_then(|_| i.pictures.get(id).cloned())
+    };
+    found.map_or_else(
+        || Response::status(404),
+        |p| Response::new(200, p.format.mime(), &*p.bytes),
+    )
 }
 
 fn cookie(token: &str, seconds: Option<u64>) -> String {
@@ -371,13 +395,20 @@ impl Drop for Stream<'_> {
     }
 }
 
-/// What one device sees now: itself, and the show as its role gets it.
+/// The show as a device's role gets it.
+fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
+    use std::borrow::Cow;
+    let d = i.devices.get(id)?;
+    Some(match d.role {
+        Role::Control => Cow::Borrowed(&*i.state),
+        Role::Watch => Cow::Owned(i.state.for_watch(d.screen.as_deref())),
+    })
+}
+
+/// What one device sees now: itself, and the show.
 fn view(i: &crate::Inner, id: DeviceId) -> Option<Value> {
     let d = i.devices.get(id)?;
-    let show = match d.role {
-        Role::Control => json!(*i.state),
-        Role::Watch => json!(i.state.for_watch(d.screen.as_deref())),
-    };
+    let show = json!(shown(i, id)?);
     Some(json!({
         "me": {
             "name": d.name,

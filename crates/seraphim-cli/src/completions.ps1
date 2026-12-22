@@ -33,7 +33,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
     $choices = switch ($first) {
         '' {
             'displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'version', 'completions',
-            'help', 'panic', 'blackout', 'pattern', 'media', 'cameras', 'audience', 'timer',
+            'help', 'panic', 'blackout', 'pattern', 'media', 'mask', 'cameras', 'audience', 'timer',
             'clear', 'cue', 'volume', 'mute', 'sound', 'sync', 'live', 'preview', 'profile', 'reset', 'state', 'screenshot',
             'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update',
             '--demo', '--data', '--pretty', '--format', '--start'
@@ -54,7 +54,14 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         }
         'media' {
             if ($n -eq 1) { & $displays }
-            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera' }
+            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera', 'play', 'pause', 'loop', 'mute', 'white', 'volume', 'fit', 'size' }
+            elseif ($n -eq 3 -and $words[2] -in 'pause', 'loop', 'mute', 'white') { $onOff }
+            elseif ($n -eq 3 -and $words[2] -eq 'fit') { 'fit', 'cover', 'stretch', 'tile' }
+        }
+        'mask' {
+            if ($n -eq 1) { & $displays }
+            elseif ($n -eq 2) { '16:9', '4:3', '2.39:1', '1:1', 'white', 'off' }
+            elseif ($n -eq 3 -and $words[2] -eq 'white') { $onOff }
         }
         'timer' {
             if ($n -eq 1) { & $displays }

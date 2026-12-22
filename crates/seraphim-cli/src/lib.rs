@@ -67,6 +67,13 @@ screen, all or audience):
   media <display> camera [<name>]     A camera as the media, Live; part of its name will
                                       do when only one camera has it (\"usb\"); no name:
                                       the only camera there is
+  media <display> play | pause | loop | mute | white [on|off|toggle]
+                  | volume <0-200> | fit <fit|cover|stretch|tile> | size <10-1000>
+                                      How that screen's media plays and lies (white: the
+                                      ground round it; volume: the video's own)
+  mask <display> <shape|off>          Black bars round a shape (16:9, 2.39:1), Live
+  mask <display> white [on|off|toggle]
+                                      The bars white, or black
   cameras                             The cameras Windows has, and the one in use
   audience <display> [on|off|toggle]
   timer <display> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
@@ -367,9 +374,9 @@ impl Args {
             },
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
-                | "profile" | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras"
-                | "reset" | "restart" | "update" | "quit" | "identify" | "window" | "setting"
-                | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute",
+                | "profile" | "state" | "screenshot" | "sound" | "media" | "mask" | "sync"
+                | "cameras" | "reset" | "restart" | "update" | "quit" | "identify" | "window"
+                | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -450,6 +457,7 @@ pub const COMMANDS: &[&str] = &[
     "pattern",
     "media",
     "cameras",
+    "mask",
     "audience",
     "timer",
     "clear",

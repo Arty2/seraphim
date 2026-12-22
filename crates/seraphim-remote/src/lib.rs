@@ -23,6 +23,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use seraphim_core::control::{Reply, Request};
 use seraphim_core::remote::devices::{DeviceId, Devices, Role};
+use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::{Attempts, Pin};
 use seraphim_core::remote::state::State;
 
@@ -112,6 +113,8 @@ pub struct DeviceView {
 
 struct Inner {
     state: Arc<State>,
+    /// The stills the state names, by id.
+    pictures: HashMap<String, Picture>,
     /// Counts every change a device may have to hear of.
     revision: u64,
     devices: Devices,
@@ -206,6 +209,7 @@ impl Server {
         let shared = Arc::new(Shared {
             inner: Mutex::new(Inner {
                 state: Arc::new(State::default()),
+                pictures: HashMap::new(),
                 revision: 0,
                 devices: config.devices,
                 unsaved: false,
@@ -252,6 +256,14 @@ impl Server {
         i.revision += 1;
         drop(i);
         self.shared.changed.notify_all();
+    }
+
+    /// The stills the states to come name; the ones before are gone.
+    pub fn set_pictures(&self, pictures: impl IntoIterator<Item = Picture>) {
+        self.shared.lock().pictures = pictures
+            .into_iter()
+            .map(|p| (p.id().to_owned(), p))
+            .collect();
     }
 
     /// What devices asked for since the last call.

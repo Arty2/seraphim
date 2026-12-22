@@ -5,7 +5,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ## v0.4.22 · unreleased
 
 ### New
-- Devices, in the Show panel's title bar: phones, tablets and TVs on the same network show a screen, or run its timer, message, blackout and sounds, in a browser, let in by a QR code or PIN; virtual screens (V1, V2…) are screens for them only, with a timer of their own or a copy of a display, in `seraphim-cli` too (`timer V1 15`)
+- Devices, in the Show panel's title bar: phones, tablets and TVs on the same network show a screen, or run its timer, media, masks, patterns, blackout and sounds, in a browser, let in by a QR code or PIN; virtual screens (V1, V2…) are screens for them only, with a timer of their own or a copy of a display, in `seraphim-cli` too (`timer V1 15`), which also sets masks and how media plays (`mask 1 4:3`, `media 1 pause`)
 - Groups are now setups (Manage Setups, Load Setup, Save Setup As) and monitors displays; `seraphim-cli displays` replaces `monitors` (JSON version 2 says `displays`, `display` and `display_input`). Nicknames and sizes set before are not read any more: set them again
 - Right-click two grid dots on the canvas to measure between them: in Physical in centimetres or inches (Settings → Canvas → Measure In), in Pixels in pixels; a diagonal reads in inches and draws its rectangle; click a length to type an exact one, or the line to remove it
 - Plan a display before it's here: a diagonal ruler line's display button, or Manage Setups → Add Planned Display; a new display takes its place by name, resolution or size (Match Displays asks when more than one fits), or pick one in the Inspector's Match With

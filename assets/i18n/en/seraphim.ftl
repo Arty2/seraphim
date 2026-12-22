@@ -1023,6 +1023,15 @@ remote-media-picture = Picture
 remote-media-video = Video
 remote-media-camera = Camera
 remote-media-link = Web Video
+remote-layers = Masks & Patterns
+remote-empty = Empty
+remote-video-volume = The Video's Volume
+remote-media-white = White around the Media
+remote-mask-white = White Bars
+remote-smaller = Smaller
+remote-larger = Larger
+remote-size = Size: Tap for 100 %
+remote-shape = A Shape of Your Own
 
 # Devices: the remote on the PC (the Show panel's title bar) and Settings → Remote
 devices = Devices

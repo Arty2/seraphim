@@ -3,7 +3,9 @@
 // state it's sent and asks for changes, as seraphim-cli does.
 
 import { draw } from "./draw.js";
-import { canTakeOff, countsDown, face, has, parseTyped, preview, running, SECTIONS } from "./face.js";
+import {
+  canTakeOff, countsDown, cuts, face, has, parseAspect, parseTyped, preview, running, SECTIONS,
+} from "./face.js";
 
 /** Three of the server's pings (serve.rs, PING) with no word: the link is lost. */
 const QUIET_MS = 16000;
@@ -11,6 +13,11 @@ const RETRY_MS = 1500;
 const CLOCK_EVERY_MS = 60000;
 const CLOCK_SAMPLES = 5;
 const HOLD_MS = 500;
+const PICTURE_RETRY_MS = 3000;
+/** settings.rs, IMAGE_SCALE. */
+const SIZES = [10, 1000];
+/** show.rs, MASK_PRESETS. */
+const SHAPES = [[16, 9], [4, 3], [239, 100], [1, 1]];
 /** ClockMode::DEFAULT_COUNTDOWN, what Start makes with no timer. */
 const DEFAULT_COUNTDOWN = { kind: "minutes", secs: 900 };
 /** control.rs, VERSION. */
@@ -240,7 +247,25 @@ const drawWords = {
   get paused() { return t("show-paused"); },
   pattern: (name) => t(PATTERNS[name] ?? "pattern-extra"),
   media: (kind) => t(`remote-media-${kind}`),
+  picture,
 };
+
+const pictures = new Map();
+
+/** A still's address, once it's here; drawn again when it comes. Kept in the page only:
+    nothing of the show stays on the device. */
+function picture(id) {
+  if (!id) return null;
+  if (!pictures.has(id)) {
+    pictures.set(id, null);
+    fetch(`/picture/${id}`).then(async (r) => {
+      if (!r.ok) throw new Error(r.status);
+      pictures.set(id, URL.createObjectURL(await r.blob()));
+      if (show) update();
+    }).catch(() => setTimeout(() => pictures.delete(id), PICTURE_RETRY_MS));
+  }
+  return pictures.get(id);
+}
 
 const screen = () => show?.screens.find((s) => s.key === chosen);
 
@@ -327,7 +352,8 @@ function updateControl() {
     return b;
   }));
   const s = screen();
-  for (const e of all("#pictures button, #timer :is(button, input)")) e.disabled = !s;
+  for (const e of all("#pictures button")) e.disabled = !s;
+  $("sections").inert = !s;
   if (!s) return;
 
   // The pictures, and Next | Live for the whole screen: with Next off, all is Live.
@@ -347,10 +373,15 @@ function updateControl() {
   dress($("ftb"), s.blackout ? "view--off" : "view");
   $("clear-all").disabled = !set.length;
 
+  for (const x of SECTIONS) {
+    $(`${x}-switch`).hidden = !next;
+    light(`${x}-switch`, !s.staged[x]);
+    $(`${x}-clear`).disabled = !has(s.own, x) && !has(s.live, x);
+  }
+  drawMedia(s);
+  drawLayers(s);
+
   // The timer.
-  $("timer-switch").hidden = !next;
-  light("timer-switch", !s.staged.timer);
-  $("timer-clear").disabled = !has(s.own, "timer") && !has(s.live, "timer");
   const clock = s.own.clock;
   const mode = clock?.mode;
   if (mode && countsDown(mode)) lastCountdown.set(s.key, mode);
@@ -383,8 +414,104 @@ function updateControl() {
   messageChanged();
 
   drawSounds();
-  document.querySelector('footer [data-tab="timer"]').classList.toggle("on", has(s.live, "timer"));
-  document.querySelector('footer [data-tab="sounds"]').classList.toggle("on", show.music || show.sounds.some((x) => x.playing));
+  const lit = {
+    timer: has(s.live, "timer"), media: has(s.live, "media"),
+    layers: has(s.live, "mask") || has(s.live, "pattern"),
+    sounds: show.music || show.sounds.some((x) => x.playing),
+  };
+  for (const b of all("footer button")) b.classList.toggle("on", lit[b.dataset.tab]);
+}
+
+/** How a chosen thing is outlined: red while Live, dashed green while it waits. */
+const mark = (s, section, on) => (on ? (s.staged[section] ? " is-next" : " is-live") : "");
+
+/** Rebuilds a row of buttons only when it changed, so none goes from under a finger. */
+function rebuild(id, key, make) {
+  const now = JSON.stringify(key);
+  if ($(id).dataset.drawn === now) return;
+  $(id).dataset.drawn = now;
+  $(id).replaceChildren(...make());
+}
+
+function tile(url, icon, name, state, tap) {
+  const b = document.createElement("button");
+  b.className = `tile${state}`;
+  b.setAttribute("aria-pressed", state !== "");
+  b.innerHTML = url ? "<i><img alt=\"\"></i><span></span>" : `<i><svg><use href="/icons.svg#${icon}"/></svg></i><span></span>`;
+  if (url) b.querySelector("img").src = url;
+  b.lastElementChild.textContent = name;
+  b.onclick = tap;
+  return b;
+}
+
+function drawMedia(s) {
+  const media = s.own.media;
+  const tiles = show.places.map((p) => p && [picture(p.picture), p.kind, p.name || t(`remote-media-${p.kind}`)]);
+  rebuild("places", [chosen, tiles, media?.place, s.staged.media], () => tiles.map((p, i) => {
+    const on = media?.place === i + 1;
+    const [url, kind, name] = p ?? [null, "picture", t("remote-empty")];
+    // The one chosen, tapped again, goes, as on the PC.
+    const b = tile(url, kind === "picture" ? "image" : "video", name, mark(s, "media", on), () => ask({
+      command: "media", target: target(), hold: true, ...(!on && { recent: i + 1 }),
+    }));
+    b.disabled = !p;
+    return b;
+  }));
+  const moves = media && media.kind !== "picture";
+  $("player").hidden = !moves;
+  $("video-volume-row").hidden = !moves || media.kind === "camera";
+  if (moves) {
+    dress($("play"), ...(media.paused ? ["play", t("pw-play")] : ["pause", t(media.kind === "camera" ? "pw-freeze" : "pw-pause")]));
+    $("loop").classList.toggle("on", media.looping);
+    dress($("video-mute"), media.muted ? "volume--mute" : "volume--up");
+    $("video-mute").classList.toggle("on", media.muted);
+    if (!videoVolume.sliding) $("video-volume").value = media.volume_pct;
+    $("video-percent").textContent = `${$("video-volume").value} %`;
+  }
+  $("fits").hidden = !media;
+  $("sizes").hidden = !media || media.fit === "stretch";
+  if (!media) return;
+  for (const b of all("[data-fit]")) {
+    b.classList.toggle("on", b.dataset.fit === media.fit);
+    // A video can't be tiled.
+    b.disabled = b.dataset.fit === "tile" && moves;
+  }
+  $("media-white").classList.toggle("white", s.own.media_white);
+  $("media-white").setAttribute("aria-pressed", s.own.media_white);
+  $("size").textContent = `${media.size_pct} %`;
+}
+
+const shapeName = ([w, h]) => ([100, 50, 20].includes(h) ? `${Math.round(w / h * 100) / 100}:1` : `${w}:${h}`);
+const mask = (change) => ask({ command: "mask", target: target(), change, hold: true });
+
+function drawLayers(s) {
+  const own = s.own.mask;
+  const is = ([w, h]) => own?.kind === "aspect" && own.w === w && own.h === h;
+  rebuild("shapes", [chosen, own, s.staged.mask, s.width, s.height], () => SHAPES.map((shape) => {
+    const [w, h] = shape;
+    const b = document.createElement("button");
+    b.className = `btn${mark(s, "mask", is(shape))}`;
+    b.setAttribute("aria-pressed", is(shape));
+    b.textContent = shapeName(shape);
+    // One of the screen's own shape would do nothing.
+    b.disabled = !is(shape) && !cuts({ kind: "aspect", w, h }, s.width, s.height);
+    b.onclick = () => mask(is(shape) ? "off" : { shape: { w, h } });
+    return b;
+  }));
+  const custom = own?.kind === "aspect" && !SHAPES.some(is);
+  if (document.activeElement !== $("shape")) $("shape").value = custom ? shapeName([own.w, own.h]) : "";
+  $("shape").className = `field${mark(s, "mask", custom)}`;
+  $("shape-set").disabled = !parseAspect($("shape").value);
+  $("mask-white").classList.toggle("white", s.own.mask_white);
+  $("mask-white").setAttribute("aria-pressed", s.own.mask_white);
+
+  const tiles = show.patterns.map((p) => [picture(p.picture), p.name, p.label ?? drawWords.pattern(p.name)]);
+  rebuild("patterns", [chosen, tiles, s.own.pattern, s.staged.pattern], () => tiles.map(([url, name, label]) => {
+    const on = s.own.pattern === name;
+    return tile(url, "grid", label, mark(s, "pattern", on), () => ask({
+      command: "pattern", target: target(), pattern: on ? null : name, hold: true,
+    }));
+  }));
 }
 
 function light(id, live) {
@@ -424,7 +551,10 @@ const live = (section, on) =>
 for (const b of all("#all-switch button")) b.onclick = () => live(null, b.dataset.to === "live");
 $("next-picture").onclick = () => live(null, false);
 $("live-picture").onclick = () => show.preview_on && live(null, true);
-for (const b of all("#timer-switch button")) b.onclick = () => live("timer", b.dataset.to === "live");
+for (const x of SECTIONS) {
+  for (const b of all(`#${x}-switch button`)) b.onclick = () => live(x, b.dataset.to === "live");
+  $(`${x}-clear`).onclick = () => ask({ command: "clear", target: target(), section: x });
+}
 $("panic").onclick = () => ask({ command: "panic", state: "toggle" });
 press(
   $("ftb"),
@@ -435,7 +565,29 @@ press(
 $("sync").onclick = () => ask({ command: "sync_screens", target: target(), state: "toggle" });
 $("preview").onclick = () => ask({ command: "preview", state: "toggle" });
 $("clear-all").onclick = () => ask({ command: "clear", target: target() });
-$("timer-clear").onclick = () => ask({ command: "clear", target: target(), section: "timer" });
+
+const setMedia = (change) => ask({ command: "media_set", target: target(), change });
+$("play").onclick = () => setMedia({ pause: screen().own.media.paused ? "off" : "on" });
+$("loop").onclick = () => setMedia({ loop: "toggle" });
+$("video-mute").onclick = () => setMedia({ mute: "toggle" });
+$("media-white").onclick = () => setMedia({ white: "toggle" });
+for (const b of all("[data-fit]")) b.onclick = () => setMedia({ fit: b.dataset.fit });
+for (const b of all("[data-by]")) {
+  b.onclick = () => {
+    const to = screen().own.media.size_pct + Number(b.dataset.by);
+    setMedia({ size: Math.min(SIZES[1], Math.max(SIZES[0], to)) });
+  };
+}
+$("size").onclick = () => setMedia({ size: 100 });
+$("mask-white").onclick = () => mask({ white: "toggle" });
+$("shape").addEventListener("input", () => { $("shape-set").disabled = !parseAspect($("shape").value); });
+$("shape-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const shape = parseAspect($("shape").value);
+  if (!shape) return;
+  $("shape").blur();
+  mask({ shape: { w: shape[0], h: shape[1] } });
+});
 
 function typedChanged() {
   const typed = $("typed").value;
@@ -553,7 +705,7 @@ function drawSounds() {
   const v = show.volume;
   $("volume-row").hidden = !v;
   if (v) {
-    if (document.activeElement !== $("volume") || !sliding) $("volume").value = v.percent;
+    if (!pcVolume.sliding) $("volume").value = v.percent;
     $("percent").textContent = `${$("volume").value} %`;
     dress($("mute"), v.muted ? "volume--mute" : "volume--up");
     $("mute").classList.toggle("on", v.muted);
@@ -577,22 +729,27 @@ function soundMenu(rows) {
 $("stop-sounds").onclick = () => ask({ command: "sound", action: "stop" });
 $("mute").onclick = () => ask({ command: "mute", state: show.volume.muted ? "off" : "on" });
 
-// One request at a time while the slider moves, the last place always sent.
-let sliding = false;
-let sending = false;
-$("volume").addEventListener("input", async () => {
-  sliding = true;
-  $("percent").textContent = `${$("volume").value} %`;
-  if (sending) return;
-  sending = true;
-  let sent;
-  while (sent !== $("volume").value) {
-    sent = $("volume").value;
-    await ask({ command: "volume", percent: Number(sent) });
-  }
-  sending = false;
-});
-$("volume").addEventListener("change", () => { sliding = false; });
+/** One request at a time while a slider moves, the last place always sent. */
+function slider(id, output, send) {
+  const at = { sliding: false };
+  let sending = false;
+  $(id).addEventListener("input", async () => {
+    at.sliding = true;
+    $(output).textContent = `${$(id).value} %`;
+    if (sending) return;
+    sending = true;
+    let sent;
+    while (sent !== $(id).value) {
+      sent = $(id).value;
+      await send(Number(sent));
+    }
+    sending = false;
+  });
+  $(id).addEventListener("change", () => { at.sliding = false; });
+  return at;
+}
+const pcVolume = slider("volume", "percent", (percent) => ask({ command: "volume", percent }));
+const videoVolume = slider("video-volume", "video-percent", (volume) => setMedia({ volume }));
 
 function tab(name) {
   body.dataset.tab = name;

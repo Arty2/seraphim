@@ -197,7 +197,7 @@ fn parse_head(head: &[u8]) -> Result<(Request, usize), Bad> {
 
 /// What only this page may do in the browser: its own scripts, styles and connections.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
-    img-src 'self' data:; media-src 'self' data:; connect-src 'self'; manifest-src 'self'; \
+    img-src 'self' data: blob:; media-src 'self' data:; connect-src 'self'; manifest-src 'self'; \
     base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// An answer.

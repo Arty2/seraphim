@@ -6,11 +6,13 @@
 //! ([`check`]). The server itself is the `seraphim-remote` crate.
 
 pub mod devices;
+pub mod picture;
 pub mod pin;
 pub mod qr;
 pub mod state;
 
-use crate::control::{Request, Target, Timer};
+use crate::control::{MaskChange, MediaChange, Request, Target, Timer};
+use crate::settings::{IMAGE_SCALE, MEDIA_SLOTS, VIDEO_VOLUME};
 use crate::show::{ClockMode, MAX_COUNTDOWN_SECS};
 
 /// The port the server listens on unless Settings says otherwise.
@@ -35,8 +37,8 @@ pub enum Refused {
 
 /// Whether a Control device may make this request.
 ///
-/// The show only: the timer, the message, blackouts, Preview and Live, the soundboard
-/// and the volume. Nothing that changes the displays, reads or writes files, changes
+/// The show only: the timer, the message, the media in the Show panel's places, masks,
+/// patterns, blackouts, Preview and Live, the soundboard and the volume. Nothing that changes the displays, reads or writes files, changes
 /// settings, or starts and stops Seraphim.
 ///
 /// # Errors
@@ -49,7 +51,32 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         | Request::BlackoutOthers { target, .. }
         | Request::Live { target, .. }
         | Request::SyncScreens { target, .. }
+        | Request::Pattern { target, .. }
         | Request::Clear { target, .. } => one_screen(target),
+        Request::Media { target, recent, .. } => one_screen(target).and_then(|()| match recent {
+            Some(n) => within((1..=MEDIA_SLOTS).contains(n)),
+            None => Ok(()),
+        }),
+        Request::MediaSet { target, change } => one_screen(target).and_then(|()| {
+            within(match change {
+                MediaChange::Volume(v) => VIDEO_VOLUME.contains(v),
+                MediaChange::Size(s) => IMAGE_SCALE.contains(s),
+                MediaChange::Pause(_)
+                | MediaChange::Loop(_)
+                | MediaChange::Mute(_)
+                | MediaChange::Fit(_)
+                | MediaChange::White(_) => true,
+            })
+        }),
+        Request::Mask { target, change, .. } => one_screen(target).and_then(|()| {
+            within(match change {
+                // As show::parse_aspect takes them.
+                MaskChange::Shape { w, h } => {
+                    (0.1..=10.0).contains(&(f64::from(*w) / f64::from(*h)))
+                }
+                MaskChange::White(_) | MaskChange::Off => true,
+            })
+        }),
         Request::Volume { percent } if *percent > 100 => Err(Refused::Value),
         Request::Preview { .. }
         | Request::Sound { .. }
@@ -60,10 +87,8 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         | Request::Volume { .. }
         | Request::Mute { .. } => Ok(()),
         // Named one by one, so a new request is refused until someone decides.
-        Request::Pattern { .. }
-        | Request::Audience { .. }
+        Request::Audience { .. }
         | Request::ProfileLoad { .. }
-        | Request::Media { .. }
         | Request::Camera { .. }
         | Request::Cameras
         | Request::Reset { .. }
@@ -78,6 +103,10 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         | Request::UpdateCheck { .. }
         | Request::Screenshot { .. } => Err(Refused::NotForRemotes),
     }
+}
+
+fn within(ok: bool) -> Result<(), Refused> {
+    ok.then_some(()).ok_or(Refused::Value)
 }
 
 /// A device is never told a display's id (its serial is in it), so it can't send one.
@@ -114,7 +143,7 @@ fn in_range(t: &Timer) -> Result<(), Refused> {
             true
         }
     };
-    ok.then_some(()).ok_or(Refused::Value)
+    within(ok)
 }
 
 #[cfg(test)]
@@ -142,6 +171,10 @@ mod tests {
             "volume 30",
             "cue heads-up",
             "panic",
+            "pattern 1 grid",
+            "mask V1 16:9",
+            "media 2 4",
+            "media 2 pause",
         ] {
             assert_eq!(check(&p(ok)), Ok(()), "{ok}");
         }
@@ -156,6 +189,8 @@ mod tests {
             "screenshot 1 a.png",
             "window hide",
             "reset",
+            "cameras",
+            "media 1 camera USB",
         ] {
             assert_eq!(check(&p(no)), Err(Refused::NotForRemotes), "{no}");
         }
@@ -169,6 +204,29 @@ mod tests {
                 Err(Refused::Screen),
                 "{t}"
             );
+        }
+        let shape = |w, h| Request::Mask {
+            target: Target::Number(1),
+            change: MaskChange::Shape { w, h },
+            hold: true,
+        };
+        let set = |change| Request::MediaSet {
+            target: Target::Number(1),
+            change,
+        };
+        for bad in [
+            shape(0, 0),
+            shape(1, 0),
+            shape(1, 11),
+            set(MediaChange::Size(0)),
+            set(MediaChange::Volume(201)),
+            Request::Media {
+                target: Target::Number(1),
+                recent: Some(0),
+                hold: true,
+            },
+        ] {
+            assert_eq!(check(&bad), Err(Refused::Value), "{bad:?}");
         }
         let timer = |timer| Request::Timer {
             target: Target::Number(1),

@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Reply, Request, Switch};
 use seraphim_core::remote::devices::{Devices, Role};
-use seraphim_core::remote::state::{ScreenState, State};
+use seraphim_core::remote::picture::{Format, Picture};
+use seraphim_core::remote::state::{MediaState, PatternChoice, ScreenState, State, Tell};
 use seraphim_core::show::Screen;
 use seraphim_remote::{Config, Connection, Secure, Server};
 
@@ -171,6 +172,17 @@ fn eventually(what: &str, mut is: impl FnMut() -> bool) {
     }
 }
 
+/// No screen here has media.
+struct NoMedia;
+impl Tell for NoMedia {
+    fn media(&self, _: &Screen, _: bool) -> MediaState {
+        unreachable!("no media")
+    }
+    fn pattern(&self, _: seraphim_core::patterns::Pattern) -> Option<String> {
+        None
+    }
+}
+
 fn show(message: &str) -> State {
     let s = Screen {
         message: message.into(),
@@ -183,7 +195,7 @@ fn show(message: &str) -> State {
             "Name".into(),
             (1920, 1080),
             s,
-            |_| unreachable!(),
+            &NoMedia,
         )
     };
     State {
@@ -428,4 +440,32 @@ fn one_address_cant_take_every_connection() {
         let _ = c.read_to_end(&mut text);
         text.starts_with(b"HTTP/1.1 200")
     });
+}
+
+#[test]
+fn a_still_goes_only_to_a_device_that_draws_it() {
+    let s = start();
+    let still = Picture::new(Format::Png, b"a grid".to_vec());
+    let path = format!("/picture/{}", still.id());
+    s.set_pictures([still.clone()]);
+    s.publish(State {
+        patterns: vec![PatternChoice {
+            name: "grid".into(),
+            label: None,
+            picture: Some(still.id().into()),
+        }],
+        ..show("Welcome")
+    });
+    assert_eq!(get(&s, &path, "").status, 401);
+    let cookie = join(&s);
+    // Its screen doesn't show the grid.
+    assert_eq!(get(&s, &path, &cookie).status, 404);
+    s.set_role(s.devices()[0].id, Role::Control);
+    let a = get(&s, &path, &cookie);
+    assert_eq!((a.status, a.body.as_str()), (200, "a grid"));
+    assert!(a.head.contains("Content-Type: image/png"));
+    assert_eq!(get(&s, "/picture/", &cookie).status, 404);
+    // Gone from the show: gone for devices.
+    s.publish(show("Welcome"));
+    assert_eq!(get(&s, &path, &cookie).status, 404);
 }

@@ -4,8 +4,11 @@
 //! `SERAPHIM_WRITE_VECTORS=1 cargo test -p seraphim-remote --test vectors` writes it again
 //! after a change to the face.
 
-use seraphim_core::remote::state::{MediaKind, ScreenState};
-use seraphim_core::show::{Clock, ClockMode, Mask, Now, Screen, Section, parse_typed};
+use seraphim_core::remote::state::{MediaKind, MediaState, ScreenState, Tell};
+use seraphim_core::settings::{ImageFit, MediaFlip};
+use seraphim_core::show::{
+    Clock, ClockMode, Mask, Now, Screen, Section, parse_aspect, parse_typed,
+};
 use serde_json::{Value, json};
 
 fn clocks() -> Vec<Clock> {
@@ -102,6 +105,7 @@ fn vectors() -> Value {
             let v = mask.visible(w, h);
             masks.push(json!({
                 "mask": mask, "w": w, "h": h,
+                "cuts": mask.has_effect(w, h),
                 "visible": { "x": v.x, "y": v.y, "w": v.w, "h": v.h },
             }));
         }
@@ -114,7 +118,59 @@ fn vectors() -> Value {
     .iter()
     .map(|t| json!({ "typed": t, "mode": parse_typed(t) }))
     .collect();
-    json!({ "faces": faces, "masks": masks, "screens": screens(), "typed": typed })
+    let shapes: Vec<Value> = [
+        "16:9",
+        "1.85:1",
+        "2.39",
+        "239:100",
+        "4/3",
+        "5x4",
+        " 21 : 9 ",
+        "10:1",
+        "11:1",
+        "1:10",
+        "0:1",
+        "1:0",
+        "0.001",
+        ".5",
+        "1.",
+        "wide",
+        "",
+        "16:",
+        "-4:3",
+        "1001:1000",
+        "999.99:1000",
+    ]
+    .iter()
+    .map(|t| json!({ "typed": t, "shape": parse_aspect(t) }))
+    .collect();
+    json!({
+        "faces": faces, "masks": masks, "screens": screens(), "typed": typed, "shapes": shapes,
+    })
+}
+
+struct Picked;
+impl Tell for Picked {
+    fn media(&self, _: &Screen, _: bool) -> MediaState {
+        MediaState {
+            kind: MediaKind::Picture,
+            picture: None,
+            size: None,
+            fit: ImageFit::Fit,
+            size_pct: 100,
+            offset: (0, 0),
+            rotation_deg: 0,
+            flip: MediaFlip::None,
+            place: None,
+            paused: false,
+            looping: false,
+            muted: false,
+            volume_pct: 100,
+        }
+    }
+    fn pattern(&self, _: seraphim_core::patterns::Pattern) -> Option<String> {
+        None
+    }
 }
 
 /// Screens with sections in Preview and on white, and what they'd show all Live.
@@ -143,9 +199,7 @@ fn screens() -> Vec<Value> {
         if on(5) {
             s.to_preview(Section::Media);
         }
-        let state = ScreenState::new("id".into(), "1".into(), "".into(), (16, 9), &s, |_| {
-            MediaKind::Picture
-        });
+        let state = ScreenState::new("id".into(), "1".into(), "".into(), (16, 9), &s, &Picked);
         let look = |s: &Screen| {
             json!({
                 "message": s.message, "media": s.media.is_some(),
