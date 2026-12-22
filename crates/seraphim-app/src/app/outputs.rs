@@ -464,6 +464,7 @@ impl SeraphimApp {
     /// old one.
     pub(super) fn forget_picture(&mut self, ctx: &Context) {
         self.screen_media.clear();
+        self.media_of = None;
         self.on_air_media.clear();
         self.pattern_image = None;
         self.pattern_image_tried = false;
