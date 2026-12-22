@@ -306,8 +306,9 @@ impl SeraphimApp {
                     use seraphim_core::show::Section;
                     let live = ScreenEdit::Stage(Section::Pattern, false);
                     if hold && pattern.is_none() {
-                        // One waiting in Next goes; what the screen shows stays.
-                        self.dispatch(ctx, Command::Screen(g, ScreenEdit::Clear(Section::Pattern)));
+                        // Only the section's own goes: one waiting in Next leaves the Live one,
+                        // and the section stays where it is.
+                        self.edit_screen(ctx, &g, |s| s.pattern = None);
                         continue;
                     }
                     self.show_pattern(ctx, g.clone(), pattern);

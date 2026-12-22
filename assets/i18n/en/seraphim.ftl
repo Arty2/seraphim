@@ -729,6 +729,7 @@ pw-rotate-mpv-tip = Only mpv can rotate a video; Windows' own player cannot. Ins
 pw-offset-tip = How far it is moved from the center, in the screen's pixels. Double-click to center it.
 drop-here = Show it here
 sound-empty = Empty. Click to choose a sound, or drop one here.
+sound-stop-tip = Stop every sound (Ctrl+Shift+0)
 sound-tip = { $name }. Ctrl+{ $n } plays it, Ctrl+Shift+{ $n } stops it, and Ctrl+Shift+0 stops every sound.
 sound-playlist-not-text = { $name } isn't a playlist Seraphim can read, because it isn't a text file.
 sound-playlist-empty = { $name } has nothing to play. No files or streams are listed in it.

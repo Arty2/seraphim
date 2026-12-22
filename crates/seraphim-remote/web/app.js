@@ -17,6 +17,8 @@ const HOLD_MS = 500;
 const PICTURE_RETRY_MS = 3000;
 /** settings.rs, IMAGE_SCALE. */
 const SIZES = [10, 1000];
+/** video.rs, SEEK_STEP and SEEK_STEP_BIG. */
+const SEEK_STEPS_MS = [5000, 30000];
 const VOLUMES = [0, 5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 100];
 /** After a seek, until the player tells its new place. */
 const SEEK_SETTLES_MS = 1500;
@@ -308,7 +310,7 @@ function dress(button, icon, text) {
 }
 
 /** The seek bar: where the video is, unless it's being dragged or has just been. */
-const seeking = { dragged: false, until: 0 };
+const seeking = { dragged: false, from: null };
 function drawSeek(media) {
   const played = media?.played;
   $("seek-row").hidden = !played;
@@ -317,8 +319,14 @@ function drawSeek(media) {
     return;
   }
   $("seek").max = played.length_ms;
-  if (!seeking.dragged && Date.now() > seeking.until) {
-    $("seek").value = playedAt(played, media.looping, Date.now() + offset);
+  const now = Date.now() + offset;
+  // Just sent somewhere: on from there, until the PC has said so itself.
+  if (seeking.from && now > seeking.from.since_ms + SEEK_SETTLES_MS) seeking.from = null;
+  if (!seeking.dragged) {
+    const from = seeking.from
+      ? { ...played, at_ms: seeking.from.at_ms, since_ms: media.paused ? null : seeking.from.since_ms }
+      : played;
+    $("seek").value = playedAt(from, media.looping, now);
   }
   $("seek-at").textContent = length($("seek").value);
   $("seek").setAttribute("aria-valuetext", length($("seek").value));
@@ -374,7 +382,7 @@ function updateControl() {
     }
     b.onclick = () => {
       chosen = s.key;
-      seeking.until = 0;
+      seeking.from = null;
       $("typed").value = "";
       hadClock = false;
       sentMessage = null;
@@ -595,25 +603,48 @@ $("sync").onclick = () => ask({ command: "sync_screens", target: target(), state
 $("preview").onclick = () => ask({ command: "preview", state: "toggle" });
 $("clear-all").onclick = () => ask({ command: "clear", target: target() });
 
-const setMedia = (change) => ask({ command: "media_set", target: target(), change });
-$("play").onclick = () => setMedia({ pause: screen().own.media.paused ? "off" : "on" });
+const setMedia = (change, on = target()) => ask({ command: "media_set", target: on, change });
+$("play").onclick = () => {
+  seeking.from = null;
+  setMedia({ pause: screen().own.media.paused ? "off" : "on" });
+};
 $("loop").onclick = () => setMedia({ loop: "toggle" });
 $("video-mute").onclick = () => setMedia({ mute: "toggle" });
 // Another level brings the sound back, as on the PC.
 $("video-volume").onchange = async () => {
   const volume = Number($("video-volume").value);
   const { muted } = screen().own.media;
-  await setMedia({ volume });
-  if (muted) await setMedia({ mute: "off" });
+  const on = target();
+  await setMedia({ volume }, on);
+  if (muted) await setMedia({ mute: "off" }, on);
 };
 $("seek").addEventListener("input", () => {
   seeking.dragged = true;
   $("seek-at").textContent = length($("seek").value);
 });
-$("seek").addEventListener("change", () => {
+/** Let go: the video goes there. Not every browser says `change` when the bar ends where
+    it was last let go, so the pointer's end counts too, whichever comes first. */
+function seekThere() {
+  if (!seeking.dragged) return;
   seeking.dragged = false;
-  seeking.until = Date.now() + SEEK_SETTLES_MS;
-  setMedia({ seek: Number($("seek").value) });
+  const at = Number($("seek").value);
+  seeking.from = { at_ms: at, since_ms: Date.now() + offset };
+  setMedia({ seek: at });
+}
+$("seek").addEventListener("change", seekThere);
+$("seek").addEventListener("pointerup", () => setTimeout(seekThere));
+for (const e of ["pointercancel", "blur"]) {
+  $("seek").addEventListener(e, () => { seeking.dragged = false; });
+}
+// The arrows, as over the video on the PC.
+$("seek").addEventListener("keydown", (e) => {
+  const way = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+  if (!way) return;
+  e.preventDefault();
+  $("seek").value = Number($("seek").value) + way * SEEK_STEPS_MS[e.shiftKey ? 1 : 0];
+  seeking.dragged = true;
+  seekThere();
+  drawSeek(screen().own.media);
 });
 $("media-white").onclick = () => setMedia({ white: "toggle" });
 for (const b of all("[data-fit]")) b.onclick = () => setMedia({ fit: b.dataset.fit });
@@ -748,7 +779,7 @@ function drawSounds() {
     );
   }
   const v = show.volume;
-  $("volume-row").hidden = !v;
+  $("mute").hidden = $("volume").hidden = !v;
   if (v) {
     drawVolume("volume", v.muted ? 0 : v.percent);
     dress($("mute"), v.muted ? "volume--mute" : "volume--up");
@@ -783,13 +814,14 @@ for (const b of all("footer button")) b.onclick = () => tab(b.dataset.tab);
 /** The Show panel's keys, on a device with a keyboard. */
 addEventListener("keydown", (e) => {
   if (me?.role !== "control" || body.classList.contains("lost") || !screen()) return;
-  if (e.target.matches("input, select") || document.querySelector("dialog[open]")) return;
+  // The lists and the seek bar have no use of their own for these keys.
+  if (e.target.matches("input:not([type=range])") || document.querySelector("dialog[open]")) return;
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
   const press = {
     PageUp: startPause, Home: () => $("mode").click(), End: () => $("times-up").click(),
     PageDown: () => $("heads-up").click(), Delete: () => $("ftb").click(),
     Insert: () => $("typed").focus(),
-    " ": !e.target.matches("button") && screen().own.clock && startPause,
+    " ": !e.target.matches("button, select") && screen().own.clock && startPause,
   }[e.key];
   if (!press) return;
   e.preventDefault();

@@ -34,8 +34,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
   Next and Live; under them the Preview toggle, Next | Live and Sync Settings
   (`seraphim-cli sync settings`).
 - The server answers only addresses of a local network, whatever PIN they have.
-- The soundbar is a bar across the top, on every size: its buttons scroll sideways, Stop
-  All, Mute and the volume stay. Under the pictures a phone has a tab each for Timer,
+- The soundbar is a bar across the top, on every size: Mute stays at the
+  left; the buttons, Stop All and the volume scroll sideways. Under the pictures a phone has a tab each for Timer,
   Media, Masks and Patterns; held sideways, a tablet has every section beside the pictures.
   Clear Everything is as wide as the Live picture, or as Live and Sync Settings together
   where the pictures stand over each other.

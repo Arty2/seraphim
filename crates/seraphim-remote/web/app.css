@@ -115,16 +115,18 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .is-live, .is-live i { border-color: var(--live) !important; }
 .white svg { transform: scaleX(-1); }
 #sizes { max-width: 260px; }
-/* The soundbar, over everything: its buttons scroll, Stop and the volume stay. */
+/* The soundbar, over everything: Mute stays at the left, the rest scrolls. */
 #sounds { flex: none; min-width: 0; display: flex; gap: var(--gap); padding: 8px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
-#buttons { flex: 1; min-width: 0; display: flex; gap: var(--gap); overflow-x: auto; scrollbar-width: none; }
+#strip { flex: 1; min-width: 0; display: flex; gap: var(--gap); overflow-x: auto; scrollbar-width: none; }
+#strip :focus-visible { outline-offset: -2px; }
+#buttons { display: flex; gap: var(--gap); }
 #buttons .btn { flex: 0 0 54px; padding: 0; position: relative; -webkit-touch-callout: none; }
-#buttons .btn:focus-visible { outline-offset: -2px; }
 #buttons small { position: absolute; left: 5px; top: 2px; color: var(--text3); font-size: 11px; }
 #buttons .loop svg { outline: 1.5px solid; outline-offset: 5px; border-radius: 50%; }
 /* Every volume is the same list, as wide at 5 % as at 100 %. */
 .volume {
-  flex: 0 0 92px; width: 92px; min-height: var(--tall); padding: 0 8px;
+  /* 16px: Safari on an iPhone zooms in on a smaller one. */
+  flex: 0 0 84px; width: 84px; min-height: var(--tall); padding: 0 2px 0 6px; font-size: 16px;
   background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums;
 }
 .seek { align-items: center; }

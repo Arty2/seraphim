@@ -230,6 +230,9 @@ const WM_RETIRE: u32 = WM_APP + 8;
 const WINDOW_FADE_TIMER: usize = 6;
 /// The timer for a moving picture's next frame.
 const ANIM_TIMER: usize = 2;
+/// How far a playing video may be from where it was last told to be, seconds: more than
+/// mpv's place is late by (it's asked twice a second).
+const TOLD_NEAR_SECS: f64 = 0.7;
 /// The timer that steps a crossfade.
 const FADE_TIMER: usize = 3;
 /// [`PatternWindow::video_position`] with no video: −1.0's bits.
@@ -285,6 +288,8 @@ struct State {
     quiet: Arc<AtomicBool>,
     video_at: Arc<AtomicU64>,
     video_length: Arc<AtomicU64>,
+    /// Where the app was last told the video is, seconds, and when.
+    video_told: Option<(f64, Instant)>,
     hushed: Arc<AtomicBool>,
     video_rx: Receiver<VideoMsg>,
     video_spec: Option<VideoSpec>,
@@ -367,6 +372,7 @@ impl PatternWindow {
                         quiet: quiet_here,
                         video_at: video_at_here,
                         video_length: video_length_here,
+                        video_told: None,
                         hushed: hushed_here,
                         video_rx,
                         video_spec: None,
@@ -1745,14 +1751,21 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             }
             let at = with_video(|v| (v.position(), v.length(), v.paused()));
             STATE.with(|s| {
-                if let (Some(st), Some((at, length, paused))) = (s.borrow().as_ref(), at) {
+                if let (Some(st), Some((at, length, paused))) = (s.borrow_mut().as_mut(), at) {
                     let bits = |v: Option<f64>| v.map_or(NO_POSITION, f64::to_bits);
-                    let was = st.video_at.swap(bits(at), Ordering::Relaxed);
+                    st.video_at.store(bits(at), Ordering::Relaxed);
                     let long = st.video_length.swap(bits(length), Ordering::Relaxed);
-                    // The app hears of a length now known, and of a jump (not of playing
-                    // on: that's told by the clock).
-                    let on = at.unwrap_or(-1.0) - f64::from_bits(was);
-                    if long != bits(length) || !(0.0..=1.0).contains(&on) || paused && on != 0.0 {
+                    // The app hears of a length now known, and of a place that isn't where
+                    // playing on from the last one told would be: a seek, a loop, a stall.
+                    let now = at.unwrap_or(-1.0);
+                    let (told, since) = *st.video_told.get_or_insert((now, Instant::now()));
+                    let off = if paused {
+                        now != told
+                    } else {
+                        (told + since.elapsed().as_secs_f64() - now).abs() > TOLD_NEAR_SECS
+                    };
+                    if long != bits(length) || off {
+                        st.video_told = Some((now, Instant::now()));
                         (st.wake)();
                     }
                 }

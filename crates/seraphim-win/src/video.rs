@@ -972,6 +972,7 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
     // Asked every END_POLL, also while lines keep coming (a volume fade sends one every
     // FADE_STEP_MS, which would otherwise hold the end and position back until it's over).
     let mut polled = Instant::now();
+    let mut told = core_video::LengthTold::default();
     loop {
         let wait = END_POLL.saturating_sub(polled.elapsed());
         let line = match rx.recv_timeout(wait) {
@@ -988,7 +989,7 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
                 shared.position.store(p.to_bits(), Ordering::Relaxed);
             }
             let Some(a) = ask(&duration) else { return };
-            let length = core_video::mpv_answer_number(&a).unwrap_or(-1.0);
+            let length = told.next(core_video::mpv_answer_number(&a)).unwrap_or(-1.0);
             shared.length.store(length.to_bits(), Ordering::Relaxed);
         }
         let Some(line) = line else { continue };

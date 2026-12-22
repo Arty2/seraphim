@@ -274,6 +274,8 @@ Needs a phone or tablet on the PC's network; two are better.
       With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
       and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
       the PC with the Show panel closed still shows on the device.
+- [ ] **Stop on the soundboard** (main window, above its volume): stops every sound and the
+      music; bright while one plays, dimmed otherwise. `100 %` still fits the narrower volume.
 - [ ] **Volume and seeking from a device**: pick 5 % then 65 % for the PC and for a video: each
       fades over the Fade Time, up and down, and the list keeps its width and doesn't jump
       back meanwhile. Mute and unmute fade; a level picked while muted fades in from nothing.
