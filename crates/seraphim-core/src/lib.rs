@@ -39,6 +39,7 @@ pub mod pointer;
 pub mod profiles;
 pub mod published;
 pub mod rate;
+pub mod remote;
 pub mod search;
 pub mod settings;
 pub mod shortcut;
@@ -50,6 +51,7 @@ pub mod update;
 pub mod usage;
 pub mod vendors;
 pub mod video;
+pub mod virtuals;
 pub mod winactions;
 
 /// The app's version, shown in the toolbar and on the About page.

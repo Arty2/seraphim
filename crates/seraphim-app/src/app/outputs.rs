@@ -271,7 +271,7 @@ impl SeraphimApp {
     /// Clocks tick: each output window with a clock is drawn again once a second.
     pub(super) fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();
-        // A countdown on a connected screen just turned orange or reached zero: the
+        // A countdown on a connected or virtual screen just turned orange or reached zero: the
         // bell (Heads Up), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
@@ -280,13 +280,13 @@ impl SeraphimApp {
             let mut warned = false;
             let mut ring_zero = false;
             let mut zero: Vec<String> = Vec::new();
-            for m in self.monitors() {
-                if let Some(c) = self.show.live(&m.key.id()).clock {
+            for (gdi, id) in self.timer_screens() {
+                if let Some(c) = self.show.live(&id).clock {
                     let cues = c.cues(from, now.unix);
                     warned |= cues.heads_up;
                     ring_zero |= cues.bells;
                     if cues.zero {
-                        zero.push(m.gdi_name.clone());
+                        zero.push(gdi);
                     }
                 }
             }
@@ -294,9 +294,9 @@ impl SeraphimApp {
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             // A bell to come: the sound output is kept awake, so it's heard from its start.
             self.bells_ahead = (chime || bells)
-                && self.monitors().iter().any(|m| {
+                && self.timer_screens().iter().any(|(_, id)| {
                     self.show
-                        .live(&m.key.id())
+                        .live(id)
                         .clock
                         .is_some_and(|c| c.zero_ahead(now.unix))
                 });
@@ -334,9 +334,9 @@ impl SeraphimApp {
         }
         // The longest overtime on any screen in the main window's title (the taskbar).
         let overtime = self
-            .monitors()
+            .timer_screens()
             .iter()
-            .filter_map(|m| self.show.live(&m.key.id()).clock?.overtime(now))
+            .filter_map(|(_, id)| self.show.live(id).clock?.overtime(now))
             .max();
         let title = seraphim_core::show::main_title(&self.i18n.t("app-name"), overtime);
         if title != self.main_title {

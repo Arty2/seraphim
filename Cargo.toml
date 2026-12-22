@@ -5,6 +5,7 @@ members = [
     "crates/seraphim-win",
     "crates/seraphim-app",
     "crates/seraphim-cli",
+    "crates/seraphim-remote",
 ]
 # Patched third-party crates (see [patch.crates-io]); not linted or tested as ours.
 exclude = ["vendor"]
@@ -19,6 +20,7 @@ rust-version = "1.97"
 
 [workspace.dependencies]
 seraphim-core = { path = "crates/seraphim-core", version = "0.4.22" }
+seraphim-remote = { path = "crates/seraphim-remote", version = "0.4.22" }
 seraphim-win = { path = "crates/seraphim-win", version = "0.4.22" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -245,6 +245,7 @@ impl SeraphimApp {
             .find(|m| &m.key == key)
             .cloned()
             .or_else(|| self.stand_ins().into_iter().find(|m| &m.key == key))
+            .or_else(|| self.virtual_target(key))
     }
 
     /// Stand-ins for the current profile's monitors that aren't connected, anticipated

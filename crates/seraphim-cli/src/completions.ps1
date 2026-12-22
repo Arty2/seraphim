@@ -33,15 +33,15 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
     $choices = switch ($first) {
         '' {
             'displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'version', 'completions',
-            'help', 'panic', 'blackout', 'pattern', 'media', 'cameras', 'audience', 'timer',
-            'sound', 'sync', 'live', 'preview', 'profile', 'reset', 'state', 'screenshot',
+            'help', 'panic', 'blackout', 'pattern', 'media', 'mask', 'cameras', 'audience', 'timer',
+            'clear', 'cue', 'volume', 'mute', 'sound', 'sync', 'live', 'preview', 'profile', 'reset', 'state', 'screenshot',
             'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update',
             '--demo', '--data', '--pretty', '--format', '--start'
         }
         { $_ -in 'queue', 'validate' } { if ($n -eq 1) { & $profiles } }
         'profile' { if ($n -eq 1) { 'load' } elseif ($n -eq 2) { & $profiles } }
         'edid' { if ($n -eq 1) { & $displays | Where-Object { $_ -match '^\d+$' } } }
-        { $_ -in 'panic', 'preview', 'identify' } { if ($n -eq 1) { $onOff } }
+        { $_ -in 'panic', 'preview', 'identify', 'mute' } { if ($n -eq 1) { $onOff } }
         'blackout' {
             if ($n -eq 1) { @(& $displays) + 'others' }
             elseif ($n -eq 2 -and $words[1] -eq 'others') { & $displays }
@@ -54,12 +54,24 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         }
         'media' {
             if ($n -eq 1) { & $displays }
-            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera' }
+            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera', 'play', 'pause', 'loop', 'mute', 'white', 'volume', 'fit', 'size' }
+            elseif ($n -eq 3 -and $words[2] -in 'pause', 'loop', 'mute', 'white') { $onOff }
+            elseif ($n -eq 3 -and $words[2] -eq 'fit') { 'fit', 'cover', 'stretch', 'tile' }
+        }
+        'mask' {
+            if ($n -eq 1) { & $displays }
+            elseif ($n -eq 2) { '16:9', '4:3', '2.39:1', '1:1', 'white', 'off' }
+            elseif ($n -eq 3 -and $words[2] -eq 'white') { $onOff }
         }
         'timer' {
             if ($n -eq 1) { & $displays }
-            elseif ($n -eq 2) { 'start', 'to', 'stopwatch', 'lap', 'clock', 'pause', 'reset', 'message', 'off' }
+            elseif ($n -eq 2) { 'start', 'to', 'stopwatch', 'lap', 'clock', 'set', 'add', 'sub', 'pause', 'reset', 'message', 'off' }
         }
+        'clear' {
+            if ($n -eq 1) { & $displays }
+            elseif ($n -eq 2) { 'timer', 'media', 'mask', 'pattern', 'all' }
+        }
+        'cue' { if ($n -eq 1) { 'heads-up', 'times-up', 'fade-out' } elseif ($n -eq 2) { $onOff } }
         'live' {
             if ($n -eq 1) { & $displays }
             elseif ($n -eq 2) { 'timer', 'media', 'mask', 'pattern', 'all' }
@@ -74,7 +86,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
             elseif ($n -eq 2) { 'back', 'stop', 'loop' }
             elseif ($n -eq 3 -and $words[2] -eq 'loop') { $onOff }
         }
-        'sync' { if ($n -eq 1) { 'offset' } }
+        'sync' { if ($n -eq 1) { 'settings', 'offset' } }
         'reset' { if ($n -eq 1) { 'queue', 'preview', 'blackouts' } }
         'window' { if ($n -eq 1) { 'show', 'hide', 'widget' } }
         'setting' {

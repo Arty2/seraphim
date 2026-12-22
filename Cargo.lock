@@ -3808,6 +3808,7 @@ dependencies = [
  "resvg",
  "rfd",
  "seraphim-core",
+ "seraphim-remote",
  "seraphim-win",
  "serde_json",
  "tracing",
@@ -3846,6 +3847,17 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 1.2.2+spec-1.1.0",
  "x509-cert",
+]
+
+[[package]]
+name = "seraphim-remote"
+version = "0.4.22"
+dependencies = [
+ "seraphim-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

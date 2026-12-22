@@ -270,6 +270,16 @@ choice!(
     default Stable
 );
 choice!(
+    /// Settings → Remote → At Start: whether the remote's server starts with Seraphim.
+    RemoteStart {
+        /// On again if it was on when Seraphim quit.
+        LastState = "last_state",
+        Off = "off",
+        On = "on",
+    }
+    default LastState
+);
+choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
         /// The version, updates and the changelog.
@@ -283,6 +293,8 @@ choice!(
         /// Other apps' windows: keystrokes and Maximize Apps.
         AppWindows = "app_windows",
         Show = "show",
+        /// The show on phones, tablets and TVs.
+        Remote = "remote",
         Safety = "safety",
         Profiles = "profiles",
         Shortcuts = "shortcuts",
@@ -351,10 +363,46 @@ pub struct Settings {
     pub window_actions: crate::winactions::WindowActions,
     /// The soundboard's own sounds and its volume.
     pub sounds: SoundSettings,
+    /// The show on other devices ([`crate::remote`]).
+    pub remote: RemoteSettings,
     /// Settings this version doesn't know (a newer one wrote them), kept as they were in
     /// the file's `[unknown]` section, so going back to an older version and forward
     /// again loses nothing. A version that knows one takes it back from there.
     pub unknown: Table,
+}
+
+/// The remote's server ([`crate::remote`]); its devices have a file of their own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteSettings {
+    pub at_start: RemoteStart,
+    /// The port it listens on ([`REMOTE_PORT`]).
+    pub port: u32,
+    /// Switched on, now or when Seraphim last quit (for [`RemoteStart::LastState`]).
+    pub on: bool,
+}
+
+/// The ports the remote may use: under 1024 are the system's.
+pub const REMOTE_PORT: RangeInclusive<u32> = 1024..=65535;
+
+impl Default for RemoteSettings {
+    fn default() -> Self {
+        Self {
+            at_start: RemoteStart::default(),
+            port: u32::from(crate::remote::DEFAULT_PORT),
+            on: false,
+        }
+    }
+}
+
+impl RemoteSettings {
+    /// Whether the server starts with Seraphim.
+    pub fn starts(&self) -> bool {
+        match self.at_start {
+            RemoteStart::LastState => self.on,
+            RemoteStart::Off => false,
+            RemoteStart::On => true,
+        }
+    }
 }
 
 /// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
@@ -1087,6 +1135,7 @@ impl Default for Settings {
             monitors: BTreeMap::new(),
             window_actions: crate::winactions::WindowActions::default(),
             sounds: SoundSettings::default(),
+            remote: RemoteSettings::default(),
             unknown: Table::new(),
         }
     }
@@ -1102,6 +1151,11 @@ impl Settings {
         v.choice("preview", "overlays", &mut p.overlays);
         v.one_of("preview", "widget_fps", &mut p.widget_fps, WIDGET_FPS);
         v.bool("preview", "widget_fps_adaptive", &mut p.widget_fps_adaptive);
+
+        let r = &mut self.remote;
+        v.choice("remote", "at_start", &mut r.at_start);
+        v.range("remote", "port", &mut r.port, REMOTE_PORT);
+        v.bool("remote", "on", &mut r.on);
 
         let c = &mut self.canvas;
         v.bool("canvas", "snap", &mut c.snap);
@@ -1333,6 +1387,11 @@ impl Settings {
                 self.safety.warn_audience_drop = d.safety.warn_audience_drop;
                 self.ui.video_preview = d.ui.video_preview;
                 self.test_pattern.video_player = d.test_pattern.video_player;
+            }
+            // Its switch is under Devices: a reset leaves the devices connected.
+            SettingsSection::Remote => {
+                let on = self.remote.on;
+                self.remote = RemoteSettings { on, ..d.remote };
             }
             SettingsSection::Safety => {
                 let warn = self.safety.warn_audience_drop;
@@ -2619,6 +2678,11 @@ mod tests {
         s.window.live_color = Rgb([0xee, 0, 0x10]);
         s.window.on_top_color = Rgb([0x80, 0x20, 0xc0]);
         s.canvas.measure_units = MeasureUnits::Inches;
+        s.remote = RemoteSettings {
+            at_start: RemoteStart::On,
+            port: 8000,
+            on: true,
+        };
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = false;

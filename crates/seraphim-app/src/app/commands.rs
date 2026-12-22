@@ -13,6 +13,8 @@ impl SeraphimApp {
         self.keep_on_air_media();
         let ui = &mut self.settings.ui;
         match cmd {
+            Command::Remote(ask) => self.remote_ask(ctx, ask),
+            Command::Virtual(edit) => self.edit_virtual(edit),
             Command::ToggleView => {
                 ui.view = match ui.view {
                     View::Graphical => View::Tabular,
@@ -615,6 +617,7 @@ impl SeraphimApp {
                         .iter()
                         .filter(|m| m.mirror_of.is_none())
                         .map(|m| m.key.id())
+                        .chain(self.own_virtuals().map(|(_, id)| id))
                         .collect();
                     self.show.preview_empty(ids.iter().map(String::as_str));
                 } else {

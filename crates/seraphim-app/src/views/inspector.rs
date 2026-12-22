@@ -51,6 +51,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
 /// The Inspector's header, tabs and sections.
 fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    if let Some(v) = app.selected.as_ref().and_then(|k| app.virtual_of(k)) {
+        crate::views::virtual_screens::inspector(ui, app, v, out);
+        return;
+    }
     // A profile's monitor that isn't connected: what's known of it, its settings not
     // to be changed until it's back.
     let stand_in = app.selected_stand_in();

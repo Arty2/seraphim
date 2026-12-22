@@ -585,8 +585,12 @@ impl SeraphimApp {
         }
     }
 
-    /// Sync Settings on or off. On: every screen takes this one's sections at once.
+    /// Sync Settings on or off. On: every screen takes this one's sections at once. Not
+    /// from a virtual screen, which stays its own (a speaker's timer).
     pub(super) fn set_sync_screens(&mut self, ctx: &Context, gdi: &str, on: bool) {
+        if super::virtuals::is_virtual_name(gdi) {
+            return;
+        }
         // Its media in the panel's fields, before they become every screen's.
         self.media_target(ctx, gdi);
         self.settings.ui.sync_screens = on;
@@ -606,7 +610,7 @@ impl SeraphimApp {
     /// With Sync Settings on, every other connected screen takes screen `gdi`'s sections
     /// (what waits in Preview too). Blackouts and audience marks stay each screen's own.
     pub(super) fn sync_screens(&mut self, ctx: &Context, gdi: &str) {
-        if !self.settings.ui.sync_screens {
+        if !self.settings.ui.sync_screens || super::virtuals::is_virtual_name(gdi) {
             return;
         }
         let Some(from_id) = self.screen_id(gdi) else {

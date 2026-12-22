@@ -94,6 +94,11 @@ impl DataDirs {
     pub fn show_file(&self) -> PathBuf {
         self.root.join("seraphim.show.toml")
     }
+
+    /// The remote's remembered devices.
+    pub fn devices_file(&self) -> PathBuf {
+        self.root.join("seraphim.devices.toml")
+    }
 }
 
 #[cfg(test)]

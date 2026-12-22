@@ -1,0 +1,656 @@
+//! The show on other devices: starts and stops the remote's server (`seraphim-remote`),
+//! tells it what the screens show and carries out what devices ask, as `seraphim-cli`'s
+//! requests (docs/proposals/remote-control.md).
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, TcpStream};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
+
+use egui::Context;
+use seraphim_core::remote::devices::{DeviceId, Devices, Role};
+use seraphim_core::remote::picture::Picture;
+use seraphim_core::remote::pin::Pin;
+use seraphim_core::remote::state::{
+    CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
+    VERSION, Volume,
+};
+use seraphim_remote::{DeviceView, Server};
+
+use super::SeraphimApp;
+
+/// What Devices asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    /// The server on, or off.
+    On(bool),
+    NewPin,
+    /// Which of the PC's addresses the link and the QR code hold.
+    Address(Ipv4Addr),
+    Role(DeviceId, Role),
+    /// The screen a Watch device shows, by its id in `seraphim.show.toml`.
+    Screen(DeviceId, String),
+    Rename(DeviceId, String),
+    Flash(DeviceId),
+    Disconnect(DeviceId),
+}
+
+/// The certificate's name in Windows' certificate store and key storage.
+const CERTIFICATE: &str = "Seraphim Remote";
+/// How long the server tries for its port at the start: an update's old copy holds it
+/// until it's gone.
+const PORT_TRIES: u32 = 20;
+const PORT_TRY_EVERY: Duration = Duration::from_millis(250);
+/// How often the PC's addresses are read again while Devices is open.
+const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
+
+/// Why it isn't on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    /// Another program has the port.
+    Port,
+    /// The certificate, Schannel or the system said no; the log has it.
+    Other,
+}
+
+struct Running {
+    server: Server,
+    fingerprint: String,
+}
+
+#[derive(Default)]
+enum Step {
+    #[default]
+    Off,
+    Starting(Receiver<Result<Running, Trouble>>),
+    On(Box<Running>),
+}
+
+/// The remote, in the app.
+#[derive(Default)]
+pub struct Remote {
+    step: Step,
+    trouble: Option<Trouble>,
+    /// The remembered devices, while the server is off too.
+    devices: Devices,
+    /// `seraphim.devices.toml` may be saved over.
+    writable: bool,
+    /// The port asked for, to start again when Settings changes it.
+    port: u32,
+    addresses: Vec<Ipv4Addr>,
+    addresses_read: Option<Instant>,
+    /// The address chosen in Devices, while the PC has it.
+    chosen: Option<Ipv4Addr>,
+    /// The media's stills, by its name in the recent list.
+    stills: HashMap<String, Picture>,
+    /// They, or the patterns', changed since the server had them.
+    pub(super) stills_changed: bool,
+}
+
+/// What Devices shows of a server that's on.
+pub struct Status<'a> {
+    pub pin: Pin,
+    pub fingerprint: &'a str,
+    pub devices: Vec<DeviceView>,
+    pub port: u16,
+}
+
+/// Windows' TLS, for the server.
+struct Tls(seraphim_win::tls::Acceptor);
+
+impl seraphim_remote::Secure for Tls {
+    fn accept(&self, socket: TcpStream) -> std::io::Result<Box<dyn seraphim_remote::Connection>> {
+        Ok(Box::new(self.0.accept(socket)?))
+    }
+}
+
+/// The PC's name on the local network, as its own mDNS answers to it.
+fn local_name() -> Option<String> {
+    let name = std::env::var("COMPUTERNAME").ok()?.to_lowercase();
+    let fits = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    (!name.is_empty() && name.chars().all(fits)).then(|| format!("{name}.local"))
+}
+
+/// Starts the server: on a thread of its own, as making the certificate takes a moment.
+fn start(mut config: seraphim_remote::Config) -> Result<Running, Trouble> {
+    let mut names: Vec<String> = local_name().into_iter().collect();
+    names.push("localhost".into());
+    let addresses = seraphim_win::tls::local_addresses();
+    let tls = seraphim_win::tls::Acceptor::new(CERTIFICATE, &names, &addresses).map_err(|e| {
+        tracing::error!(error = %e, "remote: no certificate");
+        Trouble::Other
+    })?;
+    let fingerprint = tls.fingerprint();
+    config.secure = Some(Arc::new(Tls(tls)));
+    match Server::start(config) {
+        Ok(server) => Ok(Running {
+            server,
+            fingerprint,
+        }),
+        Err(e) => {
+            tracing::error!(error = %e, "remote: not started");
+            Err(match e.kind() {
+                std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied => {
+                    Trouble::Port
+                }
+                _ => Trouble::Other,
+            })
+        }
+    }
+}
+
+/// Waits for the port to be free, a few seconds at most.
+fn wait_for_port(port: u16) {
+    for _ in 0..PORT_TRIES {
+        match std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)) {
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                std::thread::sleep(PORT_TRY_EVERY);
+            }
+            _ => return,
+        }
+    }
+}
+
+impl Remote {
+    pub(super) fn keep_still(&mut self, name: &str, still: Picture) {
+        self.stills.insert(name.to_owned(), still);
+        self.stills_changed = true;
+    }
+
+    pub(super) fn drop_still(&mut self, name: &str) {
+        self.stills_changed |= self.stills.remove(name).is_some();
+    }
+
+    /// The id of media `name`'s still, once it's made.
+    fn still_of(&self, name: &str) -> Option<String> {
+        self.stills.get(name).map(|p| p.id().to_owned())
+    }
+
+    /// Switched on (listening, or about to).
+    pub fn is_on(&self) -> bool {
+        !matches!(self.step, Step::Off)
+    }
+
+    pub fn trouble(&self) -> Option<Trouble> {
+        self.trouble
+    }
+
+    /// The server's own, once it listens.
+    pub fn status(&self) -> Option<Status<'_>> {
+        let Step::On(r) = &self.step else {
+            return None;
+        };
+        Some(Status {
+            pin: r.server.pin(),
+            fingerprint: &r.fingerprint,
+            devices: r.server.devices(),
+            port: r.server.port(),
+        })
+    }
+
+    /// The PC's addresses, the likeliest first.
+    pub fn addresses(&self) -> &[Ipv4Addr] {
+        &self.addresses
+    }
+
+    /// The address the link holds.
+    pub fn address(&self) -> Option<Ipv4Addr> {
+        self.chosen
+            .filter(|c| self.addresses.contains(c))
+            .or_else(|| self.addresses.first().copied())
+    }
+
+    /// How many devices are remembered and connected, for the debug report.
+    pub fn counts(&self) -> (usize, usize) {
+        let connected = match &self.step {
+            Step::On(r) => r.server.devices().iter().filter(|d| d.connected).count(),
+            _ => 0,
+        };
+        (self.devices.iter().count(), connected)
+    }
+
+    /// How a device types the PC's address.
+    pub fn local_name(&self) -> Option<String> {
+        local_name()
+    }
+}
+
+impl SeraphimApp {
+    /// Reads the remembered devices and starts the server if Settings → Remote says so.
+    pub(super) fn start_remote(&mut self, ctx: &Context) {
+        let loaded = Devices::load(&self.startup.dirs.devices_file());
+        self.remote.devices = loaded.devices;
+        self.remote.writable = loaded.writable;
+        if !loaded.writable {
+            tracing::warn!("remote: the devices' file can't be read; it's left as it is");
+        }
+        if self.settings.remote.starts() {
+            self.remote_on(ctx);
+        }
+    }
+
+    fn remote_on(&mut self, ctx: &Context) {
+        if self.remote.is_on() {
+            return;
+        }
+        let port = self.settings.remote.port;
+        self.remote.port = port;
+        self.remote.trouble = None;
+        let wake = ctx.clone();
+        let config = seraphim_remote::Config {
+            port: u16::try_from(port).unwrap_or(seraphim_core::remote::DEFAULT_PORT),
+            local_only: false,
+            secure: None,
+            random: Box::new(seraphim_win::tls::random),
+            devices: self.remote.devices.clone(),
+            words: seraphim_remote::WORDS
+                .iter()
+                .map(|id| ((*id).to_owned(), self.i18n.t(id)))
+                .collect(),
+            wake: Box::new(move || wake.request_repaint()),
+        };
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("remote-start".into())
+            .spawn(move || {
+                wait_for_port(config.port);
+                // Switched off meanwhile: the server stops as it's dropped here.
+                let _ = tx.send(start(config));
+                wake.request_repaint();
+            });
+        match spawned {
+            Ok(_) => self.remote.step = Step::Starting(rx),
+            Err(e) => {
+                tracing::error!(error = %e, "remote: no thread to start it");
+                self.remote.trouble = Some(Trouble::Other);
+            }
+        }
+    }
+
+    /// The server stops; every device is cut off, and only remembered ones get in again.
+    pub(super) fn stop_remote(&mut self) {
+        self.save_devices();
+        self.remote.step = Step::Off;
+        self.remote.devices = self.remote.devices.remembered();
+    }
+
+    /// One frame's part: a server that's started, what devices ask, and what they see.
+    pub(super) fn remote_tick(&mut self, ctx: &Context) {
+        if let Step::Starting(rx) = &self.remote.step {
+            match rx.try_recv() {
+                Ok(Ok(r)) => {
+                    self.remote.step = Step::On(Box::new(r));
+                    self.remote.stills_changed = true;
+                }
+                Ok(Err(why)) => {
+                    self.remote.step = Step::Off;
+                    self.remote.trouble = Some(why);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.remote.step = Step::Off;
+                    self.remote.trouble = Some(Trouble::Other);
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if egui::Popup::is_id_open(ctx, crate::views::pattern_window::devices::popup_id()) {
+            self.remote_seen(ctx);
+        }
+        // Another port in Settings: on again there (a failed one is tried again too).
+        if self.settings.remote.port != self.remote.port
+            && (self.remote.is_on() || self.remote.trouble.is_some())
+        {
+            self.stop_remote();
+            self.remote_on(ctx);
+        }
+        // As seraphim-cli's requests: not before the displays are known.
+        if matches!(self.displays, super::Displays::Reading) {
+            return;
+        }
+        let Step::On(r) = &self.remote.step else {
+            return;
+        };
+        for ask in r.server.asks() {
+            tracing::info!(
+                command = crate::freeze::command_name(&ask.request),
+                "remote: request"
+            );
+            let reply = self.control(ctx, ask.request.clone());
+            ask.answer(reply);
+        }
+        let state = self.remote_state();
+        if let Step::On(r) = &self.remote.step {
+            // Before the state that names them.
+            if std::mem::take(&mut self.remote.stills_changed) {
+                let media = self.remote.stills.values();
+                r.server
+                    .set_pictures(media.chain(self.folders.stills.values()).cloned());
+            }
+            r.server.publish(state);
+        }
+        self.save_devices();
+    }
+
+    /// Saves the remembered devices when they changed.
+    fn save_devices(&mut self) {
+        let Step::On(r) = &self.remote.step else {
+            return;
+        };
+        let Some(devices) = r.server.unsaved_devices() else {
+            return;
+        };
+        self.remote.devices = devices.remembered();
+        // Handed over to an update: the file is the new copy's now.
+        if !self.remote.writable || self.is_demo() || self.handed_over {
+            return;
+        }
+        let saved = devices
+            .to_toml()
+            .map_err(std::io::Error::other)
+            .and_then(|text| {
+                seraphim_core::settings::write_atomic(
+                    &self.startup.dirs.devices_file(),
+                    text.as_bytes(),
+                )
+            });
+        if let Err(e) = saved {
+            tracing::error!(error = %e, "saving seraphim.devices.toml");
+        }
+    }
+
+    /// The show as devices are told of it.
+    fn remote_state(&self) -> State {
+        use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
+        let now = seraphim_win::os::now();
+        let mut screens: Vec<ScreenState> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| {
+                let id = m.key.id();
+                let mut s = ScreenState::new(
+                    id.clone(),
+                    m.number.to_string(),
+                    crate::specs::title(m),
+                    (m.rect.w.unsigned_abs(), m.rect.h.unsigned_abs()),
+                    &self.show.screen(&id),
+                    &Told { app: self, id: &id },
+                );
+                s.audience = self.show.is_audience(&id);
+                s.blackout = self.is_blacked_out(&m.gdi_name);
+                s
+            })
+            .collect();
+        for (v, m) in self.virtual_monitors(&[]) {
+            let id = v.id();
+            let source = self.show.source(&id);
+            let mut s = ScreenState::new(
+                id.clone(),
+                id.clone(),
+                crate::specs::title(&m),
+                (m.rect.w.unsigned_abs(), m.rect.h.unsigned_abs()),
+                &self.show.screen(source),
+                &Told {
+                    app: self,
+                    id: source,
+                },
+            );
+            s.audience = self.show.is_audience(source);
+            s.blackout = self.virtual_black(v);
+            screens.push(s);
+        }
+        let playing = self.sound_playing();
+        let sounds = slots(&self.folders.sound_files)
+            .iter()
+            .enumerate()
+            .map(|(i, file)| SoundButton {
+                number: i + 1,
+                icon: match i {
+                    DING => "ding",
+                    BELLS => "bells",
+                    ANNOUNCEMENT => "announcement",
+                    _ if file
+                        .as_deref()
+                        .is_some_and(seraphim_core::playlist::is_playlist) =>
+                    {
+                        "playlist"
+                    }
+                    _ => "sound",
+                }
+                .into(),
+                filled: file.is_some(),
+                playing: playing == Some(i),
+                looping: self.settings.sounds.looping(i),
+            })
+            .collect();
+        let cues = &self.settings.sounds;
+        State {
+            version: VERSION,
+            utc_offset_secs: utc_offset(now),
+            preview_on: self.settings.ui.show_preview,
+            sync: self.settings.ui.sync_screens,
+            panic: self.panic_on(),
+            cues: CueState {
+                heads_up: cues.chime_at_warning,
+                times_up: cues.bells_at_zero,
+                fade_out: cues.fade_at_zero,
+            },
+            screens,
+            places: self.remote_places(),
+            patterns: self.remote_patterns(),
+            sounds,
+            music: self.music_playing(),
+            volume: self.audio_state.as_ref().map(|a| Volume {
+                percent: (a.volume.clamp(0.0, 1.0) * 100.0).round() as u8,
+                muted: a.muted,
+            }),
+        }
+    }
+
+    /// The Media section's places.
+    fn remote_places(&self) -> Vec<Option<Place>> {
+        let place = |name: &str| {
+            let kind = media_kind(name);
+            Place {
+                kind,
+                name: match kind {
+                    // Its address could hold a key.
+                    MediaKind::Link => String::new(),
+                    MediaKind::Camera => seraphim_core::video::camera_of(name)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    MediaKind::Picture | MediaKind::Video => std::path::Path::new(name)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                },
+                picture: self.remote.still_of(name),
+            }
+        };
+        let slots = self.settings.test_pattern.slots();
+        slots.iter().map(|s| s.map(place)).collect()
+    }
+
+    fn remote_patterns(&self) -> Vec<PatternChoice> {
+        use seraphim_core::patterns::Pattern;
+        Pattern::ALL
+            .into_iter()
+            .chain(
+                self.folders
+                    .extra_patterns()
+                    .into_iter()
+                    .map(Pattern::Extra),
+            )
+            .map(|p| PatternChoice {
+                name: p.name().into_owned(),
+                label: self.folders.extra_label(p),
+                picture: self.pattern_still(p),
+            })
+            .collect()
+    }
+
+    fn pattern_still(&self, p: seraphim_core::patterns::Pattern) -> Option<String> {
+        self.folders.stills.get(&p).map(|s| s.id().to_owned())
+    }
+
+    /// While the remote is on, the media any screen has, for its still.
+    pub(super) fn remote_media(&self) -> impl Iterator<Item = &str> {
+        let on = self.remote.is_on();
+        self.show
+            .screens
+            .iter()
+            .filter(move |(_, s)| on && (s.media.is_some() || s.on_air.media.is_some()))
+            .map(|(id, _)| self.media_set(id).name)
+            .filter(|n| Self::media_name_ok(n) && media_kind(n) != MediaKind::Camera)
+    }
+
+    /// The PC's addresses read again, while Devices is open: it may have joined another
+    /// network.
+    fn remote_seen(&mut self, ctx: &Context) {
+        let r = &mut self.remote;
+        if r.addresses_read
+            .is_none_or(|t| t.elapsed() >= ADDRESSES_EVERY)
+        {
+            r.addresses = if self.startup.demo.is_some() {
+                vec![Ipv4Addr::new(192, 168, 1, 20)]
+            } else {
+                seraphim_win::tls::local_addresses()
+            };
+            r.addresses_read = Some(Instant::now());
+        }
+        ctx.request_repaint_after(ADDRESSES_EVERY);
+    }
+
+    pub(super) fn remote_ask(&mut self, ctx: &Context, ask: Ask) {
+        match ask {
+            Ask::On(on) => {
+                self.settings.remote.on = on;
+                if on {
+                    self.remote_on(ctx);
+                } else {
+                    self.stop_remote();
+                    self.remote.trouble = None;
+                }
+                return;
+            }
+            Ask::Address(a) => {
+                self.remote.chosen = Some(a);
+                return;
+            }
+            _ => {}
+        }
+        let Step::On(r) = &self.remote.step else {
+            return;
+        };
+        let server = &r.server;
+        match ask {
+            Ask::NewPin => {
+                if let Err(e) = server.new_pin() {
+                    tracing::error!(error = %e, "remote: no new PIN");
+                }
+            }
+            Ask::Role(id, role) => server.set_role(id, role),
+            Ask::Screen(id, screen) => server.set_screen(id, Some(screen)),
+            Ask::Rename(id, name) => server.rename(id, &name),
+            Ask::Flash(id) => server.flash(id),
+            Ask::Disconnect(id) => server.disconnect(id),
+            Ask::On(_) | Ask::Address(_) => {}
+        }
+    }
+}
+
+/// What kind of media the recent list's `name` is.
+fn media_kind(name: &str) -> MediaKind {
+    if seraphim_core::video::camera_of(name).is_some() {
+        MediaKind::Camera
+    } else if seraphim_core::video::is_stream(name) {
+        MediaKind::Link
+    } else if seraphim_core::video::is_video(name) {
+        MediaKind::Video
+    } else {
+        MediaKind::Picture
+    }
+}
+
+/// What the app tells devices of the media and patterns on screen `id`.
+struct Told<'a> {
+    app: &'a SeraphimApp,
+    id: &'a str,
+}
+
+impl Tell for Told<'_> {
+    fn media(&self, s: &seraphim_core::show::Screen, on_air: bool) -> MediaState {
+        let set = if on_air {
+            self.app.shown_set(self.id, s)
+        } else {
+            self.app.media_set(self.id)
+        };
+        // Its picture is still being decoded: named all the same.
+        let name = match set.name {
+            "" => self.app.media_set(self.id).name,
+            n => n,
+        };
+        let decoded = set.picture.filter(|p| p.name == name);
+        let tp = &self.app.settings.test_pattern;
+        MediaState {
+            kind: media_kind(name),
+            picture: self.app.remote.still_of(name),
+            size: self
+                .app
+                .recent_size(name)
+                .or_else(|| decoded.map(|p| (p.width, p.height))),
+            fit: set.look.fit,
+            size_pct: set.look.scale_pct,
+            offset: set.look.offset,
+            rotation_deg: set.look.rotation_deg,
+            flip: set.look.flip,
+            place: tp.slot_of(name).map(|i| i + 1),
+            paused: set.paused,
+            looping: set.looping,
+            muted: set.muted,
+            volume_pct: set.volume_pct,
+        }
+    }
+
+    fn pattern(&self, p: seraphim_core::patterns::Pattern) -> Option<String> {
+        self.app.pattern_still(p)
+    }
+}
+
+/// Local time less UTC, seconds, from one reading of both; whole minutes, as every time
+/// zone's is. Good for the time of day only: UTC-12 comes out as UTC+12.
+fn utc_offset(now: seraphim_core::show::Now) -> i32 {
+    const DAY: i64 = 86_400;
+    let ahead = (i64::from(now.local_secs) - now.unix.rem_euclid(DAY)).rem_euclid(DAY);
+    ((ahead + 30).div_euclid(60) * 60) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utc_offset;
+    use seraphim_core::show::Now;
+
+    #[test]
+    fn the_offset_comes_from_both_times() {
+        for offset in [
+            -12 * 3600,
+            -3 * 3600 - 1800,
+            0,
+            3600,
+            5 * 3600 + 2700,
+            14 * 3600,
+        ] {
+            for unix in [1_700_000_000i64, 1_700_040_000, 1_700_086_399] {
+                let local = (unix + offset).rem_euclid(86_400);
+                let now = Now {
+                    unix,
+                    local_secs: local as u32,
+                };
+                let same = (i64::from(utc_offset(now)) - offset).rem_euclid(86_400);
+                assert_eq!(same, 0, "{offset} at {unix}");
+            }
+        }
+    }
+}

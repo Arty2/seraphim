@@ -29,6 +29,7 @@ pub mod shell;
 pub mod snap;
 pub mod sound;
 pub mod sync_audio;
+pub mod tls;
 pub mod update;
 pub mod usage;
 pub mod video;

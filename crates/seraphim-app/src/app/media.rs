@@ -35,6 +35,7 @@ impl SeraphimApp {
         let Some(images) = self.folders.take_scans() else {
             return;
         };
+        self.remote.stills_changed = true;
         // ← → on the screens go through your own patterns too (those that can't be drawn
         // show black, as the built-in file patterns do).
         seraphim_win::pattern::set_extra_patterns(self.folders.extra_patterns());
@@ -302,17 +303,26 @@ impl SeraphimApp {
                 } => self.others_unreadable(ctx, &name),
                 crate::media::Done::VideoChecked { .. } => {}
                 crate::media::Done::Thumb { name, image } => {
-                    let tex = image.map(|(mut i, size)| {
-                        crate::icons::guard_transparent(&mut i);
-                        let tex = ctx.load_texture(
-                            format!("recent {name}"),
-                            i,
-                            // Mipmaps: drawn far smaller in the recent row, still smooth.
-                            egui::TextureOptions::LINEAR
-                                .with_mipmap_mode(Some(egui::TextureFilter::Linear)),
-                        );
-                        (tex, size)
-                    });
+                    let tex = image.map(
+                        |crate::media::Thumb {
+                             image: mut i,
+                             size,
+                             still,
+                         }| {
+                            if let Some(still) = still {
+                                self.remote.keep_still(&name, still);
+                            }
+                            crate::icons::guard_transparent(&mut i);
+                            let tex = ctx.load_texture(
+                                format!("recent {name}"),
+                                i,
+                                // Mipmaps: drawn far smaller in the recent row, still smooth.
+                                egui::TextureOptions::LINEAR
+                                    .with_mipmap_mode(Some(egui::TextureFilter::Linear)),
+                            );
+                            (tex, size)
+                        },
+                    );
                     self.recent_thumbs.insert(name, tex);
                 }
             }
@@ -865,16 +875,20 @@ impl SeraphimApp {
     }
 
     pub(super) fn load_recent_thumbs(&mut self, ctx: &Context) {
-        if self.pattern_window.is_none() {
+        let open = self.pattern_window.is_some();
+        if !open {
             self.recent_checked = false;
-            return;
+            // The remote's devices show them too.
+            if !self.remote.is_on() {
+                return;
+            }
         }
         // Each time the pattern window opens, a worker looks for recent pictures and
         // videos deleted since (a file looked for on a sleeping drive or an offline share
         // can take seconds). Only a file missing from a folder that's there counts as
         // gone: an unplugged drive's pictures stay for when it's back. The one in use
         // stays, to say it's missing.
-        if !std::mem::replace(&mut self.recent_checked, true) {
+        if open && !std::mem::replace(&mut self.recent_checked, true) {
             let entries: Vec<(String, PathBuf)> = self
                 .settings
                 .test_pattern
@@ -912,6 +926,7 @@ impl SeraphimApp {
                 self.settings.test_pattern.forget(&name);
                 self.recent_thumbs.remove(&name);
                 self.thumbs_asked.remove(&name);
+                self.remote.drop_still(&name);
             }
         }
         let missing: Vec<String> = self
@@ -919,6 +934,7 @@ impl SeraphimApp {
             .test_pattern
             .recent()
             .into_iter()
+            .chain(self.remote_media())
             .filter(|n| !self.recent_thumbs.contains_key(*n) && !self.thumbs_asked.contains(*n))
             .map(str::to_owned)
             .collect();

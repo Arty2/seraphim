@@ -53,7 +53,8 @@ Commands:
                      to your $PROFILE
   help               This text
 
-Control (the running Seraphim acts; <display> is a number, an id, all or audience):
+Control (the running Seraphim acts; <display> is a number, an id, V1 for a virtual
+screen, all or audience):
   panic [on|off|toggle]               The panic button: the audience screens (all when none
                                       is marked) to black and the sound muted
   blackout <display> [on|off|toggle]
@@ -66,16 +67,35 @@ Control (the running Seraphim acts; <display> is a number, an id, all or audienc
   media <display> camera [<name>]     A camera as the media, Live; part of its name will
                                       do when only one camera has it (\"usb\"); no name:
                                       the only camera there is
+  media <display> play | pause | loop | mute | white [on|off|toggle]
+                  | volume <0-200> | fit <fit|cover|stretch|tile> | size <10-1000>
+                                      How that screen's media plays and lies (white: the
+                                      ground round it; volume: the video's own)
+  mask <display> <shape|off>          Black bars round a shape (16:9, 2.39:1), Live
+  mask <display> white [on|off|toggle]
+                                      The bars white, or black
   cameras                             The cameras Windows has, and the one in use
   audience <display> [on|off|toggle]
   timer <display> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
-                  | pause | reset | message <text> | off   (0: a stopwatch; lap: its lap)
+                  | set 15 | add 5m | sub 1m | pause | reset | message <text> | off
+                                      (0: a stopwatch; lap: its lap; set: not started,
+                                      pause starts it)
+  clear <display> [timer|media|mask|pattern|all]
+                                      Empty a section, or all of them (Clear Everything);
+                                      a blackout stays
+  cue <heads-up|times-up|fade-out> [on|off|toggle]
+                                      What a countdown does by itself as it ends
   sound <n> [back|stop|loop [on|off|toggle]]
                                       Soundboard button n (1-99): play it (a playlist:
                                       the next entry), back, stop, Loop
   sound 0 [play|stop|shuffle]         The waiting music: on or off (as Ctrl+0), play or
                                       stop it, or a new piece (as holding button 0)
   sound stop all                      Stop every sound, the music too (Ctrl+Shift+0)
+  volume <0-100>                      The PC's volume
+  mute [on|off|toggle]                The PC's sound
+  sync settings <display> [on|off|toggle]
+                                      on: every display takes this one's timer, media,
+                                      masks and patterns, and is set together with it
   sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
                                       12 hundredths earlier)
   live <display> <timer|media|mask|pattern|all> [on|off|toggle]
@@ -354,9 +374,9 @@ impl Args {
             },
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
-                | "profile" | "state" | "screenshot" | "sound" | "media" | "sync" | "cameras"
-                | "reset" | "restart" | "update" | "quit" | "identify" | "window" | "setting"
-                | "brightness" | "contrast",
+                | "profile" | "state" | "screenshot" | "sound" | "media" | "mask" | "sync"
+                | "cameras" | "reset" | "restart" | "update" | "quit" | "identify" | "window"
+                | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -437,9 +457,14 @@ pub const COMMANDS: &[&str] = &[
     "pattern",
     "media",
     "cameras",
+    "mask",
     "audience",
     "timer",
+    "clear",
+    "cue",
     "sound",
+    "volume",
+    "mute",
     "sync",
     "live",
     "preview",

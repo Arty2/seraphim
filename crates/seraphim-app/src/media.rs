@@ -5,6 +5,7 @@
 //! video's frame). Animated WebP and PNG, which WIC shows as stills, come from the
 //! `image` crate; SVG is drawn by resvg; and the `image` crate reads what Windows can't.
 
+use seraphim_core::remote::picture::Picture;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -43,11 +44,47 @@ pub enum Done {
         mismatch: Option<seraphim_core::filetype::Mismatch>,
     },
     /// A preview of a recent file (`None`: unreadable), by file name.
-    Thumb {
-        name: String,
-        /// The preview, and the file's own size in pixels.
-        image: Option<(egui::ColorImage, (u32, u32))>,
-    },
+    Thumb { name: String, image: Option<Thumb> },
+}
+
+/// A recent file's preview.
+#[derive(Debug)]
+pub struct Thumb {
+    pub image: egui::ColorImage,
+    /// The file's own size, pixels.
+    pub size: (u32, u32),
+    /// The same preview, for the remote's devices.
+    pub still: Option<Picture>,
+}
+
+/// A small picture (RGBA) as the remote's devices get it: a JPEG for one that's opaque,
+/// else, or with `sharp` (thin lines), a PNG.
+pub fn still(rgba: &[u8], width: u32, height: u32, sharp: bool) -> Option<Picture> {
+    use image::ImageEncoder as _;
+    use seraphim_core::remote::picture::Format;
+    const JPEG_QUALITY: u8 = 80;
+    // The encoders panic on a length that doesn't match.
+    if rgba.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let opaque = rgba.chunks_exact(4).all(|p| p[3] == u8::MAX);
+    let (format, made) = if opaque && !sharp {
+        let rgb: Vec<u8> = rgba
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        let to = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY);
+        let made = to.write_image(&rgb, width, height, image::ExtendedColorType::Rgb8);
+        (Format::Jpeg, made)
+    } else {
+        let to = image::codecs::png::PngEncoder::new(&mut out);
+        let made = to.write_image(rgba, width, height, image::ExtendedColorType::Rgba8);
+        (Format::Png, made)
+    };
+    made.inspect_err(|e| tracing::warn!(error = %e, "remote: a still wasn't made"))
+        .ok()?;
+    Some(Picture::new(format, out))
 }
 
 /// A preview to make: name, path, size.
@@ -351,7 +388,7 @@ fn flatten(mut rgba: Vec<u8>) -> Vec<u8> {
 
 /// A preview of a picture or a video (a frame a tenth of the way in) within `w`×`h`,
 /// its shape kept.
-fn thumb(path: &Path, w: u32, h: u32) -> Option<(egui::ColorImage, (u32, u32))> {
+fn thumb(path: &Path, w: u32, h: u32) -> Option<Thumb> {
     let name = path.to_string_lossy();
     let img = if seraphim_core::video::is_video(&name) {
         // The whole frame, for the video's own size; made small below.
@@ -369,13 +406,14 @@ fn thumb(path: &Path, w: u32, h: u32) -> Option<(egui::ColorImage, (u32, u32))> 
         ((f64::from(size.0) * k).round() as u32).max(1),
         ((f64::from(size.1) * k).round() as u32).max(1),
     );
-    Some((
-        egui::ColorImage::from_rgba_unmultiplied(
+    Some(Thumb {
+        image: egui::ColorImage::from_rgba_unmultiplied(
             [t.width() as usize, t.height() as usize],
             t.as_raw(),
         ),
         size,
-    ))
+        still: still(t.as_raw(), t.width(), t.height(), false),
+    })
 }
 
 /// A silent second copy of the playing video, read frame by frame on its own thread at
@@ -487,5 +525,30 @@ impl LiveVideo {
 impl Drop for LiveVideo {
     fn drop(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_still_is_a_jpeg_unless_its_see_through_or_sharp() {
+        use seraphim_core::remote::picture::Format;
+        let opaque = [200, 100, 50, 255].repeat(16 * 8);
+        let mut clear = opaque.clone();
+        clear[3] = 0;
+        for (px, sharp, format) in [
+            (&opaque, false, Format::Jpeg),
+            (&opaque, true, Format::Png),
+            (&clear, false, Format::Png),
+        ] {
+            let p = super::still(px, 16, 8, sharp).unwrap();
+            assert_eq!(p.format, format);
+            let back = image::load_from_memory(&p.bytes).unwrap();
+            assert_eq!((back.width(), back.height()), (16, 8));
+        }
+        assert!(
+            super::still(&opaque, 16, 9, true).is_none(),
+            "too few pixels"
+        );
     }
 }

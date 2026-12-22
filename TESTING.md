@@ -20,7 +20,8 @@ What the build can and can't change on your PC:
 - **Files** in Seraphim's own folders: settings, profiles, history, pictures for the Image
   pattern.
 - **Network:** only the update check (Settings → About turns it off) and, when you
-  click Update, the release download and its build record from GitHub.
+  click Update, the release download and its build record from GitHub. While Devices is
+  on, Seraphim also answers devices on your local network.
 
 ## 0. Get the exe from GitHub (no setup)
 
@@ -252,6 +253,42 @@ Tick what works; note what doesn't.
       goes; again, with nothing waiting: the screen's pattern goes. Preview off with something waiting: it's dropped, the screens as they were.
       A video waiting in Preview plays in the Media picture.
 - [ ] **Soundboard volume**: hover and click into it: its outline shows whole.
+
+### Devices and virtual screens (built, not yet tried on Windows)
+
+Needs a phone or tablet on the PC's network; two are better.
+
+- [ ] **Join**: Show panel → Devices → on. Windows asks once about the firewall: allow
+      it. The dot shows on the button. Scan the QR code: the browser warns once, then the
+      phone shows a screen. Type the address on another device: it asks for the PIN; three
+      wrong ones make it wait.
+- [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
+      tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
+- [ ] **Watch**: start a countdown; the phone and the screen change digits together. Choose
+      another screen's number for it; Flash shows which device it is; FTB blacks both out.
+- [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
+      sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
+- [ ] **Media, masks and patterns from a device**: the four places show their pictures, a
+      video's a frame. Tap one: it's on the screen; again: off. Pause, Loop, Mute, volume, fit and
+      size act on the video on that screen only, and the Show panel goes on working on its own.
+      With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
+      and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
+      the PC with the Show panel closed still shows on the device.
+- [ ] **Remembered**: with Remember This Device ticked, quit and start Seraphim: the device
+      comes back by itself. Disconnect: it needs the PIN again. New PIN: the old QR code
+      doesn't work.
+- [ ] **Link lost**: phone to flight mode: a dashed frame, the timer still counting; back on,
+      it reconnects. The same after the PC sleeps.
+- [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.
+      Settings → Remote: Off, On and Last State at start; another Port moves the address.
+- [ ] **Virtual screen**: Devices → Add Virtual Screen. V1 is on the canvas right of the
+      displays, dashed. Click it: the Show panel sets its timer; a Watch device on V1 shows
+      it and no display does. Portrait turns it. Following display 2, it shows what 2 does and
+      the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
+      choose a screen.
+- [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
+      `media 1 size 50`. `seraphim-cli timer V1 5` starts its countdown; `state` lists it under
+      `virtual_screens`.
 
 ### Earlier: main after the Show panel rework and the waiting music (PRs #11 and #12)
 Nothing from either is tried on Windows beyond the runs of 2026-12-09 and 12-10 (builds

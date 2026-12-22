@@ -123,6 +123,15 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
     }
 
     let seed = app.music_pieces.now();
+    let (remembered, connected) = app.remote.counts();
+    writeln!(s, "\n[Remote]")?;
+    writeln!(
+        s,
+        "On: {}, port {}, devices: {remembered} remembered, {connected} connected",
+        app.remote.is_on(),
+        app.settings.remote.port
+    )?;
+
     writeln!(s, "\n[Waiting music]")?;
     writeln!(
         s,

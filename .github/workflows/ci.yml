@@ -74,6 +74,8 @@ jobs:
       # lints already ran above, and tests run once with the default features).
       - run: cargo check --workspace --locked --no-default-features
       - run: cargo test --workspace --locked
+      # The remote page's timer face against the app's own (Node is on the runner).
+      - run: node --test crates/seraphim-remote/web/face.test.mjs
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny

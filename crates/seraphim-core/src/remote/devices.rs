@@ -1,0 +1,383 @@
+//! The devices that joined: their role, their screen, and the ones remembered.
+//!
+//! `seraphim.devices.toml` holds the remembered ones, each with a SHA-256 hash of its
+//! token, never the token: the file alone lets nobody in.
+
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use sha2::Digest as _;
+
+/// `seraphim.devices.toml`'s format version.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// The most devices at once, connected or remembered.
+pub const MAX_DEVICES: usize = 64;
+
+/// The longest device name kept, characters.
+pub const MAX_NAME_CHARS: usize = 40;
+
+/// How long a device that isn't remembered may be gone before it has to join again,
+/// seconds: long enough for a locked phone or a Wi-Fi drop.
+pub const FORGET_AFTER_SECS: i64 = 30 * 60;
+
+/// What a device may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Shows one screen, full size.
+    #[default]
+    Watch,
+    /// Runs the show.
+    Control,
+}
+
+/// A device's name here while Seraphim runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DeviceId(u32);
+
+/// A session token's hash: what's kept of it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenHash(String);
+
+impl TokenHash {
+    /// The hash of a token as the device sends it.
+    pub fn of(token: &str) -> Self {
+        use std::fmt::Write as _;
+        let mut hex = String::with_capacity(64);
+        for b in sha2::Sha256::digest(token.as_bytes()) {
+            let _ = write!(hex, "{b:02x}");
+        }
+        Self(hex)
+    }
+}
+
+/// Left out: it stands for the device's way in.
+impl std::fmt::Debug for TokenHash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TokenHash(…)")
+    }
+}
+
+/// A device that joined.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+    pub name: String,
+    #[serde(default)]
+    pub role: Role,
+    /// The screen it watches, by its id in `seraphim.show.toml`; none chosen yet: see
+    /// [`super::state::State::watched`].
+    #[serde(default)]
+    pub screen: Option<String>,
+    token: TokenHash,
+    /// Unix seconds.
+    pub first_seen: i64,
+    pub last_seen: i64,
+    /// It gets in again without the PIN. Only these are saved.
+    #[serde(skip)]
+    pub remembered: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct File {
+    schema_version: u32,
+    #[serde(default)]
+    devices: Vec<Device>,
+}
+
+/// Every device, connected or remembered, in the order they joined.
+#[derive(Debug, Clone, Default)]
+pub struct Devices {
+    list: Vec<(DeviceId, Device)>,
+    next: u32,
+}
+
+/// The devices as read, and whether the file may be saved over.
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    pub devices: Devices,
+    /// False when a file is there that couldn't be read or moved aside.
+    pub writable: bool,
+}
+
+impl Devices {
+    /// A device joins. `None` when [`MAX_DEVICES`] are in and none can make room.
+    pub fn join(
+        &mut self,
+        name: &str,
+        token: TokenHash,
+        remembered: bool,
+        now: i64,
+    ) -> Option<DeviceId> {
+        if self.list.len() >= MAX_DEVICES {
+            // The one not remembered that's been gone longest makes room.
+            let oldest = self
+                .list
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, d))| !d.remembered && d.last_seen < now)
+                .min_by_key(|(_, (_, d))| d.last_seen)
+                .map(|(i, _)| i)?;
+            self.list.remove(oldest);
+        }
+        Some(self.push(Device {
+            name: clean_name(name),
+            role: Role::default(),
+            screen: None,
+            token,
+            first_seen: now,
+            last_seen: now,
+            remembered,
+        }))
+    }
+
+    fn push(&mut self, d: Device) -> DeviceId {
+        let id = DeviceId(self.next);
+        self.next += 1;
+        self.list.push((id, d));
+        id
+    }
+
+    /// The device this token belongs to.
+    pub fn find(&self, token: &str) -> Option<DeviceId> {
+        let hash = TokenHash::of(token);
+        self.list
+            .iter()
+            .find(|(_, d)| d.token == hash)
+            .map(|(id, _)| *id)
+    }
+
+    pub fn get(&self, id: DeviceId) -> Option<&Device> {
+        self.list.iter().find(|(i, _)| *i == id).map(|(_, d)| d)
+    }
+
+    /// To change a device; its name goes through [`Devices::rename`].
+    pub fn get_mut(&mut self, id: DeviceId) -> Option<&mut Device> {
+        self.list.iter_mut().find(|(i, _)| *i == id).map(|(_, d)| d)
+    }
+
+    pub fn rename(&mut self, id: DeviceId, name: &str) {
+        let name = clean_name(name);
+        if let Some(d) = self.get_mut(id) {
+            d.name = name;
+        }
+    }
+
+    /// Ends its session and forgets it.
+    pub fn disconnect(&mut self, id: DeviceId) {
+        self.list.retain(|(i, _)| *i != id);
+    }
+
+    /// Forgets the devices that aren't remembered, aren't `connected` and have been gone
+    /// [`FORGET_AFTER_SECS`].
+    pub fn forget_gone(&mut self, now: i64, connected: impl Fn(DeviceId) -> bool) {
+        self.list.retain(|(id, d)| {
+            d.remembered || connected(*id) || now - d.last_seen < FORGET_AFTER_SECS
+        });
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (DeviceId, &Device)> {
+        self.list.iter().map(|(id, d)| (*id, d))
+    }
+
+    /// The remembered ones only: who may still get in after the server stopped.
+    #[must_use]
+    pub fn remembered(&self) -> Self {
+        let mut kept = self.clone();
+        kept.list.retain(|(_, d)| d.remembered);
+        kept
+    }
+
+    /// Reads `seraphim.devices.toml`; one that can't be understood is moved aside.
+    pub fn load(path: &Path) -> Loaded {
+        let empty = |writable| Loaded {
+            devices: Devices::default(),
+            writable,
+        };
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return empty(true),
+            Err(_) => return empty(false),
+        };
+        match crate::tomlfile::from_str::<File>(&text) {
+            Ok(f) if f.schema_version <= SCHEMA_VERSION => {
+                let mut devices = Devices::default();
+                for mut d in f.devices.into_iter().take(MAX_DEVICES) {
+                    d.remembered = true;
+                    d.name = clean_name(&d.name);
+                    devices.push(d);
+                }
+                Loaded {
+                    devices,
+                    writable: true,
+                }
+            }
+            _ => empty(std::fs::rename(path, crate::settings::aside_path(path, "bad")).is_ok()),
+        }
+    }
+
+    /// The remembered devices as the file's text.
+    ///
+    /// # Errors
+    ///
+    /// When they can't be written as TOML.
+    pub fn to_toml(&self) -> Result<String, crate::tomlfile::Error> {
+        crate::tomlfile::to_string(&File {
+            schema_version: SCHEMA_VERSION,
+            devices: self
+                .list
+                .iter()
+                .filter(|(_, d)| d.remembered)
+                .map(|(_, d)| d.clone())
+                .collect(),
+        })
+    }
+}
+
+/// A name fit to show and save: one line, no control characters, not too long.
+fn clean_name(name: &str) -> String {
+    let n: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MAX_NAME_CHARS)
+        .collect();
+    let n = n.trim();
+    if n.is_empty() { "Device" } else { n }.to_owned()
+}
+
+/// What to call a device at first, from its browser's `User-Agent`.
+///
+/// An iPad says it's a Mac unless asked for mobile pages, so it can come out as one.
+pub fn name_from_agent(agent: &str) -> &'static str {
+    let has = |s: &str| agent.contains(s);
+    if has("iPhone") {
+        "iPhone"
+    } else if has("iPad") {
+        "iPad"
+    } else if has("TV") || has("Tizen") || has("Web0S") {
+        "TV"
+    } else if has("Android") {
+        // Android's own rule: phones say Mobile, tablets don't.
+        if has("Mobile") {
+            "Android Phone"
+        } else {
+            "Android Tablet"
+        }
+    } else if has("CrOS") {
+        "Chromebook"
+    } else if has("Windows") {
+        "Windows PC"
+    } else if has("Macintosh") {
+        "Mac"
+    } else if has("Linux") {
+        "Linux PC"
+    } else {
+        "Device"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("seraphim-devices-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    #[test]
+    fn remembered_devices_come_back_and_no_token_is_saved() {
+        let mut d = Devices::default();
+        let a = d.join("iPad", TokenHash::of("token-a"), true, 100).unwrap();
+        d.join("iPhone", TokenHash::of("token-b"), false, 100)
+            .unwrap();
+        let dev = d.get_mut(a).unwrap();
+        dev.role = Role::Control;
+        dev.screen = Some("V1".into());
+        let text = d.to_toml().unwrap();
+        assert!(!text.contains("token-a") && !text.contains("iPhone"));
+        let path = file("round.toml");
+        crate::settings::write_atomic(&path, text.as_bytes()).unwrap();
+        let back = Devices::load(&path);
+        assert!(back.writable);
+        let id = back.devices.find("token-a").unwrap();
+        assert_eq!(back.devices.get(id), d.get(a));
+        assert_eq!(back.devices.find("token-b"), None);
+    }
+
+    #[test]
+    fn a_file_it_cant_read_is_moved_aside() {
+        let path = file("newer.toml");
+        std::fs::write(&path, "schema_version = 99\n").unwrap();
+        let l = Devices::load(&path);
+        assert!(l.writable && l.devices.iter().next().is_none());
+        assert!(!path.exists() && path.with_file_name("newer.toml.bad").exists());
+    }
+
+    #[test]
+    fn a_disconnected_device_is_out() {
+        let mut d = Devices::default();
+        let a = d.join("TV", TokenHash::of("t"), true, 0).unwrap();
+        d.disconnect(a);
+        assert_eq!(d.find("t"), None);
+        // Its id isn't given to the next one.
+        assert_ne!(d.join("TV", TokenHash::of("u"), true, 0), Some(a));
+    }
+
+    #[test]
+    fn devices_not_remembered_are_forgotten_once_gone() {
+        let mut d = Devices::default();
+        let kept = d.join("a", TokenHash::of("a"), true, 0).unwrap();
+        let here = d.join("b", TokenHash::of("b"), false, 0).unwrap();
+        d.join("c", TokenHash::of("c"), false, 0).unwrap();
+        d.forget_gone(FORGET_AFTER_SECS - 1, |id| id == here);
+        assert_eq!(d.iter().count(), 3);
+        d.forget_gone(FORGET_AFTER_SECS, |id| id == here);
+        let left: Vec<_> = d.iter().map(|(id, _)| id).collect();
+        assert_eq!(left, [kept, here]);
+    }
+
+    #[test]
+    fn a_full_list_takes_a_new_device_only_in_place_of_one_not_remembered() {
+        let mut d = Devices::default();
+        for n in 0..MAX_DEVICES - 1 {
+            d.join("r", TokenHash::of(&n.to_string()), true, 0).unwrap();
+        }
+        d.join("guest", TokenHash::of("guest"), false, 5).unwrap();
+        assert!(d.join("new", TokenHash::of("new"), true, 9).is_some());
+        assert_eq!(d.find("guest"), None);
+        assert_eq!(d.join("one more", TokenHash::of("x"), true, 9), None);
+    }
+
+    #[test]
+    fn names_are_one_clean_line() {
+        assert_eq!(clean_name(" a\nb\u{1b} "), "a b");
+        assert_eq!(clean_name("\t"), "Device");
+        assert_eq!(clean_name(&"é".repeat(99)).chars().count(), MAX_NAME_CHARS);
+    }
+
+    #[test]
+    fn names_come_from_the_browser() {
+        for (agent, name) in [
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+                "iPhone",
+            ),
+            (
+                "Mozilla/5.0 (Linux; Android 15) Chrome/130 Mobile Safari",
+                "Android Phone",
+            ),
+            (
+                "Mozilla/5.0 (Linux; Android 15) Chrome/130 Safari",
+                "Android Tablet",
+            ),
+            ("Mozilla/5.0 (SMART-TV; LINUX; Tizen 8.0)", "TV"),
+            ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Windows PC"),
+            ("curl/8", "Device"),
+        ] {
+            assert_eq!(name_from_agent(agent), name, "{agent}");
+        }
+    }
+}

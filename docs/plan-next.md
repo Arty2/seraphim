@@ -291,9 +291,14 @@ the sounds folder is ignored, so 00 is always the generated music. The earlier o
 questions (its key; replacing it by a file) are answered, so nothing is open. How it's
 made and its decisions: `docs/archive/plan-show-panel.md` (git history, 41ef908).
 
-## 2. Last: remote control: the Show panel on another device
+## 2. Remote control: the Show panel on another device (first release built)
 
-Worked out in [proposals/remote-control.md](proposals/remote-control.md) (decisions and designs), kept for later;
+Built, not yet run on Windows: Devices, Watch and Control, virtual screens, and media, masks
+and patterns from a device. Left: Seraphim's folders, links and cameras, seeking and the
+media's place and turn from a device; sound on a device
+([proposals/remote-control.md](proposals/remote-control.md), "As built").
+
+Worked out in [proposals/remote-control.md](proposals/remote-control.md) (decisions and designs);
 the notes below are the starting point it answered.
 
 - A web app that copies the Show panel's look, for a phone or tablet on the same Wi-Fi

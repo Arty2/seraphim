@@ -213,22 +213,8 @@ impl SeraphimApp {
     /// As [`Self::panic`]; the sound muted with the screens (and back with them) only
     /// when `sound`.
     pub(super) fn panic_screens(&mut self, ctx: &Context, fade: bool, sound: bool) {
-        let audience: Vec<String> = self
-            .monitors()
-            .iter()
-            .filter(|m| m.mirror_of.is_none() && self.show.is_audience(&m.key.id()))
-            .map(|m| m.gdi_name.clone())
-            .collect();
-        let targets = if audience.is_empty() {
-            self.monitors()
-                .iter()
-                .filter(|m| m.mirror_of.is_none())
-                .map(|m| m.gdi_name.clone())
-                .collect()
-        } else {
-            audience
-        };
-        let all_out = targets.iter().all(|g| self.blackouts.contains_key(g));
+        let targets = self.panic_targets();
+        let all_out = targets.iter().all(|g| self.is_blacked_out(g));
         let muted = self.audio_state.as_ref().is_some_and(|s| s.muted);
         let mute = if !sound {
             None
@@ -252,7 +238,7 @@ impl SeraphimApp {
             );
         }
         for g in targets {
-            if all_out == self.blackouts.contains_key(&g) {
+            if all_out == self.is_blacked_out(&g) {
                 if fade {
                     self.fade_blackout(ctx, g);
                 } else {
@@ -262,27 +248,36 @@ impl SeraphimApp {
         }
     }
 
-    /// Whether the panic button's screens (the audience's, or all) are all blacked out.
-    pub fn panic_on(&self) -> bool {
+    /// The panic button's screens, by display name: the audience's, or every display when
+    /// none is marked, and the virtual screens the audience sees (a speaker's timer stays).
+    fn panic_targets(&self) -> Vec<String> {
         let screens: Vec<&Monitor> = self
             .monitors()
             .iter()
             .filter(|m| m.mirror_of.is_none())
             .collect();
-        let audience: Vec<&&Monitor> = screens
+        let seen = |m: &&Monitor| self.show.is_audience(&m.key.id());
+        let any = screens.iter().any(seen);
+        screens
             .iter()
-            .filter(|m| self.show.is_audience(&m.key.id()))
-            .collect();
-        let targets: Vec<&str> = if audience.is_empty() {
-            screens.iter().map(|m| m.gdi_name.as_str()).collect()
-        } else {
-            audience.iter().map(|m| m.gdi_name.as_str()).collect()
-        };
-        !targets.is_empty() && targets.iter().all(|g| self.blackouts.contains_key(*g))
+            .filter(|m| !any || seen(m))
+            .map(|m| m.gdi_name.clone())
+            .chain(
+                self.own_virtuals()
+                    .filter(|(_, id)| self.show.is_audience(id))
+                    .map(|(gdi, _)| gdi),
+            )
+            .collect()
     }
 
-    /// A screen that isn't connected (a stand-in's display name): its blackout is only
-    /// kept, for when it's back. Returns whether `gdi` was one.
+    /// Whether the panic button's screens (the audience's, or all) are all blacked out.
+    pub fn panic_on(&self) -> bool {
+        let targets = self.panic_targets();
+        !targets.is_empty() && targets.iter().all(|g| self.is_blacked_out(g))
+    }
+
+    /// A screen that isn't connected (a stand-in's display name) or a virtual one: its
+    /// blackout is only kept, for when it's back or for the devices that show it. Returns whether `gdi` was one.
     fn flip_disconnected_blackout(&mut self, gdi: &str) -> bool {
         let Some(id) = seraphim_core::profiles::stand_in_id(gdi) else {
             return false;
