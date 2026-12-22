@@ -105,6 +105,8 @@ pub enum MediaChange {
     Mute(Switch),
     /// The video's own volume, percent ([`crate::settings::VIDEO_VOLUME`]).
     Volume(u32),
+    /// A video played on from here, ms from its start (at most its end).
+    Seek(u32),
     Fit(crate::settings::ImageFit),
     /// The size on top of its fit, percent ([`crate::settings::IMAGE_SCALE`]).
     Size(u32),
@@ -299,13 +301,20 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         section: Option<crate::show::Section>,
     },
-    /// The PC's volume, in percent (it unmutes nothing).
+    /// The PC's volume, in percent (it unmutes nothing, unless it fades).
     Volume {
         percent: u8,
+        /// Over the Fade Time, and out of a mute, as the soundbar's own list does it.
+        /// Without it at once (a script knows the level as it goes on).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fade: bool,
     },
     /// The PC's sound muted, or back.
     Mute {
         state: Switch,
+        /// Over the Fade Time, as the soundbar's own button does it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fade: bool,
     },
     /// One of the switches for a countdown's end, for every screen.
     Cue {
@@ -609,6 +618,20 @@ fn media_set(target: &str, change: MediaChange) -> Request {
     }
 }
 
+/// A place in a video, ms: seconds (`90`), `1:30` or `1:02:03`.
+fn parse_position(s: &str) -> Option<u32> {
+    let parts: Vec<&str> = s.split(':').collect();
+    if parts.len() > 3 {
+        return None;
+    }
+    let secs = parts.iter().enumerate().try_fold(0u32, |sum, (i, p)| {
+        let digits = !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+        let n: u32 = p.parse().ok().filter(|n| digits && (i == 0 || *n < 60))?;
+        sum.checked_mul(60)?.checked_add(n)
+    })?;
+    secs.checked_mul(1000)
+}
+
 /// `15m`, `90s`, `1h`, `1h30m`, or plain minutes (`15`).
 pub fn parse_duration(s: &str) -> Option<i64> {
     if let Ok(m) = s.parse::<i64>() {
@@ -721,6 +744,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["media", t, "size", pct] => {
             parse_percent_in(pct, crate::settings::IMAGE_SCALE).map(|p| media_set(t, MediaChange::Size(p)))
         }
+        ["media", t, "seek", at] => parse_position(at)
+            .map(|ms| media_set(t, MediaChange::Seek(ms)))
+            .ok_or_else(|| format!("{at}: seconds, or like 1:30")),
         ["media", t, "fit", how] => {
             use crate::settings::{Choice as _, ImageFit};
             ImageFit::ALL
@@ -794,9 +820,11 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         }),
         ["volume", pct] => Ok(Request::Volume {
             percent: parse_percent(pct)?,
+            fade: false,
         }),
         ["mute", rest @ ..] if rest.len() <= 1 => Ok(Request::Mute {
             state: parse_switch(rest.first().copied())?,
+            fade: false,
         }),
         ["cue", which, rest @ ..] if rest.len() <= 1 => Ok(Request::Cue {
             cue: match *which {
@@ -1261,7 +1289,13 @@ mod tests {
             })
         );
         assert_eq!(p("clear 2 all"), p("clear 2"));
-        assert_eq!(p("volume 40%"), Ok(Request::Volume { percent: 40 }));
+        assert_eq!(
+            p("volume 40%"),
+            Ok(Request::Volume {
+                percent: 40,
+                fade: false
+            })
+        );
         assert_eq!(
             p("cue heads-up on"),
             Ok(Request::Cue {
@@ -1564,6 +1598,9 @@ mod tests {
             ("mute off", MediaChange::Mute(Switch::Off)),
             ("volume 150%", MediaChange::Volume(150)),
             ("size 10", MediaChange::Size(10)),
+            ("seek 90", MediaChange::Seek(90_000)),
+            ("seek 1:30", MediaChange::Seek(90_000)),
+            ("seek 1:02:03", MediaChange::Seek(3_723_000)),
             (
                 "fit stretch",
                 MediaChange::Fit(crate::settings::ImageFit::Stretch),
@@ -1574,7 +1611,17 @@ mod tests {
             let line = serde_json::to_string(&r).unwrap();
             assert_eq!(serde_json::from_str::<Request>(&line).unwrap(), r);
         }
-        for no in ["volume 201", "size 9", "fit wide", "pause now", "play on"] {
+        for no in [
+            "volume 201",
+            "size 9",
+            "fit wide",
+            "pause now",
+            "play on",
+            "seek 1:75",
+            "seek +5",
+            "seek 1:",
+            "seek 9999999",
+        ] {
             p(&format!("media 1 {no}")).unwrap_err();
         }
     }

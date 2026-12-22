@@ -15,8 +15,8 @@ use seraphim_core::patterns::Pattern;
 use seraphim_core::remote::devices::{Devices, Role};
 use seraphim_core::remote::picture::{Format, Picture};
 use seraphim_core::remote::state::{
-    CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
-    VERSION, Volume,
+    CueState, MediaKind, MediaState, PatternChoice, Place, Played, ScreenState, SoundButton, State,
+    Tell, VERSION, Volume,
 };
 use seraphim_core::settings::{ImageFit, MediaFlip};
 use seraphim_core::show::{Clock, ClockMode, Mask, Media, Now, Screen, Section};
@@ -110,11 +110,42 @@ struct Stills {
     photo: Picture,
     patterns: Vec<(Pattern, Picture)>,
     media: MediaState,
+    /// Where the video was, ms, and when.
+    from: (u64, u64),
+}
+
+const VIDEO_MS: u64 = 95_000;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+impl Stills {
+    fn at_ms(&self) -> u64 {
+        let (at, since) = self.from;
+        let on = if self.media.paused {
+            0
+        } else {
+            now_ms() - since
+        };
+        (at + on) % VIDEO_MS
+    }
 }
 
 impl Tell for Stills {
     fn media(&self, _: &Screen, _: bool) -> MediaState {
-        self.media.clone()
+        let m = &self.media;
+        let video = m.kind == MediaKind::Video;
+        MediaState {
+            played: video.then(|| Played {
+                length_ms: VIDEO_MS,
+                at_ms: self.at_ms(),
+                since_ms: (!m.paused).then(now_ms),
+            }),
+            ..m.clone()
+        }
     }
     fn pattern(&self, p: Pattern) -> Option<String> {
         let (_, still) = self.patterns.iter().find(|(x, _)| *x == p)?;
@@ -188,9 +219,11 @@ impl Demo {
                     looping: true,
                     muted: false,
                     volume_pct: 100,
+                    played: None,
                 },
                 photo,
                 patterns: patterns.to_vec(),
+                from: (0, now_ms()),
             },
             screens: vec![
                 ("Laptop", (1920, 1200), Screen::default()),
@@ -314,12 +347,16 @@ impl Demo {
                     m.kind = kind;
                     m.place = recent;
                     m.paused = false;
+                    self.stills.from = (0, now_ms());
+                    let m = &mut self.stills.media;
                     m.picture = (kind != MediaKind::Link).then(|| self.stills.photo.id().into());
                 }
             }
             Request::MediaSet { target, change } => {
+                self.stills.from = (self.stills.at_ms(), now_ms());
                 let m = &mut self.stills.media;
                 match change {
+                    MediaChange::Seek(ms) => self.stills.from.0 = ms.into(),
                     MediaChange::Pause(to) => set(&mut m.paused, to),
                     MediaChange::Loop(to) => set(&mut m.looping, to),
                     MediaChange::Mute(to) => set(&mut m.muted, to),
@@ -418,12 +455,12 @@ impl Demo {
             }
             Request::Music { state } => set(&mut self.state.music, state),
             Request::MusicShuffle => self.state.music = true,
-            Request::Volume { percent } => {
+            Request::Volume { percent, .. } => {
                 if let Some(v) = &mut self.state.volume {
                     v.percent = percent;
                 }
             }
-            Request::Mute { state } => {
+            Request::Mute { state, .. } => {
                 if let Some(v) = &mut self.state.volume {
                     set(&mut v.muted, state);
                 }

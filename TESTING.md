@@ -274,6 +274,12 @@ Needs a phone or tablet on the PC's network; two are better.
       With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
       and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
       the PC with the Show panel closed still shows on the device.
+- [ ] **Volume and seeking from a device**: pick 5 % then 65 % for the PC and for a video: each
+      fades over the Fade Time, up and down, and the list keeps its width and doesn't jump
+      back meanwhile. Mute and unmute fade; a level picked while muted fades in from nothing.
+      Drag a video's seek bar, with mpv and with Windows' player, playing, paused, paused
+      over 30 s, and at its end: every screen showing it goes there and the bar agrees with
+      it. In the Show panel too, a video's Mute now fades.
 - [ ] **Remembered**: with Remember This Device ticked, quit and start Seraphim: the device
       comes back by itself. Disconnect: it needs the PIN again. New PIN: the old QR code
       doesn't work.
@@ -287,7 +293,7 @@ Needs a phone or tablet on the PC's network; two are better.
       the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
       choose a screen.
 - [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
-      `media 1 size 50`. `seraphim-cli timer V1 5` starts its countdown; `state` lists it under
+      `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer V1 5` starts its countdown; `state` lists it under
       `virtual_screens`.
 
 ### Earlier: main after the Show panel rework and the waiting music (PRs #11 and #12)

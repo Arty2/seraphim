@@ -413,6 +413,7 @@ impl SeraphimApp {
                 self.mute_fading_step = false;
             }
             Command::SetVolume(v) => {
+                self.ramping = None;
                 if let Some(a) = &self.audio {
                     a.set_volume(v);
                 }
@@ -427,8 +428,12 @@ impl SeraphimApp {
             Command::RampVolume(v) => {
                 // Reports during the fade are the fade itself: let them through.
                 self.audio_requested.clear();
+                let fade = self.settings.test_pattern.fade_ms;
+                let until =
+                    std::time::Instant::now() + std::time::Duration::from_millis(u64::from(fade));
+                self.ramping = Some((until, v));
                 match &self.audio {
-                    Some(a) => a.ramp_volume(v, self.settings.test_pattern.fade_ms),
+                    Some(a) => a.ramp_volume(v, fade),
                     None => {
                         if let Some(s) = &mut self.audio_state {
                             s.volume = v;

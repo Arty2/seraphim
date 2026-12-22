@@ -811,8 +811,8 @@ pub struct SeraphimApp {
     /// Set while the mute fade itself changes the sound (so that isn't taken as the user
     /// changing it, which would cancel the fade).
     mute_fading_step: bool,
-    /// An unmute fading in: until when, and the level it's going to.
-    unmuting: Option<(std::time::Instant, f32)>,
+    /// The volume fading: until when, and the level it's going to.
+    ramping: Option<(std::time::Instant, f32)>,
     /// Started in the tray (`--tray`): the window is hidden once eframe has shown it
     /// after the first frame.
     hide_after_first_frame: bool,
@@ -1101,7 +1101,7 @@ impl SeraphimApp {
             panic_muted: false,
             unmute_to: None,
             mute_fading_step: false,
-            unmuting: None,
+            ramping: None,
             hide_after_first_frame: in_tray,
             show_at_start: true,
             self_rect: None,

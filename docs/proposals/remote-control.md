@@ -34,15 +34,25 @@ directly on the local network, so no discovery, signalling or relay is needed.
   Next and Live; under them the Preview toggle, Next | Live and Sync Settings
   (`seraphim-cli sync settings`).
 - The server answers only addresses of a local network, whatever PIN they have.
+- The soundbar is a bar across the top, on every size: its buttons scroll sideways, Stop
+  All, Mute and the volume stay. Under the pictures a phone has a tab each for Timer,
+  Media, Masks and Patterns; held sideways, a tablet has every section beside the pictures.
+  Clear Everything is as wide as the Live picture, or as Live and Sync Settings together
+  where the pictures stand over each other.
+- Each volume, the PC's and a video's, is a list (0, 5, 15, 25 … 95, 100 %; a level set on
+  the PC in between shows too). Changes and mutes fade over the Fade Time. A script's
+  `volume` and `mute` are still at once (`fade` in the request).
+- A video on a screen has a seek bar. The state holds where it was, when, and its length;
+  the device moves the bar on, so a video that just plays sends nothing (`Played`).
 - The certificate isn't made again when the PC's address changes: a browser remembers it by
   itself, and a new one would bring its warning back. It's renewed in its last month.
 - Remembered devices are in `seraphim.devices.toml`.
 - Media, masks and patterns are run from a device: the Media section's four places, a
-  video's pause, Loop, Mute and volume, fit, size and the ground's color; the mask shapes
+  video's pause, Loop, Mute, volume and place, fit, size and the ground's color; the mask shapes
   and one of your own; every pattern. The page draws them from small stills (720 × 405 at
   most) the PC already makes for its own previews, named by their contents, so nothing
   tells the file. A Watch device is given only those its own screen shows.
-- Not built (R7): Seraphim's folders, a link or a camera chosen on a device, seeking, X / Y,
+- Not built (R7): Seraphim's folders, a link or a camera chosen on a device, X / Y,
   turn and mirror, Sync's offset, stills of the desktop and of a camera; sound on a device
   (decision 6). A device without Screen Wake Lock may go to sleep.
 - To check on Windows: TLS with real phones, the firewall's prompt, sleep and Wi-Fi drops
@@ -111,16 +121,16 @@ replace the top of `devices` and `phone-pin`: Devices as the QR code with the ad
 PIN beside it, and the PIN page as the logo, four digit fields and Remember This Device,
 with no other text.
 | `phone` | Phone: Timer, and Media with a video Live |
-| `phone-more` | Phone: Masks & Patterns, and the soundboard |
+| `phone-more` | Phone: masks, patterns and the soundboard |
 | `phone-files` | Phone: choosing media from Seraphim's folders; a link or a camera |
-| `tablet` | Tablet, landscape: pictures │ sections │ sounds |
+| `tablet` | Tablet, landscape: pictures │ sections, the sounds over both |
 | `states` | What a picture shows in each case, and with the connection lost |
 
 On a phone the screen's pictures and its Preview | Live switch stay on top. The four
-tabs underneath are Timer, Media, Masks & Patterns and Sounds. A red dot on a tab means
+tabs underneath are Timer, Media, Masks and Patterns; the sounds are a bar at the top. A red dot on a tab means
 that section is Live. On a tablet held sideways, and on a laptop, the layout follows the
-docked panel instead: pictures on the left, the sections in the middle and the sounds on
-the right. A device chooses its screen itself, and that doesn't change the selection on
+docked panel instead: pictures on the left, the sections on the right, the sounds still
+across the top. A device chooses its screen itself, and that doesn't change the selection on
 the PC.
 
 ## Parity with the Show panel
@@ -139,7 +149,7 @@ the PC.
 | Media: Choose… | **Folders** (Seraphim's media folder) and Recent |
 | Media: drop a file | — (add files on the PC; they show up under Folders) |
 | Show in Folder | — (it would open Explorer on the PC) |
-| Play / Pause, Loop, Mute, seeking with ← → | Same; seeking with −10 s / +10 s buttons |
+| Play / Pause, Loop, Mute, seeking with ← → | Same; seeking with a bar |
 | Fit, size %, X / Y offset, rotation | Same, as buttons and number fields |
 | Camera and camera size; a link; Download | Same (they need mpv on the PC, as there) |
 | Masks: presets, a shape of your own, white | Same |

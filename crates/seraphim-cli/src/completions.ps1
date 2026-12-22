@@ -54,7 +54,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         }
         'media' {
             if ($n -eq 1) { & $displays }
-            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera', 'play', 'pause', 'loop', 'mute', 'white', 'volume', 'fit', 'size' }
+            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera', 'play', 'pause', 'loop', 'mute', 'white', 'volume', 'fit', 'size', 'seek' }
             elseif ($n -eq 3 -and $words[2] -in 'pause', 'loop', 'mute', 'white') { $onOff }
             elseif ($n -eq 3 -and $words[2] -eq 'fit') { 'fit', 'cover', 'stretch', 'tile' }
         }

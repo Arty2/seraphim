@@ -64,6 +64,7 @@ pub fn check(r: &Request) -> Result<(), Refused> {
                 MediaChange::Pause(_)
                 | MediaChange::Loop(_)
                 | MediaChange::Mute(_)
+                | MediaChange::Seek(_)
                 | MediaChange::Fit(_)
                 | MediaChange::White(_) => true,
             })
@@ -77,7 +78,7 @@ pub fn check(r: &Request) -> Result<(), Refused> {
                 MaskChange::White(_) | MaskChange::Off => true,
             })
         }),
-        Request::Volume { percent } if *percent > 100 => Err(Refused::Value),
+        Request::Volume { percent, .. } if *percent > 100 => Err(Refused::Value),
         Request::Preview { .. }
         | Request::Sound { .. }
         | Request::Panic { .. }
@@ -175,6 +176,7 @@ mod tests {
             "mask V1 16:9",
             "media 2 4",
             "media 2 pause",
+            "media 2 seek 1:30",
         ] {
             assert_eq!(check(&p(ok)), Ok(()), "{ok}");
         }

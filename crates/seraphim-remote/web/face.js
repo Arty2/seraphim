@@ -183,6 +183,21 @@ export function preview(screen) {
   return out;
 }
 
+/** Where a video is now, ms; it plays on by itself, round again when it loops. */
+export function playedAt(played, looping, nowMs) {
+  if (played.since_ms === null) return played.at_ms;
+  const at = played.at_ms + Math.max(0, nowMs - played.since_ms);
+  return looping ? at % played.length_ms : Math.min(at, played.length_ms);
+}
+
+/** 0:07, 12:34 or 1:02:03. */
+export function length(ms) {
+  const s = Math.floor(ms / 1000);
+  const two = (n) => String(n).padStart(2, "0");
+  const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
+
 export const isClear = (layers) => !SECTIONS.some((s) => has(layers, s));
 
 /** A timer as typed, read as show::parse_typed does: 15, 7m30, 90s, 1830, 18:30 or 0;

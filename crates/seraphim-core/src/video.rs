@@ -399,6 +399,11 @@ pub fn mpv_seek(delta: f64) -> String {
     mpv_command(&["seek".into(), delta.into(), "relative".into()])
 }
 
+/// Seeks to `secs` from the start, to the exact frame.
+pub fn mpv_seek_to(secs: f64) -> String {
+    mpv_command(&["seek".into(), secs.into(), "absolute+exact".into()])
+}
+
 /// Whether a line from mpv's pipe answers a command (it has `error`), rather than
 /// being an event (it has `event`, and may have an `error` too).
 pub fn mpv_is_answer(line: &str) -> bool {

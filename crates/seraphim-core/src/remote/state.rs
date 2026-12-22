@@ -41,6 +41,39 @@ pub struct MediaState {
     pub looping: bool,
     pub muted: bool,
     pub volume_pct: u32,
+    /// Where it plays; none for a picture, a camera, a live stream, or while no screen
+    /// plays it.
+    pub played: Option<Played>,
+}
+
+/// Where a video plays, told so that it needn't be told again while it simply plays on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Played {
+    pub length_ms: u64,
+    pub at_ms: u64,
+    /// When it was at `at_ms`, by the PC's clock (ms since 1970); none while it's paused.
+    pub since_ms: Option<u64>,
+}
+
+impl Played {
+    /// Whether this is only `before` played on: about where it would be by now (the
+    /// players tell their position up to half a second late).
+    fn goes_on(&self, before: &Self, looping: bool) -> bool {
+        const NEAR_MS: u64 = 1000;
+        let (Some(now), Some(then)) = (self.since_ms, before.since_ms) else {
+            return self == before;
+        };
+        if self.length_ms != before.length_ms {
+            return false;
+        }
+        let mut due = before.at_ms.saturating_add(now.saturating_sub(then));
+        if looping {
+            due %= self.length_ms.max(1);
+        }
+        let off = due.abs_diff(self.at_ms);
+        // Round the end of a loop, just before and just after are close too.
+        off <= NEAR_MS || looping && self.length_ms.saturating_sub(off) <= NEAR_MS
+    }
 }
 
 /// One of the Media section's places.
@@ -177,6 +210,26 @@ pub struct State {
 }
 
 impl State {
+    /// Keeps each video's place as `before` told it while it only plays on, so a state
+    /// where nothing else happened equals the one before.
+    pub fn settle(&mut self, before: &Self) {
+        for s in &mut self.screens {
+            let Some(old) = before.screens.iter().find(|b| b.key == s.key) else {
+                continue;
+            };
+            for (new, old) in [(&mut s.live, &old.live), (&mut s.own, &old.own)] {
+                let (Some(new), Some(old)) = (&mut new.media, &old.media) else {
+                    continue;
+                };
+                if let (Some(n), Some(o)) = (new.played, old.played)
+                    && n.goes_on(&o, new.looping)
+                {
+                    new.played = Some(o);
+                }
+            }
+        }
+    }
+
     /// The screen a Watch device shows: the one chosen for it (`id`), if it's there; with
     /// none chosen, the audience's first, else the first of all.
     pub fn watched(&self, id: Option<&str>) -> Option<&ScreenState> {
@@ -299,11 +352,68 @@ mod tests {
                 looping: false,
                 muted: false,
                 volume_pct: 100,
+                played: None,
             }
         }
         fn pattern(&self, p: crate::patterns::Pattern) -> Option<String> {
             Some(p.name().into_owned())
         }
+    }
+
+    #[test]
+    fn a_video_playing_on_is_no_news() {
+        let at = |at_ms, since_ms| Played {
+            length_ms: 60_000,
+            at_ms,
+            since_ms,
+        };
+        let told = at(10_000, Some(0));
+        for (now, looping, on) in [
+            (at(14_400, Some(5_000)), false, true),
+            (at(15_000, Some(5_000)), true, true),
+            // A seek, a pause, another video.
+            (at(30_000, Some(5_000)), false, false),
+            (at(15_000, None), false, false),
+            (
+                Played {
+                    length_ms: 61_000,
+                    ..at(15_000, Some(5_000))
+                },
+                false,
+                false,
+            ),
+            // Round again: at 0:01 after 51 s, or still just before its end.
+            (at(1_000, Some(51_000)), true, true),
+            (at(59_800, Some(50_300)), true, true),
+            (at(1_000, Some(51_000)), false, false),
+        ] {
+            assert_eq!(now.goes_on(&told, looping), on, "{now:?} {looping}");
+        }
+        assert!(at(5, None).goes_on(&at(5, None), false));
+        assert!(!at(900, None).goes_on(&at(5, None), false));
+    }
+
+    #[test]
+    fn settling_keeps_the_place_already_told() {
+        let with = |at_ms, since_ms| {
+            let mut s = state();
+            let mut m = Stills.media(&Screen::default(), true);
+            m.played = Some(Played {
+                length_ms: 60_000,
+                at_ms,
+                since_ms: Some(since_ms),
+            });
+            s.screens[0].live.media = Some(m.clone());
+            s.screens[0].own.media = Some(m);
+            s
+        };
+        let before = with(0, 1_000);
+        let mut on = with(4_700, 6_000);
+        on.settle(&before);
+        assert_eq!(on, before);
+        let mut jumped = with(30_000, 6_000);
+        jumped.settle(&before);
+        assert_eq!(jumped, with(30_000, 6_000));
     }
 
     fn state() -> State {

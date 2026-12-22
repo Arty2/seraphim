@@ -491,6 +491,44 @@ impl SeraphimApp {
         }
     }
 
+    /// Where screen `id`'s video plays, if it's one with an end.
+    pub(super) fn played(
+        &self,
+        id: &str,
+        paused: bool,
+    ) -> Option<seraphim_core::remote::state::Played> {
+        let (_, o) = self
+            .outputs
+            .iter()
+            .find(|(g, _)| self.screen_id(g).as_deref() == Some(id))?;
+        let ms = |secs: f64| (secs * 1000.0) as u64;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some(seraphim_core::remote::state::Played {
+            length_ms: ms(o.win.video_length()?),
+            at_ms: ms(o.win.video_position()?),
+            since_ms: (!paused).then(|| u64::try_from(now.as_millis()).unwrap_or(u64::MAX)),
+        })
+    }
+
+    /// Sends the video screen `gdi` plays to `secs` from its start, on every screen
+    /// showing it; whether it plays one that can be.
+    pub(super) fn seek_on(&self, gdi: &str, secs: f64) -> bool {
+        let plays = |o: &super::Output| o.win.video_length().is_some();
+        if !self.outputs.get(gdi).is_some_and(plays) {
+            return false;
+        }
+        let owner = |g: &str| self.screen_id(g).map(|id| self.media_owner(&id));
+        let this = owner(gdi);
+        for (g, o) in &self.outputs {
+            if owner(g) == this {
+                o.win.seek_video(secs);
+            }
+        }
+        true
+    }
+
     /// Playing again after Stop: the screens showing the Show panel's media come back
     /// from its black.
     pub(super) fn resume_shown(&mut self, ctx: &Context) {

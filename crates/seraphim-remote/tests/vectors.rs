@@ -166,6 +166,7 @@ impl Tell for Picked {
             looping: false,
             muted: false,
             volume_pct: 100,
+            played: None,
         }
     }
     fn pattern(&self, _: seraphim_core::patterns::Pattern) -> Option<String> {

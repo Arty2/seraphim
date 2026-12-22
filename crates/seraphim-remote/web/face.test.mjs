@@ -4,7 +4,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { WHITE, canTakeOff, cuts, face, ground, ink, lay, parseAspect, parseTyped, preview, running, visible } from "./face.js";
+import {
+  WHITE, canTakeOff, cuts, face, ground, ink, lay, length, parseAspect, parseTyped, playedAt,
+  preview, running, visible,
+} from "./face.js";
 
 const v = JSON.parse(readFileSync(new URL("./vectors.json", import.meta.url), "utf8"));
 
@@ -52,4 +55,14 @@ test("where the media lies", () => {
   assert.deepEqual(at({ fit: "stretch", size_pct: 50 }), [0, 0, 1600, 900]);
   assert.deepEqual(at({ fit: "tile", size_pct: 200 }), [400, 150, 800, 600]);
   assert.deepEqual(at({ rotation_deg: 90 }), [463, 0, 675, 900]);
+});
+
+test("where a video is", () => {
+  const played = { length_ms: 60000, at_ms: 50000, since_ms: 1000 };
+  assert.equal(playedAt(played, false, 4000), 53000);
+  assert.equal(playedAt(played, false, 90000), 60000);
+  assert.equal(playedAt(played, true, 16000), 5000);
+  assert.equal(playedAt(played, true, 0), 50000);
+  assert.equal(playedAt({ ...played, since_ms: null }, true, 90000), 50000);
+  assert.deepEqual([0, 7900, 754000, 3723000].map(length), ["0:00", "0:07", "12:34", "1:02:03"]);
 });

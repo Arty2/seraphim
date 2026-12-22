@@ -219,6 +219,13 @@ impl SeraphimApp {
             self.dispatch(ctx, Command::Screen(gdi.to_owned(), edit));
             return Ok(());
         }
+        if let MediaChange::Seek(ms) = change {
+            return if self.seek_on(gdi, f64::from(ms) / 1000.0) {
+                Ok(())
+            } else {
+                Err("no video playing on that screen")
+            };
+        }
         // The panel goes back to its own screen's on the next frame.
         self.media_target(ctx, gdi);
         let video = self.pattern_video.is_some();
@@ -235,7 +242,7 @@ impl SeraphimApp {
             MediaChange::Fit(ImageFit::Tile) if video => return Err("a video can't be tiled"),
             MediaChange::Fit(fit) => Command::SetImageFit(fit),
             MediaChange::Size(pct) => Command::SetImageScale(pct),
-            MediaChange::White(_) => return Ok(()),
+            MediaChange::White(_) | MediaChange::Seek(_) => return Ok(()),
         };
         self.dispatch(ctx, command);
         Ok(())
@@ -499,18 +506,28 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
-            Request::Volume { percent } => {
+            Request::Volume { percent, fade } => {
                 if self.audio_state.is_none() {
                     return Reply::failed("no sound output");
                 }
-                self.dispatch(ctx, Command::SetVolume(f32::from(percent.min(100)) / 100.0));
+                let level = f32::from(percent.min(100)) / 100.0;
+                if fade {
+                    self.fade_volume(ctx, level);
+                } else {
+                    self.dispatch(ctx, Command::SetVolume(level));
+                }
                 Reply::ok()
             }
-            Request::Mute { state } => {
+            Request::Mute { state, fade } => {
                 let Some(muted) = self.audio_state.as_ref().map(|s| s.muted) else {
                     return Reply::failed("no sound output");
                 };
-                self.dispatch(ctx, Command::SetMute(state.wants(muted)));
+                let to = state.wants(muted);
+                if !fade {
+                    self.dispatch(ctx, Command::SetMute(to));
+                } else if to != muted {
+                    self.dispatch(ctx, Command::FadeMute(to));
+                }
                 Reply::ok()
             }
             Request::Cue { cue, state } => {

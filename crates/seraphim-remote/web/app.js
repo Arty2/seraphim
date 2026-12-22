@@ -4,7 +4,8 @@
 
 import { draw } from "./draw.js";
 import {
-  canTakeOff, countsDown, cuts, face, has, parseAspect, parseTyped, preview, running, SECTIONS,
+  canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
+  running, SECTIONS,
 } from "./face.js";
 
 /** Three of the server's pings (serve.rs, PING) with no word: the link is lost. */
@@ -16,6 +17,9 @@ const HOLD_MS = 500;
 const PICTURE_RETRY_MS = 3000;
 /** settings.rs, IMAGE_SCALE. */
 const SIZES = [10, 1000];
+const VOLUMES = [0, 5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 100];
+/** After a seek, until the player tells its new place. */
+const SEEK_SETTLES_MS = 1500;
 /** show.rs, MASK_PRESETS. */
 const SHAPES = [[16, 9], [4, 3], [239, 100], [1, 1]];
 /** ClockMode::DEFAULT_COUNTDOWN, what Start makes with no timer. */
@@ -285,6 +289,7 @@ function drawScreens() {
   draw($("next-picture").firstElementChild, s, next, at, show.cues, drawWords, "#181818");
   draw($("live-picture").firstElementChild, s, s.live, at, show.cues, drawWords, "#181818");
   drawTime(s, at);
+  drawSeek(s.own.media);
 }
 
 /** Draws again on each of the PC's seconds. */
@@ -300,6 +305,31 @@ function tick() {
 function dress(button, icon, text) {
   button.querySelector("use").setAttribute("href", `/icons.svg#${icon}`);
   if (text !== undefined) button.querySelector("span").textContent = text;
+}
+
+/** The seek bar: where the video is, unless it's being dragged or has just been. */
+const seeking = { dragged: false, until: 0 };
+function drawSeek(media) {
+  const played = media?.played;
+  $("seek-row").hidden = !played;
+  if (!played) {
+    seeking.dragged = false;
+    return;
+  }
+  $("seek").max = played.length_ms;
+  if (!seeking.dragged && Date.now() > seeking.until) {
+    $("seek").value = playedAt(played, media.looping, Date.now() + offset);
+  }
+  $("seek-at").textContent = length($("seek").value);
+  $("seek").setAttribute("aria-valuetext", length($("seek").value));
+  $("seek-length").textContent = length(played.length_ms);
+}
+
+/** A volume's list at `percent`, with a level of the PC's own among the steps. */
+function drawVolume(id, percent) {
+  const steps = [...new Set([...VOLUMES, percent])].sort((a, b) => a - b);
+  rebuild(id, steps, () => steps.map((v) => new Option(`${v} %`, v)));
+  $(id).value = percent;
 }
 
 /** The time in the typed field and what may be taken off: these change by the second. */
@@ -344,6 +374,7 @@ function updateControl() {
     }
     b.onclick = () => {
       chosen = s.key;
+      seeking.until = 0;
       $("typed").value = "";
       hadClock = false;
       sentMessage = null;
@@ -416,8 +447,7 @@ function updateControl() {
   drawSounds();
   const lit = {
     timer: has(s.live, "timer"), media: has(s.live, "media"),
-    layers: has(s.live, "mask") || has(s.live, "pattern"),
-    sounds: show.music || show.sounds.some((x) => x.playing),
+    mask: has(s.live, "mask"), pattern: has(s.live, "pattern"),
   };
   for (const b of all("footer button")) b.classList.toggle("on", lit[b.dataset.tab]);
 }
@@ -459,14 +489,13 @@ function drawMedia(s) {
   }));
   const moves = media && media.kind !== "picture";
   $("player").hidden = !moves;
-  $("video-volume-row").hidden = !moves || media.kind === "camera";
+  $("video-volume").hidden = !moves || media.kind === "camera";
   if (moves) {
     dress($("play"), ...(media.paused ? ["play", t("pw-play")] : ["pause", t(media.kind === "camera" ? "pw-freeze" : "pw-pause")]));
     $("loop").classList.toggle("on", media.looping);
     dress($("video-mute"), media.muted ? "volume--mute" : "volume--up");
     $("video-mute").classList.toggle("on", media.muted);
-    if (!videoVolume.sliding) $("video-volume").value = media.volume_pct;
-    $("video-percent").textContent = `${$("video-volume").value} %`;
+    drawVolume("video-volume", media.muted ? 0 : media.volume_pct);
   }
   $("fits").hidden = !media;
   $("sizes").hidden = !media || media.fit === "stretch";
@@ -570,6 +599,22 @@ const setMedia = (change) => ask({ command: "media_set", target: target(), chang
 $("play").onclick = () => setMedia({ pause: screen().own.media.paused ? "off" : "on" });
 $("loop").onclick = () => setMedia({ loop: "toggle" });
 $("video-mute").onclick = () => setMedia({ mute: "toggle" });
+// Another level brings the sound back, as on the PC.
+$("video-volume").onchange = async () => {
+  const volume = Number($("video-volume").value);
+  const { muted } = screen().own.media;
+  await setMedia({ volume });
+  if (muted) await setMedia({ mute: "off" });
+};
+$("seek").addEventListener("input", () => {
+  seeking.dragged = true;
+  $("seek-at").textContent = length($("seek").value);
+});
+$("seek").addEventListener("change", () => {
+  seeking.dragged = false;
+  seeking.until = Date.now() + SEEK_SETTLES_MS;
+  setMedia({ seek: Number($("seek").value) });
+});
 $("media-white").onclick = () => setMedia({ white: "toggle" });
 for (const b of all("[data-fit]")) b.onclick = () => setMedia({ fit: b.dataset.fit });
 for (const b of all("[data-by]")) {
@@ -705,8 +750,7 @@ function drawSounds() {
   const v = show.volume;
   $("volume-row").hidden = !v;
   if (v) {
-    if (!pcVolume.sliding) $("volume").value = v.percent;
-    $("percent").textContent = `${$("volume").value} %`;
+    drawVolume("volume", v.muted ? 0 : v.percent);
     dress($("mute"), v.muted ? "volume--mute" : "volume--up");
     $("mute").classList.toggle("on", v.muted);
   }
@@ -727,29 +771,8 @@ function soundMenu(rows) {
   $("sound-menu").showModal();
 }
 $("stop-sounds").onclick = () => ask({ command: "sound", action: "stop" });
-$("mute").onclick = () => ask({ command: "mute", state: show.volume.muted ? "off" : "on" });
-
-/** One request at a time while a slider moves, the last place always sent. */
-function slider(id, output, send) {
-  const at = { sliding: false };
-  let sending = false;
-  $(id).addEventListener("input", async () => {
-    at.sliding = true;
-    $(output).textContent = `${$(id).value} %`;
-    if (sending) return;
-    sending = true;
-    let sent;
-    while (sent !== $(id).value) {
-      sent = $(id).value;
-      await send(Number(sent));
-    }
-    sending = false;
-  });
-  $(id).addEventListener("change", () => { at.sliding = false; });
-  return at;
-}
-const pcVolume = slider("volume", "percent", (percent) => ask({ command: "volume", percent }));
-const videoVolume = slider("video-volume", "video-percent", (volume) => setMedia({ volume }));
+$("mute").onclick = () => ask({ command: "mute", state: show.volume.muted ? "off" : "on", fade: true });
+$("volume").onchange = () => ask({ command: "volume", percent: Number($("volume").value), fade: true });
 
 function tab(name) {
   body.dataset.tab = name;
@@ -760,7 +783,7 @@ for (const b of all("footer button")) b.onclick = () => tab(b.dataset.tab);
 /** The Show panel's keys, on a device with a keyboard. */
 addEventListener("keydown", (e) => {
   if (me?.role !== "control" || body.classList.contains("lost") || !screen()) return;
-  if (e.target.matches("input") || document.querySelector("dialog[open]")) return;
+  if (e.target.matches("input, select") || document.querySelector("dialog[open]")) return;
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
   const press = {
     PageUp: startPause, Home: () => $("mode").click(), End: () => $("times-up").click(),

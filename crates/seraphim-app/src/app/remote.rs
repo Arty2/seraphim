@@ -14,7 +14,7 @@ use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
 use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
-    VERSION, Volume,
+    VERSION,
 };
 use seraphim_remote::{DeviceView, Server};
 
@@ -442,10 +442,7 @@ impl SeraphimApp {
             patterns: self.remote_patterns(),
             sounds,
             music: self.music_playing(),
-            volume: self.audio_state.as_ref().map(|a| Volume {
-                percent: (a.volume.clamp(0.0, 1.0) * 100.0).round() as u8,
-                muted: a.muted,
-            }),
+            volume: self.volume_told(),
         }
     }
 
@@ -611,6 +608,10 @@ impl Tell for Told<'_> {
             looping: set.looping,
             muted: set.muted,
             volume_pct: set.volume_pct,
+            // What waits in Next isn't playing, whatever the screen plays meanwhile.
+            played: (on_air || !s.staged.media)
+                .then(|| self.app.played(self.id, set.paused))
+                .flatten(),
         }
     }
 

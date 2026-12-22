@@ -17,7 +17,7 @@ body {
 }
 main { display: none; }
 body[data-view="pin"] #pin, body[data-view="watch"] #watch, body[data-view="control"] #control { display: flex; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -32,7 +32,8 @@ button { cursor: pointer; }
 .btn.fit { flex: 0 0 auto; min-width: 72px; }
 .btn.quiet { background: none; border-color: transparent; color: var(--text2); flex: 0 0 var(--tall); min-width: 0; padding: 0; }
 .btn.square { flex: 0 0 var(--tall); padding: 0; }
-.halves > * { flex: 1 1 0; }
+/* As the pictures under it: Clear Everything is as wide as Live. */
+.halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
 .btn.on { color: var(--accent); border-color: var(--accent); }
 .btn.danger.on { background: var(--live); border-color: var(--live); color: #000; }
 .btn:disabled { opacity: .35; }
@@ -114,14 +115,22 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .is-live, .is-live i { border-color: var(--live) !important; }
 .white svg { transform: scaleX(-1); }
 #sizes { max-width: 260px; }
-#buttons { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--gap); }
-#buttons .btn { min-height: 60px; position: relative; -webkit-touch-callout: none; }
-#buttons small { position: absolute; left: 7px; top: 4px; color: var(--text3); font-size: 11px; }
+/* The soundbar, over everything: its buttons scroll, Stop and the volume stay. */
+#sounds { flex: none; min-width: 0; display: flex; gap: var(--gap); padding: 8px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+#buttons { flex: 1; min-width: 0; display: flex; gap: var(--gap); overflow-x: auto; scrollbar-width: none; }
+#buttons .btn { flex: 0 0 54px; padding: 0; position: relative; -webkit-touch-callout: none; }
+#buttons .btn:focus-visible { outline-offset: -2px; }
+#buttons small { position: absolute; left: 5px; top: 2px; color: var(--text3); font-size: 11px; }
 #buttons .loop svg { outline: 1.5px solid; outline-offset: 5px; border-radius: 50%; }
-.slide { align-items: center; }
-.slide input { flex: 1; min-width: 0; height: var(--tall); accent-color: var(--accent); }
-.slide output { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text2); }
-#stop-sounds { flex: none; }
+/* Every volume is the same list, as wide at 5 % as at 100 %. */
+.volume {
+  flex: 0 0 92px; width: 92px; min-height: var(--tall); padding: 0 8px;
+  background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums;
+}
+.seek { align-items: center; }
+.seek input { flex: 1; min-width: 0; height: var(--tall); accent-color: var(--accent); }
+.seek output { min-width: 44px; font-variant-numeric: tabular-nums; color: var(--text2); }
+#seek-length { text-align: right; }
 #control footer { display: flex; background: var(--bg2); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 #control footer button { flex: 1; position: relative; padding: 8px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0; font-size: 12px; color: var(--text2); }
 #control footer button[aria-selected="true"] { color: var(--accent); }
@@ -130,13 +139,13 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 
 @media not ((min-width: 860px) and (orientation: landscape)) {
   body:not([data-tab="timer"]) #timer, body:not([data-tab="media"]) #media,
-  body:not([data-tab="layers"]) #layers, body:not([data-tab="sounds"]) #sounds { display: none !important; }
+  body:not([data-tab="mask"]) #mask, body:not([data-tab="pattern"]) #pattern { display: none !important; }
 }
-/* Sideways or a laptop: pictures, sections, sounds, as the docked panel. */
+/* Sideways or a laptop: the pictures beside every section. */
 @media (min-width: 860px) and (orientation: landscape) {
-  #control { display: none; grid-template: auto 1fr / minmax(300px, 5fr) minmax(380px, 6fr) minmax(180px, 2fr); }
+  #control { display: none; grid-template: auto auto 1fr / minmax(300px, 5fr) minmax(380px, 7fr); }
   body[data-view="control"] #control { display: grid; }
-  #control header { grid-column: 1 / -1; }
+  #control :is(header, #sounds) { grid-column: 1 / -1; }
   #control footer { display: none; }
   #control section { overflow-y: auto; min-height: 0; }
   #sections { display: block; overflow-y: auto; min-height: 0; }
@@ -144,10 +153,11 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
   #sections section + section { border-top: 1px solid var(--line); }
   #pictures { border: 0; border-right: 1px solid var(--line); }
   .pair { flex-direction: column-reverse; }
+  /* The pictures stand over each other here: as wide as Live and Sync Settings. */
+  .halves { grid-template-columns: calc(50% - var(--gap)) 50%; }
   .picture { flex: none; }
-  #sounds { border-left: 1px solid var(--line); }
 }
-@media (max-width: 440px) { #timer .btn { padding: 0 6px; gap: 5px; font-size: 14px; } #timer .btn svg { width: 18px; height: 18px; } }
+@media (max-width: 440px) { #buttons .btn { flex-basis: 44px; } #timer .btn { padding: 0 6px; gap: 5px; font-size: 14px; } #timer .btn svg { width: 18px; height: 18px; } }
 @media (max-height: 520px) and (max-width: 859px) { .picture .screen { max-height: 22vh; } }
 
 /* The link is gone: a dashed frame, the timer kept going, the buttons off. */
@@ -158,8 +168,8 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 body.lost #lost { display: block; }
 body.lost::after { content: ""; position: fixed; inset: 0; border: 3px dashed var(--text3); pointer-events: none; z-index: 4; }
 body.lost #control .dot { background: var(--text3); }
-body.lost #control :is(section, footer, header) :is(button, input) { pointer-events: none; }
-body.lost #control :is(.btn, .switch, .field) { opacity: .45; }
+body.lost #control :is(section, footer, header, #sounds) :is(button, input, select) { pointer-events: none; }
+body.lost #control :is(.btn, .switch, .field, .volume, .seek) { opacity: .45; }
 
 dialog { margin: auto; min-width: 260px; max-width: 90vw; padding: 18px; background: #2a2a2a; color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
 dialog[open] { display: flex; flex-direction: column; gap: 12px; }

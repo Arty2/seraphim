@@ -69,6 +69,7 @@ screen, all or audience):
                                       the only camera there is
   media <display> play | pause | loop | mute | white [on|off|toggle]
                   | volume <0-200> | fit <fit|cover|stretch|tile> | size <10-1000>
+                  | seek <seconds|1:30>
                                       How that screen's media plays and lies (white: the
                                       ground round it; volume: the video's own)
   mask <display> <shape|off>          Black bars round a shape (16:9, 2.39:1), Live

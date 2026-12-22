@@ -92,6 +92,13 @@ pub struct VideoSpec {
     pub mpv: Option<PathBuf>,
 }
 
+impl VideoSpec {
+    /// How loud it's to be: nothing while it's muted, so a mute fades too.
+    fn loudness(&self) -> u32 {
+        if self.muted { 0 } else { self.volume_pct }
+    }
+}
+
 impl std::fmt::Debug for VideoSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VideoSpec")
@@ -377,7 +384,7 @@ impl Video {
             place_host(host, (w, h), spec.offset);
         }
         // Each player was started paused or playing already.
-        let level = Arc::new(AtomicU32::new(spec.volume_pct));
+        let level = Arc::new(AtomicU32::new(spec.loudness()));
         Ok(Self {
             host,
             screen: (w, h),
@@ -413,6 +420,15 @@ impl Video {
             }
             Player::Windows(m) => m.position(),
         }
+    }
+
+    /// How long it is, seconds, once that's known; none for a camera or a live stream.
+    pub fn length(&self) -> Option<f64> {
+        match &self.player {
+            Player::Mpv(m) => Some(f64::from_bits(m.shared.length.load(Ordering::Relaxed))),
+            Player::Windows(m) => m.duration(),
+        }
+        .filter(|l| *l > 0.0 && core_video::camera_of(&self.spec.path.to_string_lossy()).is_none())
     }
 
     /// Paused, or ended without looping.
@@ -454,13 +470,14 @@ impl Video {
                         if spec.looping { "inf" } else { "no" }.into(),
                     ));
                 }
-                if old.muted != spec.muted {
-                    m.send(core_video::mpv_set("mute", spec.muted.into()));
+                // Started muted; from then on a mute is its volume faded to nothing.
+                if old.muted && !spec.muted {
+                    m.send(core_video::mpv_set("mute", false.into()));
                 }
-                if old.volume_pct != spec.volume_pct {
+                if old.loudness() != spec.loudness() {
                     let fade = Fade {
                         from: self.level.load(Ordering::Relaxed),
-                        to: spec.volume_pct.min(core_video::VOLUME_MAX),
+                        to: spec.loudness().min(core_video::VOLUME_MAX),
                         start: Instant::now(),
                         ms: spec.fade_ms,
                     };
@@ -491,15 +508,16 @@ impl Video {
                 }
             }
             Player::Windows(m) => {
-                if old.muted != spec.muted {
+                // As with mpv.
+                if old.muted && !spec.muted {
                     // SAFETY: plain COM call on this thread's player.
-                    let _ = unsafe { m.player.SetMute(spec.muted) };
+                    let _ = unsafe { m.player.SetMute(false) };
                 }
-                if old.volume_pct != spec.volume_pct {
+                if old.loudness() != spec.loudness() {
                     // Stepped on each tick (this thread's player).
                     self.fade = Some(Fade {
                         from: self.level.load(Ordering::Relaxed),
-                        to: spec.volume_pct.min(MF_VOLUME_MAX),
+                        to: spec.loudness().min(MF_VOLUME_MAX),
                         start: Instant::now(),
                         ms: spec.fade_ms,
                     });
@@ -529,6 +547,19 @@ impl Video {
         match &mut self.player {
             Player::Mpv(m) => m.send(core_video::mpv_seek(delta)),
             Player::Windows(m) => m.seek(delta),
+        }
+    }
+
+    /// Goes to `secs` from its start (at most its end), playing or paused as it was.
+    pub fn seek_to(&mut self, secs: f64) {
+        let to = core_video::seek_target(0.0, secs, self.length());
+        match &mut self.player {
+            Player::Mpv(m) => {
+                m.send(core_video::mpv_seek_to(to));
+                // Not where it was, until mpv says itself.
+                m.shared.position.store(to.to_bits(), Ordering::Relaxed);
+            }
+            Player::Windows(m) => m.seek_to(to),
         }
     }
 
@@ -687,6 +718,8 @@ struct MpvShared {
     at_end: AtomicBool,
     /// Where it plays, seconds, as `f64` bits (negative: not known yet).
     position: AtomicU64,
+    /// How long the video is, seconds, as `f64` bits (negative: not known).
+    length: AtomicU64,
 }
 
 impl Default for MpvShared {
@@ -694,6 +727,7 @@ impl Default for MpvShared {
         Self {
             at_end: AtomicBool::new(false),
             position: AtomicU64::new((-1.0f64).to_bits()),
+            length: AtomicU64::new((-1.0f64).to_bits()),
         }
     }
 }
@@ -750,7 +784,7 @@ impl Mpv {
                 looping: spec.looping,
                 muted: spec.muted,
                 paused,
-                volume_pct: spec.volume_pct,
+                volume_pct: spec.loudness(),
                 rotation_deg: spec.rotation_deg,
                 flip: spec.flip,
                 camera_size: spec.camera_size,
@@ -930,6 +964,7 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
     };
     let eof = core_video::mpv_command(&["get_property".into(), "eof-reached".into()]);
     let time_pos = core_video::mpv_command(&["get_property".into(), "time-pos".into()]);
+    let duration = core_video::mpv_command(&["get_property".into(), "duration".into()]);
     ask(&core_video::mpv_command(&[
         "disable_event".into(),
         "all".into(),
@@ -952,6 +987,9 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
             if let Some(p) = core_video::mpv_answer_number(&a) {
                 shared.position.store(p.to_bits(), Ordering::Relaxed);
             }
+            let Some(a) = ask(&duration) else { return };
+            let length = core_video::mpv_answer_number(&a).unwrap_or(-1.0);
+            shared.length.store(length.to_bits(), Ordering::Relaxed);
         }
         let Some(line) = line else { continue };
         let asked = if line == PLAY {
@@ -1084,7 +1122,7 @@ impl Mf {
             tracing::info!("video: camera with Windows");
             return Ok(mf);
         }
-        mf.set_volume(spec.volume_pct);
+        mf.set_volume(spec.loudness());
         tracing::info!("video: playing with Windows");
         Ok(mf)
     }
@@ -1202,8 +1240,17 @@ impl Mf {
         let Some(pos) = self.position() else {
             return;
         };
+        self.seek_to(core_video::seek_target(pos, delta, self.duration()));
+    }
+
+    fn seek_to(&mut self, secs: f64) {
+        if !self.began {
+            // It can't seek until the file has opened.
+            self.pending_seek = Some(secs);
+            return;
+        }
         self.ended = false;
-        self.set_position(core_video::seek_target(pos, delta, self.duration()));
+        self.set_position(secs);
     }
 
     fn tick(&mut self, host: HWND, screen: (u32, u32), spec: &VideoSpec, paused: bool) -> Tick {
