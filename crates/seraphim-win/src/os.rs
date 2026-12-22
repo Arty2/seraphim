@@ -62,6 +62,25 @@ pub fn local_time(unix_secs: u64) -> Option<LocalTime> {
     })
 }
 
+/// Asks Windows not to turn the displays off or sleep by itself, or to do as it likes
+/// again. From the UI thread: Windows forgets it when the thread that asked ends.
+///
+/// A closed lid, the power button and Sleep in the Start menu work as ever.
+pub fn keep_awake(on: bool) {
+    use windows::Win32::System::Power::{
+        ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+    };
+    let state = if on {
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    };
+    // SAFETY: plain call. It gives the state before, or 0 when it failed.
+    if unsafe { SetThreadExecutionState(state) }.0 == 0 {
+        tracing::warn!(on, "keep awake: Windows refused");
+    }
+}
+
 /// The time now, for the clock layer: Unix seconds and seconds since local midnight.
 pub fn now() -> seraphim_core::show::Now {
     let unix = std::time::SystemTime::now()

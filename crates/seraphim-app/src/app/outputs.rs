@@ -268,6 +268,19 @@ impl SeraphimApp {
         }
     }
 
+    /// The PC and its displays don't sleep while a screen shows something.
+    pub(super) fn keep_awake_tick(&mut self) {
+        let on = self.settings.show.keep_awake
+            && self
+                .timer_screens()
+                .iter()
+                .any(|(_, id)| self.show.screen(id).shows_something());
+        if on != self.awake {
+            self.awake = on;
+            seraphim_win::os::keep_awake(on);
+        }
+    }
+
     /// Clocks tick: each output window with a clock is drawn again once a second.
     pub(super) fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();

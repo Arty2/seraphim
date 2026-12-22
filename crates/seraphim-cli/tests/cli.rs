@@ -171,8 +171,18 @@ fn arguments() {
         args(&["sync", "offset", "-0.12"]).unwrap().command,
         Command::Control { .. }
     ));
+    let Command::Control { request, .. } =
+        args(&["focus", "2", "timer", "--front"]).unwrap().command
+    else {
+        panic!("not a control command")
+    };
+    assert!(matches!(
+        request,
+        seraphim_core::control::Request::Focus { front: true, .. }
+    ));
     for bad in [
         &["stage"][..],
+        &["live", "focused", "--front"],
         &["displays", "x"],
         &["--data"],
         &["--nope"],

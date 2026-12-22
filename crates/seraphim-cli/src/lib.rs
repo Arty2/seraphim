@@ -104,6 +104,14 @@ screen, all or audience):
                                       12 hundredths earlier)
   live <display> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live; off: in Preview (the screen keeps what it shows)
+  live focused | clear focused        The section with the Show panel's focus (`focused`
+                                      also takes a display's or a section's place)
+  focus [<display>] <timer|media|mask|pattern|next|back|off> [--front]
+                                      Move the Show panel's focus, opening the panel on
+                                      that display if needed; no display: where it is.
+                                      The keyboard stays where it was; --front brings
+                                      Seraphim to the front with it. `state` and `watch
+                                      show` tell the focus: `show_panel`
   preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
                                       and throws away what waited in Preview
   profile load <name>                 Stage the setup in Seraphim (as Load Setup)
@@ -126,7 +134,9 @@ screen, all or audience):
   setting [<name> [<value>]]          Read every setting it takes, one, or set one:
                                       hide_from_capture, check_updates, start_with_windows,
                                       remember_geometry, widget_transparent (on|off),
-                                      update_channel (stable|prerelease), fade_ms
+                                      update_channel (stable|prerelease), fade_ms,
+                                      keep_awake (on|off), timer_warning_min (0:
+                                      automatic)
   brightness <display> <0-100>        Over DDC/CI, as the Inspector's sliders (displays
   contrast <display> <0-100>          that don't answer DDC/CI: failed)
   update check                        Ask GitHub for the newest release now: current,
@@ -321,6 +331,7 @@ impl Args {
         let mut format = Format::Json;
         let mut ddc = false;
         let mut replace = false;
+        let mut front = false;
         let mut start = false;
         let mut wait = false;
         let mut words = Vec::new();
@@ -331,6 +342,7 @@ impl Args {
                 "--pretty" => pretty = true,
                 "--ddc" => ddc = true,
                 "--replace" => replace = true,
+                "--front" => front = true,
                 "--start" => start = true,
                 "--wait" => wait = true,
                 "--format" => {
@@ -383,7 +395,8 @@ impl Args {
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
                 | "profile" | "state" | "screenshot" | "sound" | "media" | "mask" | "sync"
                 | "cameras" | "reset" | "restart" | "update" | "quit" | "identify" | "window"
-                | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute",
+                | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute"
+                | "focus",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -393,6 +406,11 @@ impl Args {
                 {
                     *path = absolute(path)?;
                     *r = replace;
+                }
+                if let seraphim_core::control::Request::Focus { front: f, .. } = &mut request {
+                    *f = front;
+                } else if front {
+                    return Err(CliError::Usage("--front goes with focus".into()));
                 }
                 Command::Control {
                     request,
@@ -477,6 +495,7 @@ pub const COMMANDS: &[&str] = &[
     "mute",
     "sync",
     "live",
+    "focus",
     "preview",
     "profile",
     "reset",

@@ -214,6 +214,27 @@ pub struct CueState {
     pub fade_out: bool,
 }
 
+/// Seraphim's colors as Settings has them, `#rrggbb`: what's Live is the same red here
+/// and there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Colors {
+    pub accent: String,
+    /// What waits in Preview.
+    pub next: String,
+    pub live: String,
+}
+
+impl Default for Colors {
+    fn default() -> Self {
+        use crate::settings::Rgb;
+        Self {
+            accent: Rgb::CYAN.to_string(),
+            next: Rgb::PREVIEW_GREEN.to_string(),
+            live: Rgb::LIVE_RED.to_string(),
+        }
+    }
+}
+
 /// The whole show, as a Control device gets it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct State {
@@ -234,6 +255,7 @@ pub struct State {
     pub sounds: Vec<SoundButton>,
     pub music: bool,
     pub volume: Option<Volume>,
+    pub colors: Colors,
 }
 
 impl State {
@@ -288,6 +310,7 @@ impl State {
             version: self.version,
             utc_offset_secs: self.utc_offset_secs,
             cues: self.cues,
+            colors: self.colors.clone(),
             screens: self
                 .watched(id)
                 .map(|s| ScreenState {

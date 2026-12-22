@@ -1,6 +1,6 @@
 # Plan: the gaps between the show tools
 
-| Status | Draft, 2026-12-22. Video and the desktop on devices are built (Decided, 5); the rest isn't |
+| Status | Draft, 2026-12-22. Built, not yet run on Windows: video and the desktop on devices (Decided, 5) and all of Decided, 6. The rest isn't |
 |---|---|
 | Follows | [plan-next.md](plan-next.md), whose open Windows checks come first |
 
@@ -44,7 +44,8 @@ By the owner, 2026-12-22:
    Both built. Only audience displays and virtual screens are open to devices; the others
    show there, disabled.
 6. The version after has the timer warning's setting, Keep Awake While Live, the Show
-   panel's focus from the CLI, and the same colors and shortcuts on the remote (F).
+   panel's focus from the CLI, and the same colors and shortcuts on the remote (F). All
+   built.
 7. `focus` brings Seraphim to the front only with `--front`.
 8. For the Show panel and the remote after that: one set of rules for both (the panel
    model) and tabs in a short panel. More media on devices, and showing who changed
@@ -58,10 +59,10 @@ Small to medium; each stands alone.
 
 | # | Change | Today | Gap it fills | Size |
 |---|---|---|---|---|
-| 1 | **Keep Awake While Live:** the PC and its screens don't sleep while a screen shows something | Seraphim never asks Windows to stay awake: a long countdown can go dark on the PC's own sleep setting | PowerToys Awake is a switch someone has to remember | Small |
+| 1 | Built. **Keep Awake While Live:** the PC and its screens don't sleep while a screen shows something | Seraphim never asks Windows to stay awake: a long countdown can go dark on the PC's own sleep setting | PowerToys Awake is a switch someone has to remember | Small |
 | 2 | **Let Captures See This Screen:** a switch per screen | Every output window is hidden from capture, always, so OBS and vMix get nothing of it | Puts Seraphim's timer in a stream. Already "step 0" in [virtual-screens.md](proposals/virtual-screens.md) | Small |
 | 3 | **Freeze a display:** the audience keeps a still of the desktop while you change what's behind it | Freeze exists for a camera only | A projector remote's Freeze button; none of the five has it for the desktop | Medium |
-| 4 | **A timer warning of your own:** Settings → Show → Timer Warning: Automatic (the default, as today) or a number of minutes before the end | The orange point is fixed by the countdown's length (`show::warn_secs`) | Events agree their own ("orange at 3") | Small |
+| 4 | Built. **A timer warning of your own:** Settings → Show → Timer Warning: Automatic (the default, as today) or a number of minutes before the end | The orange point is fixed by the countdown's length (`show::warn_secs`) | Events agree their own ("orange at 3") | Small |
 | 5 | **A folder as media:** its pictures in turn, every so many seconds, looping | One picture or video at a time, four places | Sponsor and holding slides without PowerPoint | Medium |
 | 6 | **Keep the pointer off audience screens,** unless a key is held | Mouse Assist helps the pointer cross edges; nothing stops it | The stray pointer on the projector | Small–Medium |
 | 7 | **Setups put windows back:** a setup remembers which app's window goes on which display, and moves the ones that are open | Setups store displays only; moving windows after Apply is in PLAN.md's v1 scope and not built | PowerToys Workspaces starts apps; this only places them, by display identity, so it survives another port or venue | Medium |
@@ -149,22 +150,19 @@ this with one frame, so build them together. **Size: Medium–Large.**
 
 For a Stream Deck whose buttons follow the section you're working on.
 
-**Today** the focus is whatever section the pointer is over, kept for one frame in egui's
-memory (`views/pattern_window/mod.rs`, `focused_section`). It's gone when the pointer
-leaves, and `state` doesn't tell it.
+**Built** (`core/focus.rs`, `seraphim-cli help`):
 
-- **Tell it:** `state` and `watch show` gain `show_panel`: null when closed, else
+- **Told:** `state` and `watch show` have `show_panel`: null when closed, else
   `{ "display": 2, "section": "timer", "docked": true, "keyboard": true }`. `section` is
   null when none has the focus; `keyboard` says whether Windows sends keys to Seraphim.
-- **Move it:** `seraphim-cli focus <display> <timer|media|mask|pattern|next|back|off>`.
-  It opens the panel on that display if needed, scrolls the section into view and
-  outlines it, without taking the keyboard from another app; `--front` does that too.
-- **The focus becomes state of its own** (screen and section, in the app, not in egui).
-  The pointer entering a section moves it, and so does the command; whichever came last
-  wins. A pointer lying still doesn't take it back. A focus the command set stays until
-  the pointer enters another section, the panel closes, or `off`.
-- **Act on it:** the word `focused` in place of a display or a section, so one button
-  serves all four: `live focused`, `clear focused`.
+- **Moved:** `seraphim-cli focus [<display>] <timer|media|mask|pattern|next|back|off>`.
+  It opens the panel on that display if needed and scrolls to the section, without taking
+  the keyboard from another app or coming out of the tray; `--front` does both.
+- **Whichever came last wins**, the pointer entering a section or the command. A pointer
+  lying still doesn't take it back. A focus the command set stays until the pointer enters
+  another section, the panel closes or changes screen, or `off`.
+- **`focused`** in place of a display or a section, so one button serves all four:
+  `live focused`, `clear focused`.
 
 **Prefer commands to keystrokes.** Keys sent by a Stream Deck go to the app in front, so
 with PowerPoint in front Ctrl+Enter lands there. `live focused` works whatever is in
@@ -173,8 +171,7 @@ front. The section told by `watch show` is then only for the buttons' labels. Th
 
 `watch show` asks twice a second, so a label could trail the pointer by half a second. If
 that's felt, the app should push changes down the pipe instead. A focus passing over
-sections on its way is told only once it rests (about 150 ms). **Size: Small–Medium.**
-Tests: the rules above in `seraphim-core`; the command and `state` in the CLI's tests.
+sections on its way is told only once it rests (150 ms).
 
 ### F. The Show panel and the remote, closer
 
@@ -182,8 +179,8 @@ They share the sections, words, icons and requests already. What still sets them
 
 | # | Difference today | Suggestion | Size |
 |---|---|---|---|
-| 1 | Preview, Live and accent colors can be changed in the app; the page has fixed ones (`web/app.css`) | Send the app's colors in the state. A red that means Live must be the same red in both | Small |
-| 2 | Section shortcuts: Ctrl+Enter, Ctrl+Shift+Enter and Shift+Space work on the PC only | The same keys on a device with a keyboard, for its focused section | Small |
+| 1 | Built. Preview, Live and accent colors can be changed in the app; the page has fixed ones (`web/app.css`) | Send the app's colors in the state. A red that means Live must be the same red in both | Small |
+| 2 | Built. Section shortcuts: Ctrl+Enter, Ctrl+Shift+Enter and Shift+Space work on the PC only | The same keys on a device with a keyboard, for its focused section | Small |
 | 3 | The panel's focus is an outline; a phone's is the open tab | One idea, "the section you're on", with E's rules, on both. Each device keeps its own, and a small mark shows where the others are | Small–Medium |
 | 4 | The PC doesn't show what a device is doing | A short outline on the section a device just changed, with its name; the devices on this screen in the panel's header | Medium |
 | 5 | Media on a device: four places, no folders, links, cameras, X / Y or turn | Finish parity, folders first: on a phone the four places are the real limit | Medium |
@@ -218,7 +215,7 @@ wanted.
 | Stage | What | Why here |
 |---|---|---|
 | 0 | Run TESTING.md on Windows with two or more displays, and fix what turns up | The last recorded run is of 2026-11-25; remote devices, virtual screens and much else have never run on Windows. Everything below stands on them |
-| 1 | Improvements 1 and 4; the focus from the CLI (E) with F1 and F2; then improvements 2, 6, 8 | Small, useful alone, no new ideas to learn |
+| 1 | Improvements 1 and 4, the focus from the CLI (E), F1 and F2 (built); then improvements 2, 6, 8 | Small, useful alone, no new ideas to learn |
 | 2 | Show Check (A) | Medium, low risk, sets Seraphim apart |
 | 3 | The panel model (F), Timer first; then Run of Show (B) | The model saves building Run of Show twice. The largest gain; its mockups can start during stage 1 |
 | 4 | OSC in (C1) | Worth most once there is a Go to trigger |

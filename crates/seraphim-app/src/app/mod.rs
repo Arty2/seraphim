@@ -258,6 +258,8 @@ pub enum Command {
     PinPatternWindow(bool),
     /// The pattern window docked beside the Inspector, or floating in its own window.
     DockPatternWindow(bool),
+    /// The pointer went to this section of the Show panel, or out of them.
+    PointerInSection(Option<seraphim_core::show::Section>),
     /// Picks a picture for the media layer and copies it into `images\`.
     ChoosePatternImage,
     /// Uses a picture from the recent list.
@@ -666,6 +668,8 @@ pub struct SeraphimApp {
     pub shots: Option<crate::demo::Shots>,
     /// The screenshot walk: what the Show panel opens or scrolls to for its picture.
     pub demo_focus: Option<crate::demo::Focus>,
+    /// The Show panel's section with the focus.
+    pub focus: seraphim_core::focus::Focus,
     #[cfg(feature = "apply")]
     pub pending: Option<Pending>,
     /// Applied changes kept for Undo (Settings → History), in `seraphim.history.toml`.
@@ -705,6 +709,8 @@ pub struct SeraphimApp {
     sound_expected: bool,
     /// A running countdown has a bell to come (checked once a second).
     bells_ahead: bool,
+    /// Windows is asked not to sleep (Keep Awake While Live).
+    awake: bool,
     /// A Stop under way: when its fade to black ends, and the screens to take the media
     /// off.
     video_stopping: Option<(std::time::Instant, Vec<String>)>,
@@ -1220,6 +1226,7 @@ impl SeraphimApp {
             staged_open: false,
             shots: None,
             demo_focus: None,
+            focus: seraphim_core::focus::Focus::default(),
             update_rx: None,
             update_channel: seraphim_core::settings::UpdateChannel::default(),
             update: None,
@@ -1303,6 +1310,7 @@ impl SeraphimApp {
             bells_checked: None,
             sound_expected: false,
             bells_ahead: false,
+            awake: false,
             recent_checked: false,
             recent_gone: None,
             demo_restore: std::collections::HashMap::new(),
@@ -2061,8 +2069,16 @@ impl eframe::App for SeraphimApp {
         if std::mem::take(&mut self.quit_asked) {
             self.quit_now(ctx);
         }
+        let panel = self.pattern_target().map(|m| m.gdi_name);
+        self.focus.panel(panel.as_deref());
+        if self.hidden {
+            // The panel isn't drawn, so it can't tell that the pointer left.
+            self.focus.pointer(None, remote::now_ms());
+        }
         self.control_requests(ctx);
+        self.show.set_warning(self.settings.show.warning_secs());
         self.remote_tick(ctx);
+        self.keep_awake_tick();
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
         let fading = self.fading_out.len();
@@ -2536,6 +2552,8 @@ pub struct PatternWindowState {
     /// Docked beside the Inspector, rather than floating in a window of its own. Each
     /// opening decides ([`Self::opened`]); Dock / Float changes it while it's open.
     pub docked: bool,
+    /// Opened by `seraphim-cli focus`: its window didn't take the keyboard.
+    pub quiet: bool,
 }
 
 impl PatternWindowState {
@@ -2553,6 +2571,7 @@ impl PatternWindowState {
             on_top: before.is_some_and(|w| w.on_top),
             last: Some(key),
             docked: !in_widget && before.is_none_or(|w| w.docked),
+            quiet: before.is_some_and(|w| w.quiet),
         }
     }
 }
@@ -2602,6 +2621,7 @@ mod pattern_window_tests {
             on_top: true,
             last: Some(key(1)),
             docked: false,
+            quiet: false,
         };
         let two = key(2);
         assert_eq!(w.target(Some(&two)), Some(&two));

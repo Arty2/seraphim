@@ -321,6 +321,8 @@ const DROPPED_FPS: &[i64] = &[5, 10];
 pub const ADAPTIVE_FPS: u32 = 30;
 /// Fade times offered (ms): 1 s by default, matching the long press that starts one.
 pub const FADE_MS: &[u32] = &[250, 500, 1000, 2000, 3000];
+/// Minutes before its end a countdown can turn orange; 0 for by its length.
+pub const TIMER_WARNING_MIN: &[u32] = &[0, 1, 2, 3, 4, 5, 7, 10, 15, 20, 30];
 /// Shift+arrow nudge steps offered in Settings → Canvas.
 pub const NUDGE_STEPS: &[u32] = &[5, 10, 20, 50, 100];
 /// Revert countdown: 15 s minimum (PLAN.md §6).
@@ -349,6 +351,7 @@ pub struct Settings {
     pub shortcuts: Keymap,
     pub find_mouse: FindMouseSettings,
     pub mouse_edges: MouseEdges,
+    pub show: ShowSettings,
     /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar. On by
     /// default in beta builds.
     pub show_usage: bool,
@@ -436,6 +439,32 @@ pub struct SoundSettings {
     /// The waiting music's piece (button 0), kept until it's shuffled; 0 before the
     /// first.
     pub music_seed: u32,
+}
+
+/// How the show runs, whatever is on the screens (Settings → Show).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShowSettings {
+    /// Minutes before its end a countdown turns orange, one of [`TIMER_WARNING_MIN`]; 0:
+    /// by its length ([`crate::show::WARN_STEPS`]).
+    pub timer_warning_min: u32,
+    /// The PC and its displays don't sleep while a screen shows something.
+    pub keep_awake: bool,
+}
+
+impl ShowSettings {
+    /// The timer's warning, seconds before the end; none for by its length.
+    pub fn warning_secs(&self) -> Option<i64> {
+        (self.timer_warning_min > 0).then(|| i64::from(self.timer_warning_min) * 60)
+    }
+}
+
+impl Default for ShowSettings {
+    fn default() -> Self {
+        Self {
+            timer_warning_min: 0,
+            keep_awake: true,
+        }
+    }
 }
 
 /// The highest seed the waiting music keeps (six digits, read out and typed back).
@@ -1121,6 +1150,7 @@ impl Default for Settings {
             shortcuts: Keymap::default(),
             find_mouse: FindMouseSettings::default(),
             mouse_edges: MouseEdges::default(),
+            show: ShowSettings::default(),
             // On in beta builds, where how much they use is worth seeing.
             show_usage: crate::update::BuildKind::current() == crate::update::BuildKind::PreRelease,
             ui: UiState {
@@ -1245,6 +1275,15 @@ impl Settings {
         v.choice("find_mouse", "on_screen", &mut f.on_screen);
 
         v.choice("mouse", "edges", &mut self.mouse_edges);
+
+        let sh = &mut self.show;
+        v.one_of(
+            "show",
+            "timer_warning_min",
+            &mut sh.timer_warning_min,
+            TIMER_WARNING_MIN,
+        );
+        v.bool("show", "keep_awake", &mut sh.keep_awake);
 
         v.bool("debug", "show_usage", &mut self.show_usage);
 
@@ -1393,6 +1432,7 @@ impl Settings {
                 self.window_actions = d.window_actions;
             }
             SettingsSection::Show => {
+                self.show = d.show;
                 self.test_pattern.fade_ms = d.test_pattern.fade_ms;
                 self.safety.warn_audience_drop = d.safety.warn_audience_drop;
                 self.ui.video_preview = d.ui.video_preview;
@@ -2496,7 +2536,9 @@ mod tests {
             "shown under Show, so Safety's reset leaves it"
         );
         s.test_pattern.video_player = VideoPlayer::Windows;
+        s.show.timer_warning_min = 3;
         assert!(s.reset_section(SettingsSection::Show));
+        assert_eq!(s.show, ShowSettings::default());
         assert_eq!(s.test_pattern.video_player, VideoPlayer::Auto);
         assert!(!s.reset_section(SettingsSection::Debug));
     }
@@ -2721,6 +2763,10 @@ mod tests {
             on_screen: FindMouseScreen::Never,
         };
         s.mouse_edges = MouseEdges::Wrap;
+        s.show = ShowSettings {
+            timer_warning_min: 3,
+            keep_awake: false,
+        };
         s.show_usage = true;
         s.last_seen_version = "0.1.0".into();
         s.test_pattern = TestPatternSettings {

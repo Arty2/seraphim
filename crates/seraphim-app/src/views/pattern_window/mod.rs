@@ -154,6 +154,8 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         // No title bar: the panel's own header moves it and has Close, Dock and Pin. The
         // title still names it on the taskbar (the timer first while one runs).
         .with_decorations(false)
+        // `seraphim-cli focus` opens it without taking the keyboard.
+        .with_active(app.pattern_window.as_ref().is_none_or(|w| !w.quiet))
         // Pinned, or while an overlay covers a screen: never under the overlays. Nor under
         // the pinned widget, which would show over it, see-through.
         .with_window_level(
@@ -370,7 +372,7 @@ fn escape_closes(ui: &Ui, out: &mut Vec<Command>) {
 /// the Preview and Live pictures side by side, over the Preview toggle with Preview, and
 /// Live) and a line, over the four sections, which scroll just under the line. With the pointer over it (and no field typed in), the timer keys
 /// work on its monitor ([`timer_keys`]), Enter starts or pauses, and Shift+Space switches
-/// the section under the pointer between Preview and Live (over the header: all of them).
+/// the section with the focus between Preview and Live (over the header: all of them).
 fn panel(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, scroll_id: &str, out: &mut Vec<Command>) {
     // Tooltips here wrap at the content's width, so they stay inside the panel (a window
     // of its own, or the main window's left side) with its padding clear on each side,
@@ -401,7 +403,7 @@ fn panel_contents(
     // numpad adjusts it, and the timer keys.
     let free = !ui.ctx().egui_wants_keyboard_input();
     if free {
-        section_keys(ui.ctx(), m, &app.show.screen(&m.key.id()), out);
+        section_keys(ui.ctx(), app, m, out);
     }
     if free && ui.ui_contains_pointer() {
         app.typed_keys(ui.ctx(), &m.gdi_name, out);
@@ -511,8 +513,14 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
         (mask_section, Section::Mask),
         (pattern_section, Section::Pattern),
     ];
-    // Each section's area, for Shift+Space (Preview ↔ Live for the one under the pointer).
+    // Each section's area.
     let mut areas: Vec<(Rect, Section)> = Vec::new();
+    // `seraphim-cli focus` moved the focus: scrolled there, once.
+    let moves_id = egui::Id::unique("show panel focus moves seen");
+    let asked = ui.ctx().data_mut(|d| {
+        let seen = d.get_temp_mut_or_default::<u64>(moves_id);
+        std::mem::replace(seen, app.focus.moves()) != app.focus.moves()
+    });
     for (n, (section, which)) in sections.into_iter().enumerate() {
         // A line between two sections (the section's head adds its own space under it).
         if n > 0 {
@@ -530,7 +538,9 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
             .scope(|ui| section(ui, app, m, screen, out))
             .response
             .rect;
-        if app.demo_focus == Some(crate::demo::Focus::Section(which)) {
+        if app.demo_focus == Some(crate::demo::Focus::Section(which))
+            || (asked && app.focus.on(&m.gdi_name) == Some(which))
+        {
             ui.scroll_to_rect(r, Some(egui::Align::TOP));
         }
         areas.push((r, which));
@@ -558,75 +568,45 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
             out.push(Command::DropMedia(m.gdi_name.clone(), path));
         }
     }
-    // The section the pointer is over has the focus: its switch outlined, and Ctrl+Enter
-    // and Ctrl+Shift+Enter for it ([`section_keys`]).
+    // The section the pointer enters gets the focus: its switch outlined, and Ctrl+Enter,
+    // Ctrl+Shift+Enter ([`section_keys`]) and Shift+Space for it.
     let over = ui
         .ctx()
         .pointer_hover_pos()
         .and_then(|p| areas.iter().find(|(r, _)| r.contains(p)))
         .map(|(_, which)| *which);
-    let ctx = ui.ctx();
-    if focused_section(ctx, &m.gdi_name) != over {
-        ctx.request_repaint();
-    }
-    // Stamped with the frame, so a panel closed or moved to another screen leaves no
-    // focus behind (`fresh`).
-    let frame = ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT);
-    ctx.data_mut(|d| match over {
-        Some(which) => {
-            d.insert_temp(focus_id(), (m.gdi_name.clone(), which, frame));
-        }
-        None => d.remove::<Focus>(focus_id()),
+    // Only when it moves, or the wheel moves the sections under it: a pointer at rest
+    // doesn't take the focus back from `seraphim-cli focus`, which scrolls here itself.
+    let moved = ui.input(|i| {
+        i.pointer.hover_pos().is_none()
+            || i.pointer.delta() != egui::Vec2::ZERO
+            || i.smooth_scroll_delta() != egui::Vec2::ZERO
     });
+    if moved && app.focus.is_new(over) {
+        out.push(Command::PointerInSection(over));
+    }
     let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
     if !ui.ctx().egui_wants_keyboard_input()
-        && let Some(p) = ui.ctx().pointer_hover_pos()
-        && let Some((_, which)) = areas.iter().find(|(r, _)| r.contains(p))
+        && let Some(which) = app.focus.on(&m.gdi_name)
         && ui.input_mut(|i| i.consume_shortcut(&shift_space))
     {
-        edit(
-            out,
-            m,
-            ScreenEdit::Stage(*which, !screen.staged.get(*which)),
-        );
+        edit(out, m, ScreenEdit::Stage(which, !screen.staged.get(which)));
     }
     // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
     // (or the selected tile's outline, drawn outside it).
     ui.add_space(PAD);
 }
 
-/// Where the section with the focus is kept: its screen and which.
-fn focus_id() -> egui::Id {
-    egui::Id::unique("show panel focused section")
-}
-
-/// A section with the focus: its screen, which, and the (main window's) frame it was
-/// last drawn in.
-type Focus = (String, Section, u64);
-
-/// The focus kept, if it was drawn this frame or the last: the panel's keys come before
-/// its drawing, and a panel no longer drawn has no focus.
-fn fresh(ctx: &egui::Context) -> Option<(String, Section)> {
-    let now = ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT);
-    ctx.data(|d| d.get_temp::<Focus>(focus_id()))
-        .filter(|(_, _, frame)| frame + 1 >= now)
-        .map(|(g, s, _)| (g, s))
-}
-
-/// The Show panel's section with the focus (the pointer over it) on screen `gdi`, if any.
-pub(crate) fn focused_section(ctx: &egui::Context, gdi: &str) -> Option<Section> {
-    fresh(ctx).filter(|(g, _)| g == gdi).map(|(_, s)| s)
-}
-
-/// Whether a Show panel section has the focus: its keys come before Apply's.
-pub(crate) fn any_section_focused(ctx: &egui::Context) -> bool {
-    fresh(ctx).is_some()
-}
-
 /// The focused section's keys: Ctrl+Enter puts it Live (when it has something),
 /// Ctrl+Shift+Enter in Preview. Before the Timer's keys, whose Ctrl+Enter resets it.
-fn section_keys(ctx: &egui::Context, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
-    let Some(which) = focused_section(ctx, &m.gdi_name) else {
+pub(crate) fn section_keys(
+    ctx: &egui::Context,
+    app: &SeraphimApp,
+    m: &Monitor,
+    out: &mut Vec<Command>,
+) {
+    let s = app.show.screen(&m.key.id());
+    let Some(which) = app.focus.on(&m.gdi_name) else {
         return;
     };
     let ctrl_shift = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;

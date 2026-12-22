@@ -296,6 +296,22 @@ Needs a phone or tablet on the PC's network; two are better.
       FTB: black. A mask lies over it. Try an HDR, a portrait and a 4K display, an iPhone, a
       TV, and a page reloaded twice quickly. Note Seraphim's processor use in Task Manager
       with one and two displays sent; with the page closed it goes back to what it was.
+- [ ] **The remote's colors and keys**: change Live and Preview Color in Settings: a Control
+      device's follow at once. On one with a keyboard, the section under the pointer is
+      outlined; Ctrl+Shift+Enter puts it in Next, Ctrl+Enter Live, Shift+Space swaps.
+- [ ] **Timer Warning** (Settings → Show): at 3 min, a 15-minute countdown turns orange, and
+      Heads Up rings, at 3:00, on the display and a device; a 2-minute one still at 1:00.
+      Changed while one runs, it takes effect at once, without a late ring.
+- [ ] **Keep Awake While Live**: Windows' screen and sleep timeouts at 1 minute (on mains
+      power), a timer on display 2, hands off for 3 minutes: nothing goes dark, and
+      `powercfg /requests` lists seraphim.exe under DISPLAY and SYSTEM. Clear Everything:
+      it's gone from the list and the screens go dark. The same with only a blackout.
+- [ ] **The Show panel's focus**: with PowerPoint in front, `seraphim-cli focus 2 mask`: the
+      panel opens on display 2, scrolled to Masks and outlined, and typing still goes to
+      PowerPoint (docked and floating). `live focused` swaps its Preview and Live. The
+      pointer lying over the Timer doesn't take it back; moved into Media, it does.
+      `focus next`, `focus off`; `--front` brings Seraphim forward with the keyboard, from
+      the tray too. `watch show` prints each move once, not the sections passed over.
 - [ ] **A large video (over 2 GB) and the show**: with two devices playing it, the PC's own
       playback and the timer stay smooth; Task Manager shows no growing memory.
 - [ ] **Stop on the soundboard** (main window, above its volume): stops every sound and the

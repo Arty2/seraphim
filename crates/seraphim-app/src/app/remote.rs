@@ -490,6 +490,11 @@ impl SeraphimApp {
             sounds,
             music: self.music_playing(),
             volume: self.volume_told(),
+            colors: seraphim_core::remote::state::Colors {
+                accent: rgb_text(crate::theme::accent()),
+                next: rgb_text(crate::theme::preview()),
+                live: rgb_text(crate::theme::live()),
+            },
         }
     }
 
@@ -688,6 +693,10 @@ impl SeraphimApp {
             Ask::On(_) | Ask::Address(_) => {}
         }
     }
+}
+
+fn rgb_text(c: egui::Color32) -> String {
+    seraphim_core::settings::Rgb([c.r(), c.g(), c.b()]).to_string()
 }
 
 /// Milliseconds since 1970.

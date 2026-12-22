@@ -53,6 +53,10 @@ pub enum Refused {
 pub fn check(r: &Request) -> Result<(), Refused> {
     match r {
         Request::Timer { target, timer, .. } => one_screen(target).and_then(|()| in_range(timer)),
+        // The Show panel's focus is the PC's.
+        Request::Live { focused: true, .. }
+        | Request::Clear { focused: true, .. }
+        | Request::Focus { .. } => Err(Refused::NotForRemotes),
         Request::Blackout { target, .. }
         | Request::BlackoutOthers { target, .. }
         | Request::Live { target, .. }
@@ -128,7 +132,7 @@ pub fn screen_of(r: &Request) -> Option<String> {
         | Request::Mask { target, .. } => match target {
             Target::Number(n) => Some(n.to_string()),
             Target::Id(id) => Some(id.clone()),
-            Target::All | Target::Audience => None,
+            Target::All | Target::Audience | Target::Focused => None,
         },
         _ => None,
     }
@@ -143,7 +147,7 @@ fn one_screen(t: &Target) -> Result<(), Refused> {
     match t {
         Target::Number(_) => Ok(()),
         Target::Id(id) if is_virtual(id) => Ok(()),
-        Target::Id(_) | Target::All | Target::Audience => Err(Refused::Screen),
+        Target::Id(_) | Target::All | Target::Audience | Target::Focused => Err(Refused::Screen),
     }
 }
 

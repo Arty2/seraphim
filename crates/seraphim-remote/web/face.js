@@ -23,7 +23,10 @@ const lapText = (s) => (s >= 3600
   ? spell(s, true)
   : `${Math.floor(s / 60)}:${two(s % 60)}`);
 
-const warnSecs = (total) => (WARN_STEPS.find(([upTo]) => total <= upTo) ?? [0, LONG_WARN])[1];
+/** `own`: Settings' Timer Warning, seconds, unless the countdown is no longer than that. */
+const warnSecs = (total, own) => (own != null && own < total
+  ? own
+  : (WARN_STEPS.find(([upTo]) => total <= upTo) ?? [0, LONG_WARN])[1]);
 
 export const countsDown = (mode) => mode.kind === "minutes" || mode.kind === "until";
 
@@ -71,7 +74,7 @@ export function face(clock, now) {
   const total = started ? clock.total_secs : lengthNow(clock.mode, now);
   const l = left(clock, now);
   f.paused = started && clock.paused_at != null && l > 0;
-  f.warned = started && l <= warnSecs(total);
+  f.warned = started && l <= warnSecs(total, clock.warn_secs);
   f.plus = l < 0;
   f.band = l < 0 ? "over" : f.paused ? "paused" : f.warned ? "warning" : "normal";
   f.digits = spell(Math.abs(l), total >= 3600 && l >= 0);

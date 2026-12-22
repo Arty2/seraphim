@@ -131,6 +131,7 @@ async function start() {
     me = next.me;
     show = next.show;
     body.dataset.view = me.role;
+    paint(show.colors);
     update();
   });
   setClock();
@@ -268,6 +269,16 @@ addEventListener("hashchange", () => {
 });
 
 // --- Drawing --------------------------------------------------------------------------
+
+/** The PC's own accent, Preview and Live colors, with black or white to write on them. */
+function paint(colors) {
+  for (const [name, color] of Object.entries(colors)) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+    const ink = r * 0.299 + g * 0.587 + b * 0.114 > 110 ? "#000" : "#fff";
+    body.style.setProperty(`--${name}`, color);
+    body.style.setProperty(`--${name}-ink`, ink);
+  }
+}
 
 function now() {
   const unix = Math.floor((Date.now() + offset) / 1000);
@@ -913,11 +924,46 @@ function tab(name) {
 }
 for (const b of all("footer button")) b.onclick = () => tab(b.dataset.tab);
 
+/** The section this device's keys act on: the open tab, or where all show the one the
+    pointer (or Tab) went to last. As on the PC, a mouse that leaves takes it along. */
+let over = null;
+const tabbed = () => getComputedStyle(document.querySelector("#control footer")).display !== "none";
+const focused = () => (tabbed() ? body.dataset.tab : over);
+function setOver(section) {
+  over = section;
+  for (const x of SECTIONS) $(x).classList.toggle("focused", x === section);
+}
+for (const x of SECTIONS) {
+  for (const e of ["pointerenter", "focusin"]) $(x).addEventListener(e, () => setOver(x));
+}
+$("sections").addEventListener("pointerleave", (e) => e.pointerType === "mouse" && setOver(null));
+
+/** Next and Live by key, as on the PC: Ctrl+Enter puts the section Live, Ctrl+Shift+Enter
+    in Next, Shift+Space the other way round; over the pictures, that's every section. */
+function switchKey(e) {
+  if (e.altKey || e.metaKey || e.repeat || !show.preview_on) return false;
+  const [s, x] = [screen(), focused()];
+  if (e.key === "Enter" && e.ctrlKey && x) {
+    if (e.shiftKey) live(x, false);
+    else if (has(s.own, x)) live(x, true);
+    return true;
+  }
+  if (e.key !== " " || !e.shiftKey || e.ctrlKey) return false;
+  if ($("pictures").matches(":hover")) live(null, !SECTIONS.some((y) => has(s.own, y) && !s.staged[y]));
+  else if (x) live(x, s.staged[x]);
+  else return false;
+  return true;
+}
+
 /** The Show panel's keys, on a device with a keyboard. */
 addEventListener("keydown", (e) => {
   if (me?.role !== "control" || body.classList.contains("lost") || !screen()) return;
   // The lists and the seek bar have no use of their own for these keys.
   if (e.target.matches("input:not([type=range])") || document.querySelector("dialog[open]")) return;
+  if (switchKey(e)) {
+    e.preventDefault();
+    return;
+  }
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
   const press = {
     PageUp: startPause, Home: () => $("mode").click(), End: () => $("times-up").click(),

@@ -43,6 +43,7 @@ Each screen has a Show panel with four sections:
 
 - **Timer:** a countdown (`15` for minutes, `7m30`, or `18:30` to count down to a time),
   a clock or a stopwatch, with Heads Up and Time's Up bells, overtime, and a message.
+  The PC doesn't go to sleep meanwhile.
   Type the numbers over a screen's tile or its Show panel and press <kbd>Enter</kbd>; the keypad's
   <kbd>+</kbd> <kbd>−</kbd> <kbd>*</kbd> <kbd>/</kbd> add or take away minutes.
 - **Media:** a picture, a video or a camera, fitted, sized, moved and turned as you like.

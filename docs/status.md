@@ -25,6 +25,14 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   H.264, 0.1 s behind; clippy for Windows). **Not run:** the capture and Windows' encoder
   (`seraphim_win::live`; its test runs in Windows CI where the encoder is there), how much
   of the processor they take, and `app/live.rs`. Cameras and web videos stay stills.
+- v0.5.1, the small ones of plan-gaps.md (Linux-checked: core and CLI tests, the page in
+  Chromium, clippy for Windows; **nothing run on Windows**): Timer Warning
+  (`Show::set_warning` stamps every clock each frame, so the page has it with the clock);
+  Keep Awake While Live (`os::keep_awake`, `SetThreadExecutionState` from the UI thread;
+  a blackout counts as showing); the Show panel's focus as state (`core/focus.rs`),
+  `seraphim-cli focus`, the word `focused`, `state`'s `show_panel`; the remote's colors
+  (`State::colors`) and Preview / Live keys. Next: the panel model and tabs in a short
+  panel (plan-gaps.md, F).
 - v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
   in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
   shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,

@@ -18,8 +18,8 @@ use seraphim_core::remote::devices::{Devices, Role};
 use seraphim_core::remote::live::{FPS, Writer};
 use seraphim_core::remote::picture::{Format, Picture};
 use seraphim_core::remote::state::{
-    CueState, MediaKind, MediaState, PatternChoice, Place, Played, ScreenState, SoundButton, State,
-    Tell, VERSION, Volume,
+    Colors, CueState, MediaKind, MediaState, PatternChoice, Place, Played, ScreenState,
+    SoundButton, State, Tell, VERSION, Volume,
 };
 use seraphim_core::settings::{ImageFit, MediaFlip};
 use seraphim_core::show::{Clock, ClockMode, Mask, Media, Now, Screen, Section};
@@ -252,6 +252,11 @@ impl Demo {
             state: State {
                 version: VERSION,
                 preview_on: true,
+                colors: Colors {
+                    live: "#b00020".into(),
+                    next: "#33ddaa".into(),
+                    ..Colors::default()
+                },
                 cues: CueState {
                     heads_up: true,
                     ..CueState::default()
@@ -413,6 +418,7 @@ impl Demo {
                 target,
                 section,
                 state,
+                ..
             } => {
                 if let Some((_, _, s)) = at(&target).and_then(|i| self.screens.get_mut(i)) {
                     for x in Section::ALL {
@@ -426,7 +432,9 @@ impl Demo {
                     }
                 }
             }
-            Request::Clear { target, section } => {
+            Request::Clear {
+                target, section, ..
+            } => {
                 if let Some((_, _, s)) = at(&target).and_then(|i| self.screens.get_mut(i)) {
                     match section {
                         Some(x) => s.clear(x),

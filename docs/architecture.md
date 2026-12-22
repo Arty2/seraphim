@@ -72,6 +72,7 @@ crates/
 │  ├─ pointer.rs    the user's pointer's fill and edge colours, read from its picture
 │  ├─ update/       release JSON parsing, version comparison; the updater's checks
 │  │                (attest.rs: Sigstore bundle; unzip.rs; install.rs: swap, undo, rollback)
+│  ├─ focus.rs      the Show panel's section with the focus: pointer and CLI
 │  ├─ findmouse.rs  Find My Mouse trigger detector (Ctrl twice, shake) and ring timing
 │  ├─ usage.rs      own CPU % / RAM % from process samples
 │  ├─ published.rs  worker → UI state, copied only when its revision moved

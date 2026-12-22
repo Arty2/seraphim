@@ -8,6 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::focus::FocusTo;
+
 /// Which screens a request is for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +22,8 @@ pub enum Target {
     All,
     /// The screens marked as the audience's.
     Audience,
+    /// The one the open Show panel works on.
+    Focused,
 }
 
 /// On, off, or the other way round.
@@ -192,6 +196,8 @@ pub const SETTINGS: &[&str] = &[
     "remember_geometry",
     "widget_transparent",
     "fade_ms",
+    "timer_warning_min",
+    "keep_awake",
 ];
 
 /// A setting `setting` reads, by its name in [`SETTINGS`], as JSON.
@@ -207,12 +213,14 @@ pub fn setting_get(s: &crate::settings::Settings, name: &str) -> Option<serde_js
         "remember_geometry" => json!(w.remember_geometry),
         "widget_transparent" => json!(w.widget_transparent),
         "fade_ms" => json!(s.test_pattern.fade_ms),
+        "timer_warning_min" => json!(s.show.timer_warning_min),
+        "keep_awake" => json!(s.show.keep_awake),
         _ => return None,
     })
 }
 
 /// Sets a setting `setting` changes, from the word typed: on / off (true, false, 1, 0)
-/// for a switch, a name for a choice, a number from the list for the fade.
+/// for a switch, a name for a choice, a number from its list for the rest.
 ///
 /// # Errors
 ///
@@ -228,6 +236,13 @@ pub fn setting_set(
         "off" | "false" | "0" | "no" => Ok(false),
         o => Err(format!("{o}: on or off")),
     };
+    let one_of = |list: &[u32], unit: &str| {
+        let typed = value.parse::<u32>().ok();
+        typed.filter(|v| list.contains(v)).ok_or_else(|| {
+            let all: Vec<String> = list.iter().map(u32::to_string).collect();
+            format!("{value}: {} ({unit})", all.join(", "))
+        })
+    };
     let w = &mut s.window;
     match name {
         "hide_from_capture" => w.hide_from_capture = switch(value)?,
@@ -242,16 +257,13 @@ pub fn setting_set(
             })?;
             w.update_channel_picked = true;
         }
+        "keep_awake" => s.show.keep_awake = switch(value)?,
         "fade_ms" => {
-            let list = crate::settings::FADE_MS;
-            s.test_pattern.fade_ms = value
-                .parse::<u32>()
-                .ok()
-                .filter(|v| list.contains(v))
-                .ok_or_else(|| {
-                    let ms: Vec<String> = list.iter().map(u32::to_string).collect();
-                    format!("{value}: {} (milliseconds)", ms.join(", "))
-                })?;
+            s.test_pattern.fade_ms = one_of(crate::settings::FADE_MS, "milliseconds")?;
+        }
+        "timer_warning_min" => {
+            let list = crate::settings::TIMER_WARNING_MIN;
+            s.show.timer_warning_min = one_of(list, "minutes; 0: automatic")?;
         }
         o => return Err(format!("{o}: one of {}", SETTINGS.join(", "))),
     }
@@ -300,6 +312,9 @@ pub enum Request {
         target: Target,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         section: Option<crate::show::Section>,
+        /// As [`Request::Live`]'s.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        focused: bool,
     },
     /// The PC's volume, in percent (it unmutes nothing, unless it fades).
     Volume {
@@ -329,6 +344,20 @@ pub enum Request {
         target: Target,
         section: Option<crate::show::Section>,
         state: Switch,
+        /// The section with the Show panel's focus ([`crate::focus`]), in place of
+        /// `section`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        focused: bool,
+    },
+    /// The Show panel's focus moved: to a section, the next or the one before, or off.
+    /// The panel opens on `target` if it isn't there (none: it stays on its screen).
+    Focus {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<Target>,
+        to: crate::focus::FocusTo,
+        /// Seraphim to the front too, with the keyboard.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        front: bool,
     },
     /// The Show panel's Preview toggle: `On` lets sections wait in Preview, `Off` puts
     /// everything Live and throws away what waited there.
@@ -468,6 +497,7 @@ impl Request {
             | Self::UpdateCheck { install: false }
             | Self::Quit
             | Self::Clear { .. }
+            | Self::Focus { .. }
             | Self::Volume { .. }
             | Self::Mute { .. }
             | Self::Cue { .. }
@@ -573,11 +603,12 @@ impl Reply {
     }
 }
 
-/// `2`, `all`, `audience`, a monitor id, or a virtual screen (`V1`).
+/// `2`, `all`, `audience`, `focused`, a monitor id, or a virtual screen (`V1`).
 pub fn parse_target(s: &str) -> Target {
     match s {
         "all" => Target::All,
         "audience" => Target::Audience,
+        "focused" => Target::Focused,
         _ => s
             .parse::<u32>()
             .map_or_else(|_| Target::Id(s.to_owned()), Target::Number),
@@ -590,6 +621,26 @@ fn parse_switch(s: Option<&str>) -> Result<Switch, String> {
         Some("on") => Ok(Switch::On),
         Some("off") => Ok(Switch::Off),
         Some(o) => Err(format!("{o}: on, off or toggle")),
+    }
+}
+
+/// A section's name, `all` (none) or `focused` (true).
+fn parse_section(s: &str) -> Result<(Option<crate::show::Section>, bool), String> {
+    match s {
+        "all" => Ok((None, false)),
+        "focused" => Ok((None, true)),
+        _ => crate::show::Section::from_name(s)
+            .map(|s| (Some(s), false))
+            .ok_or_else(|| format!("{s}: timer, media, mask, pattern, all or focused")),
+    }
+}
+
+fn live_focused(state: Switch) -> Request {
+    Request::Live {
+        target: Target::Focused,
+        section: None,
+        state,
+        focused: true,
     }
 }
 
@@ -797,27 +848,56 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             }
             Ok(Request::SyncOffset { ms })
         }
-        ["live", t, section, rest @ ..] if rest.len() <= 1 => Ok(Request::Live {
-            target: parse_target(t),
-            section: match *section {
-                "all" => None,
-                s => Some(
-                    crate::show::Section::from_name(s)
-                        .ok_or_else(|| format!("{s}: timer, media, mask, pattern or all"))?,
-                ),
-            },
-            state: parse_switch(rest.first().copied())?,
+        // The section with the focus, on the panel's screen.
+        ["live", "focused"] => Ok(live_focused(Switch::Toggle)),
+        ["live", "focused", to @ ("on" | "off" | "toggle")] => {
+            Ok(live_focused(parse_switch(Some(to))?))
+        }
+        ["live", t, section, rest @ ..] if rest.len() <= 1 => {
+            let (section, focused) = parse_section(section)?;
+            Ok(Request::Live {
+                target: parse_target(t),
+                section,
+                state: parse_switch(rest.first().copied())?,
+                focused,
+            })
+        }
+        ["clear", "focused"] => Ok(Request::Clear {
+            target: Target::Focused,
+            section: None,
+            focused: true,
         }),
-        ["clear", t, rest @ ..] if rest.len() <= 1 => Ok(Request::Clear {
-            target: parse_target(t),
-            section: match rest.first().copied() {
-                None | Some("all") => None,
-                Some(s) => Some(
-                    crate::show::Section::from_name(s)
-                        .ok_or_else(|| format!("{s}: timer, media, mask, pattern or all"))?,
-                ),
-            },
-        }),
+        ["clear", t, rest @ ..] if rest.len() <= 1 => {
+            let (section, focused) = parse_section(rest.first().copied().unwrap_or("all"))?;
+            Ok(Request::Clear {
+                target: parse_target(t),
+                section,
+                focused,
+            })
+        }
+        ["focus", rest @ ..] if matches!(rest.len(), 1 | 2) => {
+            let (target, to) = match rest {
+                [t, to] => (Some(parse_target(t)), to),
+                _ => (None, &rest[0]),
+            };
+            if matches!(target, Some(Target::All | Target::Audience)) {
+                return Err("focus: one display".into());
+            }
+            Ok(Request::Focus {
+                target,
+                to: match *to {
+                    "next" => FocusTo::Next,
+                    "back" => FocusTo::Back,
+                    "off" => FocusTo::Off,
+                    s => FocusTo::Section(
+                        crate::show::Section::from_name(s).ok_or_else(|| {
+                            format!("{s}: timer, media, mask, pattern, next, back or off")
+                        })?,
+                    ),
+                },
+                front: false,
+            })
+        }
         ["volume", pct] => Ok(Request::Volume {
             percent: parse_percent(pct)?,
             fade: false,
@@ -991,7 +1071,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             })
         }
         _ => Err(
-            "panic | blackout | pattern | media | audience | timer | clear | cue | sound | volume | mute | sync settings | sync offset | live | profile load | state | screenshot | restart | quit | update | identify | window | setting | brightness | contrast"
+            "panic | blackout | pattern | media | audience | timer | clear | cue | sound | volume | mute | sync settings | sync offset | live | focus | profile load | state | screenshot | restart | quit | update | identify | window | setting | brightness | contrast"
                 .into(),
         ),
     }
@@ -1098,10 +1178,68 @@ mod tests {
             "sound 3 loop off",
             "sound 0 stop",
             "live 1 all off",
+            "clear focused",
+            "focus 1 timer",
             "state",
         ] {
             assert!(!starts(off), "{off}");
         }
+    }
+
+    #[test]
+    fn the_focus_from_words() {
+        use crate::show::Section;
+        let p = |s: &str| parse(&s.split(' ').map(str::to_owned).collect::<Vec<_>>());
+        let focus = |target, to| {
+            Ok(Request::Focus {
+                target,
+                to,
+                front: false,
+            })
+        };
+        assert_eq!(
+            p("focus 2 media"),
+            focus(Some(Target::Number(2)), FocusTo::Section(Section::Media))
+        );
+        assert_eq!(p("focus next"), focus(None, FocusTo::Next));
+        assert_eq!(p("focus off"), focus(None, FocusTo::Off));
+        p("focus all timer").unwrap_err();
+        p("focus 2 volume").unwrap_err();
+        p("focus").unwrap_err();
+        // One button for whatever has it.
+        assert_eq!(p("live focused"), Ok(live_focused(Switch::Toggle)));
+        assert_eq!(p("live focused off"), Ok(live_focused(Switch::Off)));
+        assert_eq!(
+            p("live focused timer on"),
+            Ok(Request::Live {
+                target: Target::Focused,
+                section: Some(Section::Timer),
+                state: Switch::On,
+                focused: false,
+            })
+        );
+        assert_eq!(
+            p("clear focused all"),
+            Ok(Request::Clear {
+                target: Target::Focused,
+                section: None,
+                focused: false,
+            })
+        );
+        assert_eq!(
+            p("clear focused"),
+            Ok(Request::Clear {
+                target: Target::Focused,
+                section: None,
+                focused: true,
+            })
+        );
+        // As scripts and devices of before send it.
+        let old = r#"{"command":"clear","target":{"number":1},"section":null}"#;
+        assert_eq!(
+            serde_json::from_str::<Request>(old).unwrap(),
+            p("clear 1").unwrap()
+        );
     }
 
     #[test]
@@ -1285,7 +1423,8 @@ mod tests {
             p("clear 2 mask"),
             Ok(Request::Clear {
                 target: Target::Number(2),
-                section: Some(crate::show::Section::Mask)
+                section: Some(crate::show::Section::Mask),
+                focused: false,
             })
         );
         assert_eq!(p("clear 2 all"), p("clear 2"));
@@ -1324,7 +1463,8 @@ mod tests {
             Ok(Request::Live {
                 target: Target::Number(2),
                 section: Some(crate::show::Section::Pattern),
-                state: Switch::Off
+                state: Switch::Off,
+                focused: false,
             })
         );
         assert_eq!(
@@ -1332,7 +1472,8 @@ mod tests {
             Ok(Request::Live {
                 target: Target::All,
                 section: None,
-                state: Switch::Toggle
+                state: Switch::Toggle,
+                focused: false,
             })
         );
         parse(&words("live 1 clock on")).unwrap_err();
@@ -1341,6 +1482,7 @@ mod tests {
             target: Target::Number(1),
             section: Some(crate::show::Section::Mask),
             state: Switch::On,
+            focused: false,
         })
         .unwrap();
         assert!(json.contains(r#""section":"mask""#), "{json}");
@@ -1401,6 +1543,13 @@ mod tests {
         setting_set(&mut s, "fade_ms", "1000").unwrap();
         assert_eq!(s.test_pattern.fade_ms, 1000);
         setting_set(&mut s, "fade_ms", "999").unwrap_err();
+        setting_set(&mut s, "timer_warning_min", "3").unwrap();
+        assert_eq!(s.show.warning_secs(), Some(180));
+        setting_set(&mut s, "timer_warning_min", "0").unwrap();
+        assert_eq!(s.show.warning_secs(), None);
+        setting_set(&mut s, "timer_warning_min", "6").unwrap_err();
+        setting_set(&mut s, "keep_awake", "off").unwrap();
+        assert!(!s.show.keep_awake);
         setting_set(&mut s, "check_updates", "maybe").unwrap_err();
         parse(&words("restart now")).unwrap_err();
         // `install` left out of the JSON when false: an app that doesn't know it checks only.
