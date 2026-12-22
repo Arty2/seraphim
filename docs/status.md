@@ -23,7 +23,13 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   width when Windows snaps it.
 - The updater verifies v0.4.19-beta's real attestation (checked here, not in a test).
 
-Next: run the TESTING.md items these touch (Find My Mouse, Patterns, the demo script's
+- **Devices and virtual screens** (Linux-checked: core, CLI and server tests over real
+  sockets, the page in Chromium at phone and tablet size against a made-up show, clippy for
+  Windows). **Not run:** the app's own part (Devices, Settings → Remote, virtual screens on
+  the canvas) hasn't been seen drawn; TLS (`seraphim_win::tls`) has only been compiled, as
+  Wine has no ECDSA keys: its handshake test runs in Windows CI. No real phone has joined.
+
+Next: run the TESTING.md items these touch (Devices, Find My Mouse, Patterns, the demo script's
 ChArUco check) on Windows; `pwsh scripts/lint-ps1.ps1` (no PowerShell here).
 
 **v0.4.21, built when PR #38 was marked ready, not released** (PR #38's v0.4.17 work merged with main's v0.4.18–v0.4.20; Linux-checked only: gates, fmt, core and CLI tests, clippy for
@@ -514,8 +520,7 @@ real monitors.
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and
   with a device unplugged; joined monitors on two touching screens.
-- **Big features for later:** [proposals](proposals/README.md) (remote control, virtual
-  screens). Finished plans and old notes were removed; they are in git history (`docs/archive/` at 41ef908).
+- **Big features for later:** [proposals](proposals/README.md). Finished plans and old notes were removed; they are in git history (`docs/archive/` at 41ef908).
 
 **In progress, v0.4.8 (plan-next §0; Linux-checked only: gates, fmt, core and CLI tests, clippy for Windows with default and all features):**
 done so far: the Screen X timer shortcuts (`Action::FocusTimer`, `timer_focus`, their

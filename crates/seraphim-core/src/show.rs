@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::IRect;
 use crate::patterns::Pattern;
+use crate::virtuals::VirtualScreen;
 
 /// `seraphim.show.toml`'s format version.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -1223,6 +1224,9 @@ pub struct Show {
     /// The screens the audience sees, by the same ids.
     #[serde(default)]
     pub audience: Vec<String>,
+    /// The virtual screens, by number; their layers are in `screens` too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub virtual_screens: Vec<VirtualScreen>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1319,11 +1323,46 @@ impl Show {
         }
     }
 
-    /// The show reset (its file deleted): no audience, and every screen clear but for
-    /// its blackout.
+    /// The virtual screen with this id (`V1`), if there's one.
+    pub fn virtual_screen(&self, id: &str) -> Option<&VirtualScreen> {
+        self.virtual_screens.iter().find(|v| v.id() == id)
+    }
+
+    /// Adds a virtual screen with a show of its own, empty, and returns its number;
+    /// `None` when there are as many as can be.
+    pub fn add_virtual(&mut self) -> Option<u32> {
+        let number = crate::virtuals::next_number(&self.virtual_screens)?;
+        self.virtual_screens.push(VirtualScreen {
+            number,
+            ..Default::default()
+        });
+        self.virtual_screens.sort_by_key(|v| v.number);
+        Some(number)
+    }
+
+    /// Takes virtual screen `number` out, with what it showed.
+    pub fn remove_virtual(&mut self, number: u32) {
+        let id = crate::virtuals::id(number);
+        self.virtual_screens.retain(|v| v.number != number);
+        self.screens.remove(&id);
+        self.set_audience(&id, false);
+    }
+
+    /// The screen whose layers `id` shows: the one it follows, for a virtual screen that
+    /// does; else itself.
+    pub fn source<'a>(&'a self, id: &'a str) -> &'a str {
+        self.virtual_screen(id)
+            .and_then(|v| v.follows.as_deref())
+            .unwrap_or(id)
+    }
+
+    /// The show reset (its file deleted): no audience, no virtual screens, and every
+    /// screen clear but for its blackout.
     pub fn keep_only_blackouts(&mut self) {
         self.audience.clear();
-        self.screens.retain(|_, s| s.blackout);
+        self.virtual_screens.clear();
+        self.screens
+            .retain(|id, s| s.blackout && !crate::remote::is_virtual(id));
         for s in self.screens.values_mut() {
             s.keep_only_blackout();
         }
@@ -1371,10 +1410,13 @@ impl Show {
             Err(_) => return empty(false),
         };
         match crate::tomlfile::from_str::<File>(&text) {
-            Ok(f) if f.schema_version <= SCHEMA_VERSION => Loaded {
-                show: f.show,
-                writable: true,
-            },
+            Ok(mut f) if f.schema_version <= SCHEMA_VERSION => {
+                crate::virtuals::tidy(&mut f.show.virtual_screens);
+                Loaded {
+                    show: f.show,
+                    writable: true,
+                }
+            }
             _ => empty(std::fs::rename(path, crate::settings::aside_path(path, "bad")).is_ok()),
         }
     }
@@ -2468,6 +2510,28 @@ mod tests {
     }
 
     #[test]
+    fn a_virtual_screen_shows_its_own_layers_or_those_it_follows() {
+        let mut show = Show::default();
+        show.update("A", |s| s.message = "On stage".into());
+        show.add_virtual();
+        show.update("V1", |s| s.message = "Wrap up".into());
+        show.set_audience("V1", true);
+        assert_eq!(show.source("V1"), "V1");
+        assert_eq!(show.source("A"), "A");
+        show.virtual_screens[0].follows = Some("A".into());
+        assert_eq!(show.source("V1"), "A");
+        // Taken out, nothing of it is left for the next one with its number.
+        show.remove_virtual(1);
+        assert!(show.virtual_screen("V1").is_none());
+        assert!(show.screen("V1").is_clear() && !show.is_audience("V1"));
+        // A reset takes them out, black or not.
+        show.add_virtual();
+        show.update("V1", |s| s.blackout = true);
+        show.keep_only_blackouts();
+        assert_eq!(show, Show::default());
+    }
+
+    #[test]
     fn show_round_trips_and_drops_clear_screens() {
         let mut show = Show::default();
         show.update("A", |s| {
@@ -2490,6 +2554,13 @@ mod tests {
         show.update("B", |s| s.blackout = false);
         assert!(!show.screens.contains_key("B"), "nothing left on B");
         assert!(show.is_audience("B"));
+        // A virtual screen of each kind.
+        assert_eq!(show.add_virtual(), Some(1));
+        assert_eq!(show.add_virtual(), Some(2));
+        show.update("V1", |s| s.message = "Wrap up".into());
+        show.virtual_screens[1].name = "Overflow".into();
+        show.virtual_screens[1].portrait = true;
+        show.virtual_screens[1].follows = Some("A".into());
         let dir = std::env::temp_dir().join(format!("seraphim-show-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("seraphim.show.toml");

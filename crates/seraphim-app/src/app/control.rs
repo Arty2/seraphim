@@ -132,20 +132,31 @@ impl SeraphimApp {
         target: &seraphim_core::control::Target,
     ) -> Result<Vec<String>, seraphim_core::control::Reply> {
         use seraphim_core::control::{Reply, Target};
-        let screens = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+        // A virtual screen with another's show: that display.
+        if let Target::Id(id) = target
+            && let Some(source) = self.show.virtual_screen(id).and_then(|v| v.follows.clone())
+        {
+            return self.control_targets(&Target::Id(source));
+        }
         let found: Vec<String> = match target {
-            Target::Number(n) => screens
-                .filter(|m| m.number == *n)
+            Target::Number(n) => self
+                .monitors()
+                .iter()
+                .filter(|m| m.mirror_of.is_none() && m.number == *n)
                 .map(|m| m.gdi_name.clone())
                 .collect(),
-            Target::Id(id) => screens
-                .filter(|m| &m.key.id() == id)
-                .map(|m| m.gdi_name.clone())
-                .collect(),
-            Target::All => screens.map(|m| m.gdi_name.clone()).collect(),
-            Target::Audience => screens
-                .filter(|m| self.show.is_audience(&m.key.id()))
-                .map(|m| m.gdi_name.clone())
+            _ => self
+                .monitors()
+                .iter()
+                .filter(|m| m.mirror_of.is_none())
+                .map(|m| (m.gdi_name.clone(), m.key.id()))
+                .chain(self.own_virtuals())
+                .filter(|(_, id)| match target {
+                    Target::Id(wanted) => id == wanted,
+                    Target::Audience => self.show.is_audience(id),
+                    _ => true,
+                })
+                .map(|(gdi, _)| gdi)
                 .collect(),
         };
         if found.is_empty() {
@@ -169,14 +180,14 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                let all_on = gdis.iter().all(|g| self.blackouts.contains_key(g));
+                let all_on = gdis.iter().all(|g| self.is_blacked_out(g));
                 let want = match state {
                     Switch::On => true,
                     Switch::Off => false,
                     Switch::Toggle => !all_on,
                 };
                 for g in gdis {
-                    if self.blackouts.contains_key(&g) != want {
+                    if self.is_blacked_out(&g) != want {
                         self.toggle_blackout(ctx, g);
                     }
                 }
@@ -716,52 +727,72 @@ impl SeraphimApp {
     pub(super) fn control_state(&self) -> serde_json::Value {
         use serde_json::json;
         let now = seraphim_win::os::now();
+        // What a screen shows, by its show id and display name.
+        let shown = |id: &str, gdi: &str| {
+            // What the screen shows: sections held on Stage aren't on it.
+            let s = self.show.live(id);
+            // Sections in Preview (switched off the screen, empty or not): a script
+            // can tell what waits, and put the switches back.
+            let held = self.show.screen(id);
+            let preview: Vec<&str> = seraphim_core::show::Section::ALL
+                .into_iter()
+                .filter(|x| held.staged.get(*x))
+                .map(seraphim_core::show::Section::name)
+                .collect();
+            // Of those, the ones holding something (an empty one in Preview only has
+            // its switch to put back).
+            let waiting: Vec<&str> = seraphim_core::show::Section::ALL
+                .into_iter()
+                .filter(|x| held.staged.get(*x) && held.has(*x))
+                .map(seraphim_core::show::Section::name)
+                .collect();
+            json!({
+                "preview": preview,
+                "waiting": waiting,
+                "id": id,
+                "audience": self.show.is_audience(id),
+                "blackout": self.is_blacked_out(gdi),
+                "pattern": s.pattern.map(seraphim_core::patterns::Pattern::name),
+                "media": s.media.is_some(),
+                "mask": s.mask.is_some(),
+                "clock": s.clock.as_ref().map(|c| {
+                    let face = c.face(now);
+                    json!({
+                        "mode": c.mode,
+                        "digits": face.digits,
+                        "running": c.running(),
+                        "laps": face.laps,
+                    })
+                }),
+                "message": s.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
+            })
+        };
         let screens: Vec<serde_json::Value> = self
             .monitors()
             .iter()
             .filter(|m| m.mirror_of.is_none())
             .map(|m| {
-                let id = m.key.id();
-                // What the screen shows: sections held on Stage aren't on it.
-                let s = self.show.live(&id);
-                // Sections in Preview (switched off the screen, empty or not): a script
-                // can tell what waits, and put the switches back.
-                let held = self.show.screen(&id);
-                let preview: Vec<&str> = seraphim_core::show::Section::ALL
-                    .into_iter()
-                    .filter(|x| held.staged.get(*x))
-                    .map(seraphim_core::show::Section::name)
-                    .collect();
-                // Of those, the ones holding something (an empty one in Preview only has
-                // its switch to put back).
-                let waiting: Vec<&str> = seraphim_core::show::Section::ALL
-                    .into_iter()
-                    .filter(|x| held.staged.get(*x) && held.has(*x))
-                    .map(seraphim_core::show::Section::name)
-                    .collect();
-                json!({
-                    "preview": preview,
-                    "waiting": waiting,
-                    "number": m.number,
-                    "id": id,
-                    "primary": m.primary,
-                    "audience": self.show.is_audience(&id),
-                    "blackout": self.is_blacked_out(&m.gdi_name),
-                    "output_open": self.outputs.contains_key(&m.gdi_name),
-                    "pattern": s.pattern.map(seraphim_core::patterns::Pattern::name),
-                    "media": s.media.is_some(),
-                    "mask": s.mask.is_some(),
-                    "clock": s.clock.as_ref().map(|c| {
-                        let face = c.face(now);
-                        json!({
-                            "mode": c.mode,
-                            "digits": face.digits,
-                            "running": c.running(),
-                            "laps": face.laps,
-                        })
-                    }),
-                    "message": s.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
-                })
+                let mut s = shown(&m.key.id(), &m.gdi_name);
+                s["number"] = json!(m.number);
+                s["primary"] = json!(m.primary);
+                s["output_open"] = json!(self.outputs.contains_key(&m.gdi_name));
+                s
+            })
+            .collect();
+        // Virtual screens; one that follows a display has what that one shows.
+        let virtual_screens: Vec<serde_json::Value> = self
+            .show
+            .virtual_screens
+            .iter()
+            .map(|v| {
+                let id = v.id();
+                let mut s = shown(self.show.source(&id), "");
+                s["id"] = json!(id);
+                s["name"] = json!(v.name);
+                s["portrait"] = json!(v.portrait);
+                s["follows"] = json!(v.follows);
+                s["blackout"] = json!(self.virtual_black(v));
+                s
             })
             .collect();
         let kind = if self.pattern_video.is_some() {
@@ -798,6 +829,7 @@ impl SeraphimApp {
                 "step": step,
             },
             "screens": screens,
+            "virtual_screens": virtual_screens,
             "sounds": {
                 "playing": self.sound_playing().map(|i| i + 1),
                 "looping": (1..=seraphim_core::sounds::MAX_SLOTS)
@@ -851,9 +883,11 @@ impl SeraphimApp {
         let [gdi] = gdis.as_slice() else {
             return Err(Reply::failed("a screenshot is of one screen"));
         };
+        let virtuals = self.virtual_monitors(&[]);
         let m = self
             .monitors()
             .iter()
+            .chain(virtuals.iter().map(|(_, m)| m))
             .find(|m| &m.gdi_name == gdi)
             .ok_or_else(|| Reply::not_found("no such screen"))?;
         let (w, h) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);

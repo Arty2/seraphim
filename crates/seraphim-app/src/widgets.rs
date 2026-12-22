@@ -1741,6 +1741,64 @@ pub fn number_badge(
     }
 }
 
+/// A number square with any short text: a virtual screen's `V1`.
+pub fn text_badge(ui: &Ui, rect: Rect, text: &str, font: FontId, fill: Color32, stroke: Color32) {
+    ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, stroke),
+        StrokeKind::Inside,
+    );
+    centred_text(ui, rect, text, font, Color32::WHITE);
+}
+
+/// A square button holding a screen's number, outlined when it's the one chosen.
+pub fn square_choice(ui: &mut Ui, text: &str, on: bool) -> Response {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(theme::BUTTON_H), Sense::click());
+    let fill = if resp.hovered() {
+        theme::HOVER
+    } else {
+        theme::BG3
+    };
+    ui.painter().rect_filled(r, theme::BUTTON_RADIUS, fill);
+    if on {
+        ui.painter().rect_stroke(
+            r,
+            theme::BUTTON_RADIUS,
+            Stroke::new(1.0, theme::accent()),
+            StrokeKind::Inside,
+        );
+    }
+    let color = if on { theme::accent() } else { theme::TEXT2 };
+    centred_text(ui, r, text, theme::body(), color);
+    resp
+}
+
+/// A name typed over to change it, in the width left; the new one once it's left.
+/// `key` keeps what's being typed.
+pub fn name_field(
+    ui: &mut Ui,
+    key: egui::Id,
+    now: &str,
+    hint: &str,
+    most: usize,
+) -> Option<String> {
+    let mut typed = ui
+        .data(|m| m.get_temp::<String>(key))
+        .unwrap_or_else(|| now.to_owned());
+    let resp = ui.add_sized(
+        vec2(ui.available_width(), theme::BUTTON_H),
+        field(&mut typed).hint_text(hint).char_limit(most),
+    );
+    if resp.has_focus() {
+        ui.data_mut(|m| m.insert_temp(key, typed));
+        return None;
+    }
+    ui.data_mut(|m| m.remove::<String>(key));
+    (resp.lost_focus() && typed != now).then_some(typed)
+}
+
 /// A one-line text field as tall as a button ([`theme::BUTTON_H`]), its text centred, for
 /// fields on the same row as buttons.
 pub fn field(text: &mut String) -> egui::TextEdit<'_> {

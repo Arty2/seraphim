@@ -13,6 +13,8 @@ seraphim-cli  (binary "seraphim-cli": JSON for scripts and agents; reads; contro
 seraphim-app  (binary "seraphim": egui UI, AppState, startup)
    ├──▶ seraphim-win   (every Windows API call; all `unsafe`)
    │       └──▶ seraphim-core
+   ├──▶ seraphim-remote (the remote's server and web page)
+   │       └──▶ seraphim-core
    └──▶ seraphim-core  (pure Rust logic, no FFI)
 ```
 
@@ -20,6 +22,7 @@ seraphim-app  (binary "seraphim": egui UI, AppState, startup)
 | --- | --- | --- |
 | `seraphim-core` | Domain types (`model.rs`), EDID, layout maths, staging diffs, profiles, history, settings and their files, paths, demo data | Call Windows APIs, depend on `windows`, egui or the other crates. Builds and tests on any OS. |
 | `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check and download, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
+| `seraphim-remote` | The remote: HTTP/1.1 and Server-Sent Events over `std::net`, sessions, the page (`web/`, embedded). TLS and random numbers are handed to it (`Secure`, `Config::random`) | Reach the show itself: it passes on `control::Request`s and is given a `State`. Load anything from another host. Builds and tests on any OS. |
 | `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 2`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`), which `Source::start` starts in the tray when it isn't running | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
 | `seraphim-app` | `AppState` (`app/`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
 
@@ -57,6 +60,9 @@ crates/
 │  ├─ music/        the waiting music, made as it plays (queue.rs: the pieces played and
 │  │                picked ahead, Back and a pick from the popup)
 │  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
+│  ├─ virtuals.rs   virtual screens (V1…): ids, keys, sizes, where the canvas has them
+│  ├─ remote/       the remote: PIN and attempts, devices file, state sent to a device,
+│  │                which requests one may send (mod.rs), QR code
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ charuco.rs    the ChArUco board: OpenCV's DICT_4X4_1000 (charuco/dict.rs), a block of ids per screen
 │  ├─ pointer.rs    the user's pointer's fill and edge colours, read from its picture
@@ -87,13 +93,19 @@ crates/
 │  ├─ pointer.rs    the system arrow's picture → its colours (kept while Find My Mouse hides it)
 │  ├─ volume_keys.rs  volume keys while focused (low-level keyboard hook)
 │  ├─ usage.rs      sampling thread: GetProcessTimes, K32GetProcessMemoryInfo
+│  ├─ tls.rs        the remote's TLS 1.2 (Schannel) and its certificate; the PC's addresses
 │  └─ instance.rs   single instance: named mutex + message-only window
+├─ seraphim-remote/
+│  ├─ src/          lib (listener, connections, devices), http, serve (routes), words
+│  ├─ web/          the page: app.js, face.js (the timer's face, as core's), draw.js
+│  └─ examples/demo.rs  a made-up show, to try the page without Windows
 └─ seraphim-app/src/
    ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start
    ├─ app/          AppState: owns everything below, update loop, persistence (mod.rs);
    │                one file per topic: commands (dispatch), outputs (screen windows),
    │                masks, restack, media, downloads, audio, joins, profile, apply,
-   │                windows, keys, mouse, show, control (seraphim-cli), marks
+   │                windows, keys, mouse, show, control (seraphim-cli and
+   │                devices), remote (starts and feeds the server), virtuals, marks
    ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
    │                pattern_window/ (the Show panel: header, timer, media, masks,
    │                patterns), layers (screen layers on tiles), find_mouse (the
@@ -128,6 +140,8 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ usage       wakes every 2 s; repaints the UI only if the readout changed and is shown
    ├─ control-pipe  one request at a time from seraphim-cli; hands it to the UI thread
    │              and waits up to 2 s for its answer
+   ├─ remote      while Devices is on: a listener and a thread per connection; a request
+   │              waits for the UI thread's answer, as the control pipe's
    └─ single-instance  message-only window; a second launch posts "come forward"
 ```
 
@@ -149,6 +163,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
 | `profiles\*.json` | `core/profiles.rs` | JSON, `schema_version` | Newer or broken → not loaded, and `ProfileStore::save` refuses to write over it |
 | `history.json` | `core/history.rs` | JSON `{schema_version, entries}` | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
 | `show.json` | `core/show.rs` | JSON `{schema_version, screens, audience}` | Invalid or newer → renamed `.bad`; an empty show |
+| `seraphim.devices.toml` | `core/remote/devices.rs` | TOML: remembered devices, each with a hash of its token | Invalid or newer → renamed `.bad`; one that can't be read is left, and nothing is remembered that session |
 
 All writes go through `settings::write_atomic` (temp file, `sync_all`, rename). Copies kept
 aside never replace earlier ones (`settings::aside_path`: `.bad`, `.bad.2`, …). Fixes from
@@ -279,4 +294,5 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 | A background worker | `seraphim-win` module with `start(on_change)` | own it in `AppState`; read its slot in `update` | — |
 | A view or panel | `app/views/` (draw from `AppState`, return intents) | wire in `app/mod.rs`; tokens from `theme.rs`, controls from `widgets.rs` | check visually: `--demo`, CI screenshots |
 | A global input gesture | `core/findmouse.rs` (`Detector`, pure, tested) | `win/findmouse.rs` hook procs stay trivial | `findmouse.rs` tests |
+| Something a device may do | `core/control.rs` (the request, for `seraphim-cli` too), allowed in `core/remote/mod.rs` | `remote/web/app.js`; try it with `cargo run -p seraphim-remote --example demo` | `remote/tests/server.rs`; `node --test crates/seraphim-remote/web/face.test.mjs` |
 | A string | `assets/i18n/en/seraphim.ftl` | `i18n.t("id")` | `i18n.rs` test checks the file parses |

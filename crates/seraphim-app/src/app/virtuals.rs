@@ -1,0 +1,132 @@
+//! Virtual screens in the app: where they stand on the canvas, whose show each has, and
+//! their settings (`seraphim_core::virtuals`, docs/proposals/virtual-screens.md).
+
+use seraphim_core::model::{IRect, Monitor, MonitorKey};
+use seraphim_core::profiles::STAND_IN;
+use seraphim_core::virtuals::{self, VirtualScreen};
+
+use super::SeraphimApp;
+
+/// A change to the virtual screens; each by its number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Edit {
+    Add,
+    Name(u32, String),
+    Portrait(u32, bool),
+    /// A live copy of the display with this id in the show, or a show of its own.
+    Follow(u32, Option<String>),
+    Remove(u32),
+}
+
+impl SeraphimApp {
+    /// The virtual screens as displays, right of `displays`.
+    pub fn virtual_monitors(&self, displays: &[IRect]) -> Vec<(&VirtualScreen, Monitor)> {
+        let all = &self.show.virtual_screens;
+        let sizes: Vec<_> = all.iter().map(VirtualScreen::size).collect();
+        let unnamed = self.i18n.t("virtual-screen");
+        virtuals::beside(displays, &sizes)
+            .into_iter()
+            .zip(all)
+            .map(|(r, v)| (v, v.monitor((r.x, r.y), &unnamed)))
+            .collect()
+    }
+
+    /// The virtual screens with a show of their own, by display name and show id: what
+    /// acts on every screen, or its timer, acts on them too.
+    pub(super) fn own_virtuals(&self) -> impl Iterator<Item = (String, String)> {
+        self.show
+            .virtual_screens
+            .iter()
+            .filter(|v| v.follows.is_none())
+            .map(|v| (format!("{STAND_IN}{}", v.id()), v.id()))
+    }
+
+    /// Every screen a timer can run on, by display name and show id.
+    pub(super) fn timer_screens(&self) -> Vec<(String, String)> {
+        self.monitors()
+            .iter()
+            .map(|m| (m.gdi_name.clone(), m.key.id()))
+            .chain(self.own_virtuals())
+            .collect()
+    }
+
+    /// The virtual screen with this key.
+    pub fn virtual_of(&self, key: &MonitorKey) -> Option<&VirtualScreen> {
+        let number = virtuals::number_of(key)?;
+        self.show
+            .virtual_screens
+            .iter()
+            .find(|v| v.number == number)
+    }
+
+    /// The display a virtual screen follows, connected or not.
+    pub fn followed(&self, v: &VirtualScreen) -> Option<Monitor> {
+        let id = v.follows.as_deref()?;
+        self.monitors()
+            .iter()
+            .find(|m| m.key.id() == id)
+            .cloned()
+            .or_else(|| self.stand_ins().into_iter().find(|m| m.key.id() == id))
+    }
+
+    /// Where the Show panel works for virtual screen `key`: on it, or on the display it
+    /// follows, whose show it has.
+    pub(super) fn virtual_target(&self, key: &MonitorKey) -> Option<Monitor> {
+        let v = self.virtual_of(key)?;
+        if v.follows.is_some() {
+            return self.followed(v);
+        }
+        Some(v.monitor((0, 0), &self.i18n.t("virtual-screen")))
+    }
+
+    /// Whether virtual screen `v` is black: with the display it follows, or by itself.
+    pub fn virtual_black(&self, v: &VirtualScreen) -> bool {
+        match v.follows.as_deref() {
+            Some(id) => self
+                .monitors()
+                .iter()
+                .find(|m| m.key.id() == id)
+                .map_or_else(
+                    || self.show.screen(id).blackout,
+                    |m| self.is_blacked_out(&m.gdi_name),
+                ),
+            None => self.show.screen(&v.id()).blackout,
+        }
+    }
+
+    pub(super) fn edit_virtual(&mut self, edit: Edit) {
+        let find = |list: &mut Vec<VirtualScreen>, n: u32, f: &dyn Fn(&mut VirtualScreen)| {
+            if let Some(v) = list.iter_mut().find(|v| v.number == n) {
+                f(v);
+            }
+        };
+        let list = &mut self.show.virtual_screens;
+        match edit {
+            Edit::Add => {
+                self.show.add_virtual();
+            }
+            Edit::Name(n, name) => find(list, n, &|v| name.trim().clone_into(&mut v.name)),
+            Edit::Portrait(n, on) => find(list, n, &|v| v.portrait = on),
+            Edit::Follow(n, id) => {
+                find(list, n, &|v| v.follows.clone_from(&id));
+                if id.is_some() {
+                    // The audience's mark is the followed display's.
+                    self.show.set_audience(&virtuals::id(n), false);
+                }
+            }
+            Edit::Remove(n) => {
+                self.show.remove_virtual(n);
+                let gone = |k: &MonitorKey| virtuals::number_of(k) == Some(n);
+                if self.selected.as_ref().is_some_and(gone) {
+                    self.selected = None;
+                }
+                let first = self.monitors().first().map(|m| m.key.clone());
+                if let Some(w) = &mut self.pattern_window
+                    && w.last.as_ref().is_some_and(gone)
+                {
+                    w.last = first;
+                }
+            }
+        }
+    }
+}

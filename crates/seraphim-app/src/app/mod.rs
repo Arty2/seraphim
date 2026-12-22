@@ -55,6 +55,7 @@ pub mod remote;
 mod restack;
 mod show;
 pub mod updater;
+pub mod virtuals;
 mod windows;
 
 use audio::NowPlaying;
@@ -85,6 +86,8 @@ pub enum ExitChoice {
 pub enum Command {
     /// Devices: the show on phones, tablets and TVs.
     Remote(remote::Ask),
+    /// The virtual screens: a new one, or one changed or taken out.
+    Virtual(virtuals::Edit),
     /// The answer to "Save before quitting?".
     Exit(ExitChoice),
     ToggleView,
@@ -1534,6 +1537,7 @@ impl SeraphimApp {
                 // what's known of it until it's back.
                 let still_there = self.selected.as_ref().is_some_and(|k| {
                     monitors.iter().any(|m| &m.key == k)
+                        || self.virtual_of(k).is_some()
                         || (!self.staging.is_forgotten(k)
                             && self
                                 .active_profile()
@@ -2078,6 +2082,7 @@ impl eframe::App for SeraphimApp {
                                 self.monitors().iter().find(|m| &m.key == k).cloned()
                             })
                             .or_else(|| self.selected_stand_in())
+                            .or_else(|| self.virtual_target(self.selected.as_ref()?))
                             .map(|m| m.gdi_name.clone());
                         if let Some(g) = target {
                             self.dispatch(ctx, Command::Screen(g, edit));

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub enum Target {
     /// By display number, as Identify shows it.
     Number(u32),
-    /// By monitor id (`seraphim-cli monitors`).
+    /// By monitor id (`seraphim-cli monitors`), or a virtual screen's (`V1`).
     Id(String),
     /// Every screen.
     All,
@@ -504,7 +504,7 @@ impl Reply {
     }
 }
 
-/// `2`, `all`, `audience`, or a monitor id.
+/// `2`, `all`, `audience`, a monitor id, or a virtual screen (`V1`).
 pub fn parse_target(s: &str) -> Target {
     match s {
         "all" => Target::All,

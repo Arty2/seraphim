@@ -2,7 +2,7 @@
 //! PIN, and the devices that joined, each with what it may do
 //! (docs/proposals/remote-control.md).
 
-use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Ui, pos2, vec2};
 use seraphim_core::remote::devices::{MAX_NAME_CHARS, Role};
 use seraphim_core::remote::qr::{QUIET, Qr};
 use seraphim_remote::DeviceView;
@@ -115,6 +115,8 @@ fn popover(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             });
     }
     ui.add_space(4.0);
+    crate::views::virtual_screens::list(ui, app, out);
+    ui.add_space(8.0);
     let print = app.i18n.t_args(
         "devices-certificate-tip",
         &[("print", status.fingerprint.into())],
@@ -260,10 +262,14 @@ fn device(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
                 {
                     out.push(Command::Remote(Ask::Flash(d.id)));
                 }
-                name(ui, d, out);
+                let key = Id::unique(("device name", d.id));
+                let typed = crate::widgets::name_field(ui, key, &d.name, "", MAX_NAME_CHARS);
+                if let Some(name) = typed.filter(|n| !n.trim().is_empty()) {
+                    out.push(Command::Remote(Ask::Rename(d.id, name)));
+                }
             });
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(8.0 + ui.spacing().item_spacing.x);
             for (role, label, tip) in [
                 (Role::Watch, "devices-watch", "devices-watch-tip"),
@@ -291,71 +297,34 @@ fn device(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
     });
 }
 
-/// The device's name, typed over to change it.
-fn name(ui: &mut Ui, d: &DeviceView, out: &mut Vec<Command>) {
-    let key = Id::unique(("device name", d.id));
-    let mut typed = ui
-        .data(|m| m.get_temp::<String>(key))
-        .unwrap_or_else(|| d.name.clone());
-    let resp = ui.add_sized(
-        vec2(ui.available_width(), theme::BUTTON_H),
-        crate::widgets::field(&mut typed).char_limit(MAX_NAME_CHARS),
-    );
-    if resp.has_focus() {
-        ui.data_mut(|m| m.insert_temp(key, typed));
-        return;
-    }
-    if resp.lost_focus() && !typed.trim().is_empty() && typed != d.name {
-        out.push(Command::Remote(Ask::Rename(d.id, typed)));
-    }
-    ui.data_mut(|m| m.remove::<String>(key));
-}
-
-/// The screens a Watch device can show, as their numbers; the one it shows is marked.
+/// The screens a Watch device can show, as their numbers, the virtual ones last; the one
+/// it shows is marked.
 fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
-    let shown: Vec<_> = app
+    let mut shown: Vec<_> = app
         .monitors()
         .iter()
         .filter(|m| m.mirror_of.is_none())
+        .map(|m| (m.key.clone(), m.number.to_string(), crate::specs::title(m)))
         .collect();
+    for (v, m) in app.virtual_monitors(&[]) {
+        shown.push((v.key(), v.id(), crate::specs::title(&m)));
+    }
     // With none chosen: the audience's first, else the first (State::watched).
     let first = shown
         .iter()
-        .find(|m| app.is_audience(&m.key))
+        .find(|(k, _, _)| app.is_audience(k))
         .or(shown.first())
-        .map(|m| m.key.id());
+        .map(|(k, _, _)| k.id());
     let now = d.screen.clone().or(first);
-    for m in shown {
-        let id = m.key.id();
-        let side = theme::BUTTON_H;
-        let (r, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
-        let on = now.as_ref() == Some(&id);
-        let fill = if resp.hovered() {
-            theme::HOVER
-        } else {
-            theme::BG3
-        };
-        ui.painter().rect_filled(r, theme::BUTTON_RADIUS, fill);
-        if on {
-            ui.painter().rect_stroke(
-                r,
-                theme::BUTTON_RADIUS,
-                Stroke::new(1.0, theme::accent()),
-                egui::StrokeKind::Inside,
-            );
-        }
-        crate::widgets::centred_text(
-            ui,
-            r,
-            &m.number.to_string(),
-            theme::body(),
-            if on { theme::accent() } else { theme::TEXT2 },
-        );
-        let tip = app.i18n.t_args(
-            "devices-screen-tip",
-            &[("screen", crate::specs::title(m).into())],
-        );
-        if resp.on_hover_text(tip).clicked() {
+    for (key, number, title) in shown {
+        let id = key.id();
+        let tip = app
+            .i18n
+            .t_args("devices-screen-tip", &[("screen", title.into())]);
+        if crate::widgets::square_choice(ui, &number, now.as_ref() == Some(&id))
+            .on_hover_text(tip)
+            .clicked()
+        {
             out.push(Command::Remote(Ask::Screen(d.id, id)));
         }
     }

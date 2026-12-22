@@ -53,7 +53,8 @@ Commands:
                      to your $PROFILE
   help               This text
 
-Control (the running Seraphim acts; <display> is a number, an id, all or audience):
+Control (the running Seraphim acts; <display> is a number, an id, V1 for a virtual
+screen, all or audience):
   panic [on|off|toggle]               The panic button: the audience screens (all when none
                                       is marked) to black and the sound muted
   blackout <display> [on|off|toggle]

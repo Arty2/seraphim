@@ -334,7 +334,7 @@ impl SeraphimApp {
     fn remote_state(&self) -> State {
         use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
         let now = seraphim_win::os::now();
-        let screens = self
+        let mut screens: Vec<ScreenState> = self
             .monitors()
             .iter()
             .filter(|m| m.mirror_of.is_none())
@@ -353,6 +353,21 @@ impl SeraphimApp {
                 s
             })
             .collect();
+        for (v, m) in self.virtual_monitors(&[]) {
+            let id = v.id();
+            let source = self.show.source(&id);
+            let mut s = ScreenState::new(
+                id.clone(),
+                id.clone(),
+                crate::specs::title(&m),
+                (m.rect.w.unsigned_abs(), m.rect.h.unsigned_abs()),
+                &self.show.screen(source),
+                |media| self.media_kind(media),
+            );
+            s.audience = self.show.is_audience(source);
+            s.blackout = self.virtual_black(v);
+            screens.push(s);
+        }
         let playing = self.sound_playing();
         let sounds = slots(&self.folders.sound_files)
             .iter()

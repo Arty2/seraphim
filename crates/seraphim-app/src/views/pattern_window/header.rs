@@ -66,15 +66,14 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         let (r, _) =
             ui.allocate_exact_size(vec2(side + BADGE_GAP + name_w, side), egui::Sense::hover());
         let badge = Rect::from_min_size(r.min, vec2(side, side));
-        crate::widgets::number_badge(
-            ui,
-            badge,
-            m.number,
-            crate::views::inspector::header_badge_font(),
-            egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
-            egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
-            false,
-        );
+        let font = crate::views::inspector::header_badge_font();
+        let fill = egui::Color32::from_rgb(0x3a, 0x3a, 0x3a);
+        let stroke = egui::Color32::from_rgb(0x4a, 0x4a, 0x4a);
+        if let Some(v) = app.virtual_of(&m.key) {
+            crate::widgets::text_badge(ui, badge, &v.id(), font, fill, stroke);
+        } else {
+            crate::widgets::number_badge(ui, badge, m.number, font, fill, stroke, false);
+        }
         let left = badge.right() + BADGE_GAP;
         // The ☐ / ★ just below the badge's top, the name's capitals centred on it.
         let marker = Rect::from_min_size(
@@ -128,20 +127,22 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             .show(ui);
         crate::widgets::fit_menu(egui::Popup::menu(&pick).gap(4.0), |ui| {
             let gone = app.stand_ins();
+            let virtuals = app.virtual_monitors(&[]);
             let rows = app
                 .monitors()
                 .iter()
                 .filter(|o| o.mirror_of.is_none())
-                .chain(gone.iter());
+                .chain(gone.iter())
+                .chain(virtuals.iter().map(|(_, m)| m));
             for other in rows {
                 // A disconnected monitor has no number: its icon in the icon's place.
-                let (icon, label) = if other.number == 0 {
-                    (Some(Icon::ScreenOff), crate::specs::title(other))
+                let title = crate::specs::title(other);
+                let (icon, label) = if let Some(v) = app.virtual_of(&other.key) {
+                    (None, format!("{} · {title}", v.id()))
+                } else if other.number == 0 {
+                    (Some(Icon::ScreenOff), title)
                 } else {
-                    (
-                        None,
-                        format!("{} · {}", other.number, crate::specs::title(other)),
-                    )
+                    (None, format!("{} · {title}", other.number))
                 };
                 if crate::widgets::menu_row(ui, icon, &label, None, true).clicked() {
                     out.push(Command::Select(other.key.clone()));

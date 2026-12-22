@@ -23,10 +23,10 @@ use crate::widgets::{Btn, truncated};
 use crate::{previews, specs, theme, views};
 
 const GRID: f32 = 16.0;
-const HEADER_H: f32 = 34.0;
-const HEADER_GAP: f32 = 6.0;
+pub(super) const HEADER_H: f32 = 34.0;
+pub(super) const HEADER_GAP: f32 = 6.0;
 const SPEC_LINE_H: f32 = 17.0;
-const SPEC_GAP: f32 = 7.0;
+pub(super) const SPEC_GAP: f32 = 7.0;
 /// Below this tile width the header collapses to the number badge (tooltip has the name).
 const COMPACT_W: f32 = 110.0;
 /// Fill of a monitor box while there's no live preview.
@@ -336,6 +336,13 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // the others' density (a profile keeps no physical size). Those staged to leave it
     // are gone already; those staged to move in it are where they're going.
     let gone = disconnected(app, shift);
+    // The virtual screens, right of them all.
+    let displays: Vec<IRect> = monitors
+        .iter()
+        .map(|m| m.rect)
+        .chain(gone.iter().map(|(_, r)| *r))
+        .collect();
+    let virtuals = app.virtual_monitors(&displays);
     // The only monitor left (with others of the profile disconnected) moves against
     // them: what's staged is the others moving the other way.
     let alone = monitors.len() == 1 && !gone.is_empty();
@@ -350,6 +357,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 })
                 .chain(before.iter().map(|r| RectF::from(*r)))
                 .chain(gone.iter().map(|(_, r)| RectF::from(*r)))
+                .chain(virtuals.iter().map(|(_, m)| RectF::from(m.rect)))
                 .collect::<Vec<_>>(),
             0.3,
         ),
@@ -360,6 +368,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .map(|m| (m.rect, m.size_mm()))
                 // An anticipated monitor drawn in Physical keeps its size.
                 .chain(gone.iter().map(|(d, r)| (*r, d.size_mm)))
+                .chain(virtuals.iter().map(|(_, m)| (m.rect, None)))
                 .collect();
             let mut world = layout::physical(&input);
             // Duplicates at their own physical size, from their source's top-left corner.
@@ -402,7 +411,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .round_to_pixels(ppp)
         })
         .collect();
-    let duplicate_rects = rects.split_off(monitors.len() + before.len() + gone.len());
+    let duplicate_rects =
+        rects.split_off(monitors.len() + before.len() + gone.len() + virtuals.len());
+    let virtual_rects = rects.split_off(monitors.len() + before.len() + gone.len());
     let mut gone_rects = rects.split_off(monitors.len() + before.len());
     let before_rects = rects.split_off(monitors.len());
     let scale = fitted.scale as f32;
@@ -499,6 +510,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 }
             }
         }
+    }
+    for (r, (v, m)) in virtual_rects.iter().zip(&virtuals) {
+        views::virtual_screens::tile(ui, app, *r, v, m, out);
     }
     for (r, m) in before_rects.iter().zip(&before_of) {
         before_outline(ui, *r, &app.i18n.t("before"), m);
@@ -910,9 +924,9 @@ pub(crate) const BADGE: f32 = 30.0;
 /// panel's header uses it too, so the two read alike.
 pub(crate) const BADGE_FONT: f32 = 16.0;
 /// Space between the screen's square and the header's right end.
-const EYE_MARGIN: f32 = 6.0;
+pub(super) const EYE_MARGIN: f32 = 6.0;
 /// Space between the blackout eye and the screen's square.
-const EYE_GAP: f32 = 2.0;
+pub(super) const EYE_GAP: f32 = 2.0;
 
 /// Width of labels placed beside a tile (no room above or below), and their gap from it.
 const SIDE_W: f32 = 200.0;
@@ -1311,7 +1325,7 @@ fn tile(
 
 /// Which of the header's square and eye fit beside the number on a tile `width` wide:
 /// the number keeps clear of them (with a small gap), the square going first.
-fn header_controls(width: f32) -> (bool, bool) {
+pub(super) fn header_controls(width: f32) -> (bool, bool) {
     // The number, the gap, the eye, and the margin at the edge; the square beside the eye.
     let eye_only = BADGE + HEADER_CLEAR + BADGE + EYE_MARGIN;
     let both = eye_only + EYE_GAP + BADGE;

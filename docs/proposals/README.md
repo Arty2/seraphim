@@ -2,8 +2,8 @@
 
 Features too large for the next version's plan, kept on `main` so they aren't lost on a
 branch. A proposal is a decision record in progress: what it's for, what was weighed,
-what's decided and what's still open. Nothing here is built, and nothing here is a
-promise to build it.
+what's decided and what's still open. Nothing here is a promise to build it; the index
+says what's built.
 
 ## How a proposal lives
 
@@ -43,10 +43,10 @@ Rules:
 | [anticipated-monitors.md](anticipated-monitors.md) | Built (v0.4.17) | Medium–Large | Displays placed in a setup before they're connected, from the ruler's rectangle; matched by name, resolution or size when one connects |
 | [borderless-windows.md](borderless-windows.md) | Idea | Small–Medium | Hide another app's title bar and frame from its window menu; taken out until it works the same across apps |
 | [device-control.md](device-control.md) | Idea | Medium–Large | Switch on projectors and screens the profile knows (PJLink, DDC/CI power), from the empty number square of a disconnected display |
-| [remote-control.md](remote-control.md) | Designed | Large | The Show panel and soundboard from a phone or tablet, served by Seraphim on the local network |
+| [remote-control.md](remote-control.md) | Built in part (v0.4.22) | Large | The Show panel and soundboard from a phone or tablet, served by Seraphim on the local network |
 | [screen-reset.md](screen-reset.md) | Built | Small | Clear All in the Show panel: every section of one screen cleared in a click, on a top row after Blackout (the panic button) and FTB; Black stays |
 | [startup-widget.md](startup-widget.md) | Designed | Small | With Start with Windows on, a dropdown to start as the widget: Off, or where on the screen |
-| [virtual-screens.md](virtual-screens.md) | Designed | Large | Screens with no monitor behind them, shown on the remote's Watch devices: a speaker's timer first, then an overflow room; NDI later |
+| [virtual-screens.md](virtual-screens.md) | Built in part (v0.4.22) | Large | Screens with no monitor behind them, shown on the remote's Watch devices: a speaker's timer first, then an overflow room; NDI later |
 
 ## Template
 

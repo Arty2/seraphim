@@ -49,6 +49,7 @@ pub mod update;
 pub mod usage;
 pub mod vendors;
 pub mod video;
+pub mod virtuals;
 pub mod winactions;
 
 /// The app's version, shown in the toolbar and on the About page.
