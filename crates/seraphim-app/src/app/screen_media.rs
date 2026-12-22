@@ -510,6 +510,10 @@ impl SeraphimApp {
         };
         self.note_paused(gdi, paused);
         let mut showing = Vec::new();
+        // No output window of its own, but Stop fades it too.
+        if super::virtuals::is_virtual_name(gdi) {
+            showing.push(gdi.to_owned());
+        }
         for (g, o) in &self.outputs {
             if self
                 .screen_id(g)
@@ -566,10 +570,10 @@ impl SeraphimApp {
     /// from its black.
     pub(super) fn resume_shown(&mut self, ctx: &Context) {
         let shown: Vec<String> = self
-            .monitors()
-            .iter()
-            .filter(|m| self.shows_panel_media(&m.key.id()))
-            .map(|m| m.gdi_name.clone())
+            .timer_screens()
+            .into_iter()
+            .filter(|(_, id)| self.shows_panel_media(id))
+            .map(|(gdi, _)| gdi)
             .collect();
         self.resume_on(ctx, &shown);
     }

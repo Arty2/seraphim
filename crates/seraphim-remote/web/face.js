@@ -128,20 +128,22 @@ export function parseAspect(text) {
 }
 
 /** Where media lies on a w × h screen, as patterns::compose_image_placed puts it: the
-    box its turned picture fills, and how much its own pixels are scaled. */
-export function lay(media, w, h) {
+    box its turned picture fills, and how much its own pixels are scaled. `of`: the size
+    of the display it's a copy of, whose pixels it's moved and tiled in. */
+export function lay(media, w, h, of) {
+  const [kx, ky] = of ? [w / of[0], h / of[1]] : [1, 1];
   const [pw, ph] = media.size;
   const turn = (media.rotation_deg % 360) * Math.PI / 180;
   const [c, s] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
   const [bw, bh] = [pw * c + ph * s, pw * s + ph * c];
   let [sx, sy] = [w / bw, h / bh];
   if (media.fit !== "stretch") {
-    const base = { fit: Math.min(sx, sy), cover: Math.max(sx, sy), tile: 1 }[media.fit];
+    const base = { fit: Math.min(sx, sy), cover: Math.max(sx, sy), tile: Math.min(kx, ky) }[media.fit];
     sx = base * media.size_pct / 100;
     sy = sx;
   }
   return {
-    x: (w - bw * sx) / 2 + media.offset[0], y: (h - bh * sy) / 2 + media.offset[1],
+    x: (w - bw * sx) / 2 + media.offset[0] * kx, y: (h - bh * sy) / 2 + media.offset[1] * ky,
     w: bw * sx, h: bh * sy, sx, sy,
   };
 }

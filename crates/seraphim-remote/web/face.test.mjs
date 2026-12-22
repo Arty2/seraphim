@@ -45,8 +45,8 @@ test("a typed shape", () => {
 });
 
 test("where the media lies", () => {
-  const at = (change) => {
-    const { x, y, w, h } = lay({ size: [400, 300], fit: "fit", size_pct: 100, offset: [0, 0], rotation_deg: 0, ...change }, 1600, 900);
+  const at = (change, of) => {
+    const { x, y, w, h } = lay({ size: [400, 300], fit: "fit", size_pct: 100, offset: [0, 0], rotation_deg: 0, ...change }, 1600, 900, of);
     return [x, y, w, h].map(Math.round);
   };
   assert.deepEqual(at({}), [200, 0, 1200, 900]);
@@ -55,6 +55,9 @@ test("where the media lies", () => {
   assert.deepEqual(at({ fit: "stretch", size_pct: 50 }), [0, 0, 1600, 900]);
   assert.deepEqual(at({ fit: "tile", size_pct: 200 }), [400, 150, 800, 600]);
   assert.deepEqual(at({ rotation_deg: 90 }), [463, 0, 675, 900]);
+  // On a virtual screen that follows a display twice its size.
+  assert.deepEqual(at({ offset: [800, -20] }, [3200, 1800]), [600, -10, 1200, 900]);
+  assert.deepEqual(at({ fit: "tile" }, [3200, 1800]), [700, 375, 200, 150]);
 });
 
 test("where a video is", () => {

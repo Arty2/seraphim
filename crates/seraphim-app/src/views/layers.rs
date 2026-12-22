@@ -52,7 +52,16 @@ pub fn paint_screen(
     };
     // A video plays in the output window, which capture then includes: the preview
     // under this already shows it.
-    let (picture, video, look) = app.media_shown(&m.key.id(), screen, on_air);
+    // A virtual screen that follows a display has that one's, moved as far for its size.
+    let id = m.key.id();
+    let (picture, video, look) = app.media_shown(app.show.source(&id), screen, on_air);
+    let (kx, ky) = app
+        .virtual_of(&m.key)
+        .and_then(|v| app.followed(v))
+        .map_or((1.0, 1.0), |d| {
+            let of = |own: i32, its: i32| own as f32 / its.max(1) as f32;
+            (of(own.w, d.rect.w), of(own.h, d.rect.h))
+        });
     let video = picture.is_none() && video.is_some();
     let [gr, gg, gb] = screen.background_rgb();
     let ground = Color32::from_rgb(gr, gg, gb);
@@ -75,7 +84,7 @@ pub fn paint_screen(
             r.width() / slice.w.max(1) as f32,
             r.height() / slice.h.max(1) as f32,
         );
-        let (ox, oy) = (look.offset.0 as f32, look.offset.1 as f32);
+        let (ox, oy) = (look.offset.0 as f32 * kx, look.offset.1 as f32 * ky);
         let center = pos2(
             r.left() + (w as f32 / 2.0 + ox - slice.x as f32) * sx,
             r.top() + (h as f32 / 2.0 + oy - slice.y as f32) * sy,

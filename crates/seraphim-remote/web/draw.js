@@ -168,8 +168,8 @@ function named(layers, w, h, words) {
 let tiles = 0;
 
 /** The media's still, lying as on the screen; for a video, whether it plays. */
-function still(svg, media, w, h, url) {
-  const at = lay(media, w, h);
+function still(svg, media, w, h, url, of) {
+  const at = lay(media, w, h, of);
   const [pw, ph] = media.size;
   const flip = { horizontal: "scale(-1 1)", vertical: "scale(1 -1)" }[media.flip] ?? "";
   const placed = (x, y) => {
@@ -234,7 +234,7 @@ export function draw(svg, screen, layers, now, cues, words, desktop) {
     out.push(box(all, shows ? ground(layers) : desktop));
     if (layers.media) {
       const url = layers.media.size && words.picture(layers.media.picture);
-      out.push(...(url ? still(svg, layers.media, w, h, url) : named(layers, w, h, words)));
+      out.push(...(url ? still(svg, layers.media, w, h, url, screen.copy_of) : named(layers, w, h, words)));
     }
     const area = visible(layers.mask, w, h);
     if (layers.clock) {

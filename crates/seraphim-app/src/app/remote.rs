@@ -397,6 +397,9 @@ impl SeraphimApp {
                     id: source,
                 },
             );
+            s.copy_of = self
+                .followed(v)
+                .map(|d| (d.rect.w.unsigned_abs(), d.rect.h.unsigned_abs()));
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
             screens.push(s);

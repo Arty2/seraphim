@@ -330,6 +330,17 @@ fn only_control_asks_and_only_for_the_show() {
 }
 
 #[test]
+fn a_request_told_it_failed_isnt_carried_out_later() {
+    let s = start();
+    let cookie = join(&s);
+    s.set_role(s.devices()[0].id, Role::Control);
+    let panic = r#"{"version":1,"command":"panic","state":"toggle"}"#;
+    // The app is busy: nobody takes the request.
+    assert_eq!(post(&s, "/do", &cookie, panic).status, 503);
+    assert!(s.asks().is_empty());
+}
+
+#[test]
 fn events_follow_the_show_the_role_and_a_disconnect() {
     let s = start();
     s.publish(show("Welcome"));

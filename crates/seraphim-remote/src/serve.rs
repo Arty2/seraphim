@@ -354,6 +354,7 @@ fn carry_out(shared: &Shared, r: &Request, id: DeviceId) -> Response {
         asks.send(Ask {
             device: id,
             request,
+            since: Instant::now(),
             reply: tx,
         })
     };

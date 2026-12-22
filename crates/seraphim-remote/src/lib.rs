@@ -87,6 +87,8 @@ pub struct Ask {
     pub device: DeviceId,
     /// Already checked ([`seraphim_core::remote::check`]).
     pub request: Request,
+    /// When it came: past [`REPLY_WAIT`] the device was told it failed.
+    since: Instant,
     reply: Sender<Reply>,
 }
 
@@ -276,9 +278,13 @@ impl Server {
             .collect();
     }
 
-    /// What devices asked for since the last call.
+    /// What devices asked for since the last call, but for what they no longer wait for:
+    /// told it failed, they may have asked again.
     pub fn asks(&self) -> Vec<Ask> {
-        self.asks.try_iter().collect()
+        self.asks
+            .try_iter()
+            .filter(|a| a.since.elapsed() < REPLY_WAIT)
+            .collect()
     }
 
     /// The PIN a new device joins with.

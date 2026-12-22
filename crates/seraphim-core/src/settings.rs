@@ -403,6 +403,16 @@ impl RemoteSettings {
             RemoteStart::On => true,
         }
     }
+
+    /// The defaults, but on or off as it is: its switch is under Devices, and a reset
+    /// leaves the devices connected.
+    #[must_use]
+    pub fn reset(&self) -> Self {
+        Self {
+            on: self.on,
+            ..Self::default()
+        }
+    }
 }
 
 /// The soundboard (`crate::sounds`): the user's slots and the buttons' volume.
@@ -1388,11 +1398,7 @@ impl Settings {
                 self.ui.video_preview = d.ui.video_preview;
                 self.test_pattern.video_player = d.test_pattern.video_player;
             }
-            // Its switch is under Devices: a reset leaves the devices connected.
-            SettingsSection::Remote => {
-                let on = self.remote.on;
-                self.remote = RemoteSettings { on, ..d.remote };
-            }
+            SettingsSection::Remote => self.remote = self.remote.reset(),
             SettingsSection::Safety => {
                 let warn = self.safety.warn_audience_drop;
                 self.safety = d.safety;

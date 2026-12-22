@@ -368,15 +368,16 @@ impl SeraphimApp {
         // Another screen's Stop still fading ends with this one's.
         let earlier = self.video_stopping.take().map_or_else(Vec::new, |(_, s)| s);
         let mut screens: Vec<String> = self
-            .monitors()
-            .iter()
+            .timer_screens()
+            .into_iter()
             // Only where the media shows: one held on Stage isn't on the screen.
-            .filter(|m| {
-                let id = m.key.id();
-                self.shows_panel_media(&id) && self.show.live(&id).media.is_some()
-            })
-            .map(|m| m.gdi_name.clone())
+            .filter(|(_, id)| self.shows_panel_media(id) && self.show.live(id).media.is_some())
+            .map(|(gdi, _)| gdi)
             .collect();
+        if screens.is_empty() {
+            // Nothing to fade: paused now, while the panel is still on the screen meant.
+            self.pause_shown(true);
+        }
         for g in &screens {
             if !self.is_blacked_out(g) {
                 self.fade_blackout(ctx, g.clone());
@@ -409,9 +410,6 @@ impl SeraphimApp {
         let Some((_, screens)) = self.video_stopping.take() else {
             return;
         };
-        if screens.is_empty() {
-            self.pause_shown(true);
-        }
         for g in screens {
             // Disconnected during the fade: nothing of its to pause.
             if self.screen_id(&g).is_none() {

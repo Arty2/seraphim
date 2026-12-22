@@ -114,7 +114,8 @@ async function start() {
     heard();
     body.classList.remove("lost");
     const next = JSON.parse(e.data);
-    if (me && next.me.flash !== me.flash) flash(next.me.name);
+    // Counted from 0 again when Seraphim restarts: fewer isn't a flash.
+    if (me && next.me.flash > me.flash) flash(next.me.name);
     me = next.me;
     show = next.show;
     body.dataset.view = me.role;
@@ -577,8 +578,9 @@ function press(button, tap, hold) {
     e.preventDefault();
     if (!done) long();
   });
-  button.addEventListener("click", () => {
-    if (!done) tap();
+  button.addEventListener("click", (e) => {
+    // A key's click (`detail` 0) is always a tap: a right click leaves none behind it.
+    if (!done || e.detail === 0) tap();
     done = false;
   });
 }

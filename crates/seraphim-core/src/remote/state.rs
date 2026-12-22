@@ -148,6 +148,10 @@ pub struct ScreenState {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    /// The size of the display it's a copy of, for a virtual screen that follows one: the
+    /// media is moved, and tiled, in that one's pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<(u32, u32)>,
     pub audience: bool,
     /// Black, whatever its layers are.
     pub blackout: bool,
@@ -298,6 +302,7 @@ impl ScreenState {
             name,
             width,
             height,
+            copy_of: None,
             audience: false,
             blackout: s.blackout,
             live: Layers::of(&s.live(), tell, true),

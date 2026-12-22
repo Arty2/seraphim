@@ -480,6 +480,7 @@ impl SeraphimApp {
                     ui: keep_ui,
                     last_seen_version: keep_version,
                     monitors: keep_monitors,
+                    remote: self.settings.remote.reset(),
                     ..Settings::default()
                 };
                 tracing::info!("settings reset to defaults");

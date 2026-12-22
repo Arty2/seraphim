@@ -58,14 +58,24 @@ impl Grace {
         let here = |list: &[Monitor], k: &MonitorKey| list.iter().any(|m| &m.key == k);
         // (Key before, key now.)
         let mut renamed: Vec<(&MonitorKey, &MonitorKey)> = Vec::new();
-        for p in previous.iter().filter(|p| !here(current, &p.key)) {
-            if let Some(c) = follow(p, current)
-                && !here(previous, &c.key)
-                && !renamed.iter().any(|(_, now)| *now == &c.key)
-            {
-                renamed.push((&p.key, &c.key));
+        // On the same output first: of two with one serial, the one still here must not be
+        // taken for the one that left, whose place it may have now.
+        for same_output in [true, false] {
+            for p in previous.iter().filter(|p| !here(current, &p.key)) {
+                if !renamed.iter().any(|(was, _)| *was == &p.key)
+                    && let Some(c) = follow(p, current)
+                    && (!same_output || c.gdi_name == p.gdi_name)
+                    && !here(previous, &c.key)
+                    && !renamed.iter().any(|(_, now)| *now == &c.key)
+                {
+                    renamed.push((&p.key, &c.key));
+                }
             }
         }
+        let now_called = |k: &MonitorKey| {
+            let now = renamed.iter().find(|(was, _)| *was == k);
+            now.map_or_else(|| k.clone(), |(_, now)| (*now).clone())
+        };
         let came = |m: &&Monitor| {
             !here(previous, &m.key) && !renamed.iter().any(|(_, now)| *now == &m.key)
         };
@@ -78,9 +88,10 @@ impl Grace {
             .iter()
             .filter(|p| p.mirror_of.is_none())
             .filter_map(|p| {
+                let key = now_called(&p.key);
                 let c = current
                     .iter()
-                    .find(|c| c.key == p.key && c.mirror_of.is_none())?;
+                    .find(|c| c.key == key && c.mirror_of.is_none())?;
                 Some((p.primary, (c.rect.x - p.rect.x, c.rect.y - p.rect.y)))
             })
             .max_by_key(|(primary, _)| *primary)
@@ -88,13 +99,13 @@ impl Grace {
         // Where each display was drawn, moved with the desktop.
         let drawn: Vec<(MonitorKey, (i32, i32))> = previous
             .iter()
-            .map(|p| (&p.key, p.rect, self.displaced(&p.key)))
+            .map(|p| (now_called(&p.key), p.rect, self.displaced(&p.key)))
             .chain(
                 self.held
                     .iter()
-                    .map(|h| (&h.monitor.key, h.monitor.rect, (0, 0))),
+                    .map(|h| (h.monitor.key.clone(), h.monitor.rect, (0, 0))),
             )
-            .map(|(k, r, (dx, dy))| (k.clone(), (r.x + dx + shift.0, r.y + dy + shift.1)))
+            .map(|(k, r, (dx, dy))| (k, (r.x + dx + shift.0, r.y + dy + shift.1)))
             .collect();
         let displaced_before = std::mem::take(&mut self.displaced);
         self.held.retain(|h| !here(current, &h.monitor.key));
@@ -278,6 +289,38 @@ mod tests {
         assert_eq!(g.held().len(), 0);
         let log: Vec<_> = g.log().map(|e| (e.number, e.connected)).collect();
         assert_eq!(log, [(99, true)]);
+    }
+
+    /// Identical displays with one serial between them are told apart by port, until one
+    /// is left.
+    #[test]
+    fn unplugging_one_of_two_identical_displays_holds_that_one() {
+        let mut before: Vec<Monitor> = crate::demo::monitors().into_iter().take(3).collect();
+        before[2].key = before[1].key.clone();
+        for (i, m) in before.iter_mut().enumerate() {
+            m.rect = crate::model::IRect::new(i as i32 * 1920, 0, 1920, 1080);
+            m.primary = i == 0;
+            m.mirror_of = None;
+            m.device_path = format!("port {i}");
+        }
+        let shared = before[1].key.clone();
+        crate::model::disambiguate_keys(&mut before);
+        assert_ne!(before[1].key, before[2].key);
+        for gone in [1, 2] {
+            let mut after = before.clone();
+            after.remove(gone);
+            // The last beside the first, whichever it is.
+            after[1].rect.x = 1920;
+            after[1].key = shared.clone();
+            let mut g = Grace::default();
+            g.update(&before, &after, DELAY, Instant::now(), 0);
+            let held: Vec<_> = g.held().map(|m| (m.number, m.rect.x)).collect();
+            assert_eq!(held, [(before[gone].number, before[gone].rect.x)]);
+            assert_eq!(g.log().next().map(|e| e.number), Some(before[gone].number));
+            // The other stays where it was.
+            let kept = before[3 - gone].rect.x;
+            assert_eq!(g.displaced(&after[1].key), (kept - 1920, 0));
+        }
     }
 
     #[test]

@@ -130,6 +130,7 @@ impl SeraphimApp {
         }
         // Screens not connected now too, and the audience.
         self.show.keep_only_blackouts();
+        self.forget_gone_virtuals();
         // The file is gone: nothing left to protect, and nothing written until a change.
         self.show_writable = true;
         self.show_saved = self.show.clone();
@@ -144,6 +145,7 @@ impl SeraphimApp {
         let defaults = seraphim_core::settings::Settings {
             last_seen_version: self.settings.last_seen_version.clone(),
             shortcuts: self.settings.shortcuts.clone(),
+            remote: self.settings.remote.reset(),
             ..Default::default()
         };
         let had_image = self.any_media_picked();

@@ -46,7 +46,7 @@ impl SeraphimApp {
             .map(|v| (format!("{STAND_IN}{}", v.id()), v.id()))
     }
 
-    /// Every screen a timer can run on, by display name and show id.
+    /// Every screen with a show of its own (its timer, its media), by display name and show id.
     pub(super) fn timer_screens(&self) -> Vec<(String, String)> {
         self.monitors()
             .iter()
@@ -99,6 +99,22 @@ impl SeraphimApp {
         }
     }
 
+    /// Drops the media, and a Stop still fading, of virtual screens no longer in the show:
+    /// the next one with the number starts with nothing of theirs.
+    pub(super) fn forget_gone_virtuals(&mut self) {
+        let show = &self.show;
+        let kept =
+            |id: &str| !seraphim_core::remote::is_virtual(id) || show.virtual_screen(id).is_some();
+        let kept_name = |gdi: &String| seraphim_core::profiles::stand_in_id(gdi).is_none_or(kept);
+        self.screen_media.retain(|id, _| kept(id));
+        self.on_air_media.retain(|id, _| kept(id));
+        self.media_of = self.media_of.take().filter(|id| kept(id));
+        self.stop_blackouts.retain(kept_name);
+        if let Some((_, stopping)) = &mut self.video_stopping {
+            stopping.retain(kept_name);
+        }
+    }
+
     pub(super) fn edit_virtual(&mut self, edit: Edit) {
         let find = |list: &mut Vec<VirtualScreen>, n: u32, f: &dyn Fn(&mut VirtualScreen)| {
             if let Some(v) = list.iter_mut().find(|v| v.number == n) {
@@ -121,6 +137,7 @@ impl SeraphimApp {
             }
             Edit::Remove(n) => {
                 self.show.remove_virtual(n);
+                self.forget_gone_virtuals();
                 let gone = |k: &MonitorKey| virtuals::number_of(k) == Some(n);
                 if self.selected.as_ref().is_some_and(gone) {
                     self.selected = None;
