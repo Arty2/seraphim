@@ -53,6 +53,7 @@ mod planned;
 mod profile;
 pub mod remote;
 mod restack;
+mod screen_media;
 mod show;
 pub mod updater;
 pub mod virtuals;
@@ -260,6 +261,10 @@ pub enum Command {
     ChoosePatternImage,
     /// Uses a picture from the recent list.
     UseRecentImage(String),
+    /// The same for this screen (by display name), whichever the Show panel works on.
+    UseRecentOn(String, String),
+    /// Sync Settings: every screen set together, matching this one (by display name) now.
+    SyncScreens(String, bool),
     /// Shows a camera as the media (by its name), or none.
     UseCamera(Option<String>),
     /// Shows a web video (a YouTube link, say) as the media.
@@ -268,6 +273,8 @@ pub enum Command {
     DownloadLink(String),
     /// The size cameras are asked for (`None`: their own).
     SetCameraSize(Option<(u32, u32)>),
+    /// The effects the camera puts on its own picture.
+    SetCameraEffects(seraphim_core::camera_effects::CameraEffects),
     /// Lists the cameras again (a worker; the Show panel's camera menu reads them).
     ListCameras,
     /// Digits typed over a tile for a countdown (screen, digits), or none.
@@ -495,6 +502,11 @@ pub struct SeraphimApp {
     /// By screen id: the media a screen shows while its Media waits in Next
     /// ([`Self::keep_on_air_media`]).
     pub on_air_media: std::collections::HashMap<String, media::OnAirMedia>,
+    /// The media of the screens other than the one the Show panel works on, by screen:
+    /// that one's ([`Self::media_of`]) is in Settings, `pattern_image` and `pattern_video`.
+    screen_media: std::collections::HashMap<String, screen_media::ScreenMedia>,
+    /// The screen whose media the Show panel's fields are.
+    media_of: Option<String>,
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
@@ -502,6 +514,10 @@ pub struct SeraphimApp {
     /// (Settings → Show → Play Videos and Cameras in the Show Panel), and its newest frame.
     live_video: Option<crate::media::LiveVideo>,
     pub live_video_tex: Option<egui::TextureHandle>,
+    /// When a live picture that ended (its camera taken by the player, say) starts again.
+    live_retry: Option<std::time::Instant>,
+    /// Keep the chosen effects on the cameras in use, one each.
+    camera_effects: Vec<seraphim_win::camera_effects::Keeper>,
     /// The screen's position as last seen, and when: the picture runs on from it
     /// between the player's reports.
     live_seen: Option<(f64, std::time::Instant)>,
@@ -567,6 +583,8 @@ pub struct SeraphimApp {
     pub staging: seraphim_core::staging::Staging,
     /// A reverted Apply's setup, staged again after the next display reading.
     restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
+    /// Disconnected displays keeping their place, and the log of comings and goings.
+    pub grace: seraphim_core::grace::Grace,
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
     /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
     pub joins: Vec<seraphim_core::join::Join>,
@@ -1143,10 +1161,14 @@ impl SeraphimApp {
             control_ready,
             pattern_image: None,
             on_air_media: std::collections::HashMap::new(),
+            screen_media: std::collections::HashMap::new(),
+            media_of: None,
             pattern_image_tried: false,
             pattern_video: None,
             live_video: None,
             live_video_tex: None,
+            live_retry: None,
+            camera_effects: Vec::new(),
             live_seen: None,
             preview_started: None,
             mpv: uses_mpv,
@@ -1186,6 +1208,7 @@ impl SeraphimApp {
             quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
             restage: None,
+            grace: Default::default(),
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
             seams: Vec::new(),
@@ -1629,6 +1652,20 @@ impl SeraphimApp {
                         .collect(),
                     _ => Vec::new(),
                 };
+                self.share_pair_media();
+                if let Displays::Ready(prev) = &self.displays {
+                    let delay = std::time::Duration::from_secs(u64::from(
+                        self.settings.window.disconnect_grace_s,
+                    ));
+                    let unix = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let now = std::time::Instant::now();
+                    self.grace.update(prev, &monitors, delay, now, unix);
+                    if let Some(next) = self.grace.next_release() {
+                        ctx.request_repaint_after(next.saturating_duration_since(now));
+                    }
+                }
                 match &self.displays {
                     Displays::Ready(prev) => {
                         for k in self.staging.reconcile(prev, &monitors) {
@@ -1655,6 +1692,7 @@ impl SeraphimApp {
                         self.open_show_at_start();
                     }
                 }
+                self.sync_arrived(&arrived);
                 self.restore_active_profile(&arrived);
                 // A reverted Apply: what was applied goes back into Staged.
                 if let Some(setup) = self.restage.take() {
@@ -1878,6 +1916,12 @@ impl eframe::App for SeraphimApp {
             );
         }
         self.files_gone(ctx);
+        // Displays whose disconnect delay has passed leave the canvas.
+        let now = std::time::Instant::now();
+        self.grace.release(now);
+        if let Some(next) = self.grace.next_release() {
+            ctx.request_repaint_after(next.saturating_duration_since(now));
+        }
         // Settings → History's limit on the waiting music's pieces.
         self.music_pieces
             .set_limit(self.settings.safety.music_kept as usize);
@@ -2001,6 +2045,7 @@ impl eframe::App for SeraphimApp {
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
         self.sync_live_video(ctx);
+        self.sync_camera_effects();
         self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update(ctx);
@@ -2030,6 +2075,7 @@ impl eframe::App for SeraphimApp {
         for (g, o) in &self.outputs {
             o.win.hush(self.blackouts.contains_key(g));
         }
+        self.follow_media_target(ctx);
         self.pattern_events(ctx);
         if let Some(h) = &mut self.hotkeys {
             let recording =
@@ -2091,13 +2137,7 @@ impl eframe::App for SeraphimApp {
                 }
             }
         }
-        if self.pattern_image.is_none()
-            && !self.settings.test_pattern.image.is_empty()
-            && !self.pattern_image_tried
-        {
-            self.pattern_image_tried = true;
-            self.load_pattern_image(ctx);
-        }
+        self.load_media_once(ctx);
         // Copied only when the workers publish something new.
         if let Some(s) = self.ddc.as_ref().and_then(|d| d.newer(&mut self.ddc_seen)) {
             self.ddc_state = s;
@@ -2358,6 +2398,12 @@ impl eframe::App for SeraphimApp {
         } else {
             None
         };
+        // The camera's own effects go back to how they were found; short enough not to
+        // hang exit.
+        seraphim_win::camera_effects::Keeper::finish(
+            std::mem::take(&mut self.camera_effects),
+            std::time::Duration::from_secs(2),
+        );
         // Overlays never outlive Seraphim.
         self.blackouts.clear();
         // Saved before the new copy started, which may have written the files since.
@@ -2642,14 +2688,7 @@ impl ScreenEdit {
                 s.stage_all(true);
             }
             ScreenEdit::Media(on) => {
-                s.media = on.then(|| seraphim_core::show::Media {
-                    path: String::new(),
-                    fit: seraphim_core::settings::ImageFit::default(),
-                    looping: true,
-                    muted: true,
-                    position_secs: 0.0,
-                    paused: false,
-                });
+                s.media = on.then(seraphim_core::show::Media::picked);
             }
         }
     }

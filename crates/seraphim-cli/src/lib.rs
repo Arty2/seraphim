@@ -86,6 +86,9 @@ screen, all or audience):
   sound stop all                      Stop every sound, the music too (Ctrl+Shift+0)
   volume <0-100>                      The PC's volume
   mute [on|off|toggle]                The PC's sound
+  sync settings <display> [on|off|toggle]
+                                      on: every display takes this one's timer, media,
+                                      masks and patterns, and is set together with it
   sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
                                       12 hundredths earlier)
   live <display> <timer|media|mask|pattern|all> [on|off|toggle]

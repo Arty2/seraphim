@@ -492,6 +492,22 @@ fn page(
                         None,
                         &mut s.window.remember_geometry,
                     );
+                    row(ui, &t("set-grace"), Some(&t("set-grace-sub")), |ui| {
+                        let secs = |x: u32| match x {
+                            0 => t("grace-off"),
+                            x => app.i18n.t_args("seconds-value", &[("s", x.into())]),
+                        };
+                        let now = s.window.disconnect_grace_s;
+                        let mut opts: Vec<_> = [0u32, 3, 5, 10].map(|x| (x, secs(x))).to_vec();
+                        // A value set in the file (any in range) shows as itself.
+                        if !opts.iter().any(|(v, _)| *v == now) {
+                            opts.push((now, secs(now)));
+                            opts.sort_by_key(|(v, _)| *v);
+                        }
+                        if let Some(v) = dropdown(ui, now, &opts, CONTROL_W) {
+                            s.window.disconnect_grace_s = v;
+                        }
+                    });
                     toggle_row(
                         ui,
                         &t("set-hide-capture"),

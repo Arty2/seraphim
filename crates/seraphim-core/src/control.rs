@@ -283,6 +283,12 @@ pub enum Request {
     Preview {
         state: Switch,
     },
+    /// The Show panel's Sync Settings: `On`, every display takes `target`'s sections and
+    /// is set together with it; `Off`, each keeps what it shows.
+    SyncScreens {
+        target: Target,
+        state: Switch,
+    },
     /// A soundboard button (`slot`, 0-based) played, sent back, stopped; or, with no
     /// slot, every sound stopped, the waiting music too.
     Sound {
@@ -415,6 +421,7 @@ impl Request {
             | Self::Panic { state }
             | Self::Music { state }
             | Self::Live { state, .. }
+            | Self::SyncScreens { state, .. }
             | Self::Preview { state } => *state != Off,
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
@@ -630,6 +637,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 ),
             },
         }),
+        ["sync", "settings", t, rest @ ..] if rest.len() <= 1 => Ok(Request::SyncScreens {
+            target: parse_target(t),
+            state: parse_switch(rest.first().copied())?,
+        }),
         ["sync", "offset", secs] => {
             let s: f64 = secs
                 .parse()
@@ -836,7 +847,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             })
         }
         _ => Err(
-            "panic | blackout | pattern | media | audience | timer | clear | cue | sound | volume | mute | sync offset | live | profile load | state | screenshot | restart | quit | update | identify | window | setting | brightness | contrast"
+            "panic | blackout | pattern | media | audience | timer | clear | cue | sound | volume | mute | sync settings | sync offset | live | profile load | state | screenshot | restart | quit | update | identify | window | setting | brightness | contrast"
                 .into(),
         ),
     }
@@ -1016,6 +1027,13 @@ mod tests {
             Ok(Request::Sound {
                 slot: Some(3),
                 action: SoundAction::Loop(Switch::Off)
+            })
+        );
+        assert_eq!(
+            p("sync settings 2 on"),
+            Ok(Request::SyncScreens {
+                target: Target::Number(2),
+                state: Switch::On
             })
         );
         assert_eq!(p("sync offset -0.12"), Ok(Request::SyncOffset { ms: -120 }));

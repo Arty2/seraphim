@@ -305,7 +305,7 @@ pub(super) fn action_row(
 }
 
 /// Under the pictures, in their columns: the Preview toggle (split screen) and Preview;
-/// Live, the whole column.
+/// Live, then Sync Settings (every screen set together).
 ///
 /// Preview puts every section in Preview; Live puts them all Live, and clicked again puts
 /// them all back in Preview. With Preview off, Preview is dimmed and does nothing, Live
@@ -371,7 +371,7 @@ pub(super) fn top_row(
             (true, false) => "show-live-all-tip",
         });
         let r = ui
-            .allocate_exact_size(vec2(column(ui), theme::BUTTON_H), egui::Sense::hover())
+            .allocate_exact_size(vec2(w, theme::BUTTON_H), egui::Sense::hover())
             .0;
         if switch_half(
             ui,
@@ -387,6 +387,22 @@ pub(super) fn top_row(
             header_fit,
         ) {
             edit(out, m, ScreenEdit::StageAll(live));
+        }
+        let sync = app.settings.ui.sync_screens;
+        // A virtual screen is never set with the others.
+        let own = app.virtual_of(&m.key).is_some();
+        if Btn::icon(Icon::SyncSettings)
+            .on(sync && !own)
+            .enabled(!own)
+            .tip(&t(if sync {
+                "show-sync-on-tip"
+            } else {
+                "show-sync-off-tip"
+            }))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::SyncScreens(m.gdi_name.clone(), !sync));
         }
     });
 }

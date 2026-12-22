@@ -158,7 +158,7 @@ impl Demo {
             }
             Request::BlackoutOthers { target, .. } => {
                 let here = at(&target);
-                let others = |i: usize| Some(i) != here;
+                let others = |i: usize| Some(i) != here && i != VIRTUAL;
                 let all = self
                     .screens
                     .iter()
@@ -195,6 +195,15 @@ impl Demo {
                     }
                 }
             }
+            Request::SyncScreens { target, state } => {
+                set(&mut self.state.sync, state);
+                if let Some(from) = at(&target).filter(|_| self.state.sync) {
+                    let from = self.screens[from].2.clone();
+                    for (_, _, s) in &mut self.screens[..VIRTUAL] {
+                        s.take_sections(&from);
+                    }
+                }
+            }
             Request::Preview { state } => {
                 set(&mut self.state.preview_on, state);
                 if !self.state.preview_on {
@@ -207,7 +216,7 @@ impl Demo {
             Request::Panic { state } => {
                 set(&mut self.state.panic, state);
                 let on = self.state.panic;
-                for (_, _, s) in self.screens.iter_mut().skip(1) {
+                for (_, _, s) in &mut self.screens[1..VIRTUAL] {
                     s.blackout = on;
                 }
                 if let Some(v) = &mut self.state.volume {

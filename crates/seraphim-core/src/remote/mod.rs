@@ -48,6 +48,7 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         Request::Blackout { target, .. }
         | Request::BlackoutOthers { target, .. }
         | Request::Live { target, .. }
+        | Request::SyncScreens { target, .. }
         | Request::Clear { target, .. } => one_screen(target),
         Request::Volume { percent } if *percent > 100 => Err(Refused::Value),
         Request::Preview { .. }

@@ -776,6 +776,27 @@ fn ycbcr_note(app: &SeraphimApp, m: &Monitor) -> Option<String> {
     .then(|| app.i18n.t("color-ycbcr-note"))
 }
 
+/// [`edit_row`] for a connected monitor `m`: on one matched with a planned one, a staged
+/// setting gets the matched line's dot after its label too.
+fn staged_row(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    key: &str,
+    changed: bool,
+    add: impl FnOnce(&mut Ui),
+) -> Rect {
+    let label = edit_row(ui, key, changed, add);
+    if changed && app.staging.matched_from(&m.key).is_some() {
+        ui.painter().circle_filled(
+            pos2(label.right() + 5.0 + MATCHED_DOT, label.center().y),
+            MATCHED_DOT,
+            theme::accent(),
+        );
+    }
+    label
+}
+
 /// A settings row with a control at the right; the label turns accent when staged.
 /// Where its label was drawn.
 pub(crate) fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&mut Ui)) -> Rect {
@@ -813,7 +834,7 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
     };
     const W: f32 = crate::widgets::VALUE_W;
     let f = edit::fields(app, m, t);
-    let label = edit_row(ui, &i18n.t("k-mirror"), f.mirror.changed, |ui| {
+    let label = staged_row(ui, app, m, &i18n.t("k-mirror"), f.mirror.changed, |ui| {
         if let Some(pick) = dropdown(ui, f.mirror.value, &f.mirror.options, W) {
             out.push(edit::stage_mirror(&f, m, pick));
         }
@@ -1004,22 +1025,36 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
     // The staged resolution in semibold when it's the panel's native one.
     let (w, h) = f.resolution.value;
     let native = m.is_native(t.rotation, w, h);
-    edit_row(ui, &i18n.t("k-resolution"), f.resolution.changed, |ui| {
-        if let Some(r) = crate::widgets::dropdown_strong(
-            ui,
-            f.resolution.value,
-            &f.resolution.options,
-            W,
-            native,
-        ) {
-            out.push(edit::stage_resolution(m, t, r));
-        }
-    });
-    edit_row(ui, &i18n.t("k-refresh-rate"), f.refresh.changed, |ui| {
-        if let Some(r) = dropdown(ui, f.refresh.value, &f.refresh.options, W) {
-            out.push(edit::stage_refresh(m, t, r));
-        }
-    });
+    staged_row(
+        ui,
+        app,
+        m,
+        &i18n.t("k-resolution"),
+        f.resolution.changed,
+        |ui| {
+            if let Some(r) = crate::widgets::dropdown_strong(
+                ui,
+                f.resolution.value,
+                &f.resolution.options,
+                W,
+                native,
+            ) {
+                out.push(edit::stage_resolution(m, t, r));
+            }
+        },
+    );
+    staged_row(
+        ui,
+        app,
+        m,
+        &i18n.t("k-refresh-rate"),
+        f.refresh.changed,
+        |ui| {
+            if let Some(r) = dropdown(ui, f.refresh.value, &f.refresh.options, W) {
+                out.push(edit::stage_refresh(m, t, r));
+            }
+        },
+    );
     if let Some(n) = m.native_mode() {
         kv_row_native(
             ui,
@@ -1028,11 +1063,18 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
             &format!("{} × {} @ {}", n.width, n.height, format_hz(n.refresh_mhz)),
         );
     }
-    edit_row(ui, &i18n.t("k-orientation"), f.rotation.changed, |ui| {
-        if let Some(r) = dropdown(ui, f.rotation.value, &f.rotation.options, W) {
-            out.push(Command::StageRotation(m.key.clone(), r));
-        }
-    });
+    staged_row(
+        ui,
+        app,
+        m,
+        &i18n.t("k-orientation"),
+        f.rotation.changed,
+        |ui| {
+            if let Some(r) = dropdown(ui, f.rotation.value, &f.rotation.options, W) {
+                out.push(Command::StageRotation(m.key.clone(), r));
+            }
+        },
+    );
     // Scale: a dropdown of the steps Windows offers this display at the staged
     // resolution; just the value when it didn't say (or the scale is a custom one).
     let staged_scale = t.scale_pct.or(m.scale_pct);
@@ -1043,11 +1085,18 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
                 .iter()
                 .map(|&p| (p, seraphim_core::model::percent(p)))
                 .collect();
-            edit_row(ui, &i18n.t("k-scale"), t.scale_pct != m.scale_pct, |ui| {
-                if let Some(p) = dropdown(ui, current, &options, W) {
-                    out.push(Command::StageScale(m.key.clone(), p));
-                }
-            });
+            staged_row(
+                ui,
+                app,
+                m,
+                &i18n.t("k-scale"),
+                t.scale_pct != m.scale_pct,
+                |ui| {
+                    if let Some(p) = dropdown(ui, current, &options, W) {
+                        out.push(Command::StageScale(m.key.clone(), p));
+                    }
+                },
+            );
         }
         None => {
             kv_row_strong(
@@ -1082,7 +1131,7 @@ fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut 
     let hand_over = (primary && others.len() == 1).then(|| others[0].key.clone());
     let can =
         (!primary || hand_over.is_some()) && m.mirror_of.is_none() && !gone && !app.read_only();
-    edit_row(ui, &t("k-primary"), primary != m.primary, |ui| {
+    staged_row(ui, app, m, &t("k-primary"), primary != m.primary, |ui| {
         let resp = crate::widgets::toggle(ui, primary, can).on_hover_text(t(
             match (primary, hand_over.is_some()) {
                 (true, true) => "primary-toggle-pass-tip",
@@ -1115,7 +1164,7 @@ fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut V
             .on_hover_text(app.i18n.t("hdr-not-supported-tip"));
         return;
     };
-    edit_row(ui, label, on != m.color.hdr_enabled, |ui| {
+    staged_row(ui, app, m, label, on != m.color.hdr_enabled, |ui| {
         if crate::widgets::toggle(ui, on, true).clicked() {
             out.push(Command::StageHdr(m.key.clone(), !on));
         }

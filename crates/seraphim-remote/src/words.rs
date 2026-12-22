@@ -14,6 +14,7 @@ pub const WORDS: &[&str] = &[
     "remote-screens",
     "remote-panic",
     "remote-preview",
+    "remote-sync",
     "remote-sounds",
     "remote-sound",
     "remote-music",

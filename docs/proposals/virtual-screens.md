@@ -85,7 +85,8 @@ has, as a disconnected display's stand-in does, so the Show panel, FTB and Previ
 it unchanged. Added and set up under Devices, or in the Inspector when selected; the canvas
 has them right of the displays. One that follows a display opens that display's Show
 panel. The panic button blacks out one with a show of its own only when it's marked for the
-audience: a speaker's timer stays.
+audience: a speaker's timer stays. For
+the same reason Sync Settings neither changes one nor is set from one.
 
 ## Decided
 

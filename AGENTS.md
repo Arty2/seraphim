@@ -40,6 +40,7 @@ README's pictures are the `views\` PNGs a person's real-PC run of
 
 - `git status` first; keep unrelated changes. One bounded task at a time; reproduce a
   bug in a test before fixing it when you can.
+- Ask the person every question interactively (the question tool), never only in a reply.
 - Expected failures return `Result`; no `unwrap`/`expect` on fallible paths outside tests.
 - User-facing text goes in `assets/i18n/en/seraphim.ftl`; error types' `Display` is for
   the log, and `app/src/messages.rs` maps them to Fluent. The Debug report and logs stay
@@ -65,8 +66,7 @@ README's pictures are the `views\` PNGs a person's real-PC run of
   to the new version (`## v0.3.2 · unreleased`). Unreleased changes stay in that one section; a release
   gives it its date. `scripts/gates.sh` checks they agree.
 - Pull requests open as drafts, with the template filled in (What / Why / Verified).
-  CI runs the checks on every push, and builds `seraphim.exe` once when it's marked
-  ready for review.
+  CI checks every push, and builds `seraphim.exe` once when it's marked ready for review.
 - Watch a pull request (its CI, its comments) only when asked; never start following one
   or schedule check-ins on your own initiative.
 - Scripts, screenshots and notes made to check something go in a scratch folder outside

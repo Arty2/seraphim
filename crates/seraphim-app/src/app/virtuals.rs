@@ -18,6 +18,11 @@ pub enum Edit {
     Remove(u32),
 }
 
+/// Whether this display name is a virtual screen's.
+pub(super) fn is_virtual_name(gdi: &str) -> bool {
+    seraphim_core::profiles::stand_in_id(gdi).is_some_and(seraphim_core::remote::is_virtual)
+}
+
 impl SeraphimApp {
     /// The virtual screens as displays, right of `displays`.
     pub fn virtual_monitors(&self, displays: &[IRect]) -> Vec<(&VirtualScreen, Monitor)> {

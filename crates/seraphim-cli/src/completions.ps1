@@ -79,7 +79,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
             elseif ($n -eq 2) { 'back', 'stop', 'loop' }
             elseif ($n -eq 3 -and $words[2] -eq 'loop') { $onOff }
         }
-        'sync' { if ($n -eq 1) { 'offset' } }
+        'sync' { if ($n -eq 1) { 'settings', 'offset' } }
         'reset' { if ($n -eq 1) { 'queue', 'preview', 'blackouts' } }
         'window' { if ($n -eq 1) { 'show', 'hide', 'widget' } }
         'setting' {

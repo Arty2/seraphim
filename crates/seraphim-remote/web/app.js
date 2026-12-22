@@ -338,6 +338,10 @@ function updateControl() {
   $("preview").classList.toggle("on", next);
   for (const b of all("#all-switch button")) b.disabled = !next;
   light("all-switch", live);
+  // A virtual screen is never set with the displays.
+  const own = s.key.startsWith("V");
+  $("sync").classList.toggle("on", show.sync && !own);
+  $("sync").disabled = own;
   $("panic").classList.toggle("on", show.panic);
   $("ftb").classList.toggle("on", s.blackout);
   dress($("ftb"), s.blackout ? "view--off" : "view");
@@ -428,6 +432,7 @@ press(
   () => ask({ command: "blackout_others", target: target(), state: "toggle" }),
 );
 // Off, whatever waits in Next (on any screen) is thrown away, as on the PC.
+$("sync").onclick = () => ask({ command: "sync_screens", target: target(), state: "toggle" });
 $("preview").onclick = () => ask({ command: "preview", state: "toggle" });
 $("clear-all").onclick = () => ask({ command: "clear", target: target() });
 $("timer-clear").onclick = () => ask({ command: "clear", target: target(), section: "timer" });

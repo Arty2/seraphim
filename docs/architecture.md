@@ -40,6 +40,8 @@ crates/
 │  ├─ vendors.rs    PNP vendor ids          gamut.rs   sRGB/P3 coverage
 │  ├─ layout.rs     snapping, guides, nudge, normalisation, canvas fit (property-tested)
 │  ├─ staging.rs    Staging (target per monitor), planned and matched monitors → Change list, per-change revert
+│  ├─ grace.rs      a disconnected display held in place for a delay; the connection log
+│  ├─ camera_effects.rs  the camera effects by name, a set of them
 │  ├─ duplicate.rs  why a duplicate may not work (other card, USB, rate, HDR, shape)
 │  ├─ join.rs       two monitors joined into one screen: can_join, span (slices, overlap),
 │  │                work area, crop
@@ -83,6 +85,7 @@ crates/
 │  │                text), on-screen arrow
 │  ├─ video.rs      video in an output window: mpv.exe (--wid, JSON control pipe) when
 │  │                installed, else MFPlay; nothing decoded by Seraphim
+│  ├─ camera_effects.rs  Windows Studio Effects: what a camera offers, kept on while it plays
 │  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades;
 │  │                a silent stream keeps the output awake, a sound's end plays out)
 │  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
@@ -103,7 +106,8 @@ crates/
    ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start
    ├─ app/          AppState: owns everything below, update loop, persistence (mod.rs);
    │                one file per topic: commands (dispatch), outputs (screen windows),
-   │                masks, restack, media, downloads, audio, joins, profile, apply,
+   │                masks, restack, media, screen_media (each screen's own
+   │                media, Sync Settings), downloads, audio, joins, profile, apply,
    │                windows, keys, mouse, show, control (seraphim-cli and
    │                devices), remote (starts and feeds the server), virtuals, marks
    ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
@@ -137,6 +141,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake, while the ring is up, or
    │              while a Ctrl tap is under way (Ctrl+click isn't a tap; a timer drops it);
    │              starts the on-screen arrow (pattern.rs ScreenRing, own thread) when hidden
+   ├─ camera-effects  only while a camera with effects on plays: holds it open with them
    ├─ usage       wakes every 2 s; repaints the UI only if the readout changed and is shown
    ├─ control-pipe  one request at a time from seraphim-cli; hands it to the UI thread
    │              and waits up to 2 s for its answer

@@ -328,6 +328,8 @@ pub const REVERT_SECONDS: RangeInclusive<u32> = 15..=120;
 /// Allowed history sizes (0 keeps none).
 pub const HISTORY_SIZE: RangeInclusive<u32> = 0..=500;
 /// Allowed snapping distances, screen pixels.
+/// How long a disconnected display keeps its place, in seconds; 0: not at all.
+pub const DISCONNECT_GRACE_S: RangeInclusive<u32> = 0..=60;
 pub const SNAP_THRESHOLD_PX: RangeInclusive<u32> = 2..=32;
 /// Find My Mouse shake sensitivity: back-and-forth travel (screen pixels) within about a
 /// second. Lower is more sensitive; too low and fast moves set it off.
@@ -558,6 +560,11 @@ pub struct TestPatternSettings {
     pub flip: MediaFlip,
     /// The size a camera is asked to send, as `1920x1080`; empty for the camera's own.
     pub camera_size: String,
+    /// The camera's own effects turned on, as `background_blur, eye_contact`
+    /// ([`CameraEffects`]); empty for none.
+    ///
+    /// [`CameraEffects`]: crate::camera_effects::CameraEffects
+    pub camera_effects: String,
     /// Which player plays videos, links and cameras.
     pub video_player: VideoPlayer,
     /// The Sync pattern's click moved from the second, milliseconds (earlier when
@@ -752,6 +759,7 @@ impl Default for TestPatternSettings {
             rotation_deg: 0,
             flip: MediaFlip::None,
             camera_size: String::new(),
+            camera_effects: String::new(),
             sync_offset_ms: 0,
         }
     }
@@ -871,6 +879,8 @@ pub struct WindowSettings {
     /// The channel was picked in Settings: kept whatever build runs next.
     pub update_channel_picked: bool,
     pub remember_geometry: bool,
+    /// Seconds a disconnected display keeps its place on the canvas ([`DISCONNECT_GRACE_S`]).
+    pub disconnect_grace_s: u32,
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
     pub accent: Accent,
@@ -1001,6 +1011,8 @@ pub struct UiState {
     /// The Show panel's Preview: sections can be set up out of sight and put Live. Off
     /// (the default), every change in the panel goes Live at once.
     pub show_preview: bool,
+    /// Sync Settings: every screen shows the same sections, set together.
+    pub sync_screens: bool,
     /// The Show panel's Media picture plays a video along with the screen (Windows
     /// decodes a second, silent copy of it). On by default.
     pub video_preview: bool,
@@ -1082,6 +1094,7 @@ impl Default for Settings {
                 update_channel: UpdateChannel::default(),
                 update_channel_picked: false,
                 remember_geometry: true,
+                disconnect_grace_s: 3,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
                 accent_custom: Rgb::CYAN,
@@ -1112,6 +1125,7 @@ impl Default for Settings {
                 pinned: false,
                 fps_adaptive: true,
                 show_preview: false,
+                sync_screens: false,
                 video_preview: true,
                 canvas_units: CanvasUnits::default(),
                 recent_actions: String::new(),
@@ -1189,6 +1203,12 @@ impl Settings {
             &mut w.update_channel_picked,
         );
         v.bool("window", "remember_geometry", &mut w.remember_geometry);
+        v.range(
+            "window",
+            "disconnect_grace_s",
+            &mut w.disconnect_grace_s,
+            DISCONNECT_GRACE_S,
+        );
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
         v.color("window", "accent_custom", &mut w.accent_custom);
@@ -1225,6 +1245,7 @@ impl Settings {
         v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
         v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
         v.bool("ui", "show_preview", &mut u.show_preview);
+        v.bool("ui", "sync_screens", &mut u.sync_screens);
         v.bool("ui", "video_preview", &mut u.video_preview);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
@@ -1272,6 +1293,11 @@ impl Settings {
             "test_pattern",
             "camera_size",
             &mut self.test_pattern.camera_size,
+        );
+        v.string(
+            "test_pattern",
+            "camera_effects",
+            &mut self.test_pattern.camera_effects,
         );
         v.range(
             "test_pattern",
@@ -1338,6 +1364,7 @@ impl Settings {
                 let (w, dw) = (&mut self.window, &d.window);
                 w.start_with_windows = dw.start_with_windows;
                 w.remember_geometry = dw.remember_geometry;
+                w.disconnect_grace_s = dw.disconnect_grace_s;
                 w.hide_from_capture = dw.hide_from_capture;
                 w.close_button = dw.close_button;
                 w.widget_transparent = dw.widget_transparent;
@@ -2429,6 +2456,7 @@ mod tests {
             maximized: false,
         });
         s.window.hide_from_capture = !s.window.hide_from_capture;
+        s.window.disconnect_grace_s = 10;
         s.window.check_updates = !s.window.check_updates;
         s.safety.warn_audience_drop = !s.safety.warn_audience_drop;
         s.safety.history_size = 3;
@@ -2440,6 +2468,10 @@ mod tests {
         assert_eq!(
             s.window.hide_from_capture,
             Settings::default().window.hide_from_capture
+        );
+        assert_eq!(
+            s.window.disconnect_grace_s,
+            Settings::default().window.disconnect_grace_s
         );
         assert_ne!(
             s.window.check_updates,
@@ -2633,6 +2665,7 @@ mod tests {
         s.preview.widget_fps = 15;
         s.preview.widget_fps_adaptive = false;
         s.ui.show_preview = true;
+        s.ui.sync_screens = true;
         s.ui.video_preview = false;
         s.ui.recent_actions = "Identify Displays\nBlack Out [ 2 ] WIDE 34".into();
         s.safety.remember_actions = false;
@@ -2700,6 +2733,7 @@ mod tests {
             rotation_deg: 45,
             flip: MediaFlip::Vertical,
             camera_size: "1280x720".into(),
+            camera_effects: "portrait_blur, eye_contact".into(),
             sync_offset_ms: -120,
         };
         s.monitors.insert(

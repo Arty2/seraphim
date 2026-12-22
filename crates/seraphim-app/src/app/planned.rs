@@ -140,6 +140,10 @@ impl SeraphimApp {
         }
         for (placeholder, real) in matched {
             let (from, to) = (placeholder.id(), real.id());
+            // As the sections: `to` keeps its own when it has any.
+            if !self.show.screens.contains_key(&to) {
+                self.hand_over_media(&from, &to);
+            }
             self.show.hand_over(&from, &to);
             if let Some(prefs) = self.settings.monitors.remove(&from) {
                 self.settings.monitors.entry(to).or_insert(prefs);

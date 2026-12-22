@@ -470,7 +470,7 @@ impl SeraphimApp {
                 }
                 // The Sync click's offset lives beside the settings too: back to 0 with them.
                 seraphim_win::sync_audio::set_offset_ms(0);
-                let had_image = !self.settings.test_pattern.image.is_empty();
+                let had_image = self.any_media_picked();
                 self.settings = Settings {
                     ui: keep_ui,
                     last_seen_version: keep_version,
@@ -575,7 +575,9 @@ impl SeraphimApp {
                 self.save_profile(&name);
             }
             Command::ImportProfiles => self.import_profiles(ctx),
-            Command::DropMedia(screen, path) => self.import_media(ctx, path, Some(Some(screen))),
+            Command::DropMedia(screen, path) => {
+                self.import_media(ctx, path, Some(Some(screen)), None);
+            }
             Command::ExportProfiles => self.export_profiles(),
             Command::SetNickname(key, name) => {
                 let name: String = name
@@ -681,6 +683,13 @@ impl SeraphimApp {
             }
             Command::ChoosePatternImage => self.choose_pattern_image(ctx),
             Command::UseRecentImage(name) => self.use_recent_image(ctx, &name),
+            Command::UseRecentOn(gdi, name) => {
+                self.media_target(ctx, &gdi);
+                if self.settings.test_pattern.image != name {
+                    self.use_recent_image(ctx, &name);
+                }
+            }
+            Command::SyncScreens(gdi, on) => self.set_sync_screens(ctx, &gdi, on),
             Command::UseCamera(Some(device)) => {
                 if self.mpv_found.is_none() {
                     self.look_for_mpv(ctx);
@@ -705,10 +714,13 @@ impl SeraphimApp {
             }
             Command::SetCameraSize(size) => {
                 self.settings.test_pattern.set_camera_size(size);
-                // A camera showing now opens again at the new size.
-                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                // A camera showing now, on any screen, opens again at the new size.
+                if !self.cameras_used().is_empty() {
                     self.reopen_patterns(ctx);
                 }
+            }
+            Command::SetCameraEffects(effects) => {
+                self.settings.test_pattern.camera_effects = effects.to_string();
             }
             Command::UseLink(link) => {
                 if let Some(link) = seraphim_core::video::parse_link(&link) {
@@ -724,14 +736,12 @@ impl SeraphimApp {
                         let mut found = seraphim_win::media::cameras();
                         tracing::info!(cameras = found.len(), "cameras listed");
                         if let Ok(mut l) = list.lock() {
-                            // A camera in use can't be asked its size: the one known
-                            // from before stays.
-                            for c in found.iter_mut().filter(|c| c.native.is_none()) {
-                                c.native = l
-                                    .iter()
-                                    .flatten()
-                                    .find(|old| old.name == c.name)
-                                    .and_then(|old| old.native);
+                            // A camera in use can't be asked: what's known from
+                            // before stays.
+                            for c in &mut found {
+                                let old = l.iter().flatten().find(|old| old.name == c.name);
+                                c.native = c.native.or_else(|| old?.native);
+                                c.effects = c.effects.or_else(|| old?.effects);
                             }
                             *l = Some(found);
                         }
@@ -995,12 +1005,9 @@ impl SeraphimApp {
             Command::Typed(t) => self.typed = t,
             Command::StopVideo => self.stop_video(ctx),
             Command::ToggleVideoPause => {
-                self.video_paused = !self.video_paused;
-                for o in self.outputs.values() {
-                    o.win.set_video_paused(self.video_paused);
-                }
+                self.pause_shown(!self.video_paused);
                 if !self.video_paused {
-                    self.resume_after_stop(ctx, None);
+                    self.resume_shown(ctx);
                 }
             }
             Command::SetVideoLoop(on) => {

@@ -107,6 +107,8 @@ pub struct State {
     pub utc_offset_secs: i32,
     /// The Show panel's Preview is on; off, everything is Live.
     pub preview_on: bool,
+    /// The Show panel's Sync Settings is on: every display is set together.
+    pub sync: bool,
     /// The panic button is on.
     pub panic: bool,
     pub cues: CueState,

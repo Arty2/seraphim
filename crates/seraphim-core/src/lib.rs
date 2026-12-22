@@ -5,6 +5,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod camera_effects;
 pub mod charuco;
 pub mod clicks;
 pub mod control;
@@ -19,6 +20,7 @@ pub mod filewatch;
 pub mod findmouse;
 pub mod gamut;
 pub mod glyphs;
+pub mod grace;
 pub mod history;
 pub mod join;
 pub mod keymap;

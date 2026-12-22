@@ -267,7 +267,7 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **Watch**: start a countdown; the phone and the screen change digits together. Choose
       another screen's number for it; Flash shows which device it is; FTB blacks both out.
 - [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
-      sounds and volume all act on the PC. Hold a sound for its menu.
+      sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
 - [ ] **Remembered**: with Remember This Device ticked, quit and start Seraphim: the device
       comes back by itself. Disconnect: it needs the PIN again. New PIN: the old QR code
       doesn't work.
@@ -1372,6 +1372,24 @@ request #3, in rough order of risk.
       release moves it there. A maximized window ends up maximized on the new display.
 - [ ] An admin window (e.g. an elevated terminal): tooltip says Seraphim can't move it.
 - [ ] The display tile itself still drags by its header.
+
+### Media per screen, Sync Settings, camera effects, disconnect delay
+- [ ] Two screens, a picture Live on the first: open the second in the Show panel, pick a
+      video, change its fit, volume and pause. The first doesn't change; going back to it,
+      the panel shows its own picture and settings.
+- [ ] Space on a screen's video pauses that screen's only. Restart: each screen has its own
+      media back.
+- [ ] Sync Settings (right of Live) on: the other screens match at once, then follow the
+      timer, media, masks and patterns, and Live. A blackout stays one screen's. Off: they
+      stay as they are, each set on its own again.
+- [ ] `seraphim-cli media 2 1` changes screen 2 only.
+- [ ] A camera with Windows Studio Effects (a PC with an NPU): the Effects button lists
+      them, several can be on, the picture shows them (with mpv and Windows' player), and
+      they go back to what they were when the camera stops.
+- [ ] Pull a display's cable and put it back within 3 s: its tile stays, dashed; after 3 s
+      without it the layout closes up. Settings → Debug lists both with their times.
+- [ ] In cm / in, the displays are as big as in px, and dragging one shows snap guides.
+- [ ] Match a new display with a planned one, change its resolution: a dot after the label.
 
 ### Settings window
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.

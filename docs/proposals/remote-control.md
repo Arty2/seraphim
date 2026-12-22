@@ -31,7 +31,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
   needed added (clear, cue, volume, mute, timer add, reset and set); `core/remote/mod.rs`
   lists which a device may send.
 - The page follows today's Show panel: the panic button, FTB and Clear Everything over
-  Next and Live, the Preview toggle under them.
+  Next and Live; under them the Preview toggle, Next | Live and Sync Settings
+  (`seraphim-cli sync settings`).
 - The server answers only addresses of a local network, whatever PIN they have.
 - The certificate isn't made again when the PC's address changes: a browser remembers it by
   itself, and a new one would bring its warning back. It's renewed in its last month.

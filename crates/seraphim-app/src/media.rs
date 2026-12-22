@@ -389,6 +389,8 @@ pub struct LiveVideo {
     target: Arc<std::sync::atomic::AtomicU64>,
     stop: Arc<std::sync::atomic::AtomicBool>,
     frames: Receiver<egui::ColorImage>,
+    /// The thread ended: the source couldn't be opened, or stopped sending.
+    ended: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// How often the live picture takes a new frame: smooth enough for a small picture,
@@ -396,6 +398,16 @@ pub struct LiveVideo {
 const LIVE_FRAME_MS: u64 = 66;
 /// Its longer side, pixels: the panel's picture at 2× and some.
 const LIVE_SIDE: u32 = 720;
+
+/// Says a [`LiveVideo`]'s thread ended, however it does.
+struct OnEnd(Arc<std::sync::atomic::AtomicBool>, egui::Context);
+
+impl Drop for OnEnd {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.1.request_repaint();
+    }
+}
 
 impl LiveVideo {
     /// Starts reading `path` from `at` seconds. `None` when the thread can't start.
@@ -405,9 +417,12 @@ impl LiveVideo {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, frames) = channel();
         let (target_here, stop_here, wake) = (Arc::clone(&target), Arc::clone(&stop), ctx.clone());
+        let ended = Arc::new(AtomicBool::new(false));
+        let on_end = OnEnd(Arc::clone(&ended), ctx.clone());
         std::thread::Builder::new()
             .name("live-video".into())
             .spawn(move || {
+                let _on_end = on_end;
                 let mut reader = match seraphim_win::media::VideoFrames::open(&path, LIVE_SIDE) {
                     Ok(r) => r,
                     Err(e) => {
@@ -448,6 +463,7 @@ impl LiveVideo {
             target,
             stop,
             frames,
+            ended,
         })
     }
 
@@ -455,6 +471,11 @@ impl LiveVideo {
     pub fn follow(&self, at: f64) {
         self.target
             .store(at.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// No more frames come: the source couldn't be opened, or stopped sending.
+    pub fn ended(&self) -> bool {
+        self.ended.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The newest frame read, if any came since last asked.

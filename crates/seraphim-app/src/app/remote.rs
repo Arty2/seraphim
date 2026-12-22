@@ -346,7 +346,7 @@ impl SeraphimApp {
                     crate::specs::title(m),
                     (m.rect.w.unsigned_abs(), m.rect.h.unsigned_abs()),
                     &self.show.screen(&id),
-                    |media| self.media_kind(media),
+                    |media| self.media_kind(&id, media),
                 );
                 s.audience = self.show.is_audience(&id);
                 s.blackout = self.is_blacked_out(&m.gdi_name);
@@ -362,7 +362,7 @@ impl SeraphimApp {
                 crate::specs::title(&m),
                 (m.rect.w.unsigned_abs(), m.rect.h.unsigned_abs()),
                 &self.show.screen(source),
-                |media| self.media_kind(media),
+                |media| self.media_kind(source, media),
             );
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
@@ -397,6 +397,7 @@ impl SeraphimApp {
             version: VERSION,
             utc_offset_secs: utc_offset(now),
             preview_on: self.settings.ui.show_preview,
+            sync: self.settings.ui.sync_screens,
             panic: self.panic_on(),
             cues: CueState {
                 heads_up: cues.chime_at_warning,
@@ -413,10 +414,10 @@ impl SeraphimApp {
         }
     }
 
-    /// What kind of media a section holds, never which.
-    fn media_kind(&self, m: &seraphim_core::show::Media) -> MediaKind {
+    /// What kind of media a section of screen `id` holds, never which.
+    fn media_kind(&self, id: &str, m: &seraphim_core::show::Media) -> MediaKind {
         let path = if m.path.is_empty() {
-            &self.settings.test_pattern.image
+            self.media_set(id).name
         } else {
             &m.path
         };

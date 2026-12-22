@@ -466,6 +466,61 @@ pub fn guides_for(others: &[IRect], r: &IRect) -> Vec<Guide> {
     out
 }
 
+/// An edge or centre of a dragged monitor in line with another's, for a canvas that isn't
+/// drawn in desktop pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Aligned {
+    /// The other monitor's index.
+    pub other: usize,
+    /// Tops, middles or bottoms (`true`); lefts, middles or rights.
+    pub horizontal: bool,
+    /// Where along the dragged monitor: 0 its left or top, 0.5 its centre, 1 the far edge.
+    pub mine: f32,
+    /// The same along the other one.
+    pub theirs: f32,
+}
+
+/// What [`guides_for`] finds, as edges and centres instead of desktop pixels.
+pub fn aligned(others: &[IRect], r: &IRect) -> Vec<Aligned> {
+    let at = |start: i32, len: i32| [(start, 0.0), (start + len, 1.0), (start + len / 2, 0.5)];
+    let mut out = Vec::new();
+    for (other, o) in others.iter().enumerate() {
+        for (horizontal, mine, theirs) in [
+            (false, at(r.x, r.w), at(o.x, o.w)),
+            (true, at(r.y, r.h), at(o.y, o.h)),
+        ] {
+            for (a, mine) in mine {
+                for (b, theirs) in theirs {
+                    if a == b {
+                        out.push(Aligned {
+                            other,
+                            horizontal,
+                            mine,
+                            theirs,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The largest scale of the physical canvas, so an arrangement fits it as big as it does
+/// in Pixels, where the largest is `per_px` (at least `least`).
+pub fn physical_max_scale(rects: &[IRect], world: &[RectF], per_px: f64, least: f64) -> f64 {
+    let left = rects.iter().map(|r| r.x).min();
+    let right = rects.iter().map(IRect::right).max();
+    let from = world.iter().map(|r| r.x).reduce(f64::min);
+    let to = world.iter().map(RectF::right).reduce(f64::max);
+    match (left, right, from, to) {
+        (Some(l), Some(r), Some(a), Some(b)) if b - a > 0.0 => {
+            (per_px * (f64::from(r) - f64::from(l)) / (b - a)).max(least)
+        }
+        _ => least,
+    }
+}
+
 /// Arrow-key nudge: moves `r` by (dx, dy) if it still touches another monitor and
 /// overlaps none afterwards; otherwise it stays put (PLAN.md §6: slide along the shared
 /// edge).
@@ -621,6 +676,30 @@ mod tests {
             IRect::new(0, 0, 3840, 2160),
             IRect::new(3840, -100, 1080, 1920),
         ]
+    }
+
+    /// A small 4K screen in cm is as wide as in Pixels.
+    #[test]
+    fn physical_fits_as_big_as_pixels() {
+        let r = IRect::new(0, 0, 3840, 2160);
+        let world = physical(&[(r, Some((600.0, 340.0)))]);
+        let scale = physical_max_scale(&[r], &world, 0.3, 1.2);
+        assert!((600.0 * scale - 3840.0 * 0.3).abs() < 1e-6);
+        assert!((physical_max_scale(&[], &[], 0.3, 1.2) - 1.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn aligned_names_the_edges_guides_are_drawn_at() {
+        let others = [IRect::new(0, 0, 1920, 1080)];
+        // Right of it, bottoms level.
+        let got = aligned(&others, &IRect::new(1920, 360, 1280, 720));
+        let edge = |horizontal, mine, theirs| Aligned {
+            other: 0,
+            horizontal,
+            mine,
+            theirs,
+        };
+        assert_eq!(got, [edge(false, 0.0, 1.0), edge(true, 1.0, 1.0)]);
     }
 
     #[test]
