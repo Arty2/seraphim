@@ -26,6 +26,9 @@ fn words() -> HashMap<String, String> {
         .collect()
 }
 
+/// Which of the screens is a virtual one.
+const VIRTUAL: usize = 3;
+
 struct Demo {
     screens: Vec<(&'static str, (u32, u32), Screen)>,
     sounds: Vec<SoundButton>,
@@ -75,6 +78,7 @@ impl Demo {
                 ("Laptop", (1920, 1200), Screen::default()),
                 ("Projector", (1920, 1080), stage),
                 ("Portrait", (1080, 1920), Screen::default()),
+                ("Lectern", (1920, 1080), Screen::default()),
             ],
             sounds,
             state: State {
@@ -100,12 +104,16 @@ impl Demo {
                 .iter()
                 .enumerate()
                 .map(|(i, (name, size, s))| {
-                    let key = (i + 1).to_string();
+                    let key = if i == VIRTUAL {
+                        "V1".to_owned()
+                    } else {
+                        (i + 1).to_string()
+                    };
                     let mut out =
                         ScreenState::new(key.clone(), key, (*name).into(), *size, s, |_| {
                             MediaKind::Video
                         });
-                    out.audience = i > 0;
+                    out.audience = i > 0 && i != VIRTUAL;
                     out
                 })
                 .collect(),
@@ -117,7 +125,8 @@ impl Demo {
     fn act(&mut self, request: Request) -> Reply {
         let set = |on: &mut bool, to: Switch| *on = to.wants(*on);
         let at = |t: &Target| match t {
-            Target::Number(n) => (*n as usize).checked_sub(1),
+            Target::Number(n) => (*n as usize).checked_sub(1).filter(|i| *i != VIRTUAL),
+            Target::Id(id) if id == "V1" => Some(VIRTUAL),
             _ => None,
         };
         match request {

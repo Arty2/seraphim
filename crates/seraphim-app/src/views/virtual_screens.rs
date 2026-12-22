@@ -15,6 +15,8 @@ use crate::widgets::{Btn, Kind};
 
 /// The number square's side on a tile, as a display's.
 const NUMBER: f32 = 30.0;
+/// How tall their list under Devices gets before it scrolls: two of them.
+const LIST_MAX: f32 = 230.0;
 
 /// Whose show it has: "Own Show", or "Follows 2" (the display's name when it isn't
 /// connected).
@@ -278,10 +280,15 @@ pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec
 /// All of them, and a button for another: under Devices.
 pub fn list(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     crate::widgets::caps_heading(ui, &app.i18n.t("virtual-screens"));
-    for v in &app.show.virtual_screens {
-        settings(ui, app, v, out);
-        ui.add_space(8.0);
-    }
+    egui::ScrollArea::vertical()
+        .id_salt("virtual screens")
+        .max_height(LIST_MAX)
+        .show(ui, |ui| {
+            for v in &app.show.virtual_screens {
+                settings(ui, app, v, out);
+                ui.add_space(8.0);
+            }
+        });
     if Btn::text(&app.i18n.t("virtual-add"))
         .tip(&app.i18n.t("virtual-add-tip"))
         .show(ui)
