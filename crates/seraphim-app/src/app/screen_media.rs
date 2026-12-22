@@ -354,9 +354,15 @@ impl SeraphimApp {
             })
             .collect();
         for (id, m) in own {
-            let video = seraphim_core::video::is_video(&m.path);
+            let is_video = seraphim_core::video::is_video(&m.path);
             let path = self.media_path(&m.path);
-            if !video && !m.path.is_empty() {
+            // As the Show panel's ([`Self::load_pattern_image`]): a video whose file is
+            // gone isn't played, and one that's here is checked to be a video inside.
+            let file = is_video && path.is_file();
+            let video = file || seraphim_core::video::is_stream(&m.path);
+            if file {
+                self.media_workers.check_video(ctx, m.path.clone(), path);
+            } else if !is_video && !m.path.is_empty() {
                 self.media_workers.picture(ctx, m.path.clone(), path);
             }
             let scale_pct = if m.saved_per_screen() {
@@ -422,9 +428,15 @@ impl SeraphimApp {
         }
     }
 
+    /// With Sync Settings on, a display that isn't connected keeps the media saved for it.
+    pub(super) fn keeps_saved_media(&self, id: &str) -> bool {
+        self.settings.ui.sync_screens && !self.monitors().iter().any(|m| m.key.id() == id)
+    }
+
     /// Each screen's media written into the show as it is, for `seraphim.show.toml`. Not
-    /// before the saved ones are read from it ([`Self::restore_show`]). With Sync Settings
-    /// on, a display that's away keeps the one saved for it.
+    /// before the saved ones are read from it ([`Self::restore_show`]). A display that
+    /// keeps its saved one ([`Self::keeps_saved_media`]) is written only when media was
+    /// just put on it: what that is has no name there yet.
     pub(super) fn record_media(&mut self) {
         if !self.show_restored {
             return;
@@ -434,9 +446,9 @@ impl SeraphimApp {
             .screens
             .iter()
             .filter(|(id, s)| {
-                s.media.is_some()
-                    && (!self.settings.ui.sync_screens
-                        || self.monitors().iter().any(|m| m.key.id() == **id))
+                s.media.as_ref().is_some_and(|m| {
+                    *m == seraphim_core::show::Media::picked() || !self.keeps_saved_media(id)
+                })
             })
             .map(|(id, _)| id.clone())
             .collect();

@@ -32,6 +32,9 @@ pub struct Event {
 #[derive(Debug, Clone, Default)]
 pub struct Grace {
     held: Vec<Held>,
+    /// While any is held: how far each connected display is drawn from where Windows has
+    /// it now, so it stays where it was too ([`Self::displaced`]).
+    displaced: Vec<(MonitorKey, (i32, i32))>,
     log: VecDeque<Event>,
 }
 
@@ -82,6 +85,18 @@ impl Grace {
             })
             .max_by_key(|(primary, _)| *primary)
             .map_or((0, 0), |(_, d)| d);
+        // Where each display was drawn, moved with the desktop.
+        let drawn: Vec<(MonitorKey, (i32, i32))> = previous
+            .iter()
+            .map(|p| (&p.key, p.rect, self.displaced(&p.key)))
+            .chain(
+                self.held
+                    .iter()
+                    .map(|h| (&h.monitor.key, h.monitor.rect, (0, 0))),
+            )
+            .map(|(k, r, (dx, dy))| (k.clone(), (r.x + dx + shift.0, r.y + dy + shift.1)))
+            .collect();
+        let displaced_before = std::mem::take(&mut self.displaced);
         self.held.retain(|h| !here(current, &h.monitor.key));
         for h in &mut self.held {
             h.monitor.rect.x += shift.0;
@@ -94,20 +109,50 @@ impl Grace {
                 continue;
             }
             let mut monitor = p.clone();
-            monitor.rect.x += shift.0;
-            monitor.rect.y += shift.1;
+            let (dx, dy) = displaced_before
+                .iter()
+                .find(|(k, _)| k == &p.key)
+                .map_or((0, 0), |(_, d)| *d);
+            monitor.rect.x += dx + shift.0;
+            monitor.rect.y += dy + shift.1;
             monitor.primary = false;
             self.held.push(Held {
                 monitor,
                 until: now + delay,
             });
         }
+        if self.held.is_empty() {
+            return;
+        }
+        self.displaced = current
+            .iter()
+            .filter(|c| c.mirror_of.is_none())
+            .filter_map(|c| {
+                let (_, (x, y)) = drawn.iter().find(|(k, _)| k == &c.key)?;
+                Some((c.key.clone(), (x - c.rect.x, y - c.rect.y)))
+            })
+            .filter(|(_, d)| *d != (0, 0))
+            .collect();
+    }
+
+    /// How far display `key` is drawn from where Windows has it now, pixels.
+    ///
+    /// Windows closes the gap a disconnected display leaves at once; the others stay where
+    /// they were until it's let go, not over its place.
+    pub fn displaced(&self, key: &MonitorKey) -> (i32, i32) {
+        self.displaced
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or((0, 0), |(_, d)| *d)
     }
 
     /// Lets go of those whose delay has passed; whether any were.
     pub fn release(&mut self, now: Instant) -> bool {
         let before = self.held.len();
         self.held.retain(|h| h.until > now);
+        if self.held.is_empty() {
+            self.displaced.clear();
+        }
         self.held.len() != before
     }
 
@@ -174,6 +219,35 @@ mod tests {
         assert_eq!(g.next_release(), Some(now + DELAY));
         assert!(g.release(now + DELAY));
         assert_eq!(g.held().len(), 0);
+    }
+
+    /// Three side by side, the primary first; the middle one goes, and Windows moves the
+    /// last beside the first.
+    #[test]
+    fn the_others_stay_put_when_windows_closes_the_gap() {
+        let mut before: Vec<Monitor> = crate::demo::monitors().into_iter().take(3).collect();
+        for (i, m) in before.iter_mut().enumerate() {
+            m.rect = crate::model::IRect::new(i as i32 * 1920, 0, 1920, 1080);
+            m.primary = i == 0;
+            m.mirror_of = None;
+        }
+        let mut after = vec![before[0].clone(), before[2].clone()];
+        after[1].rect.x = 1920;
+        let now = Instant::now();
+        let mut g = Grace::default();
+        g.update(&before, &after, DELAY, now, 0);
+        assert_eq!(g.held().next().map(|m| m.rect.x), Some(1920));
+        assert_eq!(g.displaced(&after[0].key), (0, 0));
+        assert_eq!(g.displaced(&after[1].key), (1920, 0));
+        // Another reading meanwhile (a rate changed, say) keeps them there.
+        g.update(&after, &after, DELAY, now, 1);
+        assert_eq!(g.displaced(&after[1].key), (1920, 0));
+        let mut let_go = g.clone();
+        assert!(let_go.release(now + DELAY));
+        assert_eq!(let_go.displaced(&after[1].key), (0, 0));
+        // Back in time: each where Windows has it.
+        g.update(&after, &before, DELAY, now, 2);
+        assert_eq!(g.displaced(&after[1].key), (0, 0));
     }
 
     #[test]

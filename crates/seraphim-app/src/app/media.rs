@@ -139,16 +139,14 @@ impl SeraphimApp {
             .map(|i| i.name.clone())
             .or_else(|| self.pattern_video.clone());
         if let Some(was) = was.filter(|w| w != now) {
-            let own: Vec<String> = self.screen_media.keys().cloned().collect();
-            let owners: std::collections::HashMap<String, String> = self
+            let taking: std::collections::HashSet<String> = self
                 .show
                 .screens
                 .keys()
-                .map(|id| (id.clone(), self.media_owner(id)))
+                .filter(|id| self.shows_panel_media(id) && !self.keeps_saved_media(id))
+                .cloned()
                 .collect();
-            self.show.media_picked(now, &was, |id| {
-                !owners.get(id).is_some_and(|o| own.contains(o))
-            });
+            self.show.media_picked(now, &was, |id| taking.contains(id));
         }
     }
 
