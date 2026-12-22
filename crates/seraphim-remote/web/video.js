@@ -220,8 +220,10 @@ export class Player {
     // At its end both stand still.
     if (v.ended && !how.seek) return;
     if (how.seek) {
+      // Some files don't say how long they are.
       const ahead = wanted + this.seekTook;
-      seek(media.looping ? ahead % told.length_ms : Math.min(ahead, told.length_ms));
+      const end = told.length_ms || Infinity;
+      seek(media.looping && told.length_ms ? ahead % end : Math.min(ahead, end));
     }
     v.playbackRate = how.rate;
     this.play();

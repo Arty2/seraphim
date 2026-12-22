@@ -268,6 +268,7 @@ impl Server {
 
     /// The show as it is now; devices hear of it when it differs from the last one.
     pub fn publish(&self, mut state: State) {
+        state.seal();
         let mut i = self.shared.lock();
         state.settle(&i.state);
         if *i.state == state {

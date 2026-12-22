@@ -16,7 +16,7 @@ use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
     VERSION,
 };
-use seraphim_core::remote::videos::{self, Counted};
+use seraphim_core::remote::videos::{self, Counted, Playing};
 use seraphim_remote::{DeviceView, Server};
 
 use super::SeraphimApp;
@@ -169,6 +169,10 @@ impl Remote {
     pub(super) fn keep_still(&mut self, name: &str, still: Picture) {
         self.stills.insert(name.to_owned(), still);
         self.stills_changed = true;
+    }
+
+    pub(super) fn displays_changed(&mut self) {
+        self.lives.displays_changed();
     }
 
     pub(super) fn drop_still(&mut self, name: &str) {
@@ -339,6 +343,8 @@ impl SeraphimApp {
         if let Some(at) = self.remote.save_again {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
         }
+        // With the server off too, so a video paused meanwhile keeps its place.
+        self.count_videos(ctx);
         let Step::On(r) = &self.remote.step else {
             self.remote.lives = super::live::Lives::default();
             return;
@@ -348,10 +354,11 @@ impl SeraphimApp {
                 command = crate::freeze::command_name(&ask.request),
                 "remote: request"
             );
-            let reply = self.control(ctx, ask.request.clone());
+            let reply = self.control_from_device(ctx, ask.request.clone());
             ask.answer(reply);
         }
-        self.count_videos();
+        // What they asked for may have changed what plays.
+        self.count_videos(ctx);
         let state = self.remote_state();
         if let Step::On(r) = &self.remote.step {
             // Before the state that names them.
@@ -592,25 +599,56 @@ impl SeraphimApp {
     }
 
     /// Goes on counting where the virtual screens' own videos are.
-    fn count_videos(&mut self) {
+    fn count_videos(&mut self, ctx: &Context) {
         let now = now_ms();
-        let shown: Vec<(String, String, bool)> = self
+        let shown: Vec<(String, String, String, Playing)> = self
             .own_virtuals()
-            .filter_map(|(_, id)| {
+            .filter_map(|(gdi, id)| {
                 let live = self.show.screen(&id).live();
                 live.media.as_ref()?;
                 let (name, set) = self.told_media(&id, &live, true);
-                (media_kind(name) == MediaKind::Video).then(|| (id, name.to_owned(), set.paused))
+                let length = self.sound_lengths.get(&self.length_path(name)).copied();
+                let how = Playing {
+                    paused: set.paused,
+                    looping: set.looping,
+                    length_ms: length
+                        .flatten()
+                        .and_then(|l| u64::try_from(l.as_millis()).ok()),
+                };
+                (media_kind(name) == MediaKind::Video).then(|| (gdi, id, name.to_owned(), how))
             })
             .collect();
+        let unread = shown
+            .iter()
+            .map(|(_, _, name, _)| self.length_path(name))
+            .filter(|p| {
+                !self.sound_lengths.contains_key(p) && !self.sound_lengths_asked.contains(p)
+            })
+            .collect();
+        self.read_lengths(ctx, unread);
         let mut before = std::mem::take(&mut self.remote.counted);
+        let mut ended = Vec::new();
         self.remote.counted = shown
             .into_iter()
-            .map(|(id, name, paused)| {
-                let c = Counted::follow(before.remove(&id), &name, paused, now);
+            .map(|(gdi, id, name, how)| {
+                let c = Counted::follow(before.remove(&id), &name, how, now);
+                match c.left_ms(now) {
+                    Some(0) => ended.push(gdi),
+                    Some(left) => ctx.request_repaint_after(Duration::from_millis(left)),
+                    None => {}
+                }
                 (id, c)
             })
             .collect();
+        // As on a display: shown as paused, so Play starts it over.
+        for gdi in ended {
+            self.note_paused(&gdi, true);
+        }
+    }
+
+    /// Media `name`'s file, as `sound_lengths` has it.
+    fn length_path(&self, name: &str) -> String {
+        self.media_path(name).to_string_lossy().into_owned()
     }
 
     /// Sends the video on virtual screen `id` to `at_ms`; whether one plays there.

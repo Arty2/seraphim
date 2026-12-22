@@ -4,7 +4,8 @@
 //! `cargo run -p seraphim-remote --example demo -- [port] [a video file] [an .h264 file]`
 //! prints the link to open; the video is the second place's, played by the devices; the
 //! raw H.264 (with access unit delimiters) stands for the desktop, live. Typed here,
-//! `watch`, `control`, `flash` and `off` act on every device; `stop` ends it.
+//! `watch`, `control`, `flash` and `off` act on every device, `shut` closes every
+//! screen to them (and opens them again); `stop` ends it.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Read};
@@ -172,6 +173,8 @@ struct Demo {
     state: State,
     /// There's something to send as the desktop.
     desktop: bool,
+    /// No screen is for devices.
+    shut: bool,
 }
 
 fn now() -> Now {
@@ -249,6 +252,7 @@ impl Demo {
             ],
             sounds,
             desktop: false,
+            shut: false,
             state: State {
                 version: VERSION,
                 preview_on: true,
@@ -285,7 +289,7 @@ impl Demo {
                     let mut out =
                         ScreenState::new(key.clone(), key, (*name).into(), *size, s, &self.stills);
                     out.audience = i > 0 && i != VIRTUAL;
-                    out.open = i > 0;
+                    out.open = i > 0 && !self.shut;
                     out.desktop = (self.desktop && out.audience && out.shows_desktop())
                         .then(|| DESKTOP_ID.into());
                     out
@@ -595,8 +599,10 @@ fn main() -> std::io::Result<()> {
                     _ => {}
                 }
             }
-            if line.trim() == "stop" {
-                return Ok(());
+            match line.trim() {
+                "stop" => return Ok(()),
+                "shut" => demo.shut = !demo.shut,
+                _ => {}
             }
         }
         server.publish(demo.state());

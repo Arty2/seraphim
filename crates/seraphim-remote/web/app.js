@@ -504,6 +504,8 @@ function updateControl() {
   }));
   const s = screen();
   for (const e of all("#pictures button")) e.disabled = !s;
+  // Nothing of the screen it had stays to be seen.
+  for (const id of ["pictures", "sections"]) $(id).classList.toggle("none", !s);
   $("sections").inert = !s;
   if (!s) return;
 
@@ -518,7 +520,8 @@ function updateControl() {
   // A virtual screen is never set with the displays.
   const own = s.key.startsWith("V");
   $("sync").classList.toggle("on", show.sync && !own);
-  $("sync").disabled = own;
+  // It would set displays this device may not use too.
+  $("sync").disabled = own || show.screens.some((x) => !x.open);
   $("panic").classList.toggle("on", show.panic);
   $("ftb").classList.toggle("on", s.blackout);
   dress($("ftb"), s.blackout ? "view--off" : "view");

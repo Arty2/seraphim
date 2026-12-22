@@ -367,9 +367,9 @@ fn carry_out(shared: &Shared, r: &Request, id: DeviceId) -> Response {
         Ok(_) => return refused(400, "another version of the request format".into()),
         Err(e) => return refused(400, format!("not a request: {e}")),
     };
-    let open = || match seraphim_core::remote::screen_of(&request) {
-        Some(key) if shared.lock().state.is_shut(&key) => Err(Refused::Shut),
-        _ => Ok(()),
+    let open = || {
+        let shut = shared.lock().state.is_shut_to(&request);
+        (!shut).then_some(()).ok_or(Refused::Shut)
     };
     if let Err(why) = seraphim_core::remote::check(&request).and_then(|()| open()) {
         tracing::warn!(error = %why, "remote: request refused");

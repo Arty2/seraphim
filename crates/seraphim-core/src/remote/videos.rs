@@ -81,6 +81,15 @@ pub fn part(range: Option<&str>, length: u64) -> Part {
     }
 }
 
+/// How a video plays, as its screen has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Playing {
+    pub paused: bool,
+    pub looping: bool,
+    /// None while it isn't known.
+    pub length_ms: Option<u64>,
+}
+
 /// A video on a virtual screen with a show of its own: no player on the PC plays it, so
 /// its place is counted here and the devices play it from that.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,27 +100,54 @@ pub struct Counted {
     at_ms: u64,
     /// … and when, ms since 1970; none while it's paused.
     since_ms: Option<u64>,
+    looping: bool,
+    length_ms: Option<u64>,
 }
 
 impl Counted {
-    /// `before` carried on: another video starts from its beginning, and a pause holds
-    /// its place.
-    pub fn follow(before: Option<Self>, name: &str, paused: bool, now_ms: u64) -> Self {
+    /// `before` carried on: another video starts from its beginning, a pause holds its
+    /// place, and Play at the end starts it over.
+    pub fn follow(before: Option<Self>, name: &str, how: Playing, now_ms: u64) -> Self {
         let mut c = before.filter(|b| b.name == name).unwrap_or_else(|| Self {
             name: name.to_owned(),
             at_ms: 0,
             since_ms: None,
+            looping: how.looping,
+            length_ms: how.length_ms,
         });
-        if c.since_ms.is_none() != paused {
+        let plays = c.since_ms.is_some();
+        if plays == how.paused || c.looping != how.looping {
             c.at_ms = c.at(now_ms);
-            c.since_ms = (!paused).then_some(now_ms);
+            c.since_ms = (!how.paused).then_some(now_ms);
+            if !plays && !how.paused && c.is_over(now_ms) {
+                c.at_ms = 0;
+            }
         }
+        c.looping = how.looping;
+        c.length_ms = how.length_ms;
         c
     }
 
     fn at(&self, now_ms: u64) -> u64 {
         let on = self.since_ms.map_or(0, |s| now_ms.saturating_sub(s));
-        self.at_ms.saturating_add(on)
+        let at = self.at_ms.saturating_add(on);
+        match self.length_ms.filter(|l| *l > 0) {
+            Some(l) if self.looping => at % l,
+            Some(l) => at.min(l),
+            None => at,
+        }
+    }
+
+    /// How long until it ends by itself, ms; none when it's paused, loops, or its length
+    /// isn't known.
+    pub fn left_ms(&self, now_ms: u64) -> Option<u64> {
+        self.since_ms?;
+        let length = self.length_ms.filter(|l| *l > 0 && !self.looping)?;
+        Some(length - self.at(now_ms))
+    }
+
+    fn is_over(&self, now_ms: u64) -> bool {
+        self.left_ms(now_ms) == Some(0)
     }
 
     /// Played on from `at_ms`.
@@ -120,10 +156,10 @@ impl Counted {
         self.since_ms = self.since_ms.map(|_| now_ms);
     }
 
-    /// As a device is told: the length is for the device to find, in the file.
+    /// As a device is told: a length that isn't known it finds in the file.
     pub fn played(&self) -> Played {
         Played {
-            length_ms: None,
+            length_ms: self.length_ms,
             at_ms: self.at_ms,
             since_ms: self.since_ms,
         }
@@ -182,20 +218,64 @@ mod tests {
     #[test]
     fn a_counted_video_starts_pauses_seeks_and_starts_over_as_another() {
         let told = |c: &Counted| (c.played().at_ms, c.played().since_ms);
-        let c = Counted::follow(None, "a.mp4", false, 1_000);
+        let c = Counted::follow(None, "a.mp4", PLAYS, 1_000);
         assert_eq!(told(&c), (0, Some(1_000)));
         // Only playing on: nothing new to tell.
-        let c = Counted::follow(Some(c), "a.mp4", false, 9_000);
+        let c = Counted::follow(Some(c), "a.mp4", PLAYS, 9_000);
         assert_eq!(told(&c), (0, Some(1_000)));
-        let c = Counted::follow(Some(c), "a.mp4", true, 11_000);
+        let c = Counted::follow(Some(c), "a.mp4", PAUSED, 11_000);
         assert_eq!(told(&c), (10_000, None));
-        let mut c = Counted::follow(Some(c), "a.mp4", false, 60_000);
+        let mut c = Counted::follow(Some(c), "a.mp4", PLAYS, 60_000);
         assert_eq!(told(&c), (10_000, Some(60_000)));
         c.seek(30_000, 61_000);
         assert_eq!(told(&c), (30_000, Some(61_000)));
-        let mut c = Counted::follow(Some(c), "b.mp4", true, 70_000);
+        let mut c = Counted::follow(Some(c), "b.mp4", PAUSED, 70_000);
         assert_eq!(told(&c), (0, None));
         c.seek(5_000, 71_000);
         assert_eq!(told(&c), (5_000, None));
+    }
+
+    const PLAYS: Playing = Playing {
+        paused: false,
+        looping: false,
+        length_ms: None,
+    };
+    const PAUSED: Playing = Playing {
+        paused: true,
+        ..PLAYS
+    };
+
+    #[test]
+    fn a_counted_video_ends_and_play_starts_it_over() {
+        let length_ms = Some(60_000);
+        let plays = Playing { length_ms, ..PLAYS };
+        let paused = Playing {
+            length_ms,
+            ..PAUSED
+        };
+        let c = Counted::follow(None, "a.mp4", plays, 0);
+        assert_eq!(c.left_ms(10_000), Some(50_000));
+        assert_eq!(c.left_ms(90_000), Some(0));
+        // Noted late: it stands at its end, not past it.
+        let c = Counted::follow(Some(c), "a.mp4", paused, 180_000);
+        assert_eq!((c.played().at_ms, c.left_ms(180_000)), (60_000, None));
+        let c = Counted::follow(Some(c), "a.mp4", plays, 200_000);
+        assert_eq!(c.left_ms(200_000), Some(60_000));
+    }
+
+    #[test]
+    fn a_counted_loop_goes_round_and_keeps_its_place_when_it_no_longer_loops() {
+        let once = Playing {
+            length_ms: Some(60_000),
+            ..PLAYS
+        };
+        let round = Playing {
+            looping: true,
+            ..once
+        };
+        let c = Counted::follow(None, "a.mp4", round, 0);
+        assert_eq!(c.left_ms(90_000), None);
+        let c = Counted::follow(Some(c), "a.mp4", once, 130_000);
+        assert_eq!(c.left_ms(130_000), Some(50_000));
     }
 }

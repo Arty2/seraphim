@@ -402,7 +402,8 @@ fn panel_contents(
     // panel, the Timer's keys work on its screen: digits typed make a countdown, the
     // numpad adjusts it, and the timer keys.
     let free = !ui.ctx().egui_wants_keyboard_input();
-    if free {
+    // Docked, the main window's keys are Apply's too: the pointer tells whose they are.
+    if free && (!app.patterns_docked() || app.focus.takes_keys()) {
         section_keys(ui.ctx(), app, m, out);
     }
     if free && ui.ui_contains_pointer() {

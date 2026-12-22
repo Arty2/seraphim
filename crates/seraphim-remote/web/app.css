@@ -9,7 +9,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-[hidden] { display: none !important; }
+[hidden], .none > * { display: none !important; }
 html, body { height: 100%; }
 body {
   font: 15px/1.35 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;

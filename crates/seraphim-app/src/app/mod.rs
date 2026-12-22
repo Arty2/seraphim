@@ -1537,6 +1537,7 @@ impl SeraphimApp {
                     return;
                 }
                 self.previews.displays_changed();
+                self.remote.displays_changed();
                 tracing::info!(
                     "{} display(s): {}",
                     monitors.len(),

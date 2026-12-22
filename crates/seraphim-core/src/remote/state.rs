@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::control::Request;
 use crate::settings::{ImageFit, MediaFlip};
 use crate::show::{Clock, Mask, Screen, Section, Staged};
 
@@ -290,9 +291,26 @@ impl State {
         }
     }
 
-    /// Whether the screen devices call `key` is one they may not use.
-    pub fn is_shut(&self, key: &str) -> bool {
-        self.screens.iter().any(|s| s.key == key && !s.open)
+    /// Nothing of what a screen shows or holds is told, unless devices may use it: only
+    /// that it's there.
+    pub fn seal(&mut self) {
+        for s in self.screens.iter_mut().filter(|s| !s.open) {
+            s.desktop = None;
+            s.blackout = false;
+            s.staged = Staged::default();
+            s.live = Layers::default();
+            s.own = Layers::default();
+        }
+    }
+
+    /// Whether `r`, from a device, is about a screen devices may not use: the one it
+    /// names, or, for Sync Settings, any it would set.
+    pub fn is_shut_to(&self, r: &Request) -> bool {
+        let all = matches!(r, Request::SyncScreens { .. });
+        let named = super::screen_of(r);
+        self.screens
+            .iter()
+            .any(|s| !s.open && (all || named.as_deref() == Some(&*s.key)))
     }
 
     /// Whether a device sent this state may have the live picture `id`.
@@ -617,5 +635,34 @@ mod tests {
         // Its display was unplugged: nothing, rather than another screen's show.
         assert_eq!(s.watched(Some("gone")), None);
         assert!(s.for_watch(Some("gone")).screens.is_empty());
+    }
+
+    #[test]
+    fn a_shut_screen_tells_nothing_and_isnt_set_through_another() {
+        let shown = Screen {
+            message: "Secret".into(),
+            blackout: true,
+            ..Screen::default()
+        };
+        let mut state = State {
+            screens: vec![screen("a", "1", &shown), screen("b", "2", &shown)],
+            ..State::default()
+        };
+        state.screens[1].open = true;
+        state.seal();
+        assert!(!state.screens[0].blackout);
+        assert_eq!(state.screens[0].live, Layers::default());
+        assert_eq!(state.screens[0].own, Layers::default());
+        assert_eq!(state.screens[1].live.message, "Secret");
+
+        let shut = |words: &str| {
+            let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+            state.is_shut_to(&crate::control::parse(&words).unwrap())
+        };
+        assert!(shut("clear 1") && shut("sync settings 2 on"));
+        assert!(!shut("clear 2") && !shut("volume 30") && !shut("blackout others 2"));
+        state.screens[0].open = true;
+        let sync = ["sync", "settings", "2", "on"].map(str::to_owned);
+        assert!(!state.is_shut_to(&crate::control::parse(&sync).unwrap()));
     }
 }

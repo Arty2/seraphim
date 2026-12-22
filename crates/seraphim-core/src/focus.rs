@@ -52,6 +52,13 @@ impl Focus {
         Some((self.panel.as_deref()?, self.section?))
     }
 
+    /// Whether the panel's keys come before the main window's own (Ctrl+Enter is Apply
+    /// there): only with the pointer in the sections, not for a focus the command moved
+    /// while the person works elsewhere.
+    pub fn takes_keys(&self) -> bool {
+        self.pointer.is_some() && self.now().is_some()
+    }
+
     /// The section to tell scripts at `now_ms`: a moment's rest counts, passing doesn't.
     pub fn told(&self, now_ms: u64) -> Option<Section> {
         let rests = self.by_command || now_ms.saturating_sub(self.since_ms) >= RESTS_MS;
@@ -160,8 +167,10 @@ mod tests {
         f.go(FocusTo::Section(Media), 1);
         f.pointer(Some(Timer), 2);
         assert_eq!(f.on("D1"), Some(Media), "still in the Timer");
+        assert!(f.takes_keys());
         f.pointer(None, 3);
         assert_eq!(f.on("D1"), Some(Media), "left the panel");
+        assert!(!f.takes_keys(), "Ctrl+Enter on the canvas is Apply's");
         f.pointer(Some(Mask), 4);
         assert_eq!(f.on("D1"), Some(Mask), "entered another");
         f.pointer(None, 5);

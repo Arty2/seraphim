@@ -336,6 +336,55 @@ impl SeraphimApp {
         Ok(())
     }
 
+    /// `control`, for a device: it leaves alone the screens devices may not use. The
+    /// server refuses what names one.
+    pub(super) fn control_from_device(
+        &mut self,
+        ctx: &Context,
+        request: seraphim_core::control::Request,
+    ) -> seraphim_core::control::Reply {
+        use seraphim_core::control::Request;
+        match request {
+            Request::BlackoutOthers { target, state } => {
+                self.control_blackout_others(ctx, target, state, |app, gdi| {
+                    app.screen_id(gdi)
+                        .is_some_and(|id| app.show.is_open_to_devices(&id))
+                })
+            }
+            r => self.control(ctx, r),
+        }
+    }
+
+    fn control_blackout_others(
+        &mut self,
+        ctx: &Context,
+        target: seraphim_core::control::Target,
+        state: seraphim_core::control::Switch,
+        may: impl Fn(&Self, &str) -> bool,
+    ) -> seraphim_core::control::Reply {
+        use seraphim_core::control::{Reply, Switch};
+        let gdis = match self.control_targets(&target) {
+            Ok(g) => g,
+            Err(r) => return r,
+        };
+        let [keep] = gdis.as_slice() else {
+            return Reply::failed("blackout others: name one screen");
+        };
+        let mut others = self.others_than(keep);
+        others.retain(|g| may(self, g));
+        let on = match state {
+            Switch::On => true,
+            Switch::Off => false,
+            Switch::Toggle => others.is_empty() || !others.iter().all(|g| self.is_blacked_out(g)),
+        };
+        for g in others {
+            if self.is_blacked_out(&g) != on {
+                self.fade_blackout(ctx, g);
+            }
+        }
+        Reply::ok()
+    }
+
     pub(super) fn control(
         &mut self,
         ctx: &Context,
@@ -731,23 +780,7 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::BlackoutOthers { target, state } => {
-                let gdis = match targets(self, &target) {
-                    Ok(g) => g,
-                    Err(r) => return r,
-                };
-                let [keep] = gdis.as_slice() else {
-                    return Reply::failed("blackout others: name one screen");
-                };
-                let others = self.others_than(keep);
-                let others_out =
-                    !others.is_empty() && others.iter().all(|g| self.is_blacked_out(g));
-                let on = match state {
-                    Switch::On => true,
-                    Switch::Off => false,
-                    Switch::Toggle => !others_out,
-                };
-                self.dispatch(ctx, Command::BlackoutOthers(keep.clone(), on));
-                Reply::ok()
+                self.control_blackout_others(ctx, target, state, |_, _| true)
             }
             Request::Media {
                 target,
@@ -1190,7 +1223,7 @@ impl SeraphimApp {
         if !path.is_absolute() || !is_png {
             return Err(Reply::failed("the path must be absolute and end in .png"));
         }
-        let gdis = self.control_targets(target)?;
+        let gdis = self.control_targets(&target)?;
         let [gdi] = gdis.as_slice() else {
             return Err(Reply::failed("a screenshot is of one screen"));
         };

@@ -23,6 +23,13 @@ pub(super) struct Lives {
 }
 
 impl Lives {
+    /// The displays changed: every capture starts again, as one of a display that was away
+    /// may stay silent though it's back where it was.
+    pub(super) fn displays_changed(&mut self) {
+        self.on.clear();
+        self.failed.clear();
+    }
+
     /// Starts and stops them, as devices come and go and displays change. `sources`: the
     /// displays whose desktops may be sent now.
     pub(super) fn tick(&mut self, server: &Server, sources: &HashMap<String, Source>) {

@@ -228,6 +228,11 @@ impl SeraphimApp {
                     .cloned(),
             );
         }
+        self.read_lengths(ctx, want);
+    }
+
+    /// Reads how long these files are, off the UI thread, for `sound_lengths`.
+    pub(super) fn read_lengths(&mut self, ctx: &Context, mut want: Vec<String>) {
         want.sort_unstable();
         want.dedup();
         if want.is_empty() {
