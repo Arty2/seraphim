@@ -153,7 +153,9 @@ fn to_https(mut socket: TcpStream) {
 
 /// The device a request comes from, if it's in.
 fn device(shared: &Shared, r: &Request) -> Option<DeviceId> {
-    shared.lock().devices.find(r.cookie(COOKIE)?)
+    let mut i = shared.lock();
+    i.forget_gone();
+    i.devices.find(r.cookie(COOKIE)?)
 }
 
 fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
@@ -285,8 +287,14 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
     let name = name_from_agent(r.header("user-agent").unwrap_or_default());
     let joined = shared.change(|i| {
         i.unsaved |= asked.remember;
-        i.devices
-            .join(name, TokenHash::of(&token), asked.remember, unix_now())
+        let streams = &i.streams;
+        i.devices.join(
+            name,
+            TokenHash::of(&token),
+            asked.remember,
+            unix_now(),
+            |id| streams.contains_key(&id),
+        )
     });
     if joined.is_none() {
         tracing::warn!("remote: a device can't join, the list is full");

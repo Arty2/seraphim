@@ -758,10 +758,17 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         })
         .collect();
     // Where each tile is, for a picture dropped from Explorer.
+    // On a virtual screen's: that screen, or the display it follows.
+    let dropped_on: Vec<(Rect, String)> = virtual_rects
+        .iter()
+        .zip(&virtuals)
+        .filter_map(|(r, (_, m))| Some((*r, app.virtual_target(&m.key)?.gdi_name)))
+        .collect();
     let tile_rects: Vec<(String, Rect)> = monitors
         .iter()
         .zip(&rects)
         .map(|(m, r)| (m.gdi_name.clone(), *r))
+        .chain(dropped_on.iter().map(|(r, g)| (g.clone(), *r)))
         .collect();
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(TILE_RECTS_KEY), tile_rects));
@@ -782,6 +789,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     } else {
         ui.ctx().pointer_latest_pos()
     };
+    if dragging_file {
+        for (r, _) in &dropped_on {
+            drop_hint(ui, app, *r, pointer);
+        }
+    }
     // The selected tile last: drawn over the others where they overlap, and so first to
     // take the pointer there (egui hands it to the last widget under it).
     let mut tiles: Vec<_> = monitors.iter().zip(&rects).zip(&placed).collect();
@@ -789,28 +801,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for ((m, r), at) in tiles {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
         if dragging_file {
-            let here = pointer.is_some_and(|p| r.contains(p));
-            let p = ui.painter();
-            if here {
-                p.rect_filled(*r, CornerRadius::ZERO, theme::accent().gamma_multiply(0.25));
-                p.text(
-                    r.center(),
-                    Align2::CENTER_CENTER,
-                    app.i18n.t("drop-here"),
-                    theme::body(),
-                    Color32::WHITE,
-                );
-            }
-            dashed_rect(
-                ui,
-                r.shrink(3.0),
-                if here {
-                    theme::accent()
-                } else {
-                    theme::accent().gamma_multiply(0.5)
-                },
-            );
-            ui.ctx().request_repaint();
+            drop_hint(ui, app, *r, pointer);
         }
         if resp.drag_started()
             && let Some(grab) = resp.interact_pointer_pos()
@@ -969,6 +960,33 @@ fn tile_border(ui: &Ui, app: &SeraphimApp, m: &Monitor, r: Rect) {
 /// How much of a screen's own picture (pattern, clock, media, mask) a translucent tile
 /// shows over the windows behind it.
 pub(crate) const TRANSLUCENT_OVERLAYS: f32 = 0.6;
+
+/// A tile as a place to drop the file being dragged in, brighter with it over the tile.
+fn drop_hint(ui: &Ui, app: &SeraphimApp, r: Rect, pointer: Option<egui::Pos2>) {
+    let here = pointer.is_some_and(|p| r.contains(p));
+    if here {
+        let p = ui.painter();
+        p.rect_filled(r, CornerRadius::ZERO, theme::accent().gamma_multiply(0.25));
+        p.text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            app.i18n.t("drop-here"),
+            theme::body(),
+            Color32::WHITE,
+        );
+    }
+    let color = theme::accent();
+    dashed_rect(
+        ui,
+        r.shrink(3.0),
+        if here {
+            color
+        } else {
+            color.gamma_multiply(0.5)
+        },
+    );
+    ui.ctx().request_repaint();
+}
 
 /// Where the canvas's audio row may start, from the canvas's left: right of the
 /// panic button and the AUDIO label before the controls.

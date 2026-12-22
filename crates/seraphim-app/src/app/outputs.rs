@@ -337,9 +337,9 @@ impl SeraphimApp {
             .outputs
             .values()
             .any(|o| o.shared.lock().is_ok_and(|s| s.screen.clock.is_some()));
-        // Only clocks on connected screens have tiles to tick on.
-        let on_tiles = self.monitors().iter().any(|m| {
-            let s = self.show.screen(&m.key.id());
+        // A virtual screen's has a tile too, and its cues are the PC's to give.
+        let on_tiles = self.timer_screens().iter().any(|(_, id)| {
+            let s = self.show.screen(id);
             s.clock.is_some() || s.on_air.clock.is_some()
         });
         if any || on_tiles {

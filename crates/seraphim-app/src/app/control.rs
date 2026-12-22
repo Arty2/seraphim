@@ -303,7 +303,13 @@ impl SeraphimApp {
                 // (so a pattern held on Stage never shows on the way). A remote's stays
                 // where the section is (`hold`).
                 for g in gdis {
-                    let live = ScreenEdit::Stage(seraphim_core::show::Section::Pattern, false);
+                    use seraphim_core::show::Section;
+                    let live = ScreenEdit::Stage(Section::Pattern, false);
+                    if hold && pattern.is_none() {
+                        // One waiting in Next goes; what the screen shows stays.
+                        self.dispatch(ctx, Command::Screen(g, ScreenEdit::Clear(Section::Pattern)));
+                        continue;
+                    }
                     self.show_pattern(ctx, g.clone(), pattern);
                     if !hold {
                         self.dispatch(ctx, Command::Screen(g, live));
@@ -350,12 +356,16 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                for g in self.set_apart(gdis) {
-                    if let Err(why) = self.set_media(ctx, &g, change) {
-                        return Reply::failed(why);
-                    }
+                // Every screen that can; it fails only when none could.
+                let done: Vec<Result<(), &str>> = self
+                    .set_apart(gdis)
+                    .iter()
+                    .map(|g| self.set_media(ctx, g, change))
+                    .collect();
+                match done.iter().find_map(|d| d.err()) {
+                    Some(why) if done.iter().all(Result::is_err) => Reply::failed(why),
+                    _ => Reply::ok(),
                 }
-                Reply::ok()
             }
             Request::Live {
                 target,
@@ -731,7 +741,14 @@ impl SeraphimApp {
                     if self.panic_on() {
                         self.panic(ctx, false);
                     }
-                    let black: Vec<String> = self.blackouts.keys().cloned().collect();
+                    // A virtual screen's is kept in the show, not in a window.
+                    let virtuals: Vec<String> = self
+                        .own_virtuals()
+                        .map(|(g, _)| g)
+                        .filter(|g| self.is_blacked_out(g))
+                        .collect();
+                    let black: Vec<String> =
+                        self.blackouts.keys().cloned().chain(virtuals).collect();
                     for g in black {
                         self.toggle_blackout(ctx, g);
                     }

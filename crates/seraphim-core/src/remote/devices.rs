@@ -102,13 +102,15 @@ pub struct Loaded {
 }
 
 impl Devices {
-    /// A device joins. `None` when [`MAX_DEVICES`] are in and none can make room.
+    /// A device joins. `None` when [`MAX_DEVICES`] are in and none can make room (never
+    /// one that's `connected`).
     pub fn join(
         &mut self,
         name: &str,
         token: TokenHash,
         remembered: bool,
         now: i64,
+        connected: impl Fn(DeviceId) -> bool,
     ) -> Option<DeviceId> {
         if self.list.len() >= MAX_DEVICES {
             // The one not remembered that's been gone longest makes room.
@@ -116,7 +118,7 @@ impl Devices {
                 .list
                 .iter()
                 .enumerate()
-                .filter(|(_, (_, d))| !d.remembered && d.last_seen < now)
+                .filter(|(_, (id, d))| !d.remembered && d.last_seen < now && !connected(*id))
                 .min_by_key(|(_, (_, d))| d.last_seen)
                 .map(|(i, _)| i)?;
             self.list.remove(oldest);
@@ -290,8 +292,10 @@ mod tests {
     #[test]
     fn remembered_devices_come_back_and_no_token_is_saved() {
         let mut d = Devices::default();
-        let a = d.join("iPad", TokenHash::of("token-a"), true, 100).unwrap();
-        d.join("iPhone", TokenHash::of("token-b"), false, 100)
+        let a = d
+            .join("iPad", TokenHash::of("token-a"), true, 100, |_| false)
+            .unwrap();
+        d.join("iPhone", TokenHash::of("token-b"), false, 100, |_| false)
             .unwrap();
         let dev = d.get_mut(a).unwrap();
         dev.role = Role::Control;
@@ -319,19 +323,27 @@ mod tests {
     #[test]
     fn a_disconnected_device_is_out() {
         let mut d = Devices::default();
-        let a = d.join("TV", TokenHash::of("t"), true, 0).unwrap();
+        let a = d
+            .join("TV", TokenHash::of("t"), true, 0, |_| false)
+            .unwrap();
         d.disconnect(a);
         assert_eq!(d.find("t"), None);
         // Its id isn't given to the next one.
-        assert_ne!(d.join("TV", TokenHash::of("u"), true, 0), Some(a));
+        assert_ne!(
+            d.join("TV", TokenHash::of("u"), true, 0, |_| false),
+            Some(a)
+        );
     }
 
     #[test]
     fn devices_not_remembered_are_forgotten_once_gone() {
         let mut d = Devices::default();
-        let kept = d.join("a", TokenHash::of("a"), true, 0).unwrap();
-        let here = d.join("b", TokenHash::of("b"), false, 0).unwrap();
-        d.join("c", TokenHash::of("c"), false, 0).unwrap();
+        let kept = d.join("a", TokenHash::of("a"), true, 0, |_| false).unwrap();
+        let here = d
+            .join("b", TokenHash::of("b"), false, 0, |_| false)
+            .unwrap();
+        d.join("c", TokenHash::of("c"), false, 0, |_| false)
+            .unwrap();
         d.forget_gone(FORGET_AFTER_SECS - 1, |id| id == here);
         assert_eq!(d.iter().count(), 3);
         d.forget_gone(FORGET_AFTER_SECS, |id| id == here);
@@ -343,12 +355,24 @@ mod tests {
     fn a_full_list_takes_a_new_device_only_in_place_of_one_not_remembered() {
         let mut d = Devices::default();
         for n in 0..MAX_DEVICES - 1 {
-            d.join("r", TokenHash::of(&n.to_string()), true, 0).unwrap();
+            d.join("r", TokenHash::of(&n.to_string()), true, 0, |_| false)
+                .unwrap();
         }
-        d.join("guest", TokenHash::of("guest"), false, 5).unwrap();
-        assert!(d.join("new", TokenHash::of("new"), true, 9).is_some());
+        let guest = d
+            .join("guest", TokenHash::of("guest"), false, 5, |_| false)
+            .unwrap();
+        // Not while it's connected, however long ago that began.
+        let here = |id| id == guest;
+        assert_eq!(d.join("new", TokenHash::of("new"), true, 9, here), None);
+        assert!(
+            d.join("new", TokenHash::of("new"), true, 9, |_| false)
+                .is_some()
+        );
         assert_eq!(d.find("guest"), None);
-        assert_eq!(d.join("one more", TokenHash::of("x"), true, 9), None);
+        assert_eq!(
+            d.join("one more", TokenHash::of("x"), true, 9, |_| false),
+            None
+        );
     }
 
     #[test]

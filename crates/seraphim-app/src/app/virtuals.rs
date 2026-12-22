@@ -76,7 +76,7 @@ impl SeraphimApp {
 
     /// Where the Show panel works for virtual screen `key`: on it, or on the display it
     /// follows, whose show it has.
-    pub(super) fn virtual_target(&self, key: &MonitorKey) -> Option<Monitor> {
+    pub fn virtual_target(&self, key: &MonitorKey) -> Option<Monitor> {
         let v = self.virtual_of(key)?;
         if v.follows.is_some() {
             return self.followed(v);

@@ -131,6 +131,15 @@ struct Inner {
     next_socket: u64,
 }
 
+impl Inner {
+    /// Forgets the devices gone too long to come back without the PIN.
+    fn forget_gone(&mut self) {
+        let streams = &self.streams;
+        self.devices
+            .forget_gone(unix_now(), |id| streams.contains_key(&id));
+    }
+}
+
 struct Shared {
     inner: Mutex<Inner>,
     /// Something a device may have to hear of changed, or the server stops.
@@ -299,9 +308,8 @@ impl Server {
     pub fn devices(&self) -> Vec<DeviceView> {
         let mut i = self.shared.lock();
         let i = &mut *i;
+        i.forget_gone();
         let streams = &i.streams;
-        i.devices
-            .forget_gone(unix_now(), |id| streams.contains_key(&id));
         i.devices
             .iter()
             .map(|(id, d)| DeviceView {

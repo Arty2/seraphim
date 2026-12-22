@@ -7,6 +7,7 @@
 //! screen does with Sync Settings on.
 
 use egui::Context;
+use seraphim_core::remote::is_virtual;
 use seraphim_core::settings::{IMAGE_SCALE, MEDIA_OFFSET, VIDEO_VOLUME};
 
 use super::SeraphimApp;
@@ -86,10 +87,17 @@ impl MediaSet<'_> {
     }
 }
 
+/// Whose the displays' media is while Sync Settings is on: one for them all. (A virtual
+/// screen keeps its own.) No display's id is this.
+const EVERY_DISPLAY: &str = "displays";
+
 impl SeraphimApp {
     /// The screen whose media `id` shows: its own, or for a joined screen the pair's
     /// leading one (the pair shows one picture).
     pub(super) fn media_owner(&self, id: &str) -> String {
+        if self.settings.ui.sync_screens && !is_virtual(id) {
+            return EVERY_DISPLAY.to_owned();
+        }
         self.monitors()
             .iter()
             .find(|m| m.key.id() == id)
@@ -199,11 +207,6 @@ impl SeraphimApp {
         if self.media_of.as_ref() == Some(&id) {
             return;
         }
-        if self.settings.ui.sync_screens {
-            // One media for every screen.
-            self.media_of = Some(id);
-            return;
-        }
         self.load_others_media(ctx);
         // Any other screen still showing these fields keeps them before they change.
         self.keep_others_media();
@@ -244,9 +247,9 @@ impl SeraphimApp {
             .unwrap_or_else(|| self.panel_media())
     }
 
-    /// Makes `media` screen `id`'s own. Not with Sync Settings on: every screen has one.
+    /// Makes `media` screen `id`'s own. Not with Sync Settings on: the displays share one.
     pub(super) fn give_media(&mut self, id: &str, media: ScreenMedia) {
-        if self.settings.ui.sync_screens {
+        if self.settings.ui.sync_screens && !is_virtual(id) {
             return;
         }
         if self.media_of.as_deref() == Some(id) {
@@ -286,10 +289,9 @@ impl SeraphimApp {
     }
 
     /// Screens showing the Show panel's media, but for the one it works on, keep it as
-    /// their own, so what changes next is that one's alone. Not with Sync Settings on, nor
-    /// before each screen has its saved media back ([`Self::load_others_media`]).
+    /// their own, so what changes next is that one's alone. Not before each screen has its saved media back ([`Self::load_others_media`]).
     pub(super) fn keep_others_media(&mut self) {
-        if self.settings.ui.sync_screens || !self.show_restored {
+        if !self.show_restored {
             return;
         }
         let with_media: Vec<String> = self
@@ -321,12 +323,27 @@ impl SeraphimApp {
         self.load_saved_media(ctx, |_| true);
     }
 
-    /// [`Self::load_others_media`] for the screens `whose` says yes to.
+    /// [`Self::load_others_media`] for the screens `whose` says yes to. With Sync Settings
+    /// on, the virtual screens' and the displays' one, as the last edited has it.
     fn load_saved_media(&mut self, ctx: &Context, whose: impl Fn(&str) -> bool) {
-        if self.settings.ui.sync_screens || self.is_demo() {
+        if self.is_demo() {
             return;
         }
         let panel = self.panel_set().record();
+        let sync = self.settings.ui.sync_screens;
+        let connected = |id: &String| self.monitors().iter().any(|m| m.key.id() == *id);
+        let speaks = self
+            .show
+            .last_edited
+            .iter()
+            .chain(self.show.screens.keys())
+            .find(|id| connected(id) && self.show.screen(id).media.is_some());
+        // Whose it becomes; none: another's already.
+        let owner = |id: &String| {
+            let owner = self.media_owner(id);
+            let own = owner == *id || sync && speaks == Some(id);
+            own.then_some(owner)
+        };
         let own: Vec<(String, seraphim_core::show::Media)> = self
             .show
             .screens
@@ -348,9 +365,10 @@ impl SeraphimApp {
                     Self::media_name_ok(&m.path) && m.path != panel.path
                 };
                 own && whose(id)
-                    && self.media_of.as_ref() != Some(&self.media_owner(id))
-                    && self.media_owner(id) == *id
-                    && !self.screen_media.contains_key(id)
+            })
+            .filter_map(|(id, m)| owner(&id).map(|o| (o, m)))
+            .filter(|(o, _)| {
+                self.media_of.as_ref() != Some(o) && !self.screen_media.contains_key(o)
             })
             .collect();
         for (id, m) in own {
@@ -436,6 +454,7 @@ impl SeraphimApp {
             .filter(|(id, s)| {
                 s.media.is_some()
                     && (!self.settings.ui.sync_screens
+                        || is_virtual(id)
                         || self.monitors().iter().any(|m| m.key.id() == **id))
             })
             .map(|(id, _)| id.clone())
@@ -618,9 +637,12 @@ impl SeraphimApp {
         }
         // Its media in the panel's fields, before they become every screen's.
         self.media_target(ctx, gdi);
+        // A virtual screen still showing them keeps them as its own.
+        self.keep_others_media();
         self.settings.ui.sync_screens = on;
+        self.media_of = self.screen_id(gdi).map(|id| self.media_owner(&id));
         if on {
-            self.screen_media.clear();
+            self.screen_media.retain(|id, _| is_virtual(id));
             self.sync_screens(ctx, gdi);
             self.pause_shown(self.video_paused);
         } else {
