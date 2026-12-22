@@ -97,6 +97,8 @@ pub struct Remote {
     /// Where the videos play on the virtual screens with a show of their own, by the
     /// screens' ids: nothing on the PC plays them.
     counted: HashMap<String, Counted>,
+    /// The displays' live pictures being sent.
+    lives: super::live::Lives,
 }
 
 /// What Devices shows of a server that's on.
@@ -338,6 +340,7 @@ impl SeraphimApp {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
         }
         let Step::On(r) = &self.remote.step else {
+            self.remote.lives = super::live::Lives::default();
             return;
         };
         for ask in r.server.asks() {
@@ -358,7 +361,9 @@ impl SeraphimApp {
                     .set_pictures(media.chain(self.folders.stills.values()).cloned());
             }
             r.server.set_videos(self.remote_videos());
+            let sources = self.live_sources(&state);
             r.server.publish(state);
+            self.remote.lives.tick(&r.server, &sources);
         }
     }
 
@@ -415,6 +420,8 @@ impl SeraphimApp {
                 );
                 s.audience = self.show.is_audience(&id);
                 s.blackout = self.is_blacked_out(&m.gdi_name);
+                s.open = self.show.is_open_to_devices(&id);
+                s.desktop = self.desktop_id(&s, &id);
                 s
             })
             .collect();
@@ -437,6 +444,8 @@ impl SeraphimApp {
                 .map(|d| (d.rect.w.unsigned_abs(), d.rect.h.unsigned_abs()));
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
+            s.open = self.show.is_open_to_devices(&id);
+            s.desktop = self.desktop_id(&s, source);
             screens.push(s);
         }
         let playing = self.sound_playing();
@@ -539,6 +548,27 @@ impl SeraphimApp {
             .filter(move |(_, s)| on && (s.media.is_some() || s.on_air.media.is_some()))
             .map(|(id, _)| self.media_set(id).name)
             .filter(|n| Self::media_name_ok(n) && media_kind(n) != MediaKind::Camera)
+    }
+
+    /// What devices call the desktop of display `source`, which screen `s` shows, while
+    /// the audience sees it and nothing covers it.
+    fn desktop_id(&self, s: &ScreenState, source: &str) -> Option<String> {
+        let there = self.monitors().iter().any(|m| m.key.id() == source);
+        (s.audience && there && s.shows_desktop())
+            .then(|| videos::id(&self.remote.salt, &format!("desktop {source}")))
+    }
+
+    /// The displays whose desktops `state` says devices may have.
+    fn live_sources(&self, state: &State) -> HashMap<String, super::live::Source> {
+        self.monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .filter_map(|m| {
+                let id = m.key.id();
+                let s = state.screens.iter().find(|s| s.id == id)?;
+                Some((s.desktop.clone()?, (m.gdi_name.clone(), m.rect)))
+            })
+            .collect()
     }
 
     /// The files of the videos the screens show, for the devices that play them.

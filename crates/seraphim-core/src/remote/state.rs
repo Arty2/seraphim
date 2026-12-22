@@ -170,6 +170,12 @@ pub struct ScreenState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<(u32, u32)>,
     pub audience: bool,
+    /// A device may choose it, or be given it to show ([`crate::show::Show::is_open_to_devices`]).
+    pub open: bool,
+    /// Its live picture ([`State::streams`]), while nothing covers the desktop there; none
+    /// for one devices can't have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<String>,
     /// Black, whatever its layers are.
     pub blackout: bool,
     /// What the screen shows.
@@ -252,16 +258,26 @@ impl State {
     }
 
     /// The screen a Watch device shows: the one chosen for it (`id`), if it's there; with
-    /// none chosen, the audience's first, else the first of all.
+    /// none chosen, the audience's first, else the first it may have. Never one that isn't
+    /// open to devices.
     pub fn watched(&self, id: Option<&str>) -> Option<&ScreenState> {
+        let mut open = self.screens.iter().filter(|s| s.open);
         match id {
-            Some(id) => self.screens.iter().find(|s| s.id == id),
-            None => self
-                .screens
-                .iter()
-                .find(|s| s.audience)
-                .or_else(|| self.screens.first()),
+            Some(id) => open.find(|s| s.id == id),
+            None => open.clone().find(|s| s.audience).or_else(|| open.next()),
         }
+    }
+
+    /// Whether the screen devices call `key` is one they may not use.
+    pub fn is_shut(&self, key: &str) -> bool {
+        self.screens.iter().any(|s| s.key == key && !s.open)
+    }
+
+    /// Whether a device sent this state may have the live picture `id`.
+    pub fn streams(&self, id: &str) -> bool {
+        self.screens
+            .iter()
+            .any(|s| s.desktop.as_deref() == Some(id))
     }
 
     /// What a Watch device is sent: its screen as the audience sees it, and nothing of
@@ -327,11 +343,24 @@ impl ScreenState {
             height,
             copy_of: None,
             audience: false,
+            open: false,
+            desktop: None,
             blackout: s.blackout,
             live: Layers::of(&s.live(), tell, true),
             staged: s.staged,
             own: Layers::of(s, tell, false),
         }
+    }
+
+    /// Whether the desktop is what's to be seen on it, but for a mask's bars.
+    pub fn shows_desktop(&self) -> bool {
+        let l = &self.live;
+        let covered = self.blackout
+            || l.clock.is_some()
+            || !l.message.is_empty()
+            || l.media.is_some()
+            || l.pattern.is_some();
+        !covered
     }
 
     /// Whether anything waits in Preview.
@@ -459,6 +488,7 @@ mod tests {
         s.clock = Some(Clock::new(ClockMode::Clock));
         let mut second = screen("EPS-2-SERIAL", "2", &s);
         second.audience = true;
+        second.open = true;
         State {
             version: VERSION,
             preview_on: true,
@@ -492,7 +522,13 @@ mod tests {
             ..Screen::default()
         };
         let all = State {
-            screens: vec![screen("a", "1", &s), screen("b", "2", &other)],
+            screens: vec![
+                ScreenState {
+                    open: true,
+                    ..screen("a", "1", &s)
+                },
+                screen("b", "2", &other),
+            ],
             places: vec![
                 None,
                 Some(Place {
@@ -517,6 +553,28 @@ mod tests {
     }
 
     #[test]
+    fn the_desktop_shows_only_where_nothing_covers_it() {
+        let shows = |s: Screen| screen("a", "1", &s).shows_desktop();
+        assert!(shows(Screen::default()));
+        assert!(shows(Screen {
+            mask: Some(Mask::Aspect { w: 4, h: 3 }),
+            ..Screen::default()
+        }));
+        assert!(!shows(Screen {
+            blackout: true,
+            ..Screen::default()
+        }));
+        assert!(!shows(Screen {
+            message: "Welcome".into(),
+            ..Screen::default()
+        }));
+        let mut s = state();
+        s.screens[1].desktop = Some("abc".into());
+        assert!(s.for_watch(None).streams("abc"));
+        assert!(!s.for_watch(Some("gone")).streams("abc"));
+    }
+
+    #[test]
     fn no_device_is_told_a_displays_id() {
         assert!(!serde_json::to_string(&state()).unwrap().contains("SERIAL"));
     }
@@ -525,7 +583,13 @@ mod tests {
     fn with_no_screen_chosen_it_watches_the_audiences() {
         let mut s = state();
         assert_eq!(s.watched(None).unwrap().key, "2");
+        // Not the first display, which the audience doesn't see: chosen for it or not.
+        s.screens[1].open = false;
         s.screens[1].audience = false;
+        assert_eq!(s.watched(None), None);
+        assert_eq!(s.watched(Some("DEL-1-SERIAL")), None);
+        // A virtual screen is open though the audience doesn't see it.
+        s.screens[0].open = true;
         assert_eq!(s.watched(None).unwrap().key, "1");
         // Its display was unplugged: nothing, rather than another screen's show.
         assert_eq!(s.watched(Some("gone")), None);

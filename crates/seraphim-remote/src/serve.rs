@@ -7,12 +7,14 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Envelope, Reply, VERSION};
+use seraphim_core::remote::Refused;
 use seraphim_core::remote::devices::{DeviceId, Role, TokenHash, name_from_agent};
 use seraphim_core::remote::state::State;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::http::{self, Bad, Method, Request, Response};
+use crate::live::{self, LIVE};
 use crate::video::{self, VIDEO};
 use crate::{Ask, Connection, REPLY_WAIT, Shared, since_epoch, unix_now};
 
@@ -59,6 +61,11 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/video.js",
         "text/javascript; charset=utf-8",
         include_bytes!("../web/video.js"),
+    ),
+    (
+        "/live.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/live.js"),
     ),
     (
         "/draw.js",
@@ -122,6 +129,10 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
             Ok(r) if r.method == Method::Get && r.path == "/events" => {
                 // It ends when the device goes; an error only says so.
                 let _ = events(shared, &mut *stream, &r);
+                return;
+            }
+            Ok(r) if r.method == Method::Get && r.path.starts_with(LIVE) => {
+                let _ = live::send(shared, &mut stream, &limits, &r);
                 return;
             }
             Ok(r) if r.method == Method::Get && r.path.starts_with(VIDEO) => {
@@ -356,7 +367,11 @@ fn carry_out(shared: &Shared, r: &Request, id: DeviceId) -> Response {
         Ok(_) => return refused(400, "another version of the request format".into()),
         Err(e) => return refused(400, format!("not a request: {e}")),
     };
-    if let Err(why) = seraphim_core::remote::check(&request) {
+    let open = || match seraphim_core::remote::screen_of(&request) {
+        Some(key) if shared.lock().state.is_shut(&key) => Err(Refused::Shut),
+        _ => Ok(()),
+    };
+    if let Err(why) = seraphim_core::remote::check(&request).and_then(|()| open()) {
         tracing::warn!(error = %why, "remote: request refused");
         return refused(403, why.to_string());
     }

@@ -6,6 +6,8 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - Phones, tablets and TVs under Devices play a video on their screen, in step with the PC: silent until its sound button is tapped, small and silent in a Control device's Live picture, on virtual screens too; a device that can't play the file shows its picture and says so
+- Where nothing covers an audience display's desktop, devices show it live, without sound
+- Devices use only displays marked for the audience, and virtual screens; the others are listed but can't be chosen, on a Control device too. With no display marked, mark one first
 - `seraphim-cli watch show` prints a line each time the show changes, for scripts and Stream Deck buttons; `state` gives each timer's `ends_at` and `paused_at`
 
 ### Fixed

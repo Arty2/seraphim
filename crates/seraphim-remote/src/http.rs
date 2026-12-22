@@ -275,6 +275,11 @@ fn whole_head(
     out
 }
 
+/// The head of an answer that goes on until its connection ends.
+pub(crate) fn write_open_head(to: &mut impl Write, kind: &str) -> io::Result<()> {
+    to.write_all(format!("{}Connection: close\r\n\r\n", head(200, kind)).as_bytes())
+}
+
 /// The start of a stream of events: one long answer, closed by its end.
 pub(crate) fn write_events_head(to: &mut impl Write) -> io::Result<()> {
     let mut out = head(200, "text/event-stream");

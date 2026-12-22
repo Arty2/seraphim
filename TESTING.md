@@ -284,6 +284,18 @@ Needs a phone or tablet on the PC's network; two are better.
       at the bottom left. Lock the phone and open it again: back in step.
 - [ ] **A video on a virtual screen** with a show of its own: it plays on the devices, though
       nothing on the PC plays it; Pause and the device's seek bar act on it.
+- [ ] **Audience displays only**: with no display marked, a new device says to mark one, and a
+      Control device's screens are all greyed out. Mark display 2: Watch shows it, Control
+      can choose it; display 1 stays grey, there and in Devices, whose tooltip says why.
+      Unmark 2: it leaves the devices at once. A virtual screen can always be chosen, unless
+      it follows a display that isn't marked.
+- [ ] **The desktop, live**: an audience display with nothing on it: a Watch device shows its
+      desktop, pointer included, within a second or two, moving smoothly and less than half
+      a second late; no yellow border on the display. Its colors match. Seraphim's own output
+      windows aren't in it. Start a timer: the timer alone; clear it: the desktop is back.
+      FTB: black. A mask lies over it. Try an HDR, a portrait and a 4K display, an iPhone, a
+      TV, and a page reloaded twice quickly. Note Seraphim's processor use in Task Manager
+      with one and two displays sent; with the page closed it goes back to what it was.
 - [ ] **A large video (over 2 GB) and the show**: with two devices playing it, the PC's own
       playback and the timer stay smooth; Task Manager shows no growing memory.
 - [ ] **Stop on the soundboard** (main window, above its volume): stops every sound and the

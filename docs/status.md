@@ -19,7 +19,12 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   (`remote_videos`, `count_videos`) and the way through Schannel haven't run, and no real
   phone, tablet or TV has played one. Safari may refuse to stream from Seraphim's own
   certificate; the page then reads a file of up to 256 MB whole (`web/video.js`), which is
-  untested. Next here: the live picture of a screen (proposals/virtual-screens.md).
+  untested.
+- v0.5.1, the desktop live on devices, and only audience displays and virtual screens for
+  them (Linux-checked: the MP4 writer and server tests; the page in Chromium with ffmpeg's
+  H.264, 0.1 s behind; clippy for Windows). **Not run:** the capture and Windows' encoder
+  (`seraphim_win::live`; its test runs in Windows CI where the encoder is there), how much
+  of the processor they take, and `app/live.rs`. Cameras and web videos stay stills.
 - v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
   in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
   shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,

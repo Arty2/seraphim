@@ -1,19 +1,21 @@
 //! The remote's page with a made-up show and no Windows: for working on the page, and
 //! for driving it in a browser. In the clear and to this PC only.
 //!
-//! `cargo run -p seraphim-remote --example demo -- [port] [a video file]` prints the link
-//! to open; the video is the second place's, played by the devices. Typed here,
+//! `cargo run -p seraphim-remote --example demo -- [port] [a video file] [an .h264 file]`
+//! prints the link to open; the video is the second place's, played by the devices; the
+//! raw H.264 (with access unit delimiters) stands for the desktop, live. Typed here,
 //! `watch`, `control`, `flash` and `off` act on every device; `stop` ends it.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Read};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use seraphim_core::control::{
     Cue, MaskChange, MediaChange, Reply, Request, SoundAction, Switch, Target, Timer,
 };
 use seraphim_core::patterns::Pattern;
 use seraphim_core::remote::devices::{Devices, Role};
+use seraphim_core::remote::live::{FPS, Writer};
 use seraphim_core::remote::picture::{Format, Picture};
 use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, Played, ScreenState, SoundButton, State,
@@ -119,6 +121,7 @@ struct Stills {
 
 const VIDEO_MS: u64 = 95_000;
 const VIDEO_ID: &str = "opening";
+const DESKTOP_ID: &str = "desktop";
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -167,6 +170,8 @@ struct Demo {
     screens: Vec<(&'static str, (u32, u32), Screen)>,
     sounds: Vec<SoundButton>,
     state: State,
+    /// There's something to send as the desktop.
+    desktop: bool,
 }
 
 fn now() -> Now {
@@ -243,6 +248,7 @@ impl Demo {
                 ("Lectern", (1920, 1080), Screen::default()),
             ],
             sounds,
+            desktop: false,
             state: State {
                 version: VERSION,
                 preview_on: true,
@@ -274,6 +280,9 @@ impl Demo {
                     let mut out =
                         ScreenState::new(key.clone(), key, (*name).into(), *size, s, &self.stills);
                     out.audience = i > 0 && i != VIRTUAL;
+                    out.open = i > 0;
+                    out.desktop = (self.desktop && out.audience && out.shows_desktop())
+                        .then(|| DESKTOP_ID.into());
                     out
                 })
                 .collect(),
@@ -501,6 +510,19 @@ impl Demo {
     }
 }
 
+/// Raw H.264's pictures, each from its delimiter to the next.
+fn pictures(film: &[u8]) -> Vec<&[u8]> {
+    const DELIMITER: [u8; 5] = [0, 0, 0, 1, 9];
+    let starts: Vec<usize> = film
+        .windows(DELIMITER.len())
+        .enumerate()
+        .filter(|(_, w)| *w == DELIMITER)
+        .map(|(i, _)| i)
+        .collect();
+    let ends = starts.iter().skip(1).copied().chain([film.len()]);
+    starts.iter().zip(ends).map(|(s, e)| &film[*s..e]).collect()
+}
+
 fn main() -> std::io::Result<()> {
     let port = std::env::args()
         .nth(1)
@@ -531,7 +553,26 @@ fn main() -> std::io::Result<()> {
     }
     let patterns = demo.stills.patterns.iter().map(|(_, p)| p);
     server.set_pictures(patterns.chain([&demo.stills.photo]).cloned());
+    let film = std::env::args_os().nth(3).map(std::fs::read).transpose()?;
+    let film = film.unwrap_or_default();
+    let film = pictures(&film);
+    demo.desktop = !film.is_empty();
+    let mut desktop = None;
     loop {
+        if server.watched_live().is_empty() {
+            desktop = None;
+        } else if demo.desktop {
+            let (out, writer, began, n) = desktop.get_or_insert_with(|| {
+                let out = server.live(DESKTOP_ID);
+                (out, Writer::new((1280, 720)), Instant::now(), 0usize)
+            });
+            while began.elapsed() * FPS > Duration::from_secs(*n as u64) {
+                if let Some(p) = writer.picture(film[*n % film.len()]) {
+                    out.send(p);
+                }
+                *n += 1;
+            }
+        }
         for ask in server.asks() {
             let reply = demo.act(ask.request.clone());
             ask.answer(reply);

@@ -43,6 +43,7 @@ mod control;
 mod downloads;
 mod joins;
 mod keys;
+mod live;
 pub mod marks;
 mod masks;
 pub mod media;

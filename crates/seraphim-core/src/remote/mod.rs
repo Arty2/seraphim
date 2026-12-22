@@ -2,10 +2,12 @@
 //! the show from a web page Seraphim serves (docs/proposals/remote-control.md).
 //!
 //! Pure: what a device is sent ([`state`]), who the devices are ([`devices`]), the PIN
-//! and its limits ([`pin`]), the QR code ([`qr`]), the videos it plays ([`videos`]) and which requests a device may make
+//! and its limits ([`pin`]), the QR code ([`qr`]), the videos it plays ([`videos`]), a screen's live
+//! picture ([`live`]) and which requests a device may make
 //! ([`check`]). The server itself is the `seraphim-remote` crate.
 
 pub mod devices;
+pub mod live;
 pub mod picture;
 pub mod pin;
 pub mod qr;
@@ -25,6 +27,9 @@ pub const MAX_MESSAGE_CHARS: usize = 500;
 /// Why a device's request isn't carried out ([`check`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Refused {
+    /// The audience doesn't see that screen.
+    #[error("that screen isn't open to devices")]
+    Shut,
     /// Seraphim takes it from scripts on the PC, not from another device.
     #[error("not a request a remote may make")]
     NotForRemotes,
@@ -104,6 +109,28 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         | Request::Ddc { .. }
         | Request::UpdateCheck { .. }
         | Request::Screenshot { .. } => Err(Refused::NotForRemotes),
+    }
+}
+
+/// The screen a request that passed [`check`] is about, as a device names it; none for
+/// the show as a whole.
+pub fn screen_of(r: &Request) -> Option<String> {
+    match r {
+        Request::Timer { target, .. }
+        | Request::Blackout { target, .. }
+        | Request::BlackoutOthers { target, .. }
+        | Request::Live { target, .. }
+        | Request::SyncScreens { target, .. }
+        | Request::Pattern { target, .. }
+        | Request::Clear { target, .. }
+        | Request::Media { target, .. }
+        | Request::MediaSet { target, .. }
+        | Request::Mask { target, .. } => match target {
+            Target::Number(n) => Some(n.to_string()),
+            Target::Id(id) => Some(id.clone()),
+            Target::All | Target::Audience => None,
+        },
+        _ => None,
     }
 }
 

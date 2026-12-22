@@ -10,6 +10,7 @@
 //! waits for the UI thread except the device that asked.
 
 mod http;
+mod live;
 mod serve;
 mod video;
 mod words;
@@ -25,6 +26,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use seraphim_core::control::{Reply, Request};
 use seraphim_core::remote::devices::{DeviceId, Devices, Role};
+use seraphim_core::remote::live::Piece;
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::{Attempts, Pin};
 use seraphim_core::remote::state::State;
@@ -156,6 +158,7 @@ struct Shared {
     words: String,
     wake: Box<dyn Fn() + Send + Sync>,
     asks: Mutex<Sender<Ask>>,
+    lives: live::Lives,
     started: Instant,
 }
 
@@ -243,6 +246,7 @@ impl Server {
             words: serde_json::to_string(&config.words).unwrap_or_else(|_| "{}".into()),
             wake: config.wake,
             asks: Mutex::new(tx),
+            lives: live::Lives::default(),
             started: Instant::now(),
         });
         let for_thread = Arc::clone(&shared);
@@ -288,6 +292,22 @@ impl Server {
     /// is told of shows it.
     pub fn set_videos(&self, videos: HashMap<String, PathBuf>) {
         self.shared.lock().videos = videos;
+    }
+
+    /// The live pictures a device is watching, by the ids the state names them with: the
+    /// app makes these, and no others.
+    pub fn watched_live(&self) -> Vec<String> {
+        self.shared.lives.watched()
+    }
+
+    /// Where the pieces of live picture `id` go, from the thread that makes them: in place
+    /// of any before.
+    pub fn live(&self, id: &str) -> LiveOut {
+        LiveOut {
+            shared: Arc::clone(&self.shared),
+            id: id.to_owned(),
+            maker: self.shared.lives.make(id),
+        }
     }
 
     /// What devices asked for since the last call, but for what they no longer wait for:
@@ -389,11 +409,38 @@ impl Server {
     }
 }
 
+/// One live picture's way to the devices watching it; dropped, it's over for them.
+pub struct LiveOut {
+    shared: Arc<Shared>,
+    id: String,
+    maker: u64,
+}
+
+impl LiveOut {
+    /// The next piece.
+    pub fn send(&self, piece: Piece) {
+        self.shared.lives.add(&self.id, self.maker, piece);
+    }
+}
+
+impl Drop for LiveOut {
+    fn drop(&mut self) {
+        self.shared.lives.over(&self.id, self.maker);
+    }
+}
+
+impl std::fmt::Debug for LiveOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveOut").finish_non_exhaustive()
+    }
+}
+
 impl Drop for Server {
     /// Every device is cut off, and the port is free again when this returns.
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
         self.shared.changed.notify_all();
+        self.shared.lives.wake();
         for (_, socket) in self.shared.lock().sockets.values() {
             let _ = socket.shutdown(std::net::Shutdown::Both);
         }

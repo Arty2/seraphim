@@ -1,6 +1,6 @@
 # Virtual screens: the show on a browser or as NDI
 
-| Status | Timer, clock, message, masks, patterns, stills and blackout built for v0.5.0, video files for v0.5.1, not yet run on Windows; the live picture is next; NDI not |
+| Status | Timer, clock, message, masks, patterns, stills and blackout built for v0.5.0, video files and the desktop live for v0.5.1, not yet run on Windows; NDI not |
 |---|---|
 | Size | Large: a new kind of screen in core and on the canvas, shown through the remote's Watch role; video with sound after; NDI not scheduled |
 | Depends on | [remote-control.md](remote-control.md) R1–R3 (operations enum, server, state and clock offset): that proposal builds them, this one reuses them |
@@ -99,25 +99,20 @@ a show of its own nothing on the PC plays the video, so its place is counted fro
 went Live (`core/remote/videos.rs`, `Counted`): without the length, turning Loop off after
 the first round ends it.
 
-## The live picture
+**The live picture** (v0.5.1). Where nothing of the show covers an audience display's
+desktop, the state names a live picture of it, by an id that tells nothing. While a device
+watches it, `seraphim-win/src/live.rs` captures the display (Seraphim's output windows
+aren't in captures, so what's sent is what's beneath them) and Windows' own H.264 encoder
+makes 30 pictures a second, at most 1280 × 720 and about 4 Mbit/s a device. `core/remote/live.rs`
+writes them as fragmented MP4, the server hands them on, and `web/live.js` plays them
+through Media Source Extensions (`ManagedMediaSource` on an iPhone) behind the drawn
+screen. When a timer, media, a pattern or black covers the desktop, it stops being sent.
 
-Next to build, for what isn't a file: the desktop, a window, a camera, a link.
-
-- **What's sent:** the screen's own picture beneath Seraphim's windows. They're hidden from
-  capture, so Windows.Graphics.Capture gives exactly that; the device draws the timer,
-  masks and black over it, sharp, as now. A camera or link plays in an output window that
-  capture doesn't see, so those need another source: a later step.
-- **How:** capture at 1080p at most, 30 frames a second → Media Foundation's H.264 encoder
-  (the graphics card's where there is one) → fragmented MP4 written in core → one encoder
-  per screen, only while a device watches it → Media Source Extensions in the page
-  (`ManagedMediaSource` on an iPhone). About 4–6 Mbit/s a device, half a second late or so.
-- **No sound** at first.
-- **The desktop is private.** Today a device whose screen has no show gets black. With
-  this, it would get the PC's desktop: mail, passwords, notes. So it must be asked for: a
-  switch per device under Devices, off by default, and a mark on the display while its
-  desktop is being sent. To be mocked up first.
-- **What Linux can check:** the MP4 writer and the page, with H.264 made by ffmpeg.
-  Capture and the encoder need Windows.
+- The encoder is the one on the processor: it's nearly everywhere and simple to drive. The
+  graphics card's would allow 1080p for less; for later, once the cost is measured.
+- No sound.
+- Not a camera or a web video on a screen: they play in output windows that captures don't
+  see. The device shows their icon or still, as before.
 
 ## Decided
 
@@ -129,7 +124,9 @@ Next to build, for what isn't a file: the desktop, a window, a camera, a link.
    by default, or 1080 × 1920 turned. Every device watching it shows the same picture,
    fitted with bars where its shape differs, as Seraphim's own tile does.
 3. **The viewer is the remote's Watch role**, and only the PC chooses which screen a
-   Watch device shows (remote-control.md, decision 5).
+   Watch device shows (remote-control.md, decision 5): a display marked for the audience,
+   or a virtual screen. A virtual screen that follows a display goes as that one does.
+   The other displays are shown but can't be chosen, on a Control device too.
 4. **A video's sound on a Watch device: off until its button is tapped**, on the device
    itself, at the bottom right. The PC's Mute and volume act on it too. A switch per
    device under Devices remains for the sounds and music (remote-control.md, decision 6).
@@ -151,7 +148,7 @@ Next to build, for what isn't a file: the desktop, a window, a camera, a link.
    timer, clock, message, masks, patterns, pictures.
 3. **Video by file, with sound,** on the viewer, with good-enough sync: the overflow
    room. Built.
-4. **The live picture** (above).
+4. **The live picture** ("As built"). Built, but for cameras and web videos.
 5. **NDI out: decided later.** Kept here with the licence question open until someone
    needs it for OBS or vMix (OBS can show a Watch page as a Browser Source meanwhile).
 

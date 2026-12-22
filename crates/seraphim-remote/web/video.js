@@ -15,6 +15,30 @@ const SEEK_MOST_MS = 4000;
 
 const FLIPS = { horizontal: "scale(-1, 1)", vertical: "scale(1, -1)" };
 
+/** A video that starts by itself: silent, in its place on the page. */
+export function silentVideo() {
+  const v = document.createElement("video");
+  v.playsInline = true;
+  v.muted = true;
+  v.preload = "auto";
+  v.disablePictureInPicture = true;
+  // An iPhone reads the attributes.
+  for (const a of ["playsinline", "muted"]) v.setAttribute(a, "");
+  return v;
+}
+
+/** Puts `box` where `screen` is within its drawing `svg`; how many page pixels one of the
+    screen's is. */
+export function placeBox(box, svg, { width: w, height: h }, background) {
+  const [cw, ch] = [svg.clientWidth, svg.clientHeight];
+  const k = Math.min(cw / w, ch / h);
+  Object.assign(box.style, {
+    left: `${(cw - w * k) / 2}px`, top: `${(ch - h * k) / 2}px`,
+    width: `${w * k}px`, height: `${h * k}px`, background,
+  });
+  return k;
+}
+
 export class Player {
   /** @param stage holds the drawn screen; @param changed called when it starts to show. */
   constructor(stage, changed) {
@@ -22,13 +46,7 @@ export class Player {
     this.box = document.createElement("span");
     this.box.className = "play";
     this.box.hidden = true;
-    this.video = document.createElement("video");
-    this.video.playsInline = true;
-    this.video.muted = true;
-    this.video.preload = "auto";
-    this.video.disablePictureInPicture = true;
-    // An iPhone reads the attributes.
-    for (const a of ["playsinline", "muted"]) this.video.setAttribute(a, "");
+    this.video = silentVideo();
     this.box.append(this.video);
     stage.prepend(this.box);
     this.changed = changed;
@@ -216,12 +234,7 @@ export class Player {
     const v = this.video;
     const size = media.size ?? [v.videoWidth, v.videoHeight];
     const at = lay({ ...media, size }, w, h, screen.copy_of);
-    const [cw, ch] = [this.svg.clientWidth, this.svg.clientHeight];
-    const k = Math.min(cw / w, ch / h);
-    Object.assign(this.box.style, {
-      left: `${(cw - w * k) / 2}px`, top: `${(ch - h * k) / 2}px`,
-      width: `${w * k}px`, height: `${h * k}px`, background: ground(screen.live),
-    });
+    const k = placeBox(this.box, this.svg, screen, ground(screen.live));
     Object.assign(v.style, {
       width: `${size[0]}px`, height: `${size[1]}px`,
       transform: `translate(${(at.x + at.w / 2) * k}px, ${(at.y + at.h / 2) * k}px) `

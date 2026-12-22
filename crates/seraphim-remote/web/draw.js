@@ -209,8 +209,8 @@ const PLAIN = { black: BLACK, white: WHITE, gray: "#808080" };
 /**
  * Draws a screen's layers into `svg`. `words`: {paused, pattern(name), media(kind)} and
  * picture(id), a still's address once it's here;
- * `desktop`: the color where nothing covers the desktop; `plays`: the media moves in a
- * player behind `svg` (video.js), so there it's left clear.
+ * `desktop`: the color where nothing covers the desktop; `plays`: the media moves, or the
+ * desktop does, behind `svg` (video.js, live.js), so there it's left clear.
  */
 export function draw(svg, screen, layers, now, cues, words, desktop, plays = false) {
   const { width: w, height: h } = screen;
@@ -227,7 +227,7 @@ export function draw(svg, screen, layers, now, cues, words, desktop, plays = fal
       out.push(...named(layers, w, h, words));
     }
   } else if (isClear(layers)) {
-    out.push(box(all, desktop));
+    if (!plays) out.push(box(all, desktop));
   } else {
     const shows = layers.media || layers.clock || layers.message;
     if (!plays) out.push(box(all, shows ? ground(layers) : desktop));

@@ -1469,6 +1469,13 @@ impl Show {
         self.audience.iter().any(|a| a == id)
     }
 
+    /// Whether a device may have screen `id`: a display the audience sees, or a virtual
+    /// screen, which is there for devices. One that follows a display goes as that does.
+    pub fn is_open_to_devices(&self, id: &str) -> bool {
+        let source = self.source(id);
+        self.is_audience(source) || crate::remote::is_virtual(source)
+    }
+
     /// Marks a screen as one the audience sees, or not.
     pub fn set_audience(&mut self, id: &str, on: bool) {
         self.audience.retain(|a| a != id);
@@ -3432,5 +3439,21 @@ mod tests {
         assert!(!show.screens.contains_key("planned:1"));
         assert!(show.is_audience("DEL-1"));
         assert!(!show.is_audience("planned:1"));
+    }
+
+    #[test]
+    fn devices_get_audience_displays_and_virtual_screens() {
+        let mut show = Show::default();
+        show.set_audience("BEAMER", true);
+        show.add_virtual();
+        show.add_virtual();
+        assert!(show.is_open_to_devices("BEAMER"));
+        assert!(!show.is_open_to_devices("LAPTOP"));
+        assert!(show.is_open_to_devices("V1"));
+        // A copy is no way round it.
+        show.virtual_screens[1].follows = Some("LAPTOP".into());
+        assert!(!show.is_open_to_devices("V2"));
+        show.set_audience("LAPTOP", true);
+        assert!(show.is_open_to_devices("V2"));
     }
 }

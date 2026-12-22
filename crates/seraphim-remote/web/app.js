@@ -3,6 +3,7 @@
 // state it's sent and asks for changes, as seraphim-cli does.
 
 import { draw } from "./draw.js";
+import { Desktop } from "./live.js";
 import { Player } from "./video.js";
 import {
   canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
@@ -169,7 +170,7 @@ let waiting = 0;
 function askPin() {
   me = null;
   show = null;
-  for (const p of Object.values(players)) p.stop();
+  for (const where of Object.keys(players)) rest(where);
   keepPictures(new Set());
   for (const svg of all("svg")) {
     if (svg.still) {
@@ -320,7 +321,8 @@ function keepPictures(named) {
   }
 }
 
-const screen = () => show?.screens.find((s) => s.key === chosen);
+/** The chosen screen, while it's one a device may have. */
+const screen = () => show?.screens.find((s) => s.key === chosen && s.open);
 
 /** Where the screen's video plays: full size on a Watch device, small and silent in a
     Control one's Live picture. */
@@ -328,10 +330,21 @@ const players = {
   watch: new Player($("watch-stage"), () => drawScreens()),
   live: new Player($("live-stage"), () => drawScreens()),
 };
+/** And where its desktop shows live, while nothing covers it. */
+const desktops = {
+  watch: new Desktop($("watch-stage"), () => drawScreens()),
+  live: new Desktop($("live-stage"), () => drawScreens()),
+};
+function rest(where) {
+  players[where].stop();
+  desktops[where].stop();
+}
 
-/** Draws what a screen shows, its video moving behind it. */
-function drawLive(player, s, at, desktop) {
-  const plays = player.follow(s, s?.live.media, Date.now() + offset);
+/** Draws what a screen shows, its video or its desktop moving behind it. */
+function drawLive(where, s, at, desktop) {
+  const player = players[where];
+  const video = player.follow(s, s?.live.media, Date.now() + offset);
+  const plays = desktops[where].follow(s) || video;
   if (s) draw(player.svg, s, s.live, at, show.cues, drawWords, desktop, plays);
 }
 
@@ -339,7 +352,7 @@ let watched = null;
 /** Watch's own: the note when its video can't play here, and the sound's button. */
 function drawWatched(media) {
   const { player, button } = { player: players.watch, button: $("sound-here") };
-  $("cant-play").hidden = !player.failed;
+  $("cant-play").hidden = !player.failed && !desktops.watch.failed;
   button.hidden = !player.shows;
   // Muted on the PC, it's silent whatever this device says.
   button.disabled = Boolean(media?.muted);
@@ -362,17 +375,18 @@ function drawScreens() {
     const s = show.screens[0];
     $("no-screen").hidden = Boolean(s);
     $("watch-screen").style.display = s ? "" : "none";
-    players.live.stop();
-    drawLive(players.watch, s, at, "#000000");
+    rest("live");
+    drawLive("watch", s, at, "#000000");
     drawWatched(s?.live.media);
     return;
   }
-  players.watch.stop();
+  rest("watch");
   const s = screen();
-  if (!s) return players.live.stop();
+  $("no-choice").hidden = Boolean(s);
+  if (!s) return rest("live");
   const next = show.preview_on ? preview(s) : s.live;
   draw($("next-picture").firstElementChild, s, next, at, show.cues, drawWords, "#181818");
-  drawLive(players.live, s, at, "#181818");
+  drawLive("live", s, at, "#181818");
   drawTime(s, at);
   drawSeek(s.own.media);
 }
@@ -448,13 +462,15 @@ let sentMessage = "";
 
 function updateControl() {
   if (!screen()) {
-    chosen = (show.screens.find((s) => s.audience) ?? show.screens[0])?.key ?? null;
+    const open = show.screens.filter((s) => s.open);
+    chosen = (open.find((s) => s.audience) ?? open[0])?.key ?? null;
     hadClock = false;
   }
   $("screens").replaceChildren(...show.screens.map((s) => {
     const b = document.createElement("button");
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", s.key === chosen);
+    b.disabled = !s.open;
     const n = document.createElement("b");
     n.textContent = s.key;
     const name = document.createElement("span");

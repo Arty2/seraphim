@@ -1,6 +1,6 @@
 # Plan: the gaps between the show tools
 
-| Status | Draft, 2026-12-22. Video files on devices are built (Decided, 5); the rest isn't |
+| Status | Draft, 2026-12-22. Video and the desktop on devices are built (Decided, 5); the rest isn't |
 |---|---|
 | Follows | [plan-next.md](plan-next.md), whose open Windows checks come first |
 
@@ -39,8 +39,10 @@ By the owner, 2026-12-22:
 4. `seraphim-cli` tells which section of the Show panel has the focus, and can move it
    (E below).
 
-5. First of all, **video on phones, tablets and TVs**: files (built), then the live picture
-   of a screen ([virtual-screens.md](proposals/virtual-screens.md), "The live picture").
+5. First of all, **video on phones, tablets and TVs**: files, then the live
+   picture of a screen ([virtual-screens.md](proposals/virtual-screens.md), "As built").
+   Both built. Only audience displays and virtual screens are open to devices; the others
+   show there, disabled.
 6. The version after has the timer warning's setting, Keep Awake While Live, the Show
    panel's focus from the CLI, and the same colors and shortcuts on the remote (F).
 7. `focus` brings Seraphim to the front only with `--front`.
@@ -216,7 +218,7 @@ wanted.
 | Stage | What | Why here |
 |---|---|---|
 | 0 | Run TESTING.md on Windows with two or more displays, and fix what turns up | The last recorded run is of 2026-11-25; remote devices, virtual screens and much else have never run on Windows. Everything below stands on them |
-| 1 | The live picture on devices; then improvements 1 and 4; the focus from the CLI (E) with F1 and F2; then improvements 2, 6, 8 | Small, useful alone, no new ideas to learn |
+| 1 | Improvements 1 and 4; the focus from the CLI (E) with F1 and F2; then improvements 2, 6, 8 | Small, useful alone, no new ideas to learn |
 | 2 | Show Check (A) | Medium, low risk, sets Seraphim apart |
 | 3 | The panel model (F), Timer first; then Run of Show (B) | The model saves building Run of Show twice. The largest gain; its mockups can start during stage 1 |
 | 4 | OSC in (C1) | Worth most once there is a Go to trigger |
