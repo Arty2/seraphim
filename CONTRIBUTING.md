@@ -28,8 +28,8 @@ the most useful contributions there is: [TESTING.md](TESTING.md) says how.
   lints, tests and the dependency audit. Marking it ready builds `seraphim.exe` on
   Windows once; later pushes don't rebuild it unless a maintainer asks (the `build`
   label).
-- Fill in the template: what changed, why it's that shape, and what you checked. Say
-  plainly whether it ran on Windows or was only checked on Linux.
+- Fill in the template in plain words: what it does and why, what changes in use, and what
+  you tested. Say plainly whether it ran on Windows or was only checked on Linux.
 - A change users will notice goes in `CHANGELOG.md`, and in this README or the README in
   the download when it changes how Seraphim is used.
 

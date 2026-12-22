@@ -1,6 +1,6 @@
 # Virtual screens: the show on a browser or as NDI
 
-| Status | Timer, clock, message, masks, patterns, stills and blackout built for v0.5.0, video files and the desktop live for v0.5.1, not yet run on Windows; NDI not |
+| Status | Timer, clock, message, masks, patterns, stills and blackout built for v0.5.0, video files and the desktop live for v0.5.2, not yet run on Windows; NDI not |
 |---|---|
 | Size | Large: a new kind of screen in core and on the canvas, shown through the remote's Watch role; video with sound after; NDI not scheduled |
 | Depends on | [remote-control.md](remote-control.md) R1–R3 (operations enum, server, state and clock offset): that proposal builds them, this one reuses them |
@@ -88,7 +88,7 @@ panel. The panic button blacks out one with a show of its own only when it's mar
 audience: a speaker's timer stays. For
 the same reason Sync Settings neither changes one nor is set from one.
 
-**Video files** (v0.5.1). The state names a Live video file by an id that tells nothing of it; the server
+**Video files** (v0.5.2). The state names a Live video file by an id that tells nothing of it; the server
 sends its parts (`seraphim-remote/src/video.rs`) while a screen the device is told of
 shows it. `web/video.js` plays it behind the drawn screen, laid out by the same `lay` as
 the still, so the timer, masks and black stay on top. Once a second it's compared with the
@@ -96,10 +96,11 @@ PC's place: up to 1.5 s off it plays up to a tenth faster or slower, further off
 Watch plays it full size, silent until its button is tapped; Control's Live picture always
 silent. A file the browser can't play leaves the still and a note. On a virtual screen with
 a show of its own nothing on the PC plays the video, so its place is counted from when it
-went Live (`core/remote/videos.rs`, `Counted`): without the length, turning Loop off after
-the first round ends it.
+went Live (`core/remote/videos.rs`, `Counted`), with the devices off too. At its end it's
+noted as paused, so Play starts it over. For that Windows reads the file's length; where it
+can't, the end isn't noted, and turning Loop off after the first round ends it.
 
-**The live picture** (v0.5.1). Where nothing of the show covers an audience display's
+**The live picture** (v0.5.2). Where nothing of the show covers an audience display's
 desktop, the state names a live picture of it, by an id that tells nothing. While a device
 watches it, `seraphim-win/src/live.rs` captures the display (Seraphim's output windows
 aren't in captures, so what's sent is what's beneath them) and Windows' own H.264 encoder

@@ -354,7 +354,7 @@ function rest(where) {
 /** Draws what a screen shows, its video or its desktop moving behind it. */
 function drawLive(where, s, at, desktop) {
   const player = players[where];
-  const video = player.follow(s, s?.live.media, Date.now() + offset);
+  const video = player.follow(s, s?.live.media, Date.now() + offset, show.panic);
   const plays = desktops[where].follow(s) || video;
   if (s) draw(player.svg, s, s.live, at, show.cues, drawWords, desktop, plays);
 }
@@ -502,6 +502,7 @@ function updateControl() {
     };
     return b;
   }));
+  drawSounds();
   const s = screen();
   for (const e of all("#pictures button")) e.disabled = !s;
   // Nothing of the screen it had stays to be seen.
@@ -523,7 +524,8 @@ function updateControl() {
   // It would set displays this device may not use too.
   $("sync").disabled = own || show.screens.some((x) => !x.open);
   // With no display marked it's for every one of them, and so for the PC only.
-  $("panic").disabled = !show.screens.some((x) => x.audience) && show.screens.some((x) => !x.open);
+  $("panic").disabled = !show.screens.some((x) => x.audience && !x.key.startsWith("V"))
+    && show.screens.some((x) => !x.open);
   $("panic").classList.toggle("on", show.panic);
   $("ftb").classList.toggle("on", s.blackout);
   dress($("ftb"), s.blackout ? "view--off" : "view");
@@ -569,7 +571,6 @@ function updateControl() {
   sentMessage = s.own.message;
   messageChanged();
 
-  drawSounds();
   const lit = {
     timer: has(s.live, "timer"), media: has(s.live, "media"),
     mask: has(s.live, "mask"), pattern: has(s.live, "pattern"),

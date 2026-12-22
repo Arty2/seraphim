@@ -155,8 +155,8 @@ export class Player {
   }
 
   loudness() {
-    const { media } = this.last;
-    this.video.muted = !this.sound || media.muted;
+    const { media, quiet } = this.last;
+    this.video.muted = !this.sound || media.muted || quiet;
     this.video.volume = Math.min(1, media.volume_pct / 100);
   }
 
@@ -173,15 +173,15 @@ export class Player {
     }
   }
 
-  /** Plays `media` of `screen` (or nothing) as the PC does at `now`, by its clock; whether
-      it's in the picture. */
-  follow(screen, media, now) {
+  /** Plays `media` of `screen` (or nothing) as the PC does at `now`, by its clock, without
+      its sound while `quiet` (the panic button); whether it's in the picture. */
+  follow(screen, media, now, quiet) {
     if (!media?.video || !screen) {
       this.stop();
       return false;
     }
     this.load(media.video);
-    this.last = { screen, media };
+    this.last = { screen, media, quiet };
     const v = this.video;
     // The PC lets go of a video paused for long, and no longer says where: it stays.
     const placed = media.played || (media.paused && this.shows);

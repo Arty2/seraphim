@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.1 · unreleased
+## v0.5.2 · 2026-12-22
 
 ### New
 - Phones, tablets and TVs under Devices play a video on their screen, in step with the PC: silent until its sound button is tapped, small and silent in a Control device's Live picture, on virtual screens too; a device that can't play the file shows its picture and says so

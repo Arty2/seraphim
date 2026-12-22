@@ -48,7 +48,12 @@ directly on the local network, so no discovery, signalling or relay is needed.
   and only while its screen shows it): virtual-screens.md, "As built".
 - Devices use only displays marked for the audience, and virtual screens
   (`Show::is_open_to_devices`). A Control device lists the others greyed out, and
-  the server refuses requests for them; a Watch device is never sent one.
+  the server refuses requests for them; no device is told what they show
+  (`State::seal`). What would change them along with others is refused too
+  (`State::is_shut_to`, `control_from_device`): turning Sync Settings on or off, the panic
+  button with no display marked, and Preview off while something waits on one. Black Out
+  All Other Screens leaves them alone. With Sync Settings on at the PC, every display is
+  set as one, so a change from a device reaches them too, as it does for joined displays.
 - The certificate isn't made again when the PC's address changes: a browser remembers it by
   itself, and a new one would bring its warning back. It's renewed in its last month.
 - Remembered devices are in `seraphim.devices.toml`.
@@ -112,7 +117,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
    plan-show-panel.md, git history at 41ef908). On the remote its buttons carry no labels, as on the PC.
 10. **No video streaming.** The pictures are drawn on the device from the screen's state:
    the timer to the second, a still for media, patterns and the desktop, and badges for
-   what moves (a camera). A video file is the exception since v0.5.1: the device plays it.
+   what moves (a camera). A video file is the exception since v0.5.2: the device plays it.
    So is an audience display's desktop, live (virtual-screens.md, "As built").
 
 ## The screens (show.html)

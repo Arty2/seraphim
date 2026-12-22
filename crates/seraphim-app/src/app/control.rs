@@ -351,6 +351,26 @@ impl SeraphimApp {
                         .is_some_and(|id| app.show.is_open_to_devices(&id))
                 })
             }
+            // Off throws away what waits, on every screen.
+            Request::Preview { state } if !state.wants(self.settings.ui.show_preview) => {
+                let waits = |app: &Self, id: &str| {
+                    let s = app.show.screen(id);
+                    seraphim_core::show::Section::ALL
+                        .into_iter()
+                        .any(|x| s.staged.get(x) && s.has(x))
+                };
+                let shut = self
+                    .monitors()
+                    .iter()
+                    .map(|m| m.key.id())
+                    .any(|id| !self.show.is_open_to_devices(&id) && waits(self, &id));
+                if shut {
+                    return seraphim_core::control::Reply::failed(
+                        "something waits in Preview on a screen that isn't open to devices",
+                    );
+                }
+                self.control(ctx, request)
+            }
             r => self.control(ctx, r),
         }
     }

@@ -604,6 +604,8 @@ impl SeraphimApp {
 
     /// Goes on counting where the virtual screens' own videos are.
     fn count_videos(&mut self, ctx: &Context) {
+        // In the tray nothing else takes them in.
+        self.take_lengths();
         let now = now_ms();
         let shown: Vec<(String, String, String, Playing)> = self
             .own_virtuals()

@@ -161,6 +161,8 @@ For a Stream Deck whose buttons follow the section you're working on.
 - **Whichever came last wins**, the pointer entering a section or the command. A pointer
   lying still doesn't take it back. A focus the command set stays until the pointer enters
   another section, the panel closes or changes screen, or `off`.
+- **Its keys** (Ctrl+Enter, Ctrl+Shift+Enter, Shift+Space) work in the main window only with
+  the pointer in the panel's sections: elsewhere Ctrl+Enter is Apply.
 - **`focused`** in place of a display or a section, so one button serves all four:
   `live focused`, `clear focused`.
 

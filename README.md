@@ -43,7 +43,6 @@ Each screen has a Show panel with four sections:
 
 - **Timer:** a countdown (`15` for minutes, `7m30`, or `18:30` to count down to a time),
   a clock or a stopwatch, with Heads Up and Time's Up bells, overtime, and a message.
-  The PC doesn't go to sleep meanwhile.
   Type the numbers over a screen's tile or its Show panel and press <kbd>Enter</kbd>; the keypad's
   <kbd>+</kbd> <kbd>−</kbd> <kbd>*</kbd> <kbd>/</kbd> add or take away minutes.
 - **Media:** a picture, a video or a camera, fitted, sized, moved and turned as you like.
@@ -57,7 +56,8 @@ Each screen has a Show panel with four sections:
 Set things up in <kbd>Preview</kbd> and send them <kbd>Live</kbd> when you're ready, or turn Preview off and
 every change shows at once. Mark the screens the audience sees: the panic button blacks
 them all out in one click (and mutes the sound), and brings them back with another.
-Between acts, Clear All in the Show panel takes everything off one screen at once.
+Between acts, Clear All in the Show panel takes everything off one screen at once. The PC
+and its displays stay awake while a screen shows something.
 
 ### Use phones, tablets and TVs
 
@@ -108,8 +108,8 @@ changed, and each action can have up to three. They are saved in their own file,
 ### Script it
 
 `seraphim-cli.exe` lists displays, setups and EDIDs as JSON, and drives
-a running Seraphim (blackouts, timers, media, patterns, sounds, setups) from a script
-or a Stream Deck. `seraphim-cli help` lists the commands.
+a running Seraphim (blackouts, timers, media, patterns, sounds, setups, the Show panel's
+focus) from a script or a Stream Deck. `seraphim-cli help` lists the commands.
 
 ## Limitations
 
@@ -122,8 +122,9 @@ or a Stream Deck. `seraphim-cli help` lists the commands.
   size.
 - Windows may say the program is unknown, as it isn't signed yet: choose <kbd>More info</kbd>, then
   <kbd>Run anyway</kbd>.
-- Phones, tablets and TVs show a video as a still picture; cameras and web videos are only
-  named there.
+- Phones, tablets and TVs play video files their browser can play, and show a still picture
+  of the others. Cameras and web videos are only named there. A display's desktop reaches
+  them at up to 1280 × 720, without sound.
 
 ## Development
 

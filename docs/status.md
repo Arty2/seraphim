@@ -5,35 +5,39 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.5.2, released as the pre-release `v0.5.2-beta`** (0.5.1 was only built for testing).
+Not run on Windows by a person. Next: TESTING.md, "Devices and virtual screens", the live
+desktop first.
+
 **v0.5.0 (beta, 2026-12-22): remote devices, virtual screens, media per screen, polish, ChArUco, pointer colours** (Linux-checked only: gates, fmt,
 core and CLI tests, clippy for Windows with the default and all features; OpenCV 4's
 ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 [plan-next.md](plan-next.md) 0d (fourth pass), 0e and B:
-- v0.5.1, unreleased (Linux-checked only): `seraphim-cli watch show` asks the app for its
+- v0.5.2 (Linux-checked only): `seraphim-cli watch show` asks the app for its
   `state` twice a second and prints it when it changes, digits aside (`watch_show`, tested
   against a stand-in app; not against the real one); `state` has each clock's `ends_at`
   and `paused_at`; the remote's page says when the device list is full.
-- v0.5.1, video on devices (Linux-checked: core and server tests; the page in Chromium with
+- v0.5.2, video on devices (Linux-checked: core and server tests; the page in Chromium with
   WebM and H.264 clips from the demo, in step to a few hundredths of a second, with pause,
   seek, loop, mute and a clip it can't play; clippy for Windows): the app's part
   (`remote_videos`, `count_videos`) and the way through Schannel haven't run, and no real
   phone, tablet or TV has played one. Safari may refuse to stream from Seraphim's own
   certificate; the page then reads a file of up to 256 MB whole (`web/video.js`), which is
   untested.
-- v0.5.1, the desktop live on devices, and only audience displays and virtual screens for
+- v0.5.2, the desktop live on devices, and only audience displays and virtual screens for
   them (Linux-checked: the MP4 writer and server tests; the page in Chromium with ffmpeg's
   H.264, 0.1 s behind; clippy for Windows). **Not run:** the capture and Windows' encoder
   (`seraphim_win::live`; its test runs in Windows CI where the encoder is there), how much
   of the processor they take, and `app/live.rs`. Cameras and web videos stay stills.
-- v0.5.1, the small ones of plan-gaps.md (Linux-checked: core and CLI tests, the page in
+- v0.5.2, the small ones of plan-gaps.md (Linux-checked: core and CLI tests, the page in
   Chromium, clippy for Windows; **nothing run on Windows**): Timer Warning
-  (`Show::set_warning` stamps every clock each frame, so the page has it with the clock);
+  (`Show::set_warning` gives it to every clock, so output windows and the page have it);
   Keep Awake While Live (`os::keep_awake`, `SetThreadExecutionState` from the UI thread;
   a blackout counts as showing); the Show panel's focus as state (`core/focus.rs`),
   `seraphim-cli focus`, the word `focused`, `state`'s `show_panel`; the remote's colors
   (`State::colors`) and Preview / Live keys. Next: the panel model and tabs in a short
   panel (plan-gaps.md, F).
-- v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
+- v0.5.2, review fixes (Linux-checked only; try them on Windows): with a section
   in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
   shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,
   `take_off_screen`, `shown_clock_mut`); Esc takes the message off too; `clear all` clears

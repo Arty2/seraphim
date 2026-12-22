@@ -65,7 +65,7 @@ README's pictures are the `views\` PNGs a person's real-PC run of
   `cargo update -w` so `Cargo.lock` follows, and rename the top `CHANGELOG.md` heading
   to the new version (`## v0.3.2 · unreleased`). Unreleased changes stay in that one section; a release
   gives it its date. `scripts/gates.sh` checks they agree.
-- Pull requests open as drafts, with the template filled in (What / Why / Verified).
+- Pull requests open as drafts, with the template filled in, in plain words.
   CI checks every push, and builds `seraphim.exe` once when it's marked ready for review.
 - Watch a pull request (its CI, its comments) only when asked; never start following one
   or schedule check-ins on your own initiative.

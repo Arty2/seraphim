@@ -402,8 +402,7 @@ fn panel_contents(
     // panel, the Timer's keys work on its screen: digits typed make a countdown, the
     // numpad adjusts it, and the timer keys.
     let free = !ui.ctx().egui_wants_keyboard_input();
-    // Docked, the main window's keys are Apply's too: the pointer tells whose they are.
-    if free && (!app.patterns_docked() || app.focus.takes_keys()) {
+    if free && has_keys(app) {
         section_keys(ui.ctx(), app, m, out);
     }
     if free && ui.ui_contains_pointer() {
@@ -588,6 +587,7 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     }
     let shift_space = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Space);
     if !ui.ctx().egui_wants_keyboard_input()
+        && has_keys(app)
         && let Some(which) = app.focus.on(&m.gdi_name)
         && ui.input_mut(|i| i.consume_shortcut(&shift_space))
     {
@@ -596,6 +596,12 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
     // Room under the last row, so scrolled to the end it isn't cut by the pane's edge
     // (or the selected tile's outline, drawn outside it).
     ui.add_space(PAD);
+}
+
+/// Whether the focused section's keys are the panel's: docked, they'd be the main window's
+/// too, so the pointer tells whose they are.
+fn has_keys(app: &SeraphimApp) -> bool {
+    !app.patterns_docked() || app.focus.takes_keys()
 }
 
 /// The focused section's keys: Ctrl+Enter puts it Live (when it has something),

@@ -304,12 +304,15 @@ impl State {
     }
 
     /// Whether `r`, from a device, is about a screen devices may not use: the one it
-    /// names, or any that Sync Settings, or the panic button with no screen marked for
-    /// the audience, would change.
+    /// names, or any that turning Sync Settings on or off, or the panic button with no
+    /// display marked for the audience, would change.
     pub fn is_shut_to(&self, r: &Request) -> bool {
         let all = match r {
             Request::SyncScreens { .. } => true,
-            Request::Panic { .. } => !self.screens.iter().any(|s| s.audience),
+            Request::Panic { .. } => {
+                let display = |s: &ScreenState| !super::is_virtual(&s.key);
+                !self.screens.iter().any(|s| s.audience && display(s))
+            }
             _ => false,
         };
         let named = super::screen_of(r);
@@ -332,6 +335,8 @@ impl State {
         State {
             version: self.version,
             utc_offset_secs: self.utc_offset_secs,
+            // Its video goes silent then, as the PC does.
+            panic: self.panic,
             cues: self.cues,
             colors: self.colors.clone(),
             screens: self
@@ -665,10 +670,20 @@ mod tests {
             state.is_shut_to(&crate::control::parse(&words).unwrap())
         };
         assert!(shut("clear 1") && shut("sync settings 2 on"));
-        assert!(shut("panic"), "no screen marked: it's for all");
+        assert!(shut("panic"), "no display marked: it's for all");
+        state.screens[1].key = "V1".into();
+        state.screens[1].audience = true;
+        let panic = crate::control::parse(&["panic".to_owned()]).unwrap();
+        assert!(state.is_shut_to(&panic), "only a virtual screen marked");
+        state.screens[1].key = "2".into();
+        state.screens[1].audience = false;
+        let shut = |words: &str| {
+            let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+            state.is_shut_to(&crate::control::parse(&words).unwrap())
+        };
         assert!(!shut("clear 2") && !shut("volume 30") && !shut("blackout others 2"));
         state.screens[1].audience = true;
-        assert!(!state.is_shut_to(&crate::control::parse(&["panic".to_owned()]).unwrap()));
+        assert!(!state.is_shut_to(&panic));
         state.screens[0].open = true;
         let sync = ["sync", "settings", "2", "on"].map(str::to_owned);
         assert!(!state.is_shut_to(&crate::control::parse(&sync).unwrap()));
