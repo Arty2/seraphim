@@ -44,6 +44,8 @@ const PORT_TRIES: u32 = 20;
 const PORT_TRY_EVERY: Duration = Duration::from_millis(250);
 /// How often the PC's addresses are read again while Devices is open.
 const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
+/// How long after the devices' file couldn't be saved it's tried again.
+const SAVE_RETRY: Duration = Duration::from_secs(5);
 
 /// Why it isn't on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,9 @@ pub struct Remote {
     devices: Devices,
     /// `seraphim.devices.toml` may be saved over.
     writable: bool,
+    /// The last save failed: when to try again. A device disconnected since is still in
+    /// the file, and would get in after a restart.
+    save_again: Option<Instant>,
     /// The port asked for, to start again when Settings changes it.
     port: u32,
     addresses: Vec<Ipv4Addr>,
@@ -225,7 +230,9 @@ impl SeraphimApp {
         if !loaded.writable {
             tracing::warn!("remote: the devices' file can't be read; it's left as it is");
         }
-        if self.settings.remote.starts() {
+        // At Start may say otherwise than how it was left: Last State goes by how it is now.
+        self.settings.remote.on = self.settings.remote.starts();
+        if self.settings.remote.on {
             self.remote_on(ctx);
         }
     }
@@ -271,6 +278,8 @@ impl SeraphimApp {
 
     /// The server stops; every device is cut off, and only remembered ones get in again.
     pub(super) fn stop_remote(&mut self) {
+        // A save that failed is tried once more now, as Seraphim may be quitting.
+        self.remote.save_again = self.remote.save_again.map(|_| Instant::now());
         self.save_devices();
         self.remote.step = Step::Off;
         self.remote.devices = self.remote.devices.remembered();
@@ -309,6 +318,10 @@ impl SeraphimApp {
         if matches!(self.displays, super::Displays::Reading) {
             return;
         }
+        self.save_devices();
+        if let Some(at) = self.remote.save_again {
+            ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
+        }
         let Step::On(r) = &self.remote.step else {
             return;
         };
@@ -330,23 +343,27 @@ impl SeraphimApp {
             }
             r.server.publish(state);
         }
-        self.save_devices();
     }
 
-    /// Saves the remembered devices when they changed.
+    /// Saves the remembered devices when they changed, or when the last save failed.
     fn save_devices(&mut self) {
-        let Step::On(r) = &self.remote.step else {
-            return;
+        let changed = match &self.remote.step {
+            Step::On(r) => r.server.unsaved_devices(),
+            _ => None,
         };
-        let Some(devices) = r.server.unsaved_devices() else {
+        if let Some(devices) = changed {
+            self.remote.devices = devices.remembered();
+        } else if self.remote.save_again.is_none_or(|at| Instant::now() < at) {
             return;
-        };
-        self.remote.devices = devices.remembered();
+        }
+        self.remote.save_again = None;
         // Handed over to an update: the file is the new copy's now.
         if !self.remote.writable || self.is_demo() || self.handed_over {
             return;
         }
-        let saved = devices
+        let saved = self
+            .remote
+            .devices
             .to_toml()
             .map_err(std::io::Error::other)
             .and_then(|text| {
@@ -357,6 +374,7 @@ impl SeraphimApp {
             });
         if let Err(e) = saved {
             tracing::error!(error = %e, "saving seraphim.devices.toml");
+            self.remote.save_again = Some(Instant::now() + SAVE_RETRY);
         }
     }
 

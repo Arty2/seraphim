@@ -368,6 +368,33 @@ fn events_follow_the_show_the_role_and_a_disconnect() {
 }
 
 #[test]
+fn pings_go_on_while_only_other_screens_change() {
+    let s = start();
+    let cookie = join(&s);
+    s.publish(show("Hello"));
+    let mut e = Events::open(&s, &cookie);
+    e.until("Hello");
+    let reader = std::thread::spawn(move || {
+        // Longer than a ping takes.
+        e.0.set_read_timeout(Some(WAIT * 2)).unwrap();
+        e.until("event: ping")
+    });
+    // It watches the first screen; the second changes all the time.
+    let from = Instant::now();
+    let mut n = 0;
+    while !reader.is_finished() && from.elapsed() < WAIT * 2 {
+        n += 1;
+        let mut state = show("Hello");
+        state.screens[1].name = n.to_string();
+        s.publish(state);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop(s);
+    let before = reader.join().unwrap();
+    assert!(!before.contains("event: state"), "{before:?}");
+}
+
+#[test]
 fn a_device_that_goes_is_not_connected() {
     let s = start();
     let cookie = join(&s);

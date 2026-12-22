@@ -73,6 +73,8 @@ const timer = (what) => ask({ command: "timer", target: target(), timer: what, h
 let events = null;
 let quiet = 0;
 let retry = 0;
+/** The PIN a link brought, until it's known whether this device needs one. */
+let linked = null;
 
 function heard() {
   clearTimeout(quiet);
@@ -89,7 +91,8 @@ function lose() {
   retry = setTimeout(start, RETRY_MS);
 }
 
-/** Joined already? Then the events; else the PIN. */
+/** Joined already? Then the events; else the PIN, a link's if there's one: one opened
+    again may hold an old PIN, which mustn't count as a wrong try. */
 async function start() {
   clearTimeout(retry);
   let status;
@@ -98,8 +101,10 @@ async function start() {
   } catch {
     return lose();
   }
-  if (status === 401) return askPin();
-  if (status !== 200) return lose();
+  if (status !== 200 && status !== 401) return lose();
+  const pin = linked;
+  linked = null;
+  if (status === 401) return pin ? join(pin, false) : askPin();
   events?.close();
   events = new EventSource("/events");
   events.onerror = lose;
@@ -234,7 +239,9 @@ function pinFromLink() {
 }
 addEventListener("hashchange", () => {
   const pin = pinFromLink();
-  if (pin && !show) join(pin, false);
+  if (!pin || show) return;
+  linked = pin;
+  start();
 });
 
 // --- Drawing --------------------------------------------------------------------------
@@ -269,7 +276,11 @@ function picture(id) {
       if (!r.ok) throw new Error(r.status);
       pictures.set(id, URL.createObjectURL(await r.blob()));
       if (show) update();
-    }).catch(() => setTimeout(() => pictures.delete(id), PICTURE_RETRY_MS));
+    }).catch(() => setTimeout(() => {
+      pictures.delete(id);
+      // The tiles ask for it again only when they're drawn.
+      if (show) update();
+    }, PICTURE_RETRY_MS));
   }
   return pictures.get(id);
 }
@@ -894,8 +905,7 @@ async function load() {
   for (const e of all("[data-label]")) e.setAttribute("aria-label", t(e.dataset.label));
   for (const e of all("[data-hint]")) e.placeholder = t(e.dataset.hint);
   tab("timer");
-  const pin = pinFromLink();
-  if (pin) join(pin, false);
-  else start();
+  linked = pinFromLink();
+  start();
 }
 load();

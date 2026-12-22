@@ -9,6 +9,7 @@ use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
     FILETIME, SEC_E_INCOMPLETE_MESSAGE, SEC_E_OK, SEC_I_CONTEXT_EXPIRED, SEC_I_CONTINUE_NEEDED,
@@ -26,6 +27,9 @@ const RENEW_DAYS: u64 = 30;
 const DAY: u64 = 24 * 3600 * 10_000_000;
 /// The most a handshake may gather before a whole message: more is no TLS client.
 const MAX_HANDSHAKE: usize = 64 * 1024;
+/// The longest a whole handshake may take: the socket's own limit is for one read, so a
+/// byte now and then would hold the connection for days.
+const HANDSHAKE_WAIT: Duration = Duration::from_secs(30);
 /// wincrypt.h's CERT_ALT_NAME_DNS_NAME and CERT_ALT_NAME_IP_ADDRESS, not in the crate.
 const ALT_NAME_DNS: u32 = 3;
 const ALT_NAME_IP: u32 = 8;
@@ -588,7 +592,11 @@ impl Stream {
     }
 
     fn handshake(&mut self) -> io::Result<()> {
+        let until = Instant::now() + HANDSHAKE_WAIT;
         loop {
+            if Instant::now() >= until {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
             if !self.receive()? {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }

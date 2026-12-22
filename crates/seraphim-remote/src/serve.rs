@@ -440,11 +440,14 @@ fn events(shared: &Shared, to: &mut dyn Connection, r: &Request) -> io::Result<(
     http::write_events_head(&mut to)?;
     let mut sent = None;
     let mut last = None;
+    // Counted from the last word sent, not the last change: those it isn't told of (another
+    // screen's) would otherwise hold the pings back until it takes the link for lost.
+    let mut said = Instant::now();
     loop {
         // The whole wait under one lock would miss nothing, but writing must not hold it.
         let next = {
             let mut i = shared.lock();
-            let until = Instant::now() + PING;
+            let until = said + PING;
             while last == Some(i.revision) && !shared.stopping() {
                 let left = until.saturating_duration_since(Instant::now());
                 if left.is_zero() {
@@ -478,12 +481,15 @@ fn events(shared: &Shared, to: &mut dyn Connection, r: &Request) -> io::Result<(
                     to.write_all(format!("event: state\ndata: {text}\n\n").as_bytes())?;
                     to.flush()?;
                     sent = Some(text);
+                    said = Instant::now();
                 }
             }
-            None => {
-                to.write_all(b"event: ping\ndata: {}\n\n")?;
-                to.flush()?;
-            }
+            None => {}
+        }
+        if said.elapsed() >= PING {
+            to.write_all(b"event: ping\ndata: {}\n\n")?;
+            to.flush()?;
+            said = Instant::now();
         }
     }
 }

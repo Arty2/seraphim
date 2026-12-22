@@ -112,7 +112,8 @@ impl SeraphimApp {
 
     /// The screens Black Out All Other Screens acts on for screen `keep` (a display name):
     /// every other, but no duplicate, nor any screen where `keep` is (a blackout there
-    /// would cover it too).
+    /// would cover it too), and the virtual ones the audience sees (as for the panic
+    /// button, a speaker's timer stays).
     pub fn others_than(&self, keep: &str) -> Vec<String> {
         let kept = self
             .monitors()
@@ -123,6 +124,11 @@ impl SeraphimApp {
             .iter()
             .filter(|m| m.gdi_name != keep && m.mirror_of.is_none() && Some(m.rect) != kept)
             .map(|m| m.gdi_name.clone())
+            .chain(
+                self.own_virtuals()
+                    .filter(|(gdi, id)| gdi != keep && self.show.is_audience(id))
+                    .map(|(gdi, _)| gdi),
+            )
             .collect()
     }
 
