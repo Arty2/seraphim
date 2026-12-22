@@ -164,6 +164,16 @@ impl SeraphimApp {
         // The Show panel's media first: the others' are told apart from it.
         self.load_media_once(ctx);
         self.show_restored = true;
+        // Sync Settings: one connected while Seraphim was closed matches the others.
+        if self.settings.ui.sync_screens {
+            let here: Vec<String> = self
+                .monitors()
+                .iter()
+                .filter(|m| m.mirror_of.is_none())
+                .map(|m| m.key.id())
+                .collect();
+            self.show.match_last_edited(&here);
+        }
         self.load_others_media(ctx);
         let screens: Vec<(String, seraphim_core::show::Screen)> = self
             .monitors()

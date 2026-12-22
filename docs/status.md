@@ -24,8 +24,10 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 - Media per screen: what it is, fit, size, offset, turn, and pause, loop, volume, mute.
   The Show panel's fields are its screen's; the others' are in `app/screen_media.rs` and
   `seraphim.show.toml`. Sync Settings (right of Live, `ui.sync_screens`) sets every
-  screen's sections together, matching at once when switched on; a display that connects
-  then matches too.
+  screen's sections together, matching at once when switched on, and at start matching
+  the last edited one (if it's connected; `Show::last_edited`; when it leaves while
+  Seraphim runs, one that matches it stands for it); a display that connects then matches
+  too.
 - Camera effects (Windows Studio Effects) in the Media section, several at once. Whether
   they reach a camera mpv plays is unknown until tried on a PC with an NPU. A live camera
   preview that ended is dropped and retried every 2 s instead of staying frozen.

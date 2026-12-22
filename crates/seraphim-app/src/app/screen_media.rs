@@ -533,6 +533,21 @@ impl SeraphimApp {
         }
     }
 
+    /// With Sync Settings on, the last edited display that just left has one still here
+    /// stand for it ([`seraphim_core::show::Show::last_edited_left`]).
+    pub(super) fn sync_left(&mut self) {
+        if !self.settings.ui.sync_screens {
+            return;
+        }
+        let here: Vec<String> = self
+            .monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| m.key.id())
+            .collect();
+        self.show.last_edited_left(&here);
+    }
+
     /// With Sync Settings on, displays that just connected match the others.
     pub(super) fn sync_arrived(&mut self, arrived: &[seraphim_core::model::MonitorKey]) {
         if !self.settings.ui.sync_screens || arrived.is_empty() {
@@ -592,6 +607,17 @@ impl SeraphimApp {
             .filter(|m| m.mirror_of.is_none() && m.gdi_name != gdi)
             .map(|m| (m.key.id(), m.gdi_name.clone()))
             .collect();
+        // Set up while it isn't connected (or a mirror): one that matches it from here,
+        // as only a connected one is matched when Seraphim starts.
+        let connected = self
+            .monitors()
+            .iter()
+            .any(|m| m.mirror_of.is_none() && m.key.id() == from_id);
+        let edited = match others.first() {
+            Some((id, _)) if !connected => id.clone(),
+            _ => from_id,
+        };
+        self.show.last_edited = Some(edited);
         for (id, g) in others {
             let before = self.show.live(&id);
             self.show.update(&id, |s| s.take_sections(&from));
