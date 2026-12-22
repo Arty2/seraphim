@@ -23,6 +23,7 @@ apply = []
 [dependencies]
 seraphim-core.workspace = true
 seraphim-win.workspace = true
+seraphim-remote.workspace = true
 tracing.workspace = true
 anyhow = "1"
 serde_json.workspace = true

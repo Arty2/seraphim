@@ -37,7 +37,7 @@ const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 /// In the order the page shows them: the app (About, General, Appearance), what's in
 /// its window (Previews, Canvas, other apps' windows), the show and its history, saved
 /// setups, the pointer, keys, and Debug.
-pub(crate) const SECTIONS: [(Section, Icon, &str); 12] = [
+pub(crate) const SECTIONS: [(Section, Icon, &str); 13] = [
     (Section::About, Icon::Information, "nav-about"),
     (Section::General, Icon::Settings, "nav-general"),
     (Section::Appearance, Icon::Contrast, "nav-appearance"),
@@ -45,6 +45,7 @@ pub(crate) const SECTIONS: [(Section, Icon, &str); 12] = [
     (Section::Canvas, Icon::ScreenMap, "nav-canvas"),
     (Section::AppWindows, Icon::Application, "nav-app-windows"),
     (Section::Show, Icon::Events, "nav-show"),
+    (Section::Remote, Icon::Devices, "nav-remote"),
     (Section::Safety, Icon::Security, "nav-safety"),
     (Section::Profiles, Icon::Folder, "nav-profiles"),
     (Section::Mouse, Icon::Cursor1, "nav-mouse"),
@@ -710,6 +711,8 @@ fn page(
                     );
                     video_player_rows(ui, app, &mut s.test_pattern.video_player, out);
 
+                    heading(ui, Section::Remote, "nav-remote");
+                    remote_rows(ui, app, s);
                     heading(ui, Section::Safety, "nav-safety");
                     row(
                         ui,
@@ -1605,6 +1608,41 @@ fn keys_row(ui: &mut Ui, app: &SeraphimApp, keys: &mut Keymap, a: Action, sub: O
         let pass = ctx.cumulative_pass_nr();
         ctx.data_mut(|d| d.insert_temp(recording_seen_id(), pass));
     }
+}
+
+/// Settings → Remote.
+fn remote_rows(ui: &mut Ui, app: &SeraphimApp, s: &mut Settings) {
+    use seraphim_core::settings::{REMOTE_PORT, RemoteStart};
+    let t = |id: &str| app.i18n.t(id);
+    row(
+        ui,
+        &t("set-remote-start"),
+        Some(&t("set-remote-start-sub")),
+        |ui| {
+            let opts = [
+                (RemoteStart::LastState, t("remote-start-last")),
+                (RemoteStart::Off, t("remote-start-off")),
+                (RemoteStart::On, t("remote-start-on")),
+            ];
+            if let Some(v) = dropdown(ui, s.remote.at_start, &opts, CONTROL_W) {
+                s.remote.at_start = v;
+            }
+        },
+    );
+    row(
+        ui,
+        &t("set-remote-port"),
+        Some(&t("set-remote-port-sub")),
+        |ui| {
+            // Typed, not dragged: each port on the way would restart the server.
+            ui.add(
+                egui::DragValue::new(&mut s.remote.port)
+                    .speed(0.0)
+                    .range(REMOTE_PORT)
+                    .update_while_editing(false),
+            );
+        },
+    );
 }
 
 /// A section heading's Reset: its settings back to their defaults. It asks again: the

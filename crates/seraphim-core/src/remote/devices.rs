@@ -181,6 +181,14 @@ impl Devices {
         self.list.iter().map(|(id, d)| (*id, d))
     }
 
+    /// The remembered ones only: who may still get in after the server stopped.
+    #[must_use]
+    pub fn remembered(&self) -> Self {
+        let mut kept = self.clone();
+        kept.list.retain(|(_, d)| d.remembered);
+        kept
+    }
+
     /// Reads `seraphim.devices.toml`; one that can't be understood is moved aside.
     pub fn load(path: &Path) -> Loaded {
         let empty = |writable| Loaded {

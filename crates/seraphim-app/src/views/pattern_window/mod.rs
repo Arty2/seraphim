@@ -16,6 +16,7 @@ use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::theme;
 use crate::widgets::LiveMark;
 
+pub mod devices;
 mod header;
 mod masks;
 mod media;

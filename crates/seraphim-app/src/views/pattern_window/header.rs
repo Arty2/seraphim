@@ -44,7 +44,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         // out round it as the Inspector lays them round its badge.
         let side = crate::views::inspector::HEADER_BADGE;
         // ▾, Pin and Dock; Close when floating, after the name.
-        let buttons = 3.0 + f32::from(u8::from(close));
+        let buttons = 4.0 + f32::from(u8::from(close));
         let title = crate::specs::title(m);
         let identity = crate::specs::identity(m);
         let title_font = theme::title();
@@ -160,6 +160,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             {
                 out.push(Command::OpenPatternWindow(None));
             }
+            super::devices::button(ui, app, out);
             // Dock beside the Inspector, or float in a window of its own.
             let (icon, tip) = if docked {
                 (Icon::Popup, t("pattern-float-tip"))

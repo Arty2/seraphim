@@ -13,6 +13,7 @@ impl SeraphimApp {
         self.keep_on_air_media();
         let ui = &mut self.settings.ui;
         match cmd {
+            Command::Remote(ask) => self.remote_ask(ctx, ask),
             Command::ToggleView => {
                 ui.view = match ui.view {
                     View::Graphical => View::Tabular,

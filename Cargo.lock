@@ -3808,6 +3808,7 @@ dependencies = [
  "resvg",
  "rfd",
  "seraphim-core",
+ "seraphim-remote",
  "seraphim-win",
  "serde_json",
  "tracing",

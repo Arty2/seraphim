@@ -51,6 +51,7 @@ mod mouse;
 mod outputs;
 mod planned;
 mod profile;
+pub mod remote;
 mod restack;
 mod show;
 pub mod updater;
@@ -82,6 +83,8 @@ pub enum ExitChoice {
 /// Everything the UI can ask for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
+    /// Devices: the show on phones, tablets and TVs.
+    Remote(remote::Ask),
     /// The answer to "Save before quitting?".
     Exit(ExitChoice),
     ToggleView,
@@ -752,6 +755,8 @@ pub struct SeraphimApp {
     pub history_open: bool,
     /// The profile whose settings are staged, for the History description.
     staged_profile: Option<String>,
+    /// The show on phones, tablets and TVs.
+    pub remote: remote::Remote,
     /// Why the last Apply failed, shown in the Staged list.
     #[cfg(feature = "apply")]
     pub apply_error: Option<String>,
@@ -1274,6 +1279,7 @@ impl SeraphimApp {
             confirm: None,
             history_open: false,
             staged_profile: None,
+            remote: remote::Remote::default(),
             #[cfg(feature = "apply")]
             apply_error: None,
         };
@@ -1281,6 +1287,7 @@ impl SeraphimApp {
             crate::demo::load(&mut app, ctx);
         } else {
             app.sync_update_check(ctx);
+            app.start_remote(ctx);
         }
         app
     }
@@ -1971,6 +1978,7 @@ impl eframe::App for SeraphimApp {
             self.quit_now(ctx);
         }
         self.control_requests(ctx);
+        self.remote_tick(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
         let fading = self.fading_out.len();
@@ -2339,6 +2347,7 @@ impl eframe::App for SeraphimApp {
     }
 
     fn on_exit(&mut self) {
+        self.stop_remote();
         self.settings.window.geometry = if self.settings.window.remember_geometry {
             self.live_geometry
         } else {
