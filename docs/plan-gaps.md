@@ -1,6 +1,6 @@
 # Plan: the gaps between the show tools
 
-| Status | Draft, 2026-12-22. Nothing here is built or agreed yet |
+| Status | Draft, 2026-12-22. Nothing here is built; what's agreed is under Decided |
 |---|---|
 | Follows | [plan-next.md](plan-next.md), whose open Windows checks come first |
 
@@ -26,6 +26,16 @@ already knows the screens, the audience and what's live, so it can look after th
 audience, or what's live*, and a person can use it without a manual. If it needs a
 timeline, a node graph, an encoder or a mixer, it belongs in another tool, and Seraphim's
 job is to work well next to it.
+
+## Decided
+
+By the owner, 2026-12-22:
+
+1. Next version: **Keep Awake While Live** and **timer warnings of your own** (1 and 4
+   below). The other small ones wait.
+2. OSC is **receive only** for now. Nothing new goes out, so AGENTS.md's rule stands.
+
+Still open: which big feature is designed first (Run of Show is suggested).
 
 ## Improve what's there
 
@@ -100,9 +110,9 @@ language show tools speak.
    in (port 4455, with a password), vMix a local web API (port 8088). Later, and only if
    OSC through another program isn't enough.
 
-1 and 2 need `std::net::UdpSocket` only, no new crate. **Breaks a rule:** 2 and 3 send
-something out, where AGENTS.md allows only the update check and download; the owner has to
-decide that. **Size: Medium** for 1 and 2.
+1 and 2 need `std::net::UdpSocket` only, no new crate. 2 and 3 send something
+out, which AGENTS.md doesn't allow: not now (Decided, 2). **Size: Small–Medium**
+for 1.
 
 ### D. Show a window on a screen
 
@@ -126,12 +136,12 @@ this with one frame, so build them together. **Size: Medium–Large.**
 | Stage | What | Why here |
 |---|---|---|
 | 0 | Run TESTING.md on Windows with two or more displays, and fix what turns up | The last recorded run is of 2026-11-25; remote devices, virtual screens and much else have never run on Windows. Everything below stands on them |
-| 1 | Improvements 1, 2, 4, 6, 8 | Small, useful alone, no new ideas to learn |
+| 1 | Improvements 1 and 4, in the next version; then 2, 6, 8 | Small, useful alone, no new ideas to learn |
 | 2 | Show Check (A) | Medium, low risk, sets Seraphim apart |
 | 3 | Run of Show (B) | The largest gain; its mockups can start during stage 1 |
-| 4 | OSC in, then out (C1, C2) | Worth most once there is a Go to trigger |
+| 4 | OSC in (C1) | Worth most once there is a Go to trigger |
 | 5 | Window on a screen and Freeze (D, 3), a folder as media (5), windows in setups (7) | Each on its own, in any order |
-| Later | PJLink, overflow video, OBS and vMix directly | When someone needs them |
+| Later | PJLink, overflow video, OSC out, OBS and vMix directly | When someone needs them |
 
 If only two are built: **Keep Awake While Live** now, and **Run of Show** as the next big
 feature.
