@@ -27,6 +27,9 @@ use windows::core::{GUID, Interface};
 const WHOLE_CAMERA: u32 = 0xffff_ffff;
 /// A camera that couldn't be opened (its player is starting, say) is tried again after this.
 const RETRY: Duration = Duration::from_secs(2);
+/// How often a camera kept open is looked for: one unplugged has to be opened again once
+/// it's back.
+const CHECK: Duration = Duration::from_secs(5);
 
 /// The driver's three controls, by property id.
 const CONTROLS: [i32; 3] = [BACKGROUND.0, GAZE.0, WINDOW.0];
@@ -169,47 +172,70 @@ fn keep(name: &str, mut chosen: CameraEffects, rx: &Receiver<CameraEffects>) {
     }
     let _com = crate::media::Com::start();
     let _mf = crate::media::Mf::start();
-    let source = loop {
-        if let Some(s) = crate::media::camera_source(name) {
-            break s;
-        }
-        match rx.recv_timeout(RETRY) {
-            Ok(now) => chosen = now,
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
-        }
-    };
-    // Each control the camera has, and how it was found.
-    let controls: Vec<(i32, IMFExtendedCameraControl, u64)> = CONTROLS
-        .into_iter()
-        .filter_map(|p| {
-            let c = control(&source, p)?;
-            // SAFETY: plain COM call on this thread's control.
-            let found = unsafe { c.GetFlags() };
-            Some((p, c, found))
-        })
-        .collect();
+    // How each control was found the first time, put back at the end.
+    let mut found: Vec<(i32, u64)> = Vec::with_capacity(CONTROLS.len());
+    // Once more each time the camera is unplugged and comes back.
     loop {
-        for (property, c, found) in &controls {
-            // An effect not chosen here stays as Windows has it.
-            let want = chosen
-                .iter()
-                .map(flags)
-                .find(|(p, _)| p == property)
-                .map_or(*found, |(_, f)| f);
-            set(c, want);
+        let source = loop {
+            if let Some(s) = crate::media::camera_source(name) {
+                break s;
+            }
+            match rx.recv_timeout(RETRY) {
+                Ok(now) => chosen = now,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        };
+        // The controls the camera has.
+        let controls: Vec<(i32, IMFExtendedCameraControl)> = CONTROLS
+            .into_iter()
+            .filter_map(|p| Some((p, control(&source, p)?)))
+            .collect();
+        for (p, c) in &controls {
+            if !found.iter().any(|(f, _)| f == p) {
+                // SAFETY: plain COM call on this thread's control.
+                found.push((*p, unsafe { c.GetFlags() }));
+            }
         }
-        match rx.recv() {
-            Ok(now) => chosen = now,
-            Err(_dropped) => break,
+        let set_all = |chosen: CameraEffects| {
+            for (property, c) in &controls {
+                // An effect not chosen here stays as Windows has it.
+                let want = chosen
+                    .iter()
+                    .map(flags)
+                    .chain(found.iter().copied())
+                    .find(|(p, _)| p == property);
+                if let Some((_, want)) = want {
+                    set(c, want);
+                }
+            }
+        };
+        set_all(chosen);
+        let unplugged = loop {
+            match rx.recv_timeout(CHECK) {
+                Ok(now) => {
+                    chosen = now;
+                    set_all(chosen);
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    if !crate::media::camera_names().iter().any(|n| n == name) {
+                        break true;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break false,
+            }
+        };
+        if !unplugged {
+            // Nothing chosen: each as it was found.
+            set_all(CameraEffects::default());
+        }
+        drop(controls);
+        // SAFETY: plain COM call on this thread's source, not used after.
+        let _ = unsafe { source.Shutdown() };
+        if !unplugged {
+            return;
         }
     }
-    for (_, c, found) in &controls {
-        set(c, *found);
-    }
-    drop(controls);
-    // SAFETY: plain COM call on this thread's source, not used after.
-    let _ = unsafe { source.Shutdown() };
 }
 
 /// Sets a control's flags, if they're others.

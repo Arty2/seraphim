@@ -463,6 +463,17 @@ impl SeraphimApp {
         for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
             let on = done.dropped.as_ref().map_or(&done.on, |g| g);
             if let Some(g) = on {
+                if self.screen_id(g).is_none() {
+                    // Its screen left meanwhile: kept in a place, and not shown on
+                    // whichever screen the panel works on now.
+                    let tp = &mut self.settings.test_pattern;
+                    if Self::media_name_ok(&done.name)
+                        && let Some(slot) = tp.place_for_new(&done.name, &tp.image)
+                    {
+                        tp.put(slot, &done.name);
+                    }
+                    continue;
+                }
                 self.media_target(ctx, g);
             }
             if done.dropped.is_some() {
@@ -721,7 +732,9 @@ impl SeraphimApp {
                     .filter(|_| self.live_video.is_some())
                     .and_then(camera_name),
             );
-            cameras.extend(self.monitors().iter().filter_map(|m| {
+            // (A duplicate has no output window of its own.)
+            let screens = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+            cameras.extend(screens.filter_map(|m| {
                 let id = m.key.id();
                 let live = self.show.live(&id);
                 self.media_shown(&id, &live, true).1.and_then(camera_name)

@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::model::{Monitor, MonitorKey};
+use crate::model::{Monitor, MonitorKey, follow};
 
 /// Changes kept for the Debug report: enough to show a flaky cable, small to copy.
 const LOG_SIZE: usize = 50;
@@ -39,6 +39,9 @@ impl Grace {
     /// Takes a new reading of the displays: those gone since `previous` are held for
     /// `delay` (not at all when it's zero), and those back are let go.
     ///
+    /// One whose key only gained or lost its port (an identical display arrived or left)
+    /// is still here ([`follow`]).
+    ///
     /// Held ones move with the others, so they stay beside them if Windows shifts the
     /// desktop (the primary leaving moves every remaining display).
     pub fn update(
@@ -50,7 +53,22 @@ impl Grace {
         unix_secs: u64,
     ) {
         let here = |list: &[Monitor], k: &MonitorKey| list.iter().any(|m| &m.key == k);
-        for m in current.iter().filter(|m| !here(previous, &m.key)) {
+        // (Key before, key now.)
+        let mut renamed: Vec<(&MonitorKey, &MonitorKey)> = Vec::new();
+        for p in previous.iter().filter(|p| !here(current, &p.key)) {
+            if let Some(c) = follow(p, current)
+                && !here(previous, &c.key)
+                && !renamed.iter().any(|(_, now)| *now == &c.key)
+            {
+                renamed.push((&p.key, &c.key));
+            }
+        }
+        let came = |m: &&Monitor| {
+            !here(previous, &m.key) && !renamed.iter().any(|(_, now)| *now == &m.key)
+        };
+        let left =
+            |p: &&Monitor| !here(current, &p.key) && !renamed.iter().any(|(was, _)| *was == &p.key);
+        for m in current.iter().filter(came) {
             self.note(unix_secs, true, m.number);
         }
         let shift = previous
@@ -69,7 +87,7 @@ impl Grace {
             h.monitor.rect.x += shift.0;
             h.monitor.rect.y += shift.1;
         }
-        for p in previous.iter().filter(|p| !here(current, &p.key)) {
+        for p in previous.iter().filter(left) {
             self.note(unix_secs, false, p.number);
             // A duplicate shares its source's place: nothing of its own to keep.
             if delay.is_zero() || p.mirror_of.is_some() {
@@ -168,6 +186,24 @@ mod tests {
         assert_eq!(g.held().len(), 0);
         let log: Vec<_> = g.log().map(|e| (e.at, e.connected)).collect();
         assert_eq!(log, [(10, false), (11, true)]);
+    }
+
+    #[test]
+    fn an_identical_display_arriving_holds_nothing() {
+        let before = crate::demo::monitors();
+        let mut after = before.clone();
+        // Both keys get their port added.
+        let mut twin = after[0].clone();
+        after[0].key.device_path = Some("port 1".into());
+        twin.key.device_path = Some("port 2".into());
+        twin.gdi_name = "twin".into();
+        twin.number = 99;
+        after.push(twin);
+        let mut g = Grace::default();
+        g.update(&before, &after, DELAY, Instant::now(), 0);
+        assert_eq!(g.held().len(), 0);
+        let log: Vec<_> = g.log().map(|e| (e.number, e.connected)).collect();
+        assert_eq!(log, [(99, true)]);
     }
 
     #[test]

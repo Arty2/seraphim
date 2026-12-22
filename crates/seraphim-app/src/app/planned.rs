@@ -140,6 +140,18 @@ impl SeraphimApp {
         }
         for (placeholder, real) in matched {
             let (from, to) = (placeholder.id(), real.id());
+            // With Sync Settings on, what was set up for the anticipated one gives way to
+            // what the others have, but for its blackout.
+            let other = self
+                .monitors()
+                .iter()
+                .find(|m| m.mirror_of.is_none() && !matched.iter().any(|(_, r)| r == &m.key))
+                .map(|m| m.key.id())
+                .filter(|_| self.settings.ui.sync_screens);
+            if let Some(other) = other {
+                let synced = self.show.screen(&other);
+                self.show.update(&from, |s| s.take_sections(&synced));
+            }
             // As the sections: `to` keeps its own when it has any.
             if !self.show.screens.contains_key(&to) {
                 self.hand_over_media(&from, &to);

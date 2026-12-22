@@ -548,7 +548,8 @@ impl SeraphimApp {
         self.show.last_edited_left(&here);
     }
 
-    /// With Sync Settings on, displays that just connected match the others.
+    /// With Sync Settings on, displays that just connected (or stopped being a duplicate)
+    /// match the others.
     pub(super) fn sync_arrived(&mut self, arrived: &[seraphim_core::model::MonitorKey]) {
         if !self.settings.ui.sync_screens || arrived.is_empty() {
             return;

@@ -1641,6 +1641,19 @@ impl SeraphimApp {
                         .collect(),
                     _ => Vec::new(),
                 };
+                // With Sync Settings on, one that stopped being a duplicate missed what
+                // changed meanwhile, as one that just connected.
+                let to_match: Vec<seraphim_core::model::MonitorKey> = match &self.displays {
+                    Displays::Ready(prev) => monitors
+                        .iter()
+                        .filter(|m| {
+                            arrived.contains(&m.key)
+                                || prev.iter().any(|p| p.key == m.key && p.mirror_of.is_some())
+                        })
+                        .map(|m| m.key.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                };
                 self.share_pair_media();
                 if let Displays::Ready(prev) = &self.displays {
                     let delay = std::time::Duration::from_secs(u64::from(
@@ -1685,7 +1698,7 @@ impl SeraphimApp {
                 if !first {
                     self.sync_left();
                 }
-                self.sync_arrived(&arrived);
+                self.sync_arrived(&to_match);
                 self.restore_active_profile(&arrived);
                 // A reverted Apply: what was applied goes back into Staged.
                 if let Some(setup) = self.restage.take() {

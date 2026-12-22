@@ -185,6 +185,8 @@ impl SeraphimApp {
         });
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
+        let paused = self.media_set(&id).paused;
+        let path = video.as_ref().map(|v| v.path.clone());
         if let Some(o) = self.outputs.get_mut(gdi_name) {
             // A new pattern or picture crossfades, as does the timer or message coming or
             // going (Preview ↔ Live); a ticking clock just changes.
@@ -201,6 +203,12 @@ impl SeraphimApp {
             }
             o.win
                 .set_faded(screen.pattern, if fade { fade_ms } else { 0 });
+            // Another video starts paused or playing as its media is, not as the one before
+            // it here was.
+            if path.is_some() && path != o.video {
+                o.win.set_video_paused(paused);
+            }
+            o.video = path;
             o.win.set_video(video, as_media);
             return;
         }
@@ -243,11 +251,17 @@ impl SeraphimApp {
         ) {
             Ok(win) => {
                 win.set_video(video, as_media);
-                if self.media_set(&id).paused {
+                if paused {
                     win.set_video_paused(true);
                 }
-                self.outputs
-                    .insert(gdi_name.to_owned(), Output { win, shared });
+                self.outputs.insert(
+                    gdi_name.to_owned(),
+                    Output {
+                        win,
+                        shared,
+                        video: path,
+                    },
+                );
                 self.restack(ctx);
             }
             Err(e) => tracing::error!(error = %e, screen = gdi_name, "output window not opened"),
@@ -571,6 +585,8 @@ pub(super) const CLOCK_TICK: std::time::Duration = std::time::Duration::from_mil
 pub(super) struct Output {
     pub(super) win: seraphim_win::pattern::PatternWindow,
     shared: std::sync::Arc<std::sync::Mutex<OutputState>>,
+    /// The video last given to it.
+    video: Option<std::path::PathBuf>,
 }
 
 /// What an output window draws: the screen's layers and the picture for its media.
