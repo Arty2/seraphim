@@ -1,0 +1,40 @@
+name: README pictures (temporary)
+
+# One-off: the released app, in demo mode on Windows, saves the README's pictures.
+on:
+  push:
+    branches: [claude/admiring-cray-pmtsii]
+    paths: ['.github/workflows/readme-pictures.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  shoot:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [15-show-preview, 06-tabular, 09-profiles, 23-widget]
+    steps:
+      - name: Save the picture
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop }
+          catch { Write-Warning "display resolution: $_" }
+          gh release download v0.5.0-beta --repo "${{ github.repository }}" --pattern '*.zip'
+          Expand-Archive *.zip app
+          $exe = (Get-ChildItem app -Recurse -Filter seraphim.exe)[0].FullName
+          $out = Join-Path $PWD 'shots'
+          $p = Start-Process $exe -ArgumentList '--screenshots', "`"$out`"", '--scene', '${{ matrix.scene }}' -PassThru
+          if (-not $p.WaitForExit(420000)) { Stop-Process -Id $p.Id -Force; Write-Warning 'timed out' }
+          Get-ChildItem $out -ErrorAction SilentlyContinue | Format-Table Name, Length
+          Get-ChildItem "$env:TEMP/seraphim-demo-*/logs/*" -ErrorAction SilentlyContinue | Get-Content -Tail 40
+      - uses: actions/upload-artifact@v6
+        with:
+          name: shot-${{ matrix.scene }}
+          path: shots
+          if-no-files-found: error
