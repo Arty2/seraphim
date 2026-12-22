@@ -320,7 +320,7 @@ impl SeraphimApp {
                     // fades to black.
                     if let Some(id) = self.screen_id(&g) {
                         self.show.update(&id, |s| {
-                            if let Some(c) = &mut s.clock {
+                            if let Some(c) = s.shown_clock_mut() {
                                 c.paused_at = c.ends_at;
                             }
                         });
@@ -415,7 +415,9 @@ impl SeraphimApp {
             if self.screen_id(&g).is_none() {
                 continue;
             }
-            self.edit_screen(ctx, &g, |s| s.media = None);
+            self.edit_screen(ctx, &g, |s| {
+                s.take_off_screen(seraphim_core::show::Section::Media);
+            });
             self.pause_on(ctx, &g, true);
         }
     }
@@ -481,7 +483,7 @@ impl SeraphimApp {
     }
 
     /// Takes the output windows' news: ← → changed the pattern; Esc (or Alt+F4) closed
-    /// the window, which clears what it showed (pattern, media, clock).
+    /// the window, which clears what it showed (pattern, media, clock, message).
     pub(super) fn pattern_events(&mut self, ctx: &Context) {
         // Said once, however many screens couldn't play it.
         let mut video_failed = false;
@@ -489,7 +491,7 @@ impl SeraphimApp {
             match e {
                 seraphim_win::pattern::PatternEvent::Changed(g, p) => {
                     if let Some(id) = self.screen_id(&g) {
-                        self.show.update(&id, |s| s.pattern = Some(p));
+                        self.show.update(&id, |s| s.set_shown_pattern(p));
                         self.mirror_to_partner(ctx, &g);
                         self.sync_screens(ctx, &g);
                     }
@@ -518,11 +520,8 @@ impl SeraphimApp {
                 seraphim_win::pattern::PatternEvent::Closed(g) => {
                     self.outputs.remove(&g);
                     if let Some(id) = self.screen_id(&g) {
-                        self.show.update(&id, |s| {
-                            s.pattern = None;
-                            s.media = None;
-                            s.clock = None;
-                        });
+                        self.show
+                            .update(&id, seraphim_core::show::Screen::window_closed);
                         self.mirror_to_partner(ctx, &g);
                         self.sync_screens(ctx, &g);
                     }

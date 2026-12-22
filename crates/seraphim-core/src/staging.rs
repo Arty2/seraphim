@@ -645,7 +645,7 @@ impl Staging {
     /// Windows Settings doesn't show up as a staged change undoing it).
     /// `previous` is what was connected before the change.
     pub fn reconcile(&mut self, previous: &[Monitor], current: &[Monitor]) -> Vec<MonitorKey> {
-        // The displays' own changes: a monitor staged to leave the profile isn't one of them.
+        // The displays' own changes: what's staged for monitors that aren't connected isn't one of them.
         let before: Vec<Change> = self
             .changes(previous)
             .into_iter()
@@ -656,6 +656,7 @@ impl Staging {
                         | Change::Plan { .. }
                         | Change::Match { .. }
                         | Change::Prepare { .. }
+                        | Change::Relocate { .. }
                 )
             })
             .collect();
@@ -1496,6 +1497,11 @@ mod tests {
             by: (110, -20),
         };
         assert_eq!(s.changes(&now), vec![moved.clone()], "the moves add up");
+        let fewer = vec![now[0].clone()];
+        let mut other = s.clone();
+        let dropped = other.reconcile(&now, &fewer);
+        assert!(!dropped.contains(&gone), "still queued, so not dropped");
+        assert_eq!(other.relocated_by(&gone), (110, -20));
         assert!(s.undo());
         assert_eq!(s.relocated_by(&gone), (100, -20), "one drag a step");
         assert!(s.redo());

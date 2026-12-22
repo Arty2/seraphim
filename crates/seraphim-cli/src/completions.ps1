@@ -39,6 +39,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
             '--demo', '--data', '--pretty', '--format', '--start'
         }
         { $_ -in 'queue', 'validate' } { if ($n -eq 1) { & $profiles } }
+        'watch' { if ($n -eq 1) { 'show' } }
         'profile' { if ($n -eq 1) { 'load' } elseif ($n -eq 2) { & $profiles } }
         'edid' { if ($n -eq 1) { & $displays | Where-Object { $_ -match '^\d+$' } } }
         { $_ -in 'panic', 'preview', 'identify', 'mute' } { if ($n -eq 1) { $onOff } }

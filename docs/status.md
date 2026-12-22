@@ -9,6 +9,17 @@ lives in Git and `CHANGELOG.md`.
 core and CLI tests, clippy for Windows with the default and all features; OpenCV 4's
 ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 [plan-next.md](plan-next.md) 0d (fourth pass), 0e and B:
+- v0.5.1, unreleased (Linux-checked only): `seraphim-cli watch show` asks the app for its
+  `state` twice a second and prints it when it changes, digits aside (`watch_show`, tested
+  against a stand-in app; not against the real one); `state` has each clock's `ends_at`
+  and `paused_at`; the remote's page says when the device list is full.
+- v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
+  in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
+  shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,
+  `take_off_screen`, `shown_clock_mut`); Esc takes the message off too; `clear all` clears
+  once with Sync Settings on or displays joined; an Update and Restart whose download is
+  refused at once no longer restarts after a later Download; the remote's page lets go of
+  pictures it no longer shows.
 - A ChArUco board replaces the Checkerboard (`seraphim_core::charuco`, OpenCV's
   `DICT_4X4_1000`; number 06, `checkerboard` reads as `charuco`; no text); each extended
   screen has its own block of marker ids (`marker_block`). Every marker decodes to its
@@ -659,7 +670,7 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 - Then switch Apply on (`apply` feature) and test it with care; then scale and DDC/CI writes.
 - Move windows on apply; interactive mode in the widget; code signing. More EDIDs in the
   corpus as monitors turn up (TVs with HDMI 2.1 VRR, DisplayID-only).
-- M9 automation: `seraphim-cli` (monitors [--ddc], watch, profiles, stage, validate, edid;
+- M9 automation: `seraphim-cli` (monitors [--ddc], watch [show], profiles, stage, validate, edid;
   JSON or `--format table`, exit codes
   2 usage / 3 not found / 4 failed / 5 refused; `--demo` tested on Linux, 10 tests) is in and
   ships in the zip. Untested on Windows: real monitors, DPI awareness, `validate` against

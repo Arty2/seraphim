@@ -174,12 +174,10 @@ function still(svg, media, w, h, url, of) {
   const flip = { horizontal: "scale(-1 1)", vertical: "scale(1 -1)" }[media.flip] ?? "";
   const placed = (x, y) => {
     // The same element from draw to draw, so it isn't decoded every second.
-    svg.stills ??= new Map();
-    let image = svg.stills.get(url);
-    if (!image) {
-      image = el("image", { href: url, preserveAspectRatio: "none" });
-      svg.stills.set(url, image);
+    if (svg.still?.url !== url) {
+      svg.still = { url, image: el("image", { href: url, preserveAspectRatio: "none" }) };
     }
+    const { image } = svg.still;
     for (const [k, v] of Object.entries({ x: -pw / 2, y: -ph / 2, width: pw, height: ph })) image.setAttribute(k, v);
     const g = el("g", { transform: `translate(${x} ${y}) scale(${at.sx} ${at.sy}) rotate(${media.rotation_deg}) ${flip}` });
     g.append(image);

@@ -46,10 +46,10 @@ fn main() -> ExitCode {
             }
         }
     };
-    if args.command == Command::Watch {
+    if matches!(args.command, Command::Watch | Command::WatchShow) {
         // One reply per line (JSON lines), flushed as it comes; ends when stdout closes.
         let mut result = ExitCode::SUCCESS;
-        seraphim_cli::watch(source.as_ref(), data.as_deref(), &mut |v| match write(
+        let mut emit = |v| match write(
             &args.command,
             &v,
             Out {
@@ -62,7 +62,12 @@ fn main() -> ExitCode {
                 result = code;
                 false
             }
-        });
+        };
+        if args.command == Command::WatchShow {
+            seraphim_cli::watch_show(source.as_ref(), &mut emit);
+        } else {
+            seraphim_cli::watch(source.as_ref(), data.as_deref(), &mut emit);
+        }
         return result;
     }
     match seraphim_cli::run(&args.command, source.as_ref(), data.as_deref()) {

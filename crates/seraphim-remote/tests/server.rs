@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Reply, Request, Switch};
-use seraphim_core::remote::devices::{Devices, Role};
+use seraphim_core::remote::devices::{Devices, MAX_DEVICES, Role};
 use seraphim_core::remote::picture::{Format, Picture};
 use seraphim_core::remote::state::{MediaState, PatternChoice, ScreenState, State, Tell};
 use seraphim_core::show::Screen;
@@ -277,6 +277,18 @@ fn three_wrong_pins_make_the_right_one_wait() {
     let right = format!(r#"{{"pin":"{}"}}"#, s.pin());
     assert_eq!(post(&s, "/join", "", &right).status, 429);
     assert!(s.devices().is_empty());
+}
+
+#[test]
+fn a_full_list_says_so_and_not_a_wrong_pin() {
+    let s = start();
+    let right = format!(r#"{{"pin":"{}","remember":true}}"#, s.pin());
+    for _ in 0..MAX_DEVICES {
+        assert_eq!(post(&s, "/join", "", &right).status, 200);
+    }
+    let a = post(&s, "/join", "", &right);
+    assert_eq!((a.status, a.body.as_str()), (503, r#"{"full":true}"#));
+    assert_eq!(s.devices().len(), MAX_DEVICES);
 }
 
 #[test]

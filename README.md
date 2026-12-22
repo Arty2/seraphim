@@ -120,8 +120,8 @@ or a Stream Deck. `seraphim-cli help` lists the commands.
   size.
 - Windows may say the program is unknown, as it isn't signed yet: choose <kbd>More info</kbd>, then
   <kbd>Run anyway</kbd>.
-- Phones and tablets draw the timer, clock, message, masks and blackouts; media and patterns
-  are only named there for now, and can't be changed from them.
+- Phones, tablets and TVs show a video as a still picture; cameras and web videos are only
+  named there.
 
 ## Development
 

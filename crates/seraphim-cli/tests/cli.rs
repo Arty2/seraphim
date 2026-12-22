@@ -353,6 +353,58 @@ fn watch_reports_once_for_the_demo_and_skips_repeats() {
 }
 
 #[test]
+fn watch_show_tells_changes_but_not_ticking_digits() {
+    /// Answers `state` with each line in turn; an empty one: not running.
+    struct Show(std::cell::Cell<usize>);
+    fn state(digits: &str, ends_at: i64, black: bool) -> String {
+        serde_json::json!({ "version": 1, "ok": true, "data": { "screens": [
+            { "number": 1, "blackout": black, "media": true, "pattern": null,
+              "clock": { "digits": digits, "ends_at": ends_at } }
+        ], "virtual_screens": [] } })
+        .to_string()
+    }
+    impl Source for Show {
+        fn monitors(&self) -> Result<Vec<Monitor>, String> {
+            unreachable!("only the app is asked")
+        }
+        fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+            unreachable!("only the app is asked")
+        }
+        fn control(&self, line: &str) -> Option<String> {
+            assert!(line.contains(r#""command":"state""#), "{line}");
+            let n = self.0.get();
+            self.0.set(n + 1);
+            match n {
+                0 | 1 => None,
+                2 => Some(state("4:59", 300, false)),
+                3 => Some(state("4:58", 300, false)),
+                // Five minutes more, then black.
+                4 => Some(state("9:57", 600, false)),
+                _ => Some(state("9:56", 600, true)),
+            }
+        }
+        fn pause(&self, _: std::time::Duration) {}
+    }
+    let mut lines = Vec::new();
+    seraphim_cli::watch_show(&Show(std::cell::Cell::new(0)), &mut |v| {
+        lines.push(v);
+        lines.len() < 4
+    });
+    let events: Vec<_> = lines.iter().map(|v| v["event"].as_str().unwrap()).collect();
+    assert_eq!(events, ["not_running", "show", "show", "show"]);
+    let digits = |n: usize| &lines[n]["data"]["screens"][0]["clock"]["digits"];
+    assert_eq!(
+        digits(1),
+        "4:59",
+        "the digits are told, but don't count as a change"
+    );
+    assert_eq!(digits(2), "9:57");
+    let table = |v| seraphim_cli::table::render(&Command::WatchShow, v);
+    assert_eq!(table(&lines[0]), "Seraphim isn't running.\n");
+    assert_eq!(table(&lines[3]), "1  blackout, timer 9:56, media\n\n");
+}
+
+#[test]
 fn tables_for_people() {
     let v = run(&Command::Monitors { ddc: true }, &Demo, None).unwrap();
     let t = seraphim_cli::table::render(&Command::Monitors { ddc: true }, &v);
@@ -375,10 +427,15 @@ fn format_and_ddc_arguments() {
     assert_eq!(a.format, seraphim_cli::Format::Table);
     assert_eq!(a.command, Command::Monitors { ddc: true });
     assert_eq!(args(&["watch"]).unwrap().command, Command::Watch);
+    assert_eq!(
+        args(&["watch", "show"]).unwrap().command,
+        Command::WatchShow
+    );
     for bad in [
         &["--format", "xml", "displays"][..],
         &["--ddc", "profiles"],
         &["watch", "x"],
+        &["watch", "show", "x"],
     ] {
         assert_eq!(args(bad).unwrap_err().exit_code(), 2, "{bad:?}");
     }

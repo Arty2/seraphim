@@ -173,7 +173,7 @@ impl SeraphimApp {
 
     /// `gdis` without the screens that take an earlier one's sections anyway (every one
     /// with Sync Settings on, a joined screen's partner): a toggle sent to each would
-    /// undo itself.
+    /// undo itself, and a Clear would clear twice.
     fn set_apart(&self, gdis: Vec<String>) -> Vec<String> {
         if self.settings.ui.sync_screens {
             // A virtual screen isn't set with the others.
@@ -261,7 +261,10 @@ impl SeraphimApp {
     ) -> seraphim_core::control::Reply {
         use seraphim_core::control::{Reply, Request, Switch, Timer};
         use seraphim_core::show::ClockMode;
-        tracing::info!("seraphim-cli request");
+        // `watch show` asks for the state twice a second: not the log's business.
+        if !matches!(request, Request::State) {
+            tracing::info!("seraphim-cli request");
+        }
         let targets = |app: &Self, t| app.control_targets(t);
         match request {
             Request::Blackout { target, state } => {
@@ -518,7 +521,8 @@ impl SeraphimApp {
                     Err(r) => return r,
                 };
                 let edit = section.map_or(ScreenEdit::ClearAll, ScreenEdit::Clear);
-                for g in gdis {
+                // Each once: a second Clear takes away what the first left on the screen.
+                for g in self.set_apart(gdis) {
                     self.dispatch(ctx, Command::Screen(g, edit.clone()));
                 }
                 Reply::ok()
@@ -962,6 +966,10 @@ impl SeraphimApp {
                         "mode": c.mode,
                         "digits": face.digits,
                         "running": c.running(),
+                        // When it reaches zero (a stopwatch: started), and when it was
+                        // paused, Unix seconds: a script can count for itself.
+                        "ends_at": c.ends_at,
+                        "paused_at": c.paused_at,
                         "laps": face.laps,
                     })
                 }),
