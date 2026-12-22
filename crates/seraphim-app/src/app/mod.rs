@@ -2077,7 +2077,11 @@ impl eframe::App for SeraphimApp {
             self.focus.pointer(None, remote::now_ms());
         }
         self.control_requests(ctx);
-        self.show.set_warning(self.settings.show.warning_secs());
+        if self.show.set_warning(self.settings.show.warning_secs()) {
+            for g in self.outputs.keys().cloned().collect::<Vec<_>>() {
+                self.refresh_output(ctx, &g);
+            }
+        }
         self.remote_tick(ctx);
         self.keep_awake_tick();
         // Blackouts that faded out close now.

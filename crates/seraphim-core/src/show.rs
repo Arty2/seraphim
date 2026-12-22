@@ -1286,6 +1286,19 @@ impl Screen {
             && self.on_air.is_empty()
     }
 
+    /// Gives its clocks Settings' Timer Warning; whether that changed one.
+    fn set_warning(&mut self, secs: Option<i64>) -> bool {
+        let mut changed = false;
+        for c in [&mut self.clock, &mut self.on_air.clock]
+            .into_iter()
+            .flatten()
+        {
+            changed |= c.warn_secs != secs;
+            c.warn_secs = secs;
+        }
+        changed
+    }
+
     /// Whether it shows anything: black counts, the audience sees that too.
     pub fn shows_something(&self) -> bool {
         !self.live().is_clear()
@@ -1324,6 +1337,9 @@ mod pattern_name {
 /// Every screen's layers and the audience marks, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Show {
+    /// Settings' Timer Warning, for every clock ([`Self::set_warning`]).
+    #[serde(skip)]
+    warning: Option<i64>,
     /// The screen last edited with Sync Settings on, by its id: the others match it when
     /// Seraphim starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1363,6 +1379,7 @@ impl Show {
     pub fn update(&mut self, id: &str, f: impl FnOnce(&mut Screen)) {
         let mut s = self.screen(id);
         f(&mut s);
+        s.set_warning(self.warning);
         if !s.worth_keeping() {
             self.screens.remove(id);
         } else {
@@ -1489,13 +1506,14 @@ impl Show {
     }
 
     /// Every countdown warns `secs` before its end, or by its length with none: Settings'
-    /// Timer Warning.
-    pub fn set_warning(&mut self, secs: Option<i64>) {
+    /// Timer Warning. Whether that changed a clock: its output window has it to draw.
+    pub fn set_warning(&mut self, secs: Option<i64>) -> bool {
+        self.warning = secs;
+        let mut changed = false;
         for s in self.screens.values_mut() {
-            for c in [&mut s.clock, &mut s.on_air.clock].into_iter().flatten() {
-                c.warn_secs = secs;
-            }
+            changed |= s.set_warning(secs);
         }
+        changed
     }
 
     /// Whether a device may have screen `id`: a display the audience sees, or a virtual
@@ -2322,7 +2340,14 @@ mod tests {
         let short = clock(&show, "b");
         assert_eq!(short.face(at(1, 0)).band, Band::Normal);
         assert_eq!(short.face(at(60, 0)).band, Band::Warning);
-        show.set_warning(None);
+        // One set later has it from the start: its output window draws it at once.
+        assert!(!show.set_warning(Some(180)));
+        show.update("c", |s| s.clock = Some(long.clone()));
+        show.update("c", |s| {
+            s.clock = Some(Clock::new(ClockMode::Minutes { secs: 900 }))
+        });
+        assert_eq!(clock(&show, "c").warn_secs, Some(180));
+        assert!(show.set_warning(None));
         assert!(clock(&show, "a").reached_warning(1800 - 301, 1800 - 300));
     }
 

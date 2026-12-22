@@ -806,7 +806,7 @@ pub fn watch_show(source: &dyn Source, emit: &mut dyn FnMut(Value) -> bool) {
                 json!({ "version": VERSION, "event": "error", "message": e.to_json()["error"]["message"] })
             }
         };
-        let told = without_digits(v.clone());
+        let told = only_the_show(v.clone());
         if last.as_ref() != Some(&told) {
             last = Some(told);
             if !emit(v) {
@@ -817,8 +817,15 @@ pub fn watch_show(source: &dyn Source, emit: &mut dyn FnMut(Value) -> bool) {
     }
 }
 
-/// A `state` reply without its clocks' digits, which change every second by themselves.
-fn without_digits(mut v: Value) -> Value {
+/// A `state` reply without what changes by itself, or with the show as it was: its clocks'
+/// digits, and which app has the keyboard.
+fn only_the_show(mut v: Value) -> Value {
+    if let Some(panel) = v["data"]
+        .get_mut("show_panel")
+        .and_then(Value::as_object_mut)
+    {
+        panel.remove("keyboard");
+    }
     for list in ["screens", "virtual_screens"] {
         let screens = v["data"].get_mut(list).and_then(Value::as_array_mut);
         for s in screens.into_iter().flatten() {

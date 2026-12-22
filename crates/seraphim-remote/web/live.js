@@ -101,10 +101,11 @@ export class Desktop {
       video.src = url;
       await opened;
       const buffer = source.addSourceBuffer(kind);
-      const settled = () => new Promise((done, bad) => {
-        buffer.addEventListener("updateend", done, { once: true });
-        buffer.addEventListener("error", () => bad(new Unplayable()), { once: true });
-      });
+      // One listener each, however long it plays.
+      let waits = null;
+      buffer.addEventListener("updateend", () => waits?.done());
+      buffer.addEventListener("error", () => waits?.bad(new Unplayable()));
+      const settled = () => new Promise((done, bad) => { waits = { done, bad }; });
       const reader = r.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();

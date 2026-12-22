@@ -522,6 +522,8 @@ function updateControl() {
   $("sync").classList.toggle("on", show.sync && !own);
   // It would set displays this device may not use too.
   $("sync").disabled = own || show.screens.some((x) => !x.open);
+  // With no display marked it's for every one of them, and so for the PC only.
+  $("panic").disabled = !show.screens.some((x) => x.audience) && show.screens.some((x) => !x.open);
   $("panic").classList.toggle("on", show.panic);
   $("ftb").classList.toggle("on", s.blackout);
   dress($("ftb"), s.blackout ? "view--off" : "view");

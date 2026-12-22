@@ -565,6 +565,10 @@ impl SeraphimApp {
     /// What devices call the desktop of display `source`, which screen `s` shows, while
     /// the audience sees it and nothing covers it.
     fn desktop_id(&self, s: &ScreenState, source: &str) -> Option<String> {
+        // The demo's displays aren't there; what is, is the PC's own.
+        if self.is_demo() {
+            return None;
+        }
         let there = self.monitors().iter().any(|m| m.key.id() == source);
         (s.audience && there && s.shows_desktop())
             .then(|| videos::id(&self.remote.salt, &format!("desktop {source}")))

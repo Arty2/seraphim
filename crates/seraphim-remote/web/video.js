@@ -217,7 +217,8 @@ export class Player {
     }
     const at = v.currentTime * 1000;
     const how = chase(at, wanted, told.length_ms, media.looping);
-    // At its end both stand still.
+    // At its end both stand still; a short one started over is close to its end too.
+    if (v.ended && wanted < told.length_ms / 2) how.seek = true;
     if (v.ended && !how.seek) return;
     if (how.seek) {
       // Some files don't say how long they are.

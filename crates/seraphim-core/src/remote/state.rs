@@ -304,9 +304,14 @@ impl State {
     }
 
     /// Whether `r`, from a device, is about a screen devices may not use: the one it
-    /// names, or, for Sync Settings, any it would set.
+    /// names, or any that Sync Settings, or the panic button with no screen marked for
+    /// the audience, would change.
     pub fn is_shut_to(&self, r: &Request) -> bool {
-        let all = matches!(r, Request::SyncScreens { .. });
+        let all = match r {
+            Request::SyncScreens { .. } => true,
+            Request::Panic { .. } => !self.screens.iter().any(|s| s.audience),
+            _ => false,
+        };
         let named = super::screen_of(r);
         self.screens
             .iter()
@@ -660,7 +665,10 @@ mod tests {
             state.is_shut_to(&crate::control::parse(&words).unwrap())
         };
         assert!(shut("clear 1") && shut("sync settings 2 on"));
+        assert!(shut("panic"), "no screen marked: it's for all");
         assert!(!shut("clear 2") && !shut("volume 30") && !shut("blackout others 2"));
+        state.screens[1].audience = true;
+        assert!(!state.is_shut_to(&crate::control::parse(&["panic".to_owned()]).unwrap()));
         state.screens[0].open = true;
         let sync = ["sync", "settings", "2", "on"].map(str::to_owned);
         assert!(!state.is_shut_to(&crate::control::parse(&sync).unwrap()));

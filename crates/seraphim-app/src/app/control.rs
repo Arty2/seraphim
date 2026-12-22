@@ -1223,7 +1223,7 @@ impl SeraphimApp {
         if !path.is_absolute() || !is_png {
             return Err(Reply::failed("the path must be absolute and end in .png"));
         }
-        let gdis = self.control_targets(&target)?;
+        let gdis = self.control_targets(target)?;
         let [gdi] = gdis.as_slice() else {
             return Err(Reply::failed("a screenshot is of one screen"));
         };
