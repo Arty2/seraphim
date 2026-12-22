@@ -671,6 +671,50 @@ pub struct Media {
     /// Video only: where it was, seconds, to resume after a pause or a restart.
     pub position_secs: f64,
     pub paused: bool,
+    /// Its size, percent of its fitted size; 0 as read from a file without it
+    /// ([`Self::saved_per_screen`]).
+    #[serde(default)]
+    pub scale_pct: u32,
+    /// Moved from the centre, screen pixels.
+    #[serde(default)]
+    pub offset: (i32, i32),
+    /// Turned clockwise, degrees.
+    #[serde(default)]
+    pub rotation_deg: u32,
+    #[serde(default)]
+    pub flip: crate::settings::MediaFlip,
+    /// Video only: its volume, percent.
+    #[serde(default = "full_pct")]
+    pub volume_pct: u32,
+}
+
+const fn full_pct() -> u32 {
+    100
+}
+
+impl Media {
+    /// The one picked in the Show panel, as it's set there.
+    pub fn picked() -> Self {
+        Self {
+            path: String::new(),
+            fit: crate::settings::ImageFit::default(),
+            looping: true,
+            muted: true,
+            position_secs: 0.0,
+            paused: false,
+            scale_pct: full_pct(),
+            offset: (0, 0),
+            rotation_deg: 0,
+            flip: crate::settings::MediaFlip::None,
+            volume_pct: full_pct(),
+        }
+    }
+
+    /// Whether it was saved as this screen's own, with how it lies: older files had one
+    /// media for every screen, and only its name here.
+    pub const fn saved_per_screen(&self) -> bool {
+        self.scale_pct != 0
+    }
 }
 
 /// Its path left out: a file's path is personal, and a screen's Debug can reach a log or
@@ -723,6 +767,16 @@ pub struct Screen {
     /// above hold what waits to go Live ([`Self::to_preview`], [`Self::go_live`]).
     #[serde(default, skip_serializing_if = "OnAir::is_empty")]
     pub on_air: OnAir,
+}
+
+impl Screen {
+    /// Every section as `from` has it, what waits in Preview too. The blackout stays its
+    /// own.
+    pub fn take_sections(&mut self, from: &Self) {
+        let blackout = self.blackout;
+        self.clone_from(from);
+        self.blackout = blackout;
+    }
 }
 
 /// What a screen shows for its sections held in Preview: switching a section to Preview
@@ -1303,11 +1357,15 @@ impl Show {
         }
     }
 
-    /// Another picture or video picked (`now`; `was` before it): the Media sections take
-    /// it, so a screen whose Media is Live shows it, and one in Preview gets it as what
-    /// waits; what a screen in Preview shows keeps naming `was`.
-    pub fn media_picked(&mut self, now: &str, was: &str) {
-        for s in self.screens.values_mut() {
+    /// Another picture or video picked (`now`; `was` before it) for the screens `whose`
+    /// says yes to: their Media sections take it, so one whose Media is Live shows it, and
+    /// one in Preview gets it as what waits; what a screen in Preview shows keeps naming
+    /// `was`.
+    pub fn media_picked(&mut self, now: &str, was: &str, whose: impl Fn(&str) -> bool) {
+        for (id, s) in &mut self.screens {
+            if !whose(id) {
+                continue;
+            }
             if let Some(m) = &mut s.media {
                 now.clone_into(&mut m.path);
             }
@@ -2649,11 +2707,7 @@ mod tests {
     fn a_picture_picked_in_preview_waits() {
         let media = |path: &str| Media {
             path: path.into(),
-            fit: crate::settings::ImageFit::default(),
-            looping: true,
-            muted: true,
-            position_secs: 0.0,
-            paused: false,
+            ..Media::picked()
         };
         let mut show = Show::default();
         // Screen a: Live, showing whatever is picked (an older show: no name).
@@ -2664,7 +2718,10 @@ mod tests {
             s.to_preview(Section::Media);
             s.media = Some(media(""));
         });
-        show.media_picked("two.png", "one.png");
+        // Screen c has a picture of its own.
+        show.update("c", |s| s.media = Some(media("three.png")));
+        show.media_picked("two.png", "one.png", |id| id != "c");
+        assert_eq!(show.live("c").media.unwrap().path, "three.png", "its own");
         assert!(
             !format!("{:?}", show.screen("a")).contains("two.png"),
             "no path in Debug"
@@ -2686,6 +2743,47 @@ mod tests {
         );
         show.update("b", |s| s.go_live(Section::Media));
         assert_eq!(show.live("b").media.unwrap().path, "two.png");
+    }
+
+    /// A show saved before media was per screen has only its name and fit.
+    #[test]
+    fn media_saved_without_its_look_is_told_apart() {
+        let mut show = Show::default();
+        show.update("a", |s| s.media = Some(Media::picked()));
+        let text = crate::tomlfile::to_string(&show).unwrap();
+        let read = |t: &str| {
+            let show: Show = crate::tomlfile::from_str(t).unwrap();
+            show.screen("a").media.unwrap()
+        };
+        assert!(read(&text).saved_per_screen());
+        let older: String = text
+            .lines()
+            .filter(|l| !l.starts_with("scale_pct"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert_ne!(older, text);
+        assert!(!read(&older).saved_per_screen());
+    }
+
+    #[test]
+    fn synced_screens_match_but_for_the_blackout() {
+        let mut from = Screen {
+            blackout: true,
+            media: Some(Media::picked()),
+            clock: Some(Clock::new(ClockMode::Clock)),
+            message: "Back soon".into(),
+            mask_white: true,
+            ..Screen::default()
+        };
+        from.to_preview(Section::Media);
+        let mut to = Screen {
+            pattern: Some(Pattern::Grid),
+            ..Screen::default()
+        };
+        to.take_sections(&from);
+        assert!(!to.blackout);
+        to.blackout = true;
+        assert_eq!(to, from);
     }
 
     /// `off` while the section waits in Next takes it off the screen too, not only what
@@ -2766,6 +2864,11 @@ mod tests {
                 muted: false,
                 position_secs: 0.0,
                 paused: false,
+                scale_pct: 140,
+                offset: (-12, 30),
+                rotation_deg: 90,
+                flip: crate::settings::MediaFlip::Horizontal,
+                volume_pct: 60,
             }),
             timer_white: true,
             ..Default::default()
@@ -2916,6 +3019,7 @@ mod tests {
                 muted: true,
                 position_secs: 0.0,
                 paused: false,
+                ..Media::picked()
             });
             x.staged.set(Section::Media, true);
         });

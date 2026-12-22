@@ -28,9 +28,10 @@ impl SeraphimApp {
         self.bars_changed(gdi_name, &before, &after);
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, gdi_name);
+        self.sync_screens(ctx, gdi_name);
         // Media put back on a screen Stop blacked out: its black lifts.
         if before.media.is_none() && after.media.is_some() {
-            self.resume_after_stop(ctx, Some(gdi_name));
+            self.resume_after_stop(ctx, gdi_name);
         }
     }
 
@@ -72,6 +73,7 @@ impl SeraphimApp {
     /// context (on exit) it writes at once.
     pub(super) fn save_show(&mut self, ctx: Option<&Context>) {
         const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
+        self.record_media();
         if self.show == self.show_saved || self.is_demo() || !self.show_writable {
             return;
         }
@@ -144,7 +146,7 @@ impl SeraphimApp {
             shortcuts: self.settings.shortcuts.clone(),
             ..Default::default()
         };
-        let had_image = !self.settings.test_pattern.image.is_empty();
+        let had_image = self.any_media_picked();
         self.startup.settings_writable = true;
         self.dispatch(ctx, super::Command::UpdateSettings(Box::new(defaults)));
         self.saved = self.settings.clone();
@@ -159,7 +161,10 @@ impl SeraphimApp {
         if self.show_restored || self.monitors().is_empty() {
             return;
         }
+        // The Show panel's media first: the others' are told apart from it.
+        self.load_media_once(ctx);
         self.show_restored = true;
+        self.load_others_media(ctx);
         let screens: Vec<(String, seraphim_core::show::Screen)> = self
             .monitors()
             .iter()

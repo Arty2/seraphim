@@ -25,13 +25,25 @@ impl SeraphimApp {
             .filter(|j| j.has(key) || with.as_ref().is_some_and(|w| j.has(w)))
             .flat_map(|j| [j.a.clone(), j.b.clone()])
             .collect();
+        // A pair shows its leading screen's media: each screen's is kept as it shows it
+        // now, for when the pair (or its leading screen) is another.
+        let shown = self.media_copy(&key.id());
+        let split: Vec<_> = before
+            .iter()
+            .map(|k| (k.id(), self.media_copy(&k.id())))
+            .collect();
         self.joins
             .retain(|j| !j.has(key) && !with.as_ref().is_some_and(|w| j.has(w)));
+        for (id, media) in split {
+            self.give_media(&id, media);
+        }
         if let Some(w) = with {
             tracing::info!("joined two monitors");
             self.joins
                 .push(seraphim_core::join::Join::new(key.clone(), w));
-            // The pair shows what this one shows.
+            // The pair shows what this one shows, whichever of the two leads.
+            let leading = self.media_owner(&key.id());
+            self.give_media(&leading, shown);
             if let Some(g) = self
                 .monitors()
                 .iter()
@@ -138,6 +150,7 @@ impl SeraphimApp {
 
     /// Puts `joins` in place (a profile loaded, or at start).
     pub(super) fn set_joins(&mut self, joins: Vec<seraphim_core::join::Join>) {
+        self.share_pair_media();
         self.joins = joins;
         self.relayer = true;
     }

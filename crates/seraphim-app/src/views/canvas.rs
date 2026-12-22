@@ -336,8 +336,19 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // the others' density (a profile keeps no physical size). Those staged to leave it
     // are gone already; those staged to move in it are where they're going.
     let mut gone = disconnected(app, shift);
-    // Those just gone show where they were until the delay passes.
-    gone.retain(|(d, _)| !app.grace.holds(&d.key));
+    // Those just gone show where they were until the delay passes: not here too, found as
+    // the profile finds them (their port or serial may differ from what it saved).
+    if let Some(p) = app.active_profile().filter(|_| app.grace.held().len() > 0) {
+        let with_held: Vec<Monitor> = current.iter().chain(app.grace.held()).cloned().collect();
+        let by = app.settings.profiles.match_by;
+        let found = seraphim_core::profiles::match_monitors(p, &with_held, by);
+        gone.retain(|(d, _)| {
+            !found
+                .pairs
+                .iter()
+                .any(|&(i, m)| m >= current.len() && p.displays[i].key == d.key)
+        });
+    }
     // The only monitor left (with others of the profile disconnected) moves against
     // them: what's staged is the others moving the other way.
     let alone = monitors.len() == 1 && !gone.is_empty();
@@ -372,13 +383,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .chain(held_at.iter().zip(&held).map(|(r, m)| (*r, m.size_mm())))
                 .collect();
             let mut world = layout::physical(&input);
+            let desktop: Vec<IRect> = input.iter().map(|(r, _)| *r).collect();
+            let max_scale = layout::physical_max_scale(&desktop, &world, 0.3, 1.2);
             // Duplicates at their own physical size, from their source's top-left corner.
             for d in &duplicates {
                 let src = world[d.0];
                 let (w, h) = all[d.1].size_mm().unwrap_or((src.w, src.h));
                 world.push(RectF::new(src.x, src.y, w, h));
             }
-            (world, 1.2)
+            (world, max_scale)
         }
     };
     // The same room for labels whether previews are on or not (then they sit inside the
@@ -439,6 +452,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // Dragging a disconnected one: it follows the pointer, snapped to touch the monitors
     // and the other disconnected ones.
     let mut guides: Vec<(Rect, layout::Guide)> = Vec::new();
+    // In Physical the others aren't where their pixels say: the aligned edges themselves,
+    // the dragged tile's and the other's.
+    let mut edge_guides: Vec<(Rect, Rect, layout::Aligned)> = Vec::new();
     if !ui.input(|i| i.pointer.any_down()) {
         ui.ctx().data_mut(|d| d.remove::<Drag>(gone_drag_id()));
     }
@@ -469,7 +485,23 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 (live.y - d.start.y) as f32 * scale,
             ))
             .round_to_pixels(ppp);
-        // In Physical the others aren't where their pixels say: no guides.
+        if !pixels && app.settings.canvas.guides {
+            let tiles: Vec<Rect> = rects
+                .iter()
+                .copied()
+                .chain(
+                    gone_rects
+                        .iter()
+                        .enumerate()
+                        .filter(|(k, _)| *k != i)
+                        .map(|(_, r)| *r),
+                )
+                .collect();
+            edge_guides = layout::aligned(&others, &live)
+                .into_iter()
+                .filter_map(|a| Some((gone_rects[i], *tiles.get(a.other)?, a)))
+                .collect();
+        }
         if pixels && app.settings.canvas.guides {
             let frame = Rect::from_min_size(
                 r0.min - vec2(d.start.x as f32 * scale, d.start.y as f32 * scale),
@@ -549,7 +581,28 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             (live.y - d.start.y) as f32 * scale,
         );
         rects[i] = r0.translate(moved).round_to_pixels(ppp);
-        // In Physical the others aren't where their pixels say: no guides.
+        if !pixels && app.settings.canvas.guides {
+            // Each other monitor's tile, by where it is on the desktop.
+            let tiles: Vec<(IRect, Rect)> = monitors
+                .iter()
+                .zip(&rects)
+                .filter(|(m, _)| m.key != d.key)
+                .map(|(m, r)| (m.rect, *r))
+                .chain(
+                    gone.iter()
+                        .map(|(_, at)| *at)
+                        .zip(gone_rects.iter().copied()),
+                )
+                .collect();
+            edge_guides = layout::aligned(&others, &live)
+                .into_iter()
+                .filter_map(|a| {
+                    let at = others.get(a.other)?;
+                    let tile = tiles.iter().find(|(r, _)| r == at)?.1;
+                    Some((rects[i], tile, a))
+                })
+                .collect();
+        }
         if pixels && app.settings.canvas.guides {
             // Desktop → canvas through the dragged tile's own frame.
             let frame = Rect::from_min_size(
@@ -777,6 +830,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     for (frame, g) in &guides {
         draw_guide(ui, *frame, g);
+    }
+    for (mine, theirs, a) in &edge_guides {
+        draw_edge_guide(ui, *mine, *theirs, a);
     }
     // Joined pairs: a dashed seam where their tiles meet (always shown here; on the
     // screens only when asked).
@@ -2434,6 +2490,38 @@ pub(crate) fn outline_word(
 
 /// Points between a MOVED outline's dots: sparse, against DISCONNECTED's dashes.
 const MOVED_DOT_GAP: f32 = 7.0;
+
+/// An alignment guide in Physical: the aligned edges of both tiles, joined where the
+/// canvas doesn't draw them in line.
+fn draw_edge_guide(ui: &Ui, mine: Rect, theirs: Rect, a: &layout::Aligned) {
+    let edge = |r: Rect, at: f32| {
+        if a.horizontal {
+            let y = r.top() + r.height() * at;
+            [pos2(r.left(), y), pos2(r.right(), y)]
+        } else {
+            let x = r.left() + r.width() * at;
+            [pos2(x, r.top()), pos2(x, r.bottom())]
+        }
+    };
+    let (m, t) = (edge(mine, a.mine), edge(theirs, a.theirs));
+    // From the far end of one to the far end of the other, through their near ends.
+    let mine_first = if a.horizontal {
+        mine.center().x <= theirs.center().x
+    } else {
+        mine.center().y <= theirs.center().y
+    };
+    let line = if mine_first {
+        [m[0], m[1], t[0], t[1]]
+    } else {
+        [t[0], t[1], m[0], m[1]]
+    };
+    ui.painter().extend(egui::Shape::dashed_line(
+        &line,
+        Stroke::new(1.0, theme::accent()),
+        4.0,
+        3.0,
+    ));
+}
 
 /// An alignment guide while dragging: a dashed accent line across the aligned edges.
 fn draw_guide(ui: &Ui, frame: Rect, g: &layout::Guide) {

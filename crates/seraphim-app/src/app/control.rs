@@ -154,6 +154,38 @@ impl SeraphimApp {
         Ok(found)
     }
 
+    /// `gdis` without the screens that take an earlier one's sections anyway (every one
+    /// with Sync Settings on, a joined screen's partner): a toggle sent to each would
+    /// undo itself.
+    fn set_apart(&self, gdis: Vec<String>) -> Vec<String> {
+        if self.settings.ui.sync_screens {
+            return gdis.into_iter().take(1).collect();
+        }
+        let key_of = |g: &str| {
+            let m = self.monitors().iter().find(|m| m.gdi_name == g)?;
+            Some(m.key.clone())
+        };
+        let mut reached = Vec::new();
+        gdis.into_iter()
+            .filter(|g| {
+                let Some(key) = key_of(g) else {
+                    return true;
+                };
+                if reached.contains(&key) {
+                    return false;
+                }
+                if self.span_of(&key).is_some() {
+                    reached.extend(
+                        seraphim_core::join::join_of(&self.joins, &key)
+                            .and_then(|j| j.partner(&key))
+                            .cloned(),
+                    );
+                }
+                true
+            })
+            .collect()
+    }
+
     pub(super) fn control(
         &mut self,
         ctx: &Context,
@@ -223,7 +255,7 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                for g in gdis {
+                for g in self.set_apart(gdis) {
                     let Some(id) = self.screen_id(&g) else {
                         continue;
                     };
@@ -322,16 +354,18 @@ impl SeraphimApp {
                         false,
                     )))
                     .collect();
-                for g in gdis {
-                    // Pause, reset and lap only where there's a clock: on a screen with
-                    // none, StartPause would start a countdown.
-                    if needs_clock
-                        && !self
-                            .screen_id(&g)
-                            .is_some_and(|id| self.show.screen(&id).clock.is_some())
-                    {
-                        continue;
-                    }
+                // Pause, reset and lap only where there's a clock: on a screen with none,
+                // StartPause would start a countdown.
+                let gdis = gdis
+                    .into_iter()
+                    .filter(|g| {
+                        !needs_clock
+                            || self
+                                .screen_id(g)
+                                .is_some_and(|id| self.show.screen(&id).clock.is_some())
+                    })
+                    .collect();
+                for g in self.set_apart(gdis) {
                     for e in &edits {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
                     }
@@ -432,22 +466,26 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                if let Some(n) = recent {
-                    let slots = self.settings.test_pattern.slots();
-                    let Some(name) = n
-                        .checked_sub(1)
-                        .and_then(|k| slots.get(k).copied().flatten())
-                        .map(str::to_owned)
-                    else {
-                        return Reply::not_found(format!("media place {n} is empty"));
-                    };
-                    if self.settings.test_pattern.image != name {
-                        self.dispatch(ctx, Command::UseRecentImage(name));
+                let name = match recent {
+                    Some(n) => {
+                        let slots = self.settings.test_pattern.slots();
+                        let name = n
+                            .checked_sub(1)
+                            .and_then(|k| slots.get(k).copied().flatten())
+                            .map(str::to_owned);
+                        if name.is_none() {
+                            return Reply::not_found(format!("media place {n} is empty"));
+                        }
+                        name
                     }
-                }
+                    None => None,
+                };
                 // Live, as Alt+1 … Alt+4 do; off takes it off the screen (what waits in
                 // Next too).
                 for g in gdis {
+                    if let Some(name) = &name {
+                        self.dispatch(ctx, Command::UseRecentOn(g.clone(), name.clone()));
+                    }
                     let edit = match recent {
                         Some(_) => ScreenEdit::Media(true),
                         None => ScreenEdit::SwitchOff(seraphim_core::show::Section::Media),
@@ -475,9 +513,10 @@ impl SeraphimApp {
                     Ok(d) => d.to_owned(),
                     Err(why) => return Reply::not_found(why),
                 };
-                self.dispatch(ctx, Command::UseCamera(Some(device)));
                 // Live, as `media <monitor> <n>` puts a recent one.
                 for g in gdis {
+                    self.media_target(ctx, &g);
+                    self.dispatch(ctx, Command::UseCamera(Some(device.clone())));
                     self.dispatch(ctx, Command::Screen(g.clone(), ScreenEdit::Media(true)));
                     self.dispatch(
                         ctx,
@@ -491,11 +530,11 @@ impl SeraphimApp {
             }
             Request::Cameras => {
                 use serde_json::json;
-                let in_use = seraphim_core::video::camera_of(&self.settings.test_pattern.image);
+                let in_use = self.cameras_used();
                 let cameras: Vec<_> = seraphim_win::media::camera_names()
                     .into_iter()
                     .map(|name| {
-                        let used = in_use == Some(name.as_str());
+                        let used = in_use.contains(&name.as_str());
                         json!({ "name": name, "in_use": used })
                     })
                     .collect();
@@ -704,6 +743,8 @@ impl SeraphimApp {
                     "output_open": self.outputs.contains_key(&m.gdi_name),
                     "pattern": s.pattern.map(seraphim_core::patterns::Pattern::name),
                     "media": s.media.is_some(),
+                    // What it is and how it lies; null with no media on the screen.
+                    "media_info": s.media.is_some().then(|| self.shown_set(&id, &s).info()),
                     "mask": s.mask.is_some(),
                     "clock": s.clock.as_ref().map(|c| {
                         let face = c.face(now);
@@ -718,19 +759,6 @@ impl SeraphimApp {
                 })
             })
             .collect();
-        let kind = if self.pattern_video.is_some() {
-            "video"
-        } else if self
-            .pattern_image
-            .as_ref()
-            .is_some_and(|i| i.animation.is_some())
-        {
-            "animation"
-        } else if self.pattern_image.is_some() {
-            "picture"
-        } else {
-            "none"
-        };
         use super::updater::Updater;
         let step = match &self.updater {
             Updater::Idle if self.update_status == "checking" => "checking",
@@ -767,14 +795,8 @@ impl SeraphimApp {
             "preview_on": self.settings.ui.show_preview,
             // Display changes waiting in the Queue (0: nothing to Apply).
             "queued": self.staging.changes(self.monitors()).len(),
-            "media": {
-                "kind": kind,
-                "fit": self.settings.test_pattern.fit,
-                "scale_pct": self.settings.test_pattern.scale_pct,
-                "video_paused": self.video_paused,
-                // The camera the media is, by name; null for anything else.
-                "camera": seraphim_core::video::camera_of(&self.settings.test_pattern.image),
-            },
+            // The Show panel's (each screen's own: `media_info`).
+            "media": self.panel_set().info(),
         })
     }
 

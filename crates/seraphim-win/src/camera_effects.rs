@@ -4,8 +4,9 @@
 //! opens the camera beside whatever plays it (mpv, Windows' player, the Show panel's
 //! preview), sets them there, and puts back what it found when it's dropped.
 
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use seraphim_core::camera_effects::{CameraEffect, CameraEffects};
 use windows::Win32::Media::KernelStreaming::{
@@ -69,6 +70,33 @@ pub(crate) fn offered(source: &IMFMediaSource) -> CameraEffects {
         .fold(CameraEffects::default(), CameraEffects::with)
 }
 
+/// The cameras a [`Keeper`] has, by name, and word that one is let go.
+static KEPT: (Mutex<Vec<String>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
+
+/// One [`Keeper`] at a time has a camera: the next waits until the one before has put
+/// back what it found, or it would take that one's effects for the camera's own.
+struct Turn<'a>(&'a str);
+
+impl<'a> Turn<'a> {
+    fn wait(camera: &'a str) -> Self {
+        let kept = KEPT.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut kept = KEPT
+            .1
+            .wait_while(kept, |k| k.iter().any(|c| c == camera))
+            .unwrap_or_else(PoisonError::into_inner);
+        kept.push(camera.to_owned());
+        Self(camera)
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let mut kept = KEPT.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.retain(|c| c != self.0);
+        KEPT.1.notify_all();
+    }
+}
+
 /// Keeps a camera's effects as chosen while it's in use.
 ///
 /// Dropping it puts the camera's settings back as they were found.
@@ -78,19 +106,44 @@ pub struct Keeper {
     pub camera: String,
     chosen: CameraEffects,
     tx: Sender<CameraEffects>,
+    /// Disconnected once the thread has put the camera's settings back.
+    ended: Receiver<()>,
 }
 
 impl Keeper {
     /// Starts on a thread of its own. `None` when the thread can't start.
     pub fn start(camera: String, chosen: CameraEffects) -> Option<Self> {
         let (tx, rx) = channel();
+        let (on_end, ended) = channel::<()>();
         let name = camera.clone();
         std::thread::Builder::new()
             .name("camera-effects".into())
-            .spawn(move || keep(&name, chosen, &rx))
+            .spawn(move || {
+                let _on_end = on_end;
+                keep(&name, chosen, &rx);
+            })
             .inspect_err(|e| tracing::warn!(error = %e, "camera effects thread"))
             .ok()?;
-        Some(Self { camera, chosen, tx })
+        Some(Self {
+            camera,
+            chosen,
+            tx,
+            ended,
+        })
+    }
+
+    /// Puts the cameras' settings back and waits for them, at most `wait` in all (before
+    /// the app exits, which would end the threads first).
+    pub fn finish(keepers: Vec<Self>, wait: Duration) {
+        let until = Instant::now() + wait;
+        // Every one told to end first, so they do it at the same time.
+        let ending: Vec<Receiver<()>> = keepers.into_iter().map(|k| k.ended).collect();
+        for ended in ending {
+            let left = until.saturating_duration_since(Instant::now());
+            if ended.recv_timeout(left) == Err(RecvTimeoutError::Timeout) {
+                tracing::warn!("camera effects not put back in time");
+            }
+        }
     }
 
     /// Changes the effects, if these are others.
@@ -105,6 +158,15 @@ impl Keeper {
 
 /// The [`Keeper`]'s thread, until it's dropped.
 fn keep(name: &str, mut chosen: CameraEffects, rx: &Receiver<CameraEffects>) {
+    let _turn = Turn::wait(name);
+    // What came while waiting for the turn.
+    loop {
+        match rx.try_recv() {
+            Ok(now) => chosen = now,
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => return,
+        }
+    }
     let _com = crate::media::Com::start();
     let _mf = crate::media::Mf::start();
     let source = loop {

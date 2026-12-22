@@ -963,6 +963,8 @@ pub struct UiState {
     /// The Show panel's Preview: sections can be set up out of sight and put Live. Off
     /// (the default), every change in the panel goes Live at once.
     pub show_preview: bool,
+    /// Sync Settings: every screen shows the same sections, set together.
+    pub sync_screens: bool,
     /// The Show panel's Media picture plays a video along with the screen (Windows
     /// decodes a second, silent copy of it). On by default.
     pub video_preview: bool,
@@ -1075,6 +1077,7 @@ impl Default for Settings {
                 pinned: false,
                 fps_adaptive: true,
                 show_preview: false,
+                sync_screens: false,
                 video_preview: true,
                 canvas_units: CanvasUnits::default(),
                 recent_actions: String::new(),
@@ -1188,6 +1191,7 @@ impl Settings {
         v.one_of("ui", "fps", &mut u.fps, PREVIEW_FPS);
         v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
         v.bool("ui", "show_preview", &mut u.show_preview);
+        v.bool("ui", "sync_screens", &mut u.sync_screens);
         v.bool("ui", "video_preview", &mut u.video_preview);
         v.bool("ui", "inspector", &mut u.inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
@@ -1306,6 +1310,7 @@ impl Settings {
                 let (w, dw) = (&mut self.window, &d.window);
                 w.start_with_windows = dw.start_with_windows;
                 w.remember_geometry = dw.remember_geometry;
+                w.disconnect_grace_s = dw.disconnect_grace_s;
                 w.hide_from_capture = dw.hide_from_capture;
                 w.close_button = dw.close_button;
                 w.widget_transparent = dw.widget_transparent;
@@ -2392,6 +2397,7 @@ mod tests {
             maximized: false,
         });
         s.window.hide_from_capture = !s.window.hide_from_capture;
+        s.window.disconnect_grace_s = 10;
         s.window.check_updates = !s.window.check_updates;
         s.safety.warn_audience_drop = !s.safety.warn_audience_drop;
         s.safety.history_size = 3;
@@ -2403,6 +2409,10 @@ mod tests {
         assert_eq!(
             s.window.hide_from_capture,
             Settings::default().window.hide_from_capture
+        );
+        assert_eq!(
+            s.window.disconnect_grace_s,
+            Settings::default().window.disconnect_grace_s
         );
         assert_ne!(
             s.window.check_updates,
@@ -2596,6 +2606,7 @@ mod tests {
         s.preview.widget_fps = 15;
         s.preview.widget_fps_adaptive = false;
         s.ui.show_preview = true;
+        s.ui.sync_screens = true;
         s.ui.video_preview = false;
         s.ui.recent_actions = "Identify Displays\nBlack Out [ 2 ] WIDE 34".into();
         s.safety.remember_actions = false;

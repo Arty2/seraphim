@@ -18,6 +18,19 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   (`seraphim_core::pointer`, `seraphim_win::pointer`); with a show on the screen, the
   previews' pointer is edged Live where the audience sees it, Preview where an output
   window hides it (`pointer_seen`).
+- A disconnected display keeps its place for 3 s (Settings → General → `disconnect_grace_s`,
+  0 for off), and Settings → Debug logs each disconnect and reconnect (`grace.rs`). Its
+  staged edits and blackout still drop at once.
+- Media per screen: what it is, fit, size, offset, turn, and pause, loop, volume, mute.
+  The Show panel's fields are its screen's; the others' are in `app/screen_media.rs` and
+  `seraphim.show.toml`. Sync Settings (right of Live, `ui.sync_screens`) sets every
+  screen's sections together, matching at once when switched on; a display that connects
+  then matches too.
+- Camera effects (Windows Studio Effects) in the Media section, several at once. Whether
+  they reach a camera mpv plays is unknown until tried on a PC with an NPU. A live camera
+  preview that ended is dropped and retried every 2 s instead of staying frozen.
+- In cm / in the canvas fits as big as in Pixels and shows snap guides; a matched
+  display's staged settings have a dot.
 - Fixes: a closed window in `restack` no longer warns; Find My Mouse's on-screen arrow
   stays above the overlays; sharper pattern-file miniatures; the Show panel keeps its
   width when Windows snaps it.
@@ -648,5 +661,4 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
 `seraphim.exe --demo`, then the real monitors, and record the results here. Then the
-v0.4.8 UI polish ([plan-next.md](plan-next.md) §0, agreed, no mockups needed), v0.4.9 the updater, v0.4.10 the rest of the Show and canvas work, then the
-rest of plan-next.md and the remote control.
+remote control ([plan-next.md](plan-next.md) §2) is the one feature left in the plan.

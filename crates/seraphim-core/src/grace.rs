@@ -98,11 +98,6 @@ impl Grace {
         self.held.iter().map(|h| &h.monitor)
     }
 
-    /// Whether the display `key` is held.
-    pub fn holds(&self, key: &MonitorKey) -> bool {
-        self.held.iter().any(|h| &h.monitor.key == key)
-    }
-
     /// When the next one is let go.
     pub fn next_release(&self) -> Option<Instant> {
         self.held.iter().map(|h| h.until).min()
