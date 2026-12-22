@@ -6,6 +6,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, chosen_outline};
 use egui::{Align, Layout, Rect, RichText, Ui, vec2};
+use seraphim_core::camera_effects::{CameraEffect, CameraEffects};
 use seraphim_core::model::Monitor;
 use seraphim_core::settings::ImageFit;
 use seraphim_core::show::{Screen, Section};
@@ -481,7 +482,18 @@ fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
         .map(|c| c.name.clone());
     // The camera, and on its right the size it's asked for.
     let gap = ui.spacing().item_spacing.x;
-    let (pick, size_pick) = ui
+    let chosen = seraphim_core::camera_effects::CameraEffects::parse(
+        &app.settings.test_pattern.camera_effects,
+    );
+    // What the current camera offers, once the cameras are listed.
+    let offers = current.and_then(|name| {
+        listed
+            .as_ref()?
+            .iter()
+            .find(|c| c.name == name)
+            .and_then(|c| c.effects)
+    });
+    let (pick, size_pick, effects_pick) = ui
         .horizontal(|ui| {
             let tip = t(if single.is_some() {
                 "pw-camera-toggle-tip"
@@ -489,7 +501,8 @@ fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
                 "pw-camera-tip"
             });
             let mut pick = Btn::new(icon, &label)
-                .min_width(WIDTH - CAMERA_SIZE_W - gap)
+                .min_width(WIDTH - CAMERA_SIZE_W - theme::BUTTON_H - 2.0 * gap)
+                .max_width(WIDTH - CAMERA_SIZE_W - theme::BUTTON_H - 2.0 * gap)
                 .tip(&tip);
             if single.is_none() {
                 pick = pick.chevron();
@@ -513,9 +526,29 @@ fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
                     "pw-camera-size-mpv-tip"
                 }))
                 .show(ui);
-            (pick, size_pick)
+            // Not asked yet: a click asks.
+            let can = current.is_some() && offers.is_none_or(|o| !o.is_empty());
+            let on = chosen.and(offers.unwrap_or(chosen));
+            let tip = if can && !on.is_empty() {
+                let names: Vec<String> = on.iter().map(|e| t(effect_label(e))).collect();
+                format!("{}\n{}", names.join(" · "), t("pw-camera-effects-tip"))
+            } else if can || current.is_none() {
+                t("pw-camera-effects-tip")
+            } else {
+                t("pw-camera-effects-none-tip")
+            };
+            let effects_pick = Btn::icon(Icon::GlobalFilters)
+                .on(can && !on.is_empty())
+                .enabled(can)
+                .tip(&tip)
+                .show(ui);
+            (pick, size_pick, effects_pick)
         })
         .inner;
+    if effects_pick.clicked() && offers.is_none() {
+        out.push(Command::ListCameras);
+    }
+    effects_menu(app, &effects_pick, chosen, listed.is_some(), offers, out);
     // The current camera's own size, once the cameras are listed: marked * in the menu.
     let native = current.and_then(|name| {
         app.cameras
@@ -595,6 +628,57 @@ fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
                         ui.close();
                     }
                 }
+            }
+        }
+    });
+}
+
+/// An effect's name in the menu.
+const fn effect_label(e: CameraEffect) -> &'static str {
+    match e {
+        CameraEffect::BackgroundBlur => "camera-background-blur",
+        CameraEffect::PortraitBlur => "camera-portrait-blur",
+        CameraEffect::EyeContact => "camera-eye-contact",
+        CameraEffect::AutoFraming => "camera-auto-framing",
+    }
+}
+
+/// The camera's effects: None, then each one it offers (`offers`; `None` while it isn't
+/// known), ticked while on. It stays open, so several can be ticked.
+fn effects_menu(
+    app: &SeraphimApp,
+    button: &egui::Response,
+    chosen: CameraEffects,
+    listed: bool,
+    offers: Option<CameraEffects>,
+    out: &mut Vec<Command>,
+) {
+    let t = |id: &str| app.i18n.t(id);
+    let popup = egui::Popup::menu(button)
+        .gap(4.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    crate::widgets::fit_menu(popup, |ui| {
+        let Some(offers) = offers else {
+            let id = if listed {
+                "pw-camera-effects-unknown"
+            } else {
+                "pw-cameras-looking"
+            };
+            let _ = crate::widgets::menu_row(ui, None, &t(id), None, false);
+            return;
+        };
+        let on = chosen.and(offers);
+        let tick = |on: bool| on.then_some("✓");
+        if crate::widgets::menu_row(ui, None, &t("camera-no-effects"), tick(on.is_empty()), true)
+            .clicked()
+        {
+            out.push(Command::SetCameraEffects(CameraEffects::default()));
+        }
+        for e in offers.iter() {
+            let row =
+                crate::widgets::menu_row(ui, None, &t(effect_label(e)), tick(on.has(e)), true);
+            if row.clicked() {
+                out.push(Command::SetCameraEffects(chosen.toggled(e)));
             }
         }
     });

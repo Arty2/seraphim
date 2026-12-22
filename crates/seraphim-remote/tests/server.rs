@@ -1,0 +1,509 @@
+//! The server over real sockets: joining, the PIN's limits, roles, events and stopping.
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant};
+
+use seraphim_core::control::{Reply, Request, Switch};
+use seraphim_core::remote::devices::{Devices, Role};
+use seraphim_core::remote::picture::{Format, Picture};
+use seraphim_core::remote::state::{MediaState, PatternChoice, ScreenState, State, Tell};
+use seraphim_core::show::Screen;
+use seraphim_remote::{Config, Connection, Secure, Server};
+
+const WAIT: Duration = Duration::from_secs(5);
+
+fn config() -> Config {
+    let next = AtomicU8::new(1);
+    Config {
+        port: 0,
+        local_only: true,
+        secure: None,
+        // Different each time, the same every run.
+        random: Box::new(move |b| {
+            for x in b {
+                *x = next.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(())
+        }),
+        devices: Devices::default(),
+        words: HashMap::from([("remote-title".into(), "Seraphim".into())]),
+        wake: Box::new(|| ()),
+    }
+}
+
+fn start() -> Server {
+    Server::start(config()).unwrap()
+}
+
+struct Answer {
+    status: u16,
+    head: String,
+    body: String,
+}
+
+impl Answer {
+    fn cookie(&self) -> String {
+        let line = self
+            .head
+            .lines()
+            .find(|l| l.starts_with("Set-Cookie: "))
+            .unwrap();
+        line["Set-Cookie: ".len()..]
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+fn open(server: &Server) -> TcpStream {
+    open_port(server.port())
+}
+
+fn open_port(port: u16) -> TcpStream {
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(WAIT)).unwrap();
+    s
+}
+
+fn send(server: &Server, raw: &str) -> Answer {
+    send_port(server.port(), raw)
+}
+
+fn send_port(port: u16, raw: &str) -> Answer {
+    let mut s = open_port(port);
+    s.write_all(raw.as_bytes()).unwrap();
+    let mut text = String::new();
+    s.read_to_string(&mut text).unwrap();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap();
+    Answer {
+        status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+        head: head.to_owned(),
+        body: body.to_owned(),
+    }
+}
+
+fn get(server: &Server, path: &str, cookie: &str) -> Answer {
+    send(
+        server,
+        &format!(
+            "GET {path} HTTP/1.1\r\nHost: pc\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+        ),
+    )
+}
+
+fn post_text(origin: &str, path: &str, cookie: &str, body: &str) -> String {
+    format!(
+        "POST {path} HTTP/1.1\r\nHost: pc\r\nOrigin: {origin}\r\nCookie: {cookie}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+fn post_from(server: &Server, origin: &str, path: &str, cookie: &str, body: &str) -> Answer {
+    send(server, &post_text(origin, path, cookie, body))
+}
+
+fn post(server: &Server, path: &str, cookie: &str, body: &str) -> Answer {
+    post_from(server, "https://pc", path, cookie, body)
+}
+
+fn join(server: &Server) -> String {
+    let a = post(
+        server,
+        "/join",
+        "",
+        &format!(r#"{{"pin":"{}"}}"#, server.pin()),
+    );
+    assert_eq!(a.status, 200);
+    a.cookie()
+}
+
+/// A PIN that isn't this one.
+fn wrong(server: &Server) -> &'static str {
+    if server.pin().matches("1111") {
+        "2222"
+    } else {
+        "1111"
+    }
+}
+
+/// An open event stream, read as far as asked.
+struct Events(TcpStream, String);
+
+impl Events {
+    fn open(server: &Server, cookie: &str) -> Self {
+        let mut s = open(server);
+        write!(
+            s,
+            "GET /events HTTP/1.1\r\nHost: pc\r\nCookie: {cookie}\r\n\r\n"
+        )
+        .unwrap();
+        Self(s, String::new())
+    }
+
+    /// Reads until `wanted` comes; everything before it is dropped.
+    fn until(&mut self, wanted: &str) -> String {
+        let deadline = Instant::now() + WAIT;
+        let mut buf = [0u8; 4096];
+        loop {
+            if let Some(at) = self.1.find(wanted) {
+                let end = self.1[at..].find("\n\n").map_or(self.1.len(), |e| at + e);
+                return self.1.drain(..end).collect();
+            }
+            assert!(Instant::now() < deadline, "no {wanted:?} in {:?}", self.1);
+            let n = self.0.read(&mut buf).unwrap();
+            assert!(n > 0, "closed before {wanted:?}: {:?}", self.1);
+            self.1.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+    }
+}
+
+/// Waits for something another thread does.
+fn eventually(what: &str, mut is: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WAIT;
+    while !is() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// No screen here has media.
+struct NoMedia;
+impl Tell for NoMedia {
+    fn media(&self, _: &Screen, _: bool) -> MediaState {
+        unreachable!("no media")
+    }
+    fn pattern(&self, _: seraphim_core::patterns::Pattern) -> Option<String> {
+        None
+    }
+}
+
+fn show(message: &str) -> State {
+    let s = Screen {
+        message: message.into(),
+        ..Screen::default()
+    };
+    let screen = |id: &str, key: &str, s: &Screen| {
+        ScreenState::new(
+            id.into(),
+            key.into(),
+            "Name".into(),
+            (1920, 1080),
+            s,
+            &NoMedia,
+        )
+    };
+    State {
+        screens: vec![
+            screen("ID-ONE", "1", &s),
+            screen("ID-TWO", "2", &Screen::default()),
+        ],
+        ..State::default()
+    }
+}
+
+#[test]
+fn the_page_is_open_and_the_show_is_not() {
+    let s = start();
+    for path in [
+        "/",
+        "/app.js",
+        "/app.css",
+        "/face.js",
+        "/draw.js",
+        "/icons.svg",
+        "/words.json",
+    ] {
+        let a = get(&s, path, "");
+        assert_eq!(a.status, 200, "{path}");
+        assert!(a.head.contains("Content-Security-Policy"), "{path}");
+        assert!(!a.body.is_empty(), "{path}");
+    }
+    assert_eq!(get(&s, "/events", "").status, 401);
+    assert_eq!(get(&s, "/me", "seraphim=0123").status, 401);
+    assert_eq!(post(&s, "/do", "", "{}").status, 401);
+    assert_eq!(get(&s, "/../Cargo.toml", "").status, 404);
+}
+
+#[test]
+fn the_pin_lets_a_device_in_and_a_new_pin_keeps_it() {
+    let s = start();
+    let a = post(
+        &s,
+        "/join",
+        "",
+        &format!(r#"{{"pin":"{}","remember":true}}"#, s.pin()),
+    );
+    assert_eq!(a.status, 200);
+    for part in ["Secure", "HttpOnly", "SameSite=Strict", "Max-Age="] {
+        assert!(a.head.contains(part), "{part} in {}", a.head);
+    }
+    assert!(s.unsaved_devices().is_some());
+    assert!(s.unsaved_devices().is_none());
+    let old = s.pin();
+    s.new_pin().unwrap();
+    assert_ne!(s.pin(), old);
+    assert_eq!(get(&s, "/me", &a.cookie()).status, 200);
+    assert_eq!(
+        post(&s, "/join", "", &format!(r#"{{"pin":"{old}"}}"#)).status,
+        403
+    );
+    // The link opened again by a device that's in: still one device.
+    assert_eq!(
+        post(
+            &s,
+            "/join",
+            &a.cookie(),
+            &format!(r#"{{"pin":"{}"}}"#, s.pin())
+        )
+        .status,
+        200
+    );
+    assert_eq!(s.devices().len(), 1);
+}
+
+#[test]
+fn three_wrong_pins_make_the_right_one_wait() {
+    let s = start();
+    let bad = format!(r#"{{"pin":"{}"}}"#, wrong(&s));
+    assert_eq!(post(&s, "/join", "", &bad).body, r#"{"wait":0}"#);
+    assert_eq!(post(&s, "/join", "", &bad).status, 403);
+    assert_eq!(post(&s, "/join", "", &bad).body, r#"{"wait":60}"#);
+    let right = format!(r#"{{"pin":"{}"}}"#, s.pin());
+    assert_eq!(post(&s, "/join", "", &right).status, 429);
+    assert!(s.devices().is_empty());
+}
+
+#[test]
+fn another_site_cant_join_or_ask() {
+    let s = start();
+    let right = format!(r#"{{"pin":"{}"}}"#, s.pin());
+    assert_eq!(
+        post_from(&s, "https://evil.example", "/join", "", &right).status,
+        403
+    );
+    let cookie = join(&s);
+    s.set_role(s.devices()[0].id, Role::Control);
+    let panic = r#"{"version":1,"command":"panic","state":"on"}"#;
+    assert_eq!(post_from(&s, "null", "/do", &cookie, panic).status, 403);
+    assert!(s.asks().is_empty());
+}
+
+#[test]
+fn only_control_asks_and_only_for_the_show() {
+    let s = start();
+    let cookie = join(&s);
+    let panic = r#"{"version":1,"command":"panic","state":"on"}"#;
+    assert_eq!(
+        post(&s, "/do", &cookie, panic).status,
+        403,
+        "joins as Watch"
+    );
+    s.set_role(s.devices()[0].id, Role::Control);
+    assert_eq!(
+        post(&s, "/do", &cookie, r#"{"version":1,"command":"quit"}"#).status,
+        403
+    );
+    assert_eq!(post(&s, "/do", &cookie, "not json").status, 400);
+    assert!(s.asks().is_empty());
+    let port = s.port();
+    std::thread::scope(|scope| {
+        let asked =
+            scope.spawn(|| send_port(port, &post_text("https://pc", "/do", &cookie, panic)));
+        let mut asks = Vec::new();
+        eventually("the app hears of it", || {
+            asks.extend(s.asks());
+            !asks.is_empty()
+        });
+        let ask = asks.remove(0);
+        assert_eq!(ask.request, Request::Panic { state: Switch::On });
+        ask.answer(Reply::ok());
+        let a = asked.join().unwrap();
+        assert_eq!(a.status, 200);
+        assert!(a.body.contains(r#""ok":true"#));
+    });
+}
+
+#[test]
+fn a_request_told_it_failed_isnt_carried_out_later() {
+    let s = start();
+    let cookie = join(&s);
+    s.set_role(s.devices()[0].id, Role::Control);
+    let panic = r#"{"version":1,"command":"panic","state":"toggle"}"#;
+    // The app is busy: nobody takes the request.
+    assert_eq!(post(&s, "/do", &cookie, panic).status, 503);
+    assert!(s.asks().is_empty());
+}
+
+#[test]
+fn events_follow_the_show_the_role_and_a_disconnect() {
+    let s = start();
+    s.publish(show("Welcome"));
+    let cookie = join(&s);
+    let mut e = Events::open(&s, &cookie);
+    let first = e.until("Welcome");
+    assert!(first.contains("text/event-stream"));
+    assert!(first.contains(r#""role":"watch""#));
+    assert!(!first.contains("ID-ONE") && !first.contains("ID-TWO"));
+    let id = s.devices()[0].id;
+    assert!(s.devices()[0].connected);
+    s.publish(show("Goodbye"));
+    e.until("Goodbye");
+    // The other screen, with nothing on it.
+    s.set_screen(id, Some("ID-TWO".into()));
+    let two = e.until(r#""key":"2""#);
+    assert!(!two.contains("Goodbye"));
+    s.set_role(id, Role::Control);
+    e.until(r#""role":"control""#);
+    s.flash(id);
+    e.until(r#""flash":1"#);
+    s.disconnect(id);
+    e.until("event: gone");
+    assert_eq!(get(&s, "/me", &cookie).status, 401);
+}
+
+#[test]
+fn pings_go_on_while_only_other_screens_change() {
+    let s = start();
+    let cookie = join(&s);
+    s.publish(show("Hello"));
+    let mut e = Events::open(&s, &cookie);
+    e.until("Hello");
+    let reader = std::thread::spawn(move || {
+        // Longer than a ping takes.
+        e.0.set_read_timeout(Some(WAIT * 2)).unwrap();
+        e.until("event: ping")
+    });
+    // It watches the first screen; the second changes all the time.
+    let from = Instant::now();
+    let mut n = 0;
+    while !reader.is_finished() && from.elapsed() < WAIT * 2 {
+        n += 1;
+        let mut state = show("Hello");
+        state.screens[1].name = n.to_string();
+        s.publish(state);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop(s);
+    let before = reader.join().unwrap();
+    assert!(!before.contains("event: state"), "{before:?}");
+}
+
+#[test]
+fn a_device_that_goes_is_not_connected() {
+    let s = start();
+    let cookie = join(&s);
+    let mut e = Events::open(&s, &cookie);
+    e.until("event: state");
+    assert!(s.devices()[0].connected);
+    e.0.shutdown(Shutdown::Both).unwrap();
+    // It's noticed when something is next written to it.
+    let mut n = 0;
+    eventually("the device is gone", || {
+        n += 1;
+        s.publish(show(&n.to_string()));
+        !s.devices()[0].connected
+    });
+}
+
+#[test]
+fn leaving_forgets_the_device() {
+    let s = start();
+    let cookie = join(&s);
+    assert_eq!(post(&s, "/leave", &cookie, "{}").status, 200);
+    assert!(s.devices().is_empty());
+    assert_eq!(get(&s, "/me", &cookie).status, 401);
+}
+
+#[test]
+fn stopping_cuts_every_device_off_and_frees_the_port() {
+    let s = start();
+    let port = s.port();
+    let cookie = join(&s);
+    let mut e = Events::open(&s, &cookie);
+    e.until("event: state");
+    let began = Instant::now();
+    drop(s);
+    assert!(began.elapsed() < Duration::from_secs(2));
+    let mut rest = Vec::new();
+    // Closed, whichever way the system says it.
+    let _ = e.0.read_to_end(&mut rest);
+    TcpStream::connect(("127.0.0.1", port)).unwrap_err();
+}
+
+#[test]
+fn an_address_without_https_is_sent_on() {
+    struct Never;
+    impl Secure for Never {
+        fn accept(&self, _: TcpStream) -> std::io::Result<Box<dyn Connection>> {
+            Err(std::io::ErrorKind::ConnectionAborted.into())
+        }
+    }
+    let s = Server::start(Config {
+        secure: Some(Arc::new(Never)),
+        ..config()
+    })
+    .unwrap();
+    let a = send(&s, "GET /anything HTTP/1.1\r\nHost: pc.local:7420\r\n\r\n");
+    assert_eq!(a.status, 302);
+    assert!(
+        a.head
+            .lines()
+            .any(|l| l == "Location: https://pc.local:7420/")
+    );
+    // What the host says goes into a header: only an address does.
+    let a = send(&s, "GET / HTTP/1.1\r\nHost: evil/path?x\r\n\r\n");
+    assert!(!a.head.contains("evil"));
+}
+
+#[test]
+fn one_address_cant_take_every_connection() {
+    let s = start();
+    let held: Vec<_> = (0..16).map(|_| open(&s)).collect();
+    let mut one_more = open(&s);
+    let _ = one_more.write_all(b"GET / HTTP/1.1\r\nHost: pc\r\nConnection: close\r\n\r\n");
+    let mut text = Vec::new();
+    let _ = one_more.read_to_end(&mut text);
+    assert!(text.is_empty());
+    drop(held);
+    eventually("there's room again", || {
+        let mut c = open(&s);
+        let _ = c.write_all(b"GET /time HTTP/1.1\r\nHost: pc\r\nConnection: close\r\n\r\n");
+        let mut text = Vec::new();
+        let _ = c.read_to_end(&mut text);
+        text.starts_with(b"HTTP/1.1 200")
+    });
+}
+
+#[test]
+fn a_still_goes_only_to_a_device_that_draws_it() {
+    let s = start();
+    let still = Picture::new(Format::Png, b"a grid".to_vec());
+    let path = format!("/picture/{}", still.id());
+    s.set_pictures([still.clone()]);
+    s.publish(State {
+        patterns: vec![PatternChoice {
+            name: "grid".into(),
+            label: None,
+            picture: Some(still.id().into()),
+        }],
+        ..show("Welcome")
+    });
+    assert_eq!(get(&s, &path, "").status, 401);
+    let cookie = join(&s);
+    // Its screen doesn't show the grid.
+    assert_eq!(get(&s, &path, &cookie).status, 404);
+    s.set_role(s.devices()[0].id, Role::Control);
+    let a = get(&s, &path, &cookie);
+    assert_eq!((a.status, a.body.as_str()), (200, "a grid"));
+    assert!(a.head.contains("Content-Type: image/png"));
+    assert_eq!(get(&s, "/picture/", &cookie).status, 404);
+    // Gone from the show: gone for devices.
+    s.publish(show("Welcome"));
+    assert_eq!(get(&s, &path, &cookie).status, 404);
+}

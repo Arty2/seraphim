@@ -140,7 +140,29 @@ impl SeraphimApp {
         }
         for (placeholder, real) in matched {
             let (from, to) = (placeholder.id(), real.id());
+            // With Sync Settings on, what was set up for the anticipated one gives way to
+            // what the others have, but for its blackout.
+            let other = self
+                .monitors()
+                .iter()
+                .find(|m| m.mirror_of.is_none() && !matched.iter().any(|(_, r)| r == &m.key))
+                .map(|m| m.key.id())
+                .filter(|_| self.settings.ui.sync_screens);
+            if let Some(other) = other {
+                let synced = self.show.screen(&other);
+                self.show.update(&from, |s| s.take_sections(&synced));
+            }
+            // As the sections: `to` keeps its own when it has any.
+            if !self.show.screens.contains_key(&to) {
+                self.hand_over_media(&from, &to);
+            }
+            // With Sync Settings on, `to` may have layers only because it matched the others:
+            // the blackout set for the anticipated one is still its own to have.
+            let black = self.settings.ui.sync_screens && self.show.screen(&from).blackout;
             self.show.hand_over(&from, &to);
+            if black {
+                self.show.update(&to, |s| s.blackout = true);
+            }
             if let Some(prefs) = self.settings.monitors.remove(&from) {
                 self.settings.monitors.entry(to).or_insert(prefs);
             }

@@ -58,6 +58,16 @@ every change shows at once. Mark the screens the audience sees: the panic button
 them all out in one click (and mutes the sound), and brings them back with another.
 Between acts, Clear All in the Show panel takes everything off one screen at once.
 
+### Use phones, tablets and TVs
+
+Switch on **Devices** in the Show panel's title bar and scan its QR code, or type the
+address and the PIN: any browser on the same network then shows one of your screens, full
+size, with its timer to the second. Give a device Control to run every screen's timer,
+message and blackout, and the soundboard, from it. A **virtual screen** has no display
+behind it: a timer only the speaker sees, or a copy of a display for another room. Nothing
+goes through the internet. Browsers show a security warning the first time, because
+Seraphim uses its own certificate; Devices has its fingerprint to compare.
+
 ### Play sound cues
 
 The soundboard plays your sounds and playlists from <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd>,
@@ -110,8 +120,8 @@ or a Stream Deck. `seraphim-cli help` lists the commands.
   size.
 - Windows may say the program is unknown, as it isn't signed yet: choose <kbd>More info</kbd>, then
   <kbd>Run anyway</kbd>.
-- Planned and not built yet: running the Show panel from a phone or tablet on the same
-  network ([proposal](docs/proposals/remote-control.md)).
+- Phones and tablets draw the timer, clock, message, masks and blackouts; media and patterns
+  are only named there for now, and can't be changed from them.
 
 ## Development
 

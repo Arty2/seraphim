@@ -1,0 +1,9 @@
+{
+  "name": "Seraphim",
+  "short_name": "Seraphim",
+  "start_url": "/",
+  "display": "fullscreen",
+  "background_color": "#1c1c1c",
+  "theme_color": "#1c1c1c",
+  "icons": [{ "src": "/seraphim.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

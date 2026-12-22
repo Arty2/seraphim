@@ -79,7 +79,10 @@ pub fn swatch(
             ui.painter()
                 .rect_filled(inner, CornerRadius::ZERO, Color32::BLACK);
         }
-        match &app.pattern_image {
+        let picture = app
+            .screen_id(&m.gdi_name)
+            .and_then(|id| app.media_shown(&id, &live, true).0);
+        match picture {
             Some(img) => {
                 let [w, h] = img.texture.size();
                 let fit = (inner.width() / w.max(1) as f32).min(inner.height() / h.max(1) as f32);

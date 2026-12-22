@@ -187,6 +187,8 @@ enum VideoMsg {
     /// The video to play, if any, and whether the screen's media layer shows it.
     Spec(Option<VideoSpec>, bool),
     Paused(bool),
+    /// To these seconds from its start.
+    Seek(f64),
 }
 
 /// No pattern, in [`WM_SET_PATTERN`]'s `wparam` (a pattern's is its number, 0–100).
@@ -228,6 +230,9 @@ const WM_RETIRE: u32 = WM_APP + 8;
 const WINDOW_FADE_TIMER: usize = 6;
 /// The timer for a moving picture's next frame.
 const ANIM_TIMER: usize = 2;
+/// How far a playing video may be from where it was last told to be, seconds: more than
+/// mpv's place is late by (it's asked twice a second).
+const TOLD_NEAR_SECS: f64 = 0.7;
 /// The timer that steps a crossfade.
 const FADE_TIMER: usize = 3;
 /// [`PatternWindow::video_position`] with no video: −1.0's bits.
@@ -252,6 +257,8 @@ pub struct PatternWindow {
     /// Where its video plays, seconds (an `f64`'s bits; below zero: none, or paused at
     /// a still), a few times a second.
     video_at: Arc<AtomicU64>,
+    /// How long its video is, as `video_at`; below zero: not known.
+    video_length: Arc<AtomicU64>,
     /// Covered (blacked out): no hiss, and a moving picture waits ([`PatternWindow::hush`]).
     hushed: Arc<AtomicBool>,
 }
@@ -280,6 +287,9 @@ struct State {
     wake: Arc<dyn Fn() + Send + Sync>,
     quiet: Arc<AtomicBool>,
     video_at: Arc<AtomicU64>,
+    video_length: Arc<AtomicU64>,
+    /// Where the app was last told the video is, seconds, and when.
+    video_told: Option<(f64, Instant)>,
     hushed: Arc<AtomicBool>,
     video_rx: Receiver<VideoMsg>,
     video_spec: Option<VideoSpec>,
@@ -333,6 +343,8 @@ impl PatternWindow {
         let quiet_here = Arc::clone(&quiet);
         let video_at = Arc::new(AtomicU64::new(NO_POSITION));
         let video_at_here = Arc::clone(&video_at);
+        let video_length = Arc::new(AtomicU64::new(NO_POSITION));
+        let video_length_here = Arc::clone(&video_length);
         let hushed = Arc::new(AtomicBool::new(false));
         let hushed_here = Arc::clone(&hushed);
         let thread = std::thread::Builder::new()
@@ -359,6 +371,8 @@ impl PatternWindow {
                         wake,
                         quiet: quiet_here,
                         video_at: video_at_here,
+                        video_length: video_length_here,
+                        video_told: None,
                         hushed: hushed_here,
                         video_rx,
                         video_spec: None,
@@ -394,6 +408,7 @@ impl PatternWindow {
             video,
             quiet,
             video_at,
+            video_length,
             hushed,
         })
     }
@@ -414,6 +429,13 @@ impl PatternWindow {
     pub fn video_position(&self) -> Option<f64> {
         let at = f64::from_bits(self.video_at.load(Ordering::Relaxed));
         (at >= 0.0).then_some(at)
+    }
+
+    /// How long its video is, seconds, once that's known; `None` with no video, a camera
+    /// or a live stream.
+    pub fn video_length(&self) -> Option<f64> {
+        let length = f64::from_bits(self.video_length.load(Ordering::Relaxed));
+        (length > 0.0).then_some(length)
     }
 
     /// Shows another pattern, or none (the other layers).
@@ -457,6 +479,11 @@ impl PatternWindow {
     /// Pauses or plays the video.
     pub fn set_video_paused(&self, paused: bool) {
         self.post_video(VideoMsg::Paused(paused));
+    }
+
+    /// Goes to `secs` from the video's start.
+    pub fn seek_video(&self, secs: f64) {
+        self.post_video(VideoMsg::Seek(secs));
     }
 
     fn post_video(&self, m: VideoMsg) {
@@ -1058,6 +1085,8 @@ struct Still {
     path: std::path::PathBuf,
     /// Where it was, seconds.
     at: f64,
+    /// `at` is no longer the frame it shows (a seek).
+    moved: bool,
     /// Where it's drawn, from the window's corner (as the video was placed).
     rect: IRect,
     width: u32,
@@ -1167,6 +1196,7 @@ fn take_still(hwnd: HWND) {
             st.still = Some(Still {
                 path,
                 at,
+                moved: false,
                 rect,
                 width: p.width,
                 height: p.height,
@@ -1201,7 +1231,9 @@ fn sync_video(hwnd: HWND) {
         // A still stays while its video is wanted and paused; otherwise it goes, and the
         // video starts again where it was.
         let still_path = st.still.as_ref().map(|k| k.path.clone());
-        let keep_still = st.video_paused && wants.as_ref().map(|v| &v.path) == still_path.as_ref();
+        let moved = st.still.as_ref().is_some_and(|k| k.moved);
+        let keep_still =
+            st.video_paused && !moved && wants.as_ref().map(|v| &v.path) == still_path.as_ref();
         if keep_still {
             // Placed again for the fit and size asked for now.
             if let (Some(k), Some(spec)) = (st.still.as_mut(), wants.as_ref()) {
@@ -1284,6 +1316,7 @@ fn put_video(video: Option<Video>, failed: Option<(std::path::PathBuf, VideoErro
             && let Some(st) = s.as_ref()
         {
             st.video_at.store(NO_POSITION, Ordering::Relaxed);
+            st.video_length.store(NO_POSITION, Ordering::Relaxed);
         }
         let Some(st) = s.as_mut() else { return };
         st.video = video;
@@ -1333,6 +1366,22 @@ fn video_messages(hwnd: HWND) {
                     }
                 });
                 resync = true;
+            }
+            VideoMsg::Seek(secs) => {
+                let playing = with_video(|v| v.seek_to(secs)).is_some();
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        // A still being made is of where it was.
+                        st.paused_since = None;
+                        st.release_tried = false;
+                        // A still's video opens again, paused, on the frame asked for.
+                        if let Some(k) = st.still.as_mut().filter(|_| !playing) {
+                            k.at = secs;
+                            k.moved = true;
+                            resync = true;
+                        }
+                    }
+                });
             }
             VideoMsg::Paused(p) => {
                 STATE.with(|s| {
@@ -1700,11 +1749,25 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             if release == Some(true) {
                 release_video(hwnd);
             }
-            let at = with_video(|v| v.position()).flatten();
+            let at = with_video(|v| (v.position(), v.length(), v.paused()));
             STATE.with(|s| {
-                if let Some(st) = s.borrow().as_ref() {
-                    st.video_at
-                        .store(at.map_or(NO_POSITION, f64::to_bits), Ordering::Relaxed);
+                if let (Some(st), Some((at, length, paused))) = (s.borrow_mut().as_mut(), at) {
+                    let bits = |v: Option<f64>| v.map_or(NO_POSITION, f64::to_bits);
+                    st.video_at.store(bits(at), Ordering::Relaxed);
+                    let long = st.video_length.swap(bits(length), Ordering::Relaxed);
+                    // The app hears of a length now known, and of a place that isn't where
+                    // playing on from the last one told would be: a seek, a loop, a stall.
+                    let now = at.unwrap_or(-1.0);
+                    let (told, since) = *st.video_told.get_or_insert((now, Instant::now()));
+                    let off = if paused {
+                        now != told
+                    } else {
+                        (told + since.elapsed().as_secs_f64() - now).abs() > TOLD_NEAR_SECS
+                    };
+                    if long != bits(length) || off {
+                        st.video_told = Some((now, Instant::now()));
+                        (st.wake)();
+                    }
                 }
             });
             match with_video(Video::tick) {

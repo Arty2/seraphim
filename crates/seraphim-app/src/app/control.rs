@@ -112,7 +112,8 @@ impl SeraphimApp {
 
     /// The screens Black Out All Other Screens acts on for screen `keep` (a display name):
     /// every other, but no duplicate, nor any screen where `keep` is (a blackout there
-    /// would cover it too).
+    /// would cover it too), and the virtual ones the audience sees (as for the panic
+    /// button, a speaker's timer stays).
     pub fn others_than(&self, keep: &str) -> Vec<String> {
         let kept = self
             .monitors()
@@ -123,6 +124,11 @@ impl SeraphimApp {
             .iter()
             .filter(|m| m.gdi_name != keep && m.mirror_of.is_none() && Some(m.rect) != kept)
             .map(|m| m.gdi_name.clone())
+            .chain(
+                self.own_virtuals()
+                    .filter(|(gdi, id)| gdi != keep && self.show.is_audience(id))
+                    .map(|(gdi, _)| gdi),
+            )
             .collect()
     }
 
@@ -132,26 +138,120 @@ impl SeraphimApp {
         target: &seraphim_core::control::Target,
     ) -> Result<Vec<String>, seraphim_core::control::Reply> {
         use seraphim_core::control::{Reply, Target};
-        let screens = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+        // A virtual screen with another's show: that display.
+        if let Target::Id(id) = target
+            && let Some(source) = self.show.virtual_screen(id).and_then(|v| v.follows.clone())
+        {
+            return self.control_targets(&Target::Id(source));
+        }
         let found: Vec<String> = match target {
-            Target::Number(n) => screens
-                .filter(|m| m.number == *n)
+            Target::Number(n) => self
+                .monitors()
+                .iter()
+                .filter(|m| m.mirror_of.is_none() && m.number == *n)
                 .map(|m| m.gdi_name.clone())
                 .collect(),
-            Target::Id(id) => screens
-                .filter(|m| &m.key.id() == id)
-                .map(|m| m.gdi_name.clone())
-                .collect(),
-            Target::All => screens.map(|m| m.gdi_name.clone()).collect(),
-            Target::Audience => screens
-                .filter(|m| self.show.is_audience(&m.key.id()))
-                .map(|m| m.gdi_name.clone())
+            _ => self
+                .monitors()
+                .iter()
+                .filter(|m| m.mirror_of.is_none())
+                .map(|m| (m.gdi_name.clone(), m.key.id()))
+                .chain(self.own_virtuals())
+                .filter(|(_, id)| match target {
+                    Target::Id(wanted) => id == wanted,
+                    Target::Audience => self.show.is_audience(id),
+                    _ => true,
+                })
+                .map(|(gdi, _)| gdi)
                 .collect(),
         };
         if found.is_empty() {
             return Err(Reply::not_found(format!("no display {target:?}")));
         }
         Ok(found)
+    }
+
+    /// `gdis` without the screens that take an earlier one's sections anyway (every one
+    /// with Sync Settings on, a joined screen's partner): a toggle sent to each would
+    /// undo itself.
+    fn set_apart(&self, gdis: Vec<String>) -> Vec<String> {
+        if self.settings.ui.sync_screens {
+            // A virtual screen isn't set with the others.
+            let (own, synced): (Vec<_>, Vec<_>) = gdis
+                .into_iter()
+                .partition(|g| super::virtuals::is_virtual_name(g));
+            return synced.into_iter().take(1).chain(own).collect();
+        }
+        let key_of = |g: &str| {
+            let m = self.monitors().iter().find(|m| m.gdi_name == g)?;
+            Some(m.key.clone())
+        };
+        let mut reached = Vec::new();
+        gdis.into_iter()
+            .filter(|g| {
+                let Some(key) = key_of(g) else {
+                    return true;
+                };
+                if reached.contains(&key) {
+                    return false;
+                }
+                if self.span_of(&key).is_some() {
+                    reached.extend(
+                        seraphim_core::join::join_of(&self.joins, &key)
+                            .and_then(|j| j.partner(&key))
+                            .cloned(),
+                    );
+                }
+                true
+            })
+            .collect()
+    }
+
+    /// Changes how screen `gdi`'s media plays or lies, as the Show panel's Media section
+    /// does for the screen it works on; or why it can't be.
+    fn set_media(
+        &mut self,
+        ctx: &Context,
+        gdi: &str,
+        change: seraphim_core::control::MediaChange,
+    ) -> Result<(), &'static str> {
+        use seraphim_core::control::MediaChange;
+        use seraphim_core::settings::ImageFit;
+        if let MediaChange::White(to) = change {
+            let white = self
+                .screen_id(gdi)
+                .is_some_and(|id| self.show.screen(&id).media_white);
+            let edit = ScreenEdit::MediaWhite(to.wants(white));
+            self.dispatch(ctx, Command::Screen(gdi.to_owned(), edit));
+            return Ok(());
+        }
+        if let MediaChange::Seek(ms) = change {
+            return if self.seek_on(gdi, f64::from(ms) / 1000.0) {
+                Ok(())
+            } else {
+                Err("no video playing on that screen")
+            };
+        }
+        // The panel goes back to its own screen's on the next frame.
+        self.media_target(ctx, gdi);
+        let video = self.pattern_video.is_some();
+        let tp = &self.settings.test_pattern;
+        let command = match change {
+            MediaChange::Pause(_) if !video => return Err("no video on that screen"),
+            MediaChange::Pause(to) if to.wants(self.video_paused) == self.video_paused => {
+                return Ok(());
+            }
+            MediaChange::Pause(_) => Command::ToggleVideoPause,
+            MediaChange::Loop(to) => Command::SetVideoLoop(to.wants(tp.video_loop)),
+            MediaChange::Mute(to) => Command::SetVideoMuted(to.wants(tp.video_muted)),
+            MediaChange::Volume(pct) => Command::SetVideoVolume(pct),
+            MediaChange::Fit(ImageFit::Tile) if video => return Err("a video can't be tiled"),
+            MediaChange::Fit(fit) => Command::SetImageFit(fit),
+            MediaChange::Size(pct) => Command::SetImageScale(pct),
+            MediaChange::White(_) | MediaChange::Seek(_) => return Ok(()),
+        };
+        self.dispatch(ctx, command);
+        Ok(())
     }
 
     pub(super) fn control(
@@ -169,20 +269,24 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                let all_on = gdis.iter().all(|g| self.blackouts.contains_key(g));
+                let all_on = gdis.iter().all(|g| self.is_blacked_out(g));
                 let want = match state {
                     Switch::On => true,
                     Switch::Off => false,
                     Switch::Toggle => !all_on,
                 };
                 for g in gdis {
-                    if self.blackouts.contains_key(&g) != want {
+                    if self.is_blacked_out(&g) != want {
                         self.toggle_blackout(ctx, g);
                     }
                 }
                 Reply::ok()
             }
-            Request::Pattern { target, pattern } => {
+            Request::Pattern {
+                target,
+                pattern,
+                hold,
+            } => {
                 let pattern = match pattern
                     .as_deref()
                     .map(seraphim_core::patterns::Pattern::from_name)
@@ -202,13 +306,73 @@ impl SeraphimApp {
                     Err(r) => return r,
                 };
                 // A script acts on the screen: the section goes Live, after the change
-                // (so a pattern held on Stage never shows on the way).
+                // (so a pattern held on Stage never shows on the way). A remote's stays
+                // where the section is (`hold`).
                 for g in gdis {
-                    let live = ScreenEdit::Stage(seraphim_core::show::Section::Pattern, false);
+                    use seraphim_core::show::Section;
+                    let live = ScreenEdit::Stage(Section::Pattern, false);
+                    if hold && pattern.is_none() {
+                        // Only the section's own goes: one waiting in Next leaves the Live one,
+                        // and the section stays where it is.
+                        self.edit_screen(ctx, &g, |s| s.pattern = None);
+                        continue;
+                    }
                     self.show_pattern(ctx, g.clone(), pattern);
-                    self.dispatch(ctx, Command::Screen(g, live));
+                    if !hold {
+                        self.dispatch(ctx, Command::Screen(g, live));
+                    }
                 }
                 Reply::ok()
+            }
+            Request::Mask {
+                target,
+                change,
+                hold,
+            } => {
+                use seraphim_core::control::MaskChange;
+                use seraphim_core::show::{Mask, Section};
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                for g in self.set_apart(gdis) {
+                    let edit = match change {
+                        MaskChange::Shape { w, h } => ScreenEdit::Mask(Some(Mask::Aspect { w, h })),
+                        MaskChange::White(to) => {
+                            let white = self
+                                .screen_id(&g)
+                                .is_some_and(|id| self.show.screen(&id).mask_white);
+                            ScreenEdit::MaskWhite(to.wants(white))
+                        }
+                        MaskChange::Off if hold => ScreenEdit::Mask(None),
+                        // Off the screen too, even while the mask waits in Next.
+                        MaskChange::Off => ScreenEdit::SwitchOff(Section::Mask),
+                    };
+                    self.dispatch(ctx, Command::Screen(g.clone(), edit));
+                    if !hold && matches!(change, MaskChange::Shape { .. }) {
+                        self.dispatch(
+                            ctx,
+                            Command::Screen(g, ScreenEdit::Stage(Section::Mask, false)),
+                        );
+                    }
+                }
+                Reply::ok()
+            }
+            Request::MediaSet { target, change } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                // Every screen that can; it fails only when none could.
+                let done: Vec<Result<(), &str>> = self
+                    .set_apart(gdis)
+                    .iter()
+                    .map(|g| self.set_media(ctx, g, change))
+                    .collect();
+                match done.iter().find_map(|d| d.err()) {
+                    Some(why) if done.iter().all(Result::is_err) => Reply::failed(why),
+                    _ => Reply::ok(),
+                }
             }
             Request::Live {
                 target,
@@ -223,7 +387,7 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                for g in gdis {
+                for g in self.set_apart(gdis) {
                     let Some(id) = self.screen_id(&g) else {
                         continue;
                     };
@@ -275,15 +439,22 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
-            Request::Timer { target, timer } => {
+            Request::Timer {
+                target,
+                timer,
+                hold,
+            } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                // Pause and reset act on a clock already there: with none on any of the
-                // screens there's nothing to do, which the caller is told. A message
-                // shows with a clock or alone.
-                let needs_clock = matches!(timer, Timer::Pause | Timer::Reset | Timer::Lap);
+                // Pause, reset, lap and adding time act on a clock already there: with none on
+                // any of the screens there's nothing to do, which the caller is told. A
+                // message shows with a clock or alone.
+                let needs_clock = matches!(
+                    timer,
+                    Timer::Pause | Timer::Reset | Timer::Lap | Timer::Adjust { .. }
+                );
                 if needs_clock
                     && !gdis.iter().any(|g| {
                         self.screen_id(g)
@@ -306,36 +477,87 @@ impl SeraphimApp {
                         ScreenEdit::Clock(Some(ClockMode::Stopwatch)),
                         ScreenEdit::StartPause,
                     ],
+                    Timer::Set { mode } => vec![ScreenEdit::Clock(Some(mode))],
+                    Timer::Adjust { secs } => vec![ScreenEdit::Adjust(secs)],
                     Timer::Pause => vec![ScreenEdit::StartPause],
                     Timer::Reset => vec![ScreenEdit::Reset],
                     Timer::Lap => vec![ScreenEdit::Lap],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
+                    // The Show panel's own Clear beside the time: the message stays.
+                    Timer::Off if hold => vec![ScreenEdit::Clock(None)],
                     // Off the screen too, even while the timer waits in Next.
                     Timer::Off => vec![ScreenEdit::SwitchOff(seraphim_core::show::Section::Timer)],
                 };
                 // A script acts on the screen: the timer goes Live, after the change (so a
-                // timer held on Stage never shows on the way).
-                let edits: Vec<ScreenEdit> = edits
+                // timer held on Stage never shows on the way). A remote's stays where the
+                // section is (`hold`).
+                let live = ScreenEdit::Stage(seraphim_core::show::Section::Timer, false);
+                let edits: Vec<ScreenEdit> =
+                    edits.into_iter().chain((!hold).then_some(live)).collect();
+                // Pause, reset and lap only where there's a clock: on a screen with none,
+                // StartPause would start a countdown.
+                let gdis = gdis
                     .into_iter()
-                    .chain(std::iter::once(ScreenEdit::Stage(
-                        seraphim_core::show::Section::Timer,
-                        false,
-                    )))
+                    .filter(|g| {
+                        !needs_clock
+                            || self
+                                .screen_id(g)
+                                .is_some_and(|id| self.show.screen(&id).clock.is_some())
+                    })
                     .collect();
-                for g in gdis {
-                    // Pause, reset and lap only where there's a clock: on a screen with
-                    // none, StartPause would start a countdown.
-                    if needs_clock
-                        && !self
-                            .screen_id(&g)
-                            .is_some_and(|id| self.show.screen(&id).clock.is_some())
-                    {
-                        continue;
-                    }
+                for g in self.set_apart(gdis) {
                     for e in &edits {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
                     }
                 }
+                Reply::ok()
+            }
+            Request::Clear { target, section } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let edit = section.map_or(ScreenEdit::ClearAll, ScreenEdit::Clear);
+                for g in gdis {
+                    self.dispatch(ctx, Command::Screen(g, edit.clone()));
+                }
+                Reply::ok()
+            }
+            Request::Volume { percent, fade } => {
+                if self.audio_state.is_none() {
+                    return Reply::failed("no sound output");
+                }
+                let level = f32::from(percent.min(100)) / 100.0;
+                if fade {
+                    self.fade_volume(ctx, level);
+                } else {
+                    self.dispatch(ctx, Command::SetVolume(level));
+                }
+                Reply::ok()
+            }
+            Request::Mute { state, fade } => {
+                let Some(muted) = self.audio_state.as_ref().map(|s| s.muted) else {
+                    return Reply::failed("no sound output");
+                };
+                let to = state.wants(muted);
+                if !fade {
+                    self.dispatch(ctx, Command::SetMute(to));
+                } else if to != muted {
+                    self.dispatch(ctx, Command::FadeMute(to));
+                }
+                Reply::ok()
+            }
+            Request::Cue { cue, state } => {
+                use seraphim_core::control::Cue;
+                let s = &self.settings.sounds;
+                self.dispatch(
+                    ctx,
+                    match cue {
+                        Cue::HeadsUp => Command::SetChimeAtWarning(state.wants(s.chime_at_warning)),
+                        Cue::TimesUp => Command::SetBellsAtZero(state.wants(s.bells_at_zero)),
+                        Cue::FadeOut => Command::SetFadeAtZero(state.wants(s.fade_at_zero)),
+                    },
+                );
                 Reply::ok()
             }
             Request::Sound { slot, action } => {
@@ -427,33 +649,42 @@ impl SeraphimApp {
                 self.dispatch(ctx, Command::BlackoutOthers(keep.clone(), on));
                 Reply::ok()
             }
-            Request::Media { target, recent } => {
+            Request::Media {
+                target,
+                recent,
+                hold,
+            } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                if let Some(n) = recent {
-                    let slots = self.settings.test_pattern.slots();
-                    let Some(name) = n
-                        .checked_sub(1)
-                        .and_then(|k| slots.get(k).copied().flatten())
-                        .map(str::to_owned)
-                    else {
-                        return Reply::not_found(format!("media place {n} is empty"));
-                    };
-                    if self.settings.test_pattern.image != name {
-                        self.dispatch(ctx, Command::UseRecentImage(name));
+                let name = match recent {
+                    Some(n) => {
+                        let slots = self.settings.test_pattern.slots();
+                        let name = n
+                            .checked_sub(1)
+                            .and_then(|k| slots.get(k).copied().flatten())
+                            .map(str::to_owned);
+                        if name.is_none() {
+                            return Reply::not_found(format!("media place {n} is empty"));
+                        }
+                        name
                     }
-                }
+                    None => None,
+                };
                 // Live, as Alt+1 … Alt+4 do; off takes it off the screen (what waits in
-                // Next too).
+                // Next too). A remote's stays where the section is (`hold`).
                 for g in gdis {
+                    if let Some(name) = &name {
+                        self.dispatch(ctx, Command::UseRecentOn(g.clone(), name.clone()));
+                    }
                     let edit = match recent {
                         Some(_) => ScreenEdit::Media(true),
+                        None if hold => ScreenEdit::Media(false),
                         None => ScreenEdit::SwitchOff(seraphim_core::show::Section::Media),
                     };
                     self.dispatch(ctx, Command::Screen(g.clone(), edit));
-                    if recent.is_some() {
+                    if recent.is_some() && !hold {
                         self.dispatch(
                             ctx,
                             Command::Screen(
@@ -475,9 +706,10 @@ impl SeraphimApp {
                     Ok(d) => d.to_owned(),
                     Err(why) => return Reply::not_found(why),
                 };
-                self.dispatch(ctx, Command::UseCamera(Some(device)));
                 // Live, as `media <monitor> <n>` puts a recent one.
                 for g in gdis {
+                    self.media_target(ctx, &g);
+                    self.dispatch(ctx, Command::UseCamera(Some(device.clone())));
                     self.dispatch(ctx, Command::Screen(g.clone(), ScreenEdit::Media(true)));
                     self.dispatch(
                         ctx,
@@ -491,11 +723,11 @@ impl SeraphimApp {
             }
             Request::Cameras => {
                 use serde_json::json;
-                let in_use = seraphim_core::video::camera_of(&self.settings.test_pattern.image);
+                let in_use = self.cameras_used();
                 let cameras: Vec<_> = seraphim_win::media::camera_names()
                     .into_iter()
                     .map(|name| {
-                        let used = in_use == Some(name.as_str());
+                        let used = in_use.contains(&name.as_str());
                         json!({ "name": name, "in_use": used })
                     })
                     .collect();
@@ -516,13 +748,37 @@ impl SeraphimApp {
                     if self.panic_on() {
                         self.panic(ctx, false);
                     }
-                    let black: Vec<String> = self.blackouts.keys().cloned().collect();
+                    // A virtual screen's is kept in the show, not in a window.
+                    let virtuals: Vec<String> = self
+                        .own_virtuals()
+                        .map(|(g, _)| g)
+                        .filter(|g| self.is_blacked_out(g))
+                        .collect();
+                    let black: Vec<String> =
+                        self.blackouts.keys().cloned().chain(virtuals).collect();
                     for g in black {
                         self.toggle_blackout(ctx, g);
                     }
                     if std::mem::take(&mut self.panic_muted) {
                         self.dispatch(ctx, Command::SetMute(false));
                     }
+                }
+                Reply::ok()
+            }
+            Request::SyncScreens { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let [gdi] = gdis.as_slice() else {
+                    return Reply::failed("sync settings: name one display");
+                };
+                if super::virtuals::is_virtual_name(gdi) {
+                    return Reply::failed("a virtual screen isn't set with the displays");
+                }
+                let on = state.wants(self.settings.ui.sync_screens);
+                if on != self.settings.ui.sync_screens {
+                    self.dispatch(ctx, Command::SyncScreens(gdi.clone(), on));
                 }
                 Reply::ok()
             }
@@ -670,67 +926,76 @@ impl SeraphimApp {
     pub(super) fn control_state(&self) -> serde_json::Value {
         use serde_json::json;
         let now = seraphim_win::os::now();
+        // What a screen shows, by its show id and display name.
+        let shown = |id: &str, gdi: &str| {
+            // What the screen shows: sections held on Stage aren't on it.
+            let s = self.show.live(id);
+            // Sections in Preview (switched off the screen, empty or not): a script
+            // can tell what waits, and put the switches back.
+            let held = self.show.screen(id);
+            let preview: Vec<&str> = seraphim_core::show::Section::ALL
+                .into_iter()
+                .filter(|x| held.staged.get(*x))
+                .map(seraphim_core::show::Section::name)
+                .collect();
+            // Of those, the ones holding something (an empty one in Preview only has
+            // its switch to put back).
+            let waiting: Vec<&str> = seraphim_core::show::Section::ALL
+                .into_iter()
+                .filter(|x| held.staged.get(*x) && held.has(*x))
+                .map(seraphim_core::show::Section::name)
+                .collect();
+            json!({
+                "preview": preview,
+                "waiting": waiting,
+                "id": id,
+                "audience": self.show.is_audience(id),
+                "blackout": self.is_blacked_out(gdi),
+                "pattern": s.pattern.map(seraphim_core::patterns::Pattern::name),
+                "media": s.media.is_some(),
+                // What it is and how it lies; null with no media on the screen.
+                "media_info": s.media.is_some().then(|| self.shown_set(id, &s).info()),
+                "mask": s.mask.is_some(),
+                "clock": s.clock.as_ref().map(|c| {
+                    let face = c.face(now);
+                    json!({
+                        "mode": c.mode,
+                        "digits": face.digits,
+                        "running": c.running(),
+                        "laps": face.laps,
+                    })
+                }),
+                "message": s.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
+            })
+        };
         let screens: Vec<serde_json::Value> = self
             .monitors()
             .iter()
             .filter(|m| m.mirror_of.is_none())
             .map(|m| {
-                let id = m.key.id();
-                // What the screen shows: sections held on Stage aren't on it.
-                let s = self.show.live(&id);
-                // Sections in Preview (switched off the screen, empty or not): a script
-                // can tell what waits, and put the switches back.
-                let held = self.show.screen(&id);
-                let preview: Vec<&str> = seraphim_core::show::Section::ALL
-                    .into_iter()
-                    .filter(|x| held.staged.get(*x))
-                    .map(seraphim_core::show::Section::name)
-                    .collect();
-                // Of those, the ones holding something (an empty one in Preview only has
-                // its switch to put back).
-                let waiting: Vec<&str> = seraphim_core::show::Section::ALL
-                    .into_iter()
-                    .filter(|x| held.staged.get(*x) && held.has(*x))
-                    .map(seraphim_core::show::Section::name)
-                    .collect();
-                json!({
-                    "preview": preview,
-                    "waiting": waiting,
-                    "number": m.number,
-                    "id": id,
-                    "primary": m.primary,
-                    "audience": self.show.is_audience(&id),
-                    "blackout": self.is_blacked_out(&m.gdi_name),
-                    "output_open": self.outputs.contains_key(&m.gdi_name),
-                    "pattern": s.pattern.map(seraphim_core::patterns::Pattern::name),
-                    "media": s.media.is_some(),
-                    "mask": s.mask.is_some(),
-                    "clock": s.clock.as_ref().map(|c| {
-                        let face = c.face(now);
-                        json!({
-                            "mode": c.mode,
-                            "digits": face.digits,
-                            "running": c.running(),
-                            "laps": face.laps,
-                        })
-                    }),
-                    "message": s.message.chars().take(STATE_MESSAGE_CHARS).collect::<String>(),
-                })
+                let mut s = shown(&m.key.id(), &m.gdi_name);
+                s["number"] = json!(m.number);
+                s["primary"] = json!(m.primary);
+                s["output_open"] = json!(self.outputs.contains_key(&m.gdi_name));
+                s
             })
             .collect();
-        let kind = if self.pattern_video.is_some() {
-            "video"
-        } else if self
-            .pattern_image
-            .as_ref()
-            .is_some_and(|i| i.animation.is_some())
-        {
-            "animation"
-        } else if self.pattern_image.is_some() {
-            "picture"
-        } else {
-            "none"
-        };
+        // Virtual screens; one that follows a display has what that one shows.
+        let virtual_screens: Vec<serde_json::Value> = self
+            .show
+            .virtual_screens
+            .iter()
+            .map(|v| {
+                let id = v.id();
+                let mut s = shown(self.show.source(&id), "");
+                s["id"] = json!(id);
+                s["name"] = json!(v.name);
+                s["portrait"] = json!(v.portrait);
+                s["follows"] = json!(v.follows);
+                s["blackout"] = json!(self.virtual_black(v));
+                s
+            })
+            .collect();
         use super::updater::Updater;
         let step = match &self.updater {
             Updater::Idle if self.update_status == "checking" => "checking",
@@ -752,6 +1017,7 @@ impl SeraphimApp {
                 "step": step,
             },
             "screens": screens,
+            "virtual_screens": virtual_screens,
             "sounds": {
                 "playing": self.sound_playing().map(|i| i + 1),
                 "looping": (1..=seraphim_core::sounds::MAX_SLOTS)
@@ -765,16 +1031,11 @@ impl SeraphimApp {
             },
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "preview_on": self.settings.ui.show_preview,
+            "sync_screens": self.settings.ui.sync_screens,
             // Display changes waiting in the Queue (0: nothing to Apply).
             "queued": self.staging.changes(self.monitors()).len(),
-            "media": {
-                "kind": kind,
-                "fit": self.settings.test_pattern.fit,
-                "scale_pct": self.settings.test_pattern.scale_pct,
-                "video_paused": self.video_paused,
-                // The camera the media is, by name; null for anything else.
-                "camera": seraphim_core::video::camera_of(&self.settings.test_pattern.image),
-            },
+            // The Show panel's (each screen's own: `media_info`).
+            "media": self.panel_set().info(),
         })
     }
 
@@ -805,9 +1066,11 @@ impl SeraphimApp {
         let [gdi] = gdis.as_slice() else {
             return Err(Reply::failed("a screenshot is of one screen"));
         };
+        let virtuals = self.virtual_monitors(&[]);
         let m = self
             .monitors()
             .iter()
+            .chain(virtuals.iter().map(|(_, m)| m))
             .find(|m| &m.gdi_name == gdi)
             .ok_or_else(|| Reply::not_found("no such screen"))?;
         let (w, h) = (m.rect.w.max(1) as u32, m.rect.h.max(1) as u32);

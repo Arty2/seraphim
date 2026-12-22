@@ -1,17 +1,18 @@
 # Remote control of the Show panel
 
-| Status | Designed |
+| Status | R1–R5 and part of R7 built for v0.5.0, not yet run on Windows |
 |---|---|
 | Size | Large (new crate, web app, phases R1–R6) |
-| Depends on | The typed operations enum (PLAN.md M9 step 3) |
+| Depends on | `seraphim-cli`'s requests (`core/control.rs`): a device sends the same ones |
 | Related | [virtual-screens.md](virtual-screens.md) (shares the server, state and clock offset) |
 | Mockups | [`design/mockups/show.html`](../../design/mockups/show.html), [`remote-control-join.html`](../../design/mockups/remote-control-join.html) (HTTPS and joining) |
 
-Not scheduled. The app's own Show panel work is in
+The app's own Show panel work is in
 `docs/archive/plan-show-panel.md` (git history, 41ef908).
 
 A phone, tablet or laptop on the same network runs the Show panel and the soundboard from
-a web page that Seraphim serves itself. Nothing here is built yet. The designs are in
+a web page that Seraphim serves itself. See "As built" for what
+differs from the plan. The designs are in
 [`design/mockups/show.html`](../../design/mockups/show.html) (render them with
 `node design/mockups/show-render.js <folder>`; the PNGs aren't kept in the repository).
 The look of today's app is taken from the demo's screenshots (`seraphim.exe --demo --screenshots <dir>`),
@@ -23,6 +24,39 @@ dashed frame and the timer kept going when the link drops, a list of who is conn
 and flashing a device to tell which is which. Acari connects peer to peer through
 outside services; Seraphim doesn't. The PC is the server and the devices reach it
 directly on the local network, so no discovery, signalling or relay is needed.
+
+## As built
+
+- A device's commands are `seraphim-cli`'s own `control::Request`s, with the ones the page
+  needed added (clear, cue, volume, mute, timer add, reset and set); `core/remote/mod.rs`
+  lists which a device may send.
+- The page follows today's Show panel: the panic button, FTB and Clear Everything over
+  Next and Live; under them the Preview toggle, Next | Live and Sync Settings
+  (`seraphim-cli sync settings`).
+- The server answers only addresses of a local network, whatever PIN they have.
+- The soundbar is a bar across the top, on every size: Mute stays at the
+  left; the buttons, Stop All and the volume scroll sideways. Under the pictures a phone has a tab each for Timer,
+  Media, Masks and Patterns; held sideways, a tablet has every section beside the pictures.
+  Clear Everything is as wide as the Live picture, or as Live and Sync Settings together
+  where the pictures stand over each other.
+- Each volume, the PC's and a video's, is a list (0, 5, 15, 25 … 95, 100 %; a level set on
+  the PC in between shows too). Changes and mutes fade over the Fade Time. A script's
+  `volume` and `mute` are still at once (`fade` in the request).
+- A video on a screen has a seek bar. The state holds where it was, when, and its length;
+  the device moves the bar on, so a video that just plays sends nothing (`Played`).
+- The certificate isn't made again when the PC's address changes: a browser remembers it by
+  itself, and a new one would bring its warning back. It's renewed in its last month.
+- Remembered devices are in `seraphim.devices.toml`.
+- Media, masks and patterns are run from a device: the Media section's four places, a
+  video's pause, Loop, Mute, volume and place, fit, size and the ground's color; the mask shapes
+  and one of your own; every pattern. The page draws them from small stills (720 × 405 at
+  most) the PC already makes for its own previews, named by their contents, so nothing
+  tells the file. A Watch device is given only those its own screen shows.
+- Not built (R7): Seraphim's folders, a link or a camera chosen on a device, X / Y,
+  turn and mirror, Sync's offset, stills of the desktop and of a camera; sound on a device
+  (decision 6). A device without Screen Wake Lock may go to sleep.
+- To check on Windows: TLS with real phones, the firewall's prompt, sleep and Wi-Fi drops
+  (TESTING.md, "Devices").
 
 ## Decided
 
@@ -87,16 +121,16 @@ replace the top of `devices` and `phone-pin`: Devices as the QR code with the ad
 PIN beside it, and the PIN page as the logo, four digit fields and Remember This Device,
 with no other text.
 | `phone` | Phone: Timer, and Media with a video Live |
-| `phone-more` | Phone: Masks & Patterns, and the soundboard |
+| `phone-more` | Phone: masks, patterns and the soundboard |
 | `phone-files` | Phone: choosing media from Seraphim's folders; a link or a camera |
-| `tablet` | Tablet, landscape: pictures │ sections │ sounds |
+| `tablet` | Tablet, landscape: pictures │ sections, the sounds over both |
 | `states` | What a picture shows in each case, and with the connection lost |
 
 On a phone the screen's pictures and its Preview | Live switch stay on top. The four
-tabs underneath are Timer, Media, Masks & Patterns and Sounds. A red dot on a tab means
+tabs underneath are Timer, Media, Masks and Patterns; the sounds are a bar at the top. A red dot on a tab means
 that section is Live. On a tablet held sideways, and on a laptop, the layout follows the
-docked panel instead: pictures on the left, the sections in the middle and the sounds on
-the right. A device chooses its screen itself, and that doesn't change the selection on
+docked panel instead: pictures on the left, the sections on the right, the sounds still
+across the top. A device chooses its screen itself, and that doesn't change the selection on
 the PC.
 
 ## Parity with the Show panel
@@ -115,7 +149,7 @@ the PC.
 | Media: Choose… | **Folders** (Seraphim's media folder) and Recent |
 | Media: drop a file | — (add files on the PC; they show up under Folders) |
 | Show in Folder | — (it would open Explorer on the PC) |
-| Play / Pause, Loop, Mute, seeking with ← → | Same; seeking with −10 s / +10 s buttons |
+| Play / Pause, Loop, Mute, seeking with ← → | Same; seeking with a bar |
 | Fit, size %, X / Y offset, rotation | Same, as buttons and number fields |
 | Camera and camera size; a link; Download | Same (they need mpv on the PC, as there) |
 | Masks: presets, a shape of your own, white | Same |
@@ -191,8 +225,7 @@ for a public name, and those can't be had for `192.168.1.20`. The ways round it:
 
 **Decided: A.** The certificate is made once per install (`CertCreateSelfSignCertificate`,
 ECDSA P-256, kept in the user's certificate store, not a file), for the PC's
-`<name>.local` and its current private addresses; a new address adds itself the next
-time the server starts. Devices shows its fingerprint (short, in groups) for anyone who
+`<name>.local` and its private addresses then. Devices shows its fingerprint (short, in groups) for anyone who
 wants to compare.
 
 - **One port.** A plain-HTTP request on 7420 (its first byte isn't a TLS handshake's
@@ -229,7 +262,7 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 - **On the device:** a cookie holding a random token of 128 bits, `Secure; HttpOnly;
   SameSite=Strict`, renewed on each visit, kept for 400 days (the most browsers allow).
   The page itself stores nothing.
-- **On the PC:** `remote-devices.json` in the settings folder (`schema_version`,
+- **On the PC:** `seraphim.devices.toml` in the settings folder (`schema_version`,
   written with `settings::write_atomic`): per device a name (from the browser, then
   editable under Devices), first and last seen, and a SHA-256 hash of the token, never
   the token. Settings → Debug shows only how many there are.

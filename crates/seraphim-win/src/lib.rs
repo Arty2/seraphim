@@ -6,6 +6,7 @@ compile_error!("seraphim-win only builds for Windows targets");
 
 pub mod apply;
 pub mod audio;
+pub mod camera_effects;
 pub mod capture;
 pub mod control;
 pub mod crash;
@@ -28,6 +29,7 @@ pub mod shell;
 pub mod snap;
 pub mod sound;
 pub mod sync_audio;
+pub mod tls;
 pub mod update;
 pub mod usage;
 pub mod video;

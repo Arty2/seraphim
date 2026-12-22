@@ -14,11 +14,15 @@ use super::SeraphimApp;
 pub enum Picked {
     /// A sound for the soundboard's slot.
     Sound(usize, PathBuf),
-    /// A picture or video for Media.
-    Media(PathBuf),
+    /// A picture or video for Media, for this screen (by display name) if any.
+    Media(PathBuf, Option<String>),
     /// The dialog closed (after what it chose, if anything).
     Closed,
 }
+
+/// How long after a camera's live picture ended it's tried again: the player starting on
+/// the screen has the camera by then.
+const LIVE_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How many halved copies a pattern file's preview has besides itself.
 const PREVIEW_LEVELS: usize = 3;
@@ -31,6 +35,7 @@ impl SeraphimApp {
         let Some(images) = self.folders.take_scans() else {
             return;
         };
+        self.remote.stills_changed = true;
         // ← → on the screens go through your own patterns too (those that can't be drawn
         // show black, as the built-in file patterns do).
         seraphim_win::pattern::set_extra_patterns(self.folders.extra_patterns());
@@ -70,6 +75,17 @@ impl SeraphimApp {
         }
     }
 
+    /// Loads the media from Settings the first time round.
+    pub(super) fn load_media_once(&mut self, ctx: &Context) {
+        if self.pattern_image.is_none()
+            && !self.settings.test_pattern.image.is_empty()
+            && !self.pattern_image_tried
+        {
+            self.pattern_image_tried = true;
+            self.load_pattern_image(ctx);
+        }
+    }
+
     /// Loads `images\<name>` from Settings, if set: a video at once (the output windows
     /// play it), a picture on a worker ([`Self::media_done`] takes it). The picture shown
     /// stays until the new one is ready, so the change can crossfade.
@@ -96,10 +112,8 @@ impl SeraphimApp {
                     // Another video: it plays, and may say once that it can't.
                     self.video_paused = false;
                     self.video_fail_told = false;
-                    for o in self.outputs.values() {
-                        o.win.set_video_paused(false);
-                    }
-                    self.resume_after_stop(ctx, None);
+                    self.pause_shown(false);
+                    self.resume_shown(ctx);
                 }
                 if path.is_file() && before.as_deref() != Some(name.as_str()) {
                     // Its contents, not only its name: a picture renamed .mp4 is taken
@@ -126,7 +140,14 @@ impl SeraphimApp {
             .map(|i| i.name.clone())
             .or_else(|| self.pattern_video.clone());
         if let Some(was) = was.filter(|w| w != now) {
-            self.show.media_picked(now, &was);
+            let taking: std::collections::HashSet<String> = self
+                .show
+                .screens
+                .keys()
+                .filter(|id| self.shows_panel_media(id) && !self.keeps_saved_media(id))
+                .cloned()
+                .collect();
+            self.show.media_picked(now, &was, |id| taking.contains(id));
         }
     }
 
@@ -134,8 +155,12 @@ impl SeraphimApp {
     /// that media as it was when it went to Next: its picture, and how it lies (fit,
     /// scale, offset, turn), so what is picked and set for Next doesn't reach the screen
     /// until it goes Live. Taken before any command or edit, and dropped once the screen
-    /// no longer holds it.
+    /// no longer holds it. Not before each screen has its saved media back.
     pub(super) fn keep_on_air_media(&mut self) {
+        if !self.show_restored {
+            return;
+        }
+        self.keep_others_media();
         let held: Vec<(String, String)> = self
             .show
             .screens
@@ -149,14 +174,13 @@ impl SeraphimApp {
             if self.on_air_media.contains_key(&id) {
                 continue;
             }
-            let tp = &self.settings.test_pattern;
-            let current = path.is_empty() || path == tp.image;
-            let picture = self
-                .pattern_image
-                .as_ref()
-                .filter(|i| current && i.name == tp.image)
+            let set = self.media_set(&id);
+            let current = path.is_empty() || path == set.name;
+            let picture = set
+                .picture
+                .filter(|i| current && i.name == set.name)
                 .cloned();
-            let look = MediaLook::of(tp);
+            let look = set.look;
             self.on_air_media.insert(id, OnAirMedia { picture, look });
         }
     }
@@ -170,11 +194,11 @@ impl SeraphimApp {
         screen: &'a seraphim_core::show::Screen,
         on_air: bool,
     ) -> (Option<&'a PatternImage>, Option<&'a str>, MediaLook) {
-        let tp = &self.settings.test_pattern;
+        let set = self.media_set(id);
         let Some(media) = &screen.media else {
-            return (None, None, MediaLook::of(tp));
+            return (None, None, set.look);
         };
-        let current = media.path.is_empty() || media.path == tp.image;
+        let current = media.path.is_empty() || media.path == set.name;
         let kept = on_air
             .then(|| self.on_air_media.get(id))
             .flatten()
@@ -191,19 +215,15 @@ impl SeraphimApp {
                 let picture = k
                     .picture
                     .as_ref()
-                    .or_else(|| self.pattern_image.as_ref().filter(|_| !video_named));
+                    .or_else(|| set.picture.filter(|_| !video_named));
                 let video = if video_named {
                     Some(media.path.as_str())
                 } else {
-                    self.pattern_video.as_deref()
+                    set.video
                 };
                 (picture, video.filter(|_| picture.is_none()), k.look)
             }
-            None => (
-                self.pattern_image.as_ref(),
-                self.pattern_video.as_deref(),
-                MediaLook::of(tp),
-            ),
+            None => (set.picture, set.video, set.look),
         }
     }
 
@@ -213,6 +233,24 @@ impl SeraphimApp {
         for done in self.media_workers.done() {
             match done {
                 crate::media::Done::Picture { name, decoded } => {
+                    let decoded = match decoded {
+                        Ok(d) if self.others_wait_for(&name) => {
+                            let picture = picture_of(ctx, name.clone(), d);
+                            self.give_others(ctx, &picture);
+                            if name == self.settings.test_pattern.image {
+                                self.media_note = None;
+                                self.pattern_image = Some(picture);
+                                self.turn_pattern_image(ctx);
+                                self.reopen_patterns(ctx);
+                            }
+                            continue;
+                        }
+                        Ok(d) => Ok(d),
+                        Err(e) => {
+                            self.others_unreadable(ctx, &name);
+                            Err(e)
+                        }
+                    };
                     if name != self.settings.test_pattern.image {
                         // Another was chosen meanwhile.
                         continue;
@@ -220,54 +258,7 @@ impl SeraphimApp {
                     match decoded {
                         Ok(d) => {
                             self.media_note = None;
-                            let (w, h) = d.still.dimensions();
-                            // A small copy for previews in the swatch and picker.
-                            let k = (PREVIEW_SIDE / f64::from(w.max(h).max(1))).min(1.0);
-                            let thumb = image::imageops::thumbnail(
-                                &d.still,
-                                ((f64::from(w) * k).round() as u32).max(1),
-                                ((f64::from(h) * k).round() as u32).max(1),
-                            );
-                            let mut preview = egui::ColorImage::from_rgba_unmultiplied(
-                                [thumb.width() as usize, thumb.height() as usize],
-                                thumb.as_raw(),
-                            );
-                            crate::icons::guard_transparent(&mut preview);
-                            let texture = ctx.load_texture(
-                                "pattern image",
-                                preview,
-                                egui::TextureOptions::LINEAR,
-                            );
-                            // A larger copy for the tiles and the Show panel's picture, so
-                            // the picture itself shows there, sharp.
-                            let k = (SHARP_SIDE / f64::from(w.max(h).max(1))).min(1.0);
-                            let big = image::imageops::resize(
-                                &d.still,
-                                ((f64::from(w) * k).round() as u32).max(1),
-                                ((f64::from(h) * k).round() as u32).max(1),
-                                image::imageops::FilterType::Triangle,
-                            );
-                            let mut big_image = egui::ColorImage::from_rgba_unmultiplied(
-                                [big.width() as usize, big.height() as usize],
-                                big.as_raw(),
-                            );
-                            crate::icons::guard_transparent(&mut big_image);
-                            let sharp = ctx.load_texture(
-                                "pattern image sharp",
-                                big_image,
-                                egui::TextureOptions::LINEAR,
-                            );
-                            self.pattern_image = Some(PatternImage {
-                                name,
-                                width: w,
-                                height: h,
-                                rgba: std::sync::Arc::new(d.still.into_raw()),
-                                animation: d.animation,
-                                loaded_at: std::time::Instant::now(),
-                                texture,
-                                sharp,
-                                turned: None,
-                            });
+                            self.pattern_image = Some(picture_of(ctx, name, d));
                             self.turn_pattern_image(ctx);
                         }
                         Err(e) => {
@@ -304,20 +295,34 @@ impl SeraphimApp {
                     ));
                     self.pattern_video = None;
                     self.reopen_patterns(ctx);
+                    self.others_unreadable(ctx, &name);
                 }
+                crate::media::Done::VideoChecked {
+                    name,
+                    mismatch: Some(_),
+                } => self.others_unreadable(ctx, &name),
                 crate::media::Done::VideoChecked { .. } => {}
                 crate::media::Done::Thumb { name, image } => {
-                    let tex = image.map(|(mut i, size)| {
-                        crate::icons::guard_transparent(&mut i);
-                        let tex = ctx.load_texture(
-                            format!("recent {name}"),
-                            i,
-                            // Mipmaps: drawn far smaller in the recent row, still smooth.
-                            egui::TextureOptions::LINEAR
-                                .with_mipmap_mode(Some(egui::TextureFilter::Linear)),
-                        );
-                        (tex, size)
-                    });
+                    let tex = image.map(
+                        |crate::media::Thumb {
+                             image: mut i,
+                             size,
+                             still,
+                         }| {
+                            if let Some(still) = still {
+                                self.remote.keep_still(&name, still);
+                            }
+                            crate::icons::guard_transparent(&mut i);
+                            let tex = ctx.load_texture(
+                                format!("recent {name}"),
+                                i,
+                                // Mipmaps: drawn far smaller in the recent row, still smooth.
+                                egui::TextureOptions::LINEAR
+                                    .with_mipmap_mode(Some(egui::TextureFilter::Linear)),
+                            );
+                            (tex, size)
+                        },
+                    );
                     self.recent_thumbs.insert(name, tex);
                 }
             }
@@ -333,7 +338,9 @@ impl SeraphimApp {
                 seraphim_core::video::VIDEO_TYPES,
             );
         let title = self.i18n.t("file-dialog-media");
-        self.pick_file(ctx, dialog, title, Picked::Media);
+        // For the screen the panel works on now, whichever it's on once a file is picked.
+        let on = self.pattern_target().map(|m| m.gdi_name);
+        self.pick_file(ctx, dialog, title, move |p| Picked::Media(p, on));
     }
 
     /// Looks for mpv (and yt-dlp beside it) on a worker: it reads folders, PATH's among
@@ -418,7 +425,7 @@ impl SeraphimApp {
         for picked in self.picked_rx.try_iter().collect::<Vec<_>>() {
             match picked {
                 Picked::Sound(slot, path) => self.put_sound(ctx, slot, &path),
-                Picked::Media(path) => self.import_media(ctx, path, None),
+                Picked::Media(path, on) => self.import_media(ctx, path, None, on),
                 Picked::Closed => self.picking = None,
             }
         }
@@ -426,15 +433,16 @@ impl SeraphimApp {
 
     /// Uses a picture or video where it is (nothing is copied), through the same path a
     /// finished import takes ([`Self::imported_media`]). `dropped`: it was dropped on the
-    /// canvas, over this screen's tile if any.
+    /// canvas, over this screen's tile if any. `on`: the screen it was chosen for.
     pub(super) fn import_media(
         &mut self,
         ctx: &Context,
         src: PathBuf,
         dropped: Option<Option<String>>,
+        on: Option<String>,
     ) {
         let name = src.display().to_string();
-        let _ = self.imports_tx.send(Imported { name, dropped });
+        let _ = self.imports_tx.send(Imported { name, dropped, on });
         ctx.request_repaint();
     }
 
@@ -461,6 +469,21 @@ impl SeraphimApp {
     /// Uses media chosen or dropped.
     pub(super) fn imported_media(&mut self, ctx: &Context) {
         for done in self.imports_rx.try_iter().collect::<Vec<_>>() {
+            let on = done.dropped.as_ref().map_or(&done.on, |g| g);
+            if let Some(g) = on {
+                if self.screen_id(g).is_none() {
+                    // Its screen left meanwhile: kept in a place, and not shown on
+                    // whichever screen the panel works on now.
+                    let tp = &mut self.settings.test_pattern;
+                    if Self::media_name_ok(&done.name)
+                        && let Some(slot) = tp.place_for_new(&done.name, &tp.image)
+                    {
+                        tp.put(slot, &done.name);
+                    }
+                    continue;
+                }
+                self.media_target(ctx, g);
+            }
             if done.dropped.is_some() {
                 // Dropped media takes an empty place (not the one playing), unless it's
                 // in one already.
@@ -478,14 +501,7 @@ impl SeraphimApp {
             self.use_recent_image(ctx, &done.name);
             if let Some(Some(g)) = done.dropped {
                 self.edit_screen(ctx, &g, |s| {
-                    s.media = Some(seraphim_core::show::Media {
-                        path: String::new(),
-                        fit: seraphim_core::settings::ImageFit::default(),
-                        looping: true,
-                        muted: true,
-                        position_secs: 0.0,
-                        paused: false,
-                    });
+                    s.media = Some(seraphim_core::show::Media::picked());
                 });
             }
         }
@@ -498,17 +514,31 @@ impl SeraphimApp {
     /// time: angles asked for meanwhile (R dragged) wait, and the latest is turned next.
     pub(super) fn turn_pattern_image(&mut self, ctx: &Context) {
         let want = self.orientation();
-        let Some(i) = self.pattern_image.as_mut() else {
+        if want == (0, MediaFlip::None)
+            && let Some(i) = self.pattern_image.as_mut()
+        {
+            i.turned = None;
+        }
+        if self.turning.is_some() {
+            return;
+        }
+        let to_turn = |i: &PatternImage, want: Orientation| {
+            want != (0, MediaFlip::None) && i.turned.as_ref().is_none_or(|t| t.0 != want)
+        };
+        // The Show panel's screen's first, then the others' (after a restart).
+        let next = self
+            .pattern_image
+            .as_ref()
+            .map(|i| (i, want))
+            .into_iter()
+            .chain(self.screen_media.values().filter_map(|k| {
+                let look = k.look;
+                Some((k.picture.as_ref()?, (look.rotation_deg % 360, look.flip)))
+            }))
+            .find(|(i, want)| to_turn(i, *want));
+        let Some((i, want)) = next else {
             return;
         };
-        if want == (0, MediaFlip::None) {
-            i.turned = None;
-            self.turning = None;
-            return;
-        }
-        if i.turned.as_ref().is_some_and(|t| t.0 == want) || self.turning.is_some() {
-            return;
-        }
         let (rgba, w, h, name) = (
             std::sync::Arc::clone(&i.rgba),
             i.width,
@@ -566,14 +596,22 @@ impl SeraphimApp {
         };
         self.turning = None;
         let want = self.orientation();
-        if let Some((name, got, px, w, h)) = done
-            && let Some(i) = self.pattern_image.as_mut()
-            && i.name == name
-            && got == want
-        {
-            i.turned = Some((got, px, w, h));
+        let mut used = false;
+        if let Some((name, got, px, w, h)) = done {
+            let current = self.pattern_image.as_mut().map(|i| (i, want));
+            let others = self.screen_media.values_mut().filter_map(|k| {
+                let want = (k.look.rotation_deg % 360, k.look.flip);
+                Some((k.picture.as_mut()?, want))
+            });
+            for (i, want) in current.into_iter().chain(others) {
+                if i.name == name && want == got {
+                    i.turned = Some((got, std::sync::Arc::clone(&px), w, h));
+                    used = true;
+                }
+            }
+        }
+        if used {
             self.reopen_patterns(ctx);
-            return;
         }
         // Another picture or angle was asked for while this one turned: that one now.
         self.turn_pattern_image(ctx);
@@ -607,7 +645,7 @@ impl SeraphimApp {
         // A file follows the screen that plays it; a camera has no time to follow.
         let screen_at = name
             .as_ref()
-            .and_then(|_| self.outputs.values().find_map(|o| o.win.video_position()));
+            .and_then(|_| self.shown_outputs().find_map(|o| o.win.video_position()));
         let own_clock = match (&name, screen_at, waiting) {
             (Some(n), None, true) if !camera => {
                 let started = match &self.preview_started {
@@ -631,6 +669,7 @@ impl SeraphimApp {
             self.live_video = None;
             self.live_video_tex = None;
             self.live_seen = None;
+            self.live_retry = None;
             return;
         };
         // Runs on from the last report while it plays (reports come 2–10 times a second).
@@ -646,6 +685,24 @@ impl SeraphimApp {
             now.duration_since(seen.1).as_secs_f64().min(1.0)
         };
         let target = seen.0 + run_on;
+        // A camera's reader that ended (the screen's player took the camera, or it was
+        // unplugged) leaves no frozen frame behind: the screen's own picture shows
+        // instead, and it's tried again.
+        if camera
+            && self
+                .live_video
+                .as_ref()
+                .is_some_and(|l| l.name == name && l.ended())
+        {
+            self.live_video_tex = None;
+            let again = *self.live_retry.get_or_insert(now + LIVE_RETRY);
+            if now < again {
+                ctx.request_repaint_after(again - now);
+                return;
+            }
+            self.live_retry = None;
+            self.live_video = None;
+        }
         if self.live_video.as_ref().is_none_or(|l| l.name != name) {
             self.live_video_tex = None;
             self.live_video =
@@ -666,6 +723,42 @@ impl SeraphimApp {
         }
     }
 
+    /// The cameras shown (on a screen, or in the Show panel) have the effects chosen;
+    /// without any, or once one's not in use, it's left as Windows has it.
+    pub(super) fn sync_camera_effects(&mut self) {
+        let effects = seraphim_core::camera_effects::CameraEffects::parse(
+            &self.settings.test_pattern.camera_effects,
+        );
+        // The Show panel's camera, and those connected screens show now: a camera only
+        // saved for a display that's away, or waiting in Preview, isn't opened.
+        let camera_name = |v: &str| seraphim_core::video::camera_of(v).map(str::to_owned);
+        let mut cameras: Vec<String> = Vec::new();
+        if !effects.is_empty() && !self.is_demo() {
+            cameras.extend(
+                self.pattern_video
+                    .as_deref()
+                    .filter(|_| self.live_video.is_some())
+                    .and_then(camera_name),
+            );
+            // (A duplicate has no output window of its own.)
+            let screens = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+            cameras.extend(screens.filter_map(|m| {
+                let id = m.key.id();
+                let live = self.show.live(&id);
+                self.media_shown(&id, &live, true).1.and_then(camera_name)
+            }));
+        }
+        self.camera_effects.retain(|k| cameras.contains(&k.camera));
+        for name in cameras {
+            match self.camera_effects.iter_mut().find(|k| k.camera == name) {
+                Some(k) => k.set(effects),
+                None => self
+                    .camera_effects
+                    .extend(seraphim_win::camera_effects::Keeper::start(name, effects)),
+            }
+        }
+    }
+
     /// The Show panel's Media picture has a copy playing (or trying to).
     pub fn live_video_running(&self) -> bool {
         self.live_video.is_some()
@@ -680,14 +773,15 @@ impl SeraphimApp {
     ) -> Option<seraphim_win::video::VideoSpec> {
         let (_, name, look) = self.media_shown(id, screen, true);
         let name = name?;
+        let set = self.media_set(id);
         let t = &self.settings.test_pattern;
         Some(seraphim_win::video::VideoSpec {
             path: self.media_path(name),
             fit: look.fit,
             scale: f64::from(look.scale_pct) / 100.0,
-            looping: t.video_loop,
-            muted: t.video_muted,
-            volume_pct: t.video_volume_pct,
+            looping: set.looping,
+            muted: set.muted,
+            volume_pct: set.volume_pct,
             fade_ms: t.fade_ms,
             offset: look.offset,
             rotation_deg: look.rotation_deg % 360,
@@ -781,16 +875,20 @@ impl SeraphimApp {
     }
 
     pub(super) fn load_recent_thumbs(&mut self, ctx: &Context) {
-        if self.pattern_window.is_none() {
+        let open = self.pattern_window.is_some();
+        if !open {
             self.recent_checked = false;
-            return;
+            // The remote's devices show them too.
+            if !self.remote.is_on() {
+                return;
+            }
         }
         // Each time the pattern window opens, a worker looks for recent pictures and
         // videos deleted since (a file looked for on a sleeping drive or an offline share
         // can take seconds). Only a file missing from a folder that's there counts as
         // gone: an unplugged drive's pictures stay for when it's back. The one in use
         // stays, to say it's missing.
-        if !std::mem::replace(&mut self.recent_checked, true) {
+        if open && !std::mem::replace(&mut self.recent_checked, true) {
             let entries: Vec<(String, PathBuf)> = self
                 .settings
                 .test_pattern
@@ -828,6 +926,7 @@ impl SeraphimApp {
                 self.settings.test_pattern.forget(&name);
                 self.recent_thumbs.remove(&name);
                 self.thumbs_asked.remove(&name);
+                self.remote.drop_still(&name);
             }
         }
         let missing: Vec<String> = self
@@ -835,6 +934,7 @@ impl SeraphimApp {
             .test_pattern
             .recent()
             .into_iter()
+            .chain(self.remote_media())
             .filter(|n| !self.recent_thumbs.contains_key(*n) && !self.thumbs_asked.contains(*n))
             .map(str::to_owned)
             .collect();
@@ -901,7 +1001,7 @@ impl SeraphimApp {
                     .find(|m| &m.key == k)
                     .map(|m| m.gdi_name.clone())
             });
-        self.import_media(ctx, path, Some(target));
+        self.import_media(ctx, path, Some(target), None);
     }
 }
 
@@ -978,6 +1078,8 @@ pub(super) struct Imported {
     /// Dropped on the canvas: shown on that screen (if one was under the pointer or
     /// selected). `None`: chosen in the dialog.
     dropped: Option<Option<String>>,
+    /// Chosen in the dialog: the screen the Show panel was on when it opened.
+    on: Option<String>,
 }
 
 /// How the media lies on a screen: Settings' fit, scale, offset and turn for it.
@@ -1004,6 +1106,7 @@ impl MediaLook {
 
 /// Media a screen shows while its Media section waits in Next
 /// ([`SeraphimApp::keep_on_air_media`]).
+#[derive(Clone)]
 pub struct OnAirMedia {
     /// Its picture as it was (turned as it was); `None`: a video, or none decoded then.
     pub picture: Option<PatternImage>,
@@ -1030,4 +1133,52 @@ pub struct PatternImage {
     /// The still picture turned and mirrored as asked: the turn (degrees) and mirror,
     /// its pixels and size. `None` when it's as it is. A moving picture's frames aren't.
     pub turned: Option<(Orientation, std::sync::Arc<Vec<u8>>, u32, u32)>,
+}
+
+/// A decoded picture ready to show, with its small copies for the previews.
+fn picture_of(ctx: &Context, name: String, d: crate::media::Decoded) -> PatternImage {
+    let (w, h) = d.still.dimensions();
+    // A small copy for previews in the swatch and picker.
+    let k = (PREVIEW_SIDE / f64::from(w.max(h).max(1))).min(1.0);
+    let thumb = image::imageops::thumbnail(
+        &d.still,
+        ((f64::from(w) * k).round() as u32).max(1),
+        ((f64::from(h) * k).round() as u32).max(1),
+    );
+    let mut preview = egui::ColorImage::from_rgba_unmultiplied(
+        [thumb.width() as usize, thumb.height() as usize],
+        thumb.as_raw(),
+    );
+    crate::icons::guard_transparent(&mut preview);
+    let texture = ctx.load_texture("pattern image", preview, egui::TextureOptions::LINEAR);
+    // A larger copy for the tiles and the Show panel's picture, so
+    // the picture itself shows there, sharp.
+    let k = (SHARP_SIDE / f64::from(w.max(h).max(1))).min(1.0);
+    let big = image::imageops::resize(
+        &d.still,
+        ((f64::from(w) * k).round() as u32).max(1),
+        ((f64::from(h) * k).round() as u32).max(1),
+        image::imageops::FilterType::Triangle,
+    );
+    let mut big_image = egui::ColorImage::from_rgba_unmultiplied(
+        [big.width() as usize, big.height() as usize],
+        big.as_raw(),
+    );
+    crate::icons::guard_transparent(&mut big_image);
+    let sharp = ctx.load_texture(
+        "pattern image sharp",
+        big_image,
+        egui::TextureOptions::LINEAR,
+    );
+    PatternImage {
+        name,
+        width: w,
+        height: h,
+        rgba: std::sync::Arc::new(d.still.into_raw()),
+        animation: d.animation,
+        loaded_at: std::time::Instant::now(),
+        texture,
+        sharp,
+        turned: None,
+    }
 }

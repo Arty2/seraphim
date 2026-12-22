@@ -14,14 +14,14 @@ README's pictures are the `views\` PNGs a person's real-PC run of
 
 - `seraphim-core`: pure Rust, no FFI, builds on any OS. Domain types, maths, files.
 - `seraphim-win`: every Windows API call and all `unsafe`, behind safe functions.
+- `seraphim-remote`: the remote's server and web page, std only; builds on any OS.
 - `seraphim-app`: egui UI; owns `AppState` on the UI thread, never blocks on I/O.
 - The app's `apply` feature (Apply, scale and DDC/CI writes) is on by default, by the
   owner's decision (2026-12-11). Don't switch it off by default. Every display change
   still goes through keep-or-revert.
 - The only outgoing requests are the update check and, when the user asks, the updater's
-  download of a release zip and its attestation from GitHub (WinHTTP). The remote control's server
-  (docs/proposals/remote-control.md, not built yet) listens on the local network only while switched
-  on. No HTTP/TLS crates (`deny.toml`). No telemetry.
+  download of a release zip and its attestation from GitHub (WinHTTP). The remote's server
+  listens on the local network only while on. No HTTP/TLS crates (`deny.toml`), no telemetry.
 - Find where to start for common changes in docs/architecture.md, "Where to start".
 - Words: users read **display** for the device (UI, README, CLI, files), never monitor; screen
   is what the audience sees. Code keeps `Monitor` and `show::Screen`; don't rename them.
@@ -29,7 +29,7 @@ README's pictures are the `views\` PNGs a person's real-PC run of
 ## Data
 
 - User files, all TOML: `seraphim.conf.toml`, `seraphim.keys.toml`, `seraphim.show.toml`,
-  `seraphim.history.toml`, `profiles\*.toml`. Write them only with `settings::write_atomic`. Each has a `schema_version`.
+  `seraphim.history.toml`, `seraphim.devices.toml`, `profiles\*.toml`. Write them only with `settings::write_atomic`. Each has a `schema_version`.
 - Never overwrite a file the app couldn't read or understand: move or copy it aside
   first, or don't save (`LoadOutcome::may_overwrite`, `history::Loaded`).
 - When a saved struct gains a field, update its writer, reader and round-trip test in the
@@ -40,6 +40,7 @@ README's pictures are the `views\` PNGs a person's real-PC run of
 
 - `git status` first; keep unrelated changes. One bounded task at a time; reproduce a
   bug in a test before fixing it when you can.
+- Ask the person every question interactively (the question tool), never only in a reply.
 - Expected failures return `Result`; no `unwrap`/`expect` on fallible paths outside tests.
 - User-facing text goes in `assets/i18n/en/seraphim.ftl`; error types' `Display` is for
   the log, and `app/src/messages.rs` maps them to Fluent. The Debug report and logs stay
@@ -65,8 +66,7 @@ README's pictures are the `views\` PNGs a person's real-PC run of
   to the new version (`## v0.3.2 · unreleased`). Unreleased changes stay in that one section; a release
   gives it its date. `scripts/gates.sh` checks they agree.
 - Pull requests open as drafts, with the template filled in (What / Why / Verified).
-  CI runs the checks on every push, and builds `seraphim.exe` once when it's marked
-  ready for review.
+  CI checks every push, and builds `seraphim.exe` once when it's marked ready for review.
 - Watch a pull request (its CI, its comments) only when asked; never start following one
   or schedule check-ins on your own initiative.
 - Scripts, screenshots and notes made to check something go in a scratch folder outside
@@ -119,7 +119,7 @@ Development sessions usually run on Linux, where only the core builds and tests 
 ```
 bash scripts/gates.sh
 cargo fmt --all --check
-cargo test -p seraphim-core -p seraphim-cli --locked
+cargo test -p seraphim-core -p seraphim-cli -p seraphim-remote --locked
 cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings
 cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc --all-features -- -D warnings
 ```

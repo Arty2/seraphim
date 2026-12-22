@@ -20,7 +20,8 @@ What the build can and can't change on your PC:
 - **Files** in Seraphim's own folders: settings, profiles, history, pictures for the Image
   pattern.
 - **Network:** only the update check (Settings → About turns it off) and, when you
-  click Update, the release download and its build record from GitHub.
+  click Update, the release download and its build record from GitHub. While Devices is
+  on, Seraphim also answers devices on your local network.
 
 ## 0. Get the exe from GitHub (no setup)
 
@@ -252,6 +253,50 @@ Tick what works; note what doesn't.
       goes; again, with nothing waiting: the screen's pattern goes. Preview off with something waiting: it's dropped, the screens as they were.
       A video waiting in Preview plays in the Media picture.
 - [ ] **Soundboard volume**: hover and click into it: its outline shows whole.
+
+### Devices and virtual screens (built, not yet tried on Windows)
+
+Needs a phone or tablet on the PC's network; two are better.
+
+- [ ] **Join**: Show panel → Devices → on. Windows asks once about the firewall: allow
+      it. The dot shows on the button. Scan the QR code: the browser warns once, then the
+      phone shows a screen. Type the address on another device: it asks for the PIN; three
+      wrong ones make it wait.
+- [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
+      tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
+- [ ] **Watch**: start a countdown; the phone and the screen change digits together. Choose
+      another screen's number for it; Flash shows which device it is; FTB blacks both out.
+- [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
+      sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
+- [ ] **Media, masks and patterns from a device**: the four places show their pictures, a
+      video's a frame. Tap one: it's on the screen; again: off. Pause, Loop, Mute, volume, fit and
+      size act on the video on that screen only, and the Show panel goes on working on its own.
+      With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
+      and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
+      the PC with the Show panel closed still shows on the device.
+- [ ] **Stop on the soundboard** (main window, above its volume): stops every sound and the
+      music; bright while one plays, dimmed otherwise. `100 %` still fits the narrower volume.
+- [ ] **Volume and seeking from a device**: pick 5 % then 65 % for the PC and for a video: each
+      fades over the Fade Time, up and down, and the list keeps its width and doesn't jump
+      back meanwhile. Mute and unmute fade; a level picked while muted fades in from nothing.
+      Drag a video's seek bar, with mpv and with Windows' player, playing, paused, paused
+      over 30 s, and at its end: every screen showing it goes there and the bar agrees with
+      it. In the Show panel too, a video's Mute now fades.
+- [ ] **Remembered**: with Remember This Device ticked, quit and start Seraphim: the device
+      comes back by itself. Disconnect: it needs the PIN again. New PIN: the old QR code
+      doesn't work.
+- [ ] **Link lost**: phone to flight mode: a dashed frame, the timer still counting; back on,
+      it reconnects. The same after the PC sleeps.
+- [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.
+      Settings → Remote: Off, On and Last State at start; another Port moves the address.
+- [ ] **Virtual screen**: Devices → Add Virtual Screen. V1 is on the canvas right of the
+      displays, dashed. Click it: the Show panel sets its timer; a Watch device on V1 shows
+      it and no display does. Portrait turns it. Following display 2, it shows what 2 does and
+      the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
+      choose a screen.
+- [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
+      `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer V1 5` starts its countdown; `state` lists it under
+      `virtual_screens`.
 
 ### Earlier: main after the Show panel rework and the waiting music (PRs #11 and #12)
 Nothing from either is tried on Windows beyond the runs of 2026-12-09 and 12-10 (builds
@@ -1342,6 +1387,30 @@ request #3, in rough order of risk.
       release moves it there. A maximized window ends up maximized on the new display.
 - [ ] An admin window (e.g. an elevated terminal): tooltip says Seraphim can't move it.
 - [ ] The display tile itself still drags by its header.
+
+### Media per screen, Sync Settings, camera effects, disconnect delay
+- [ ] Two screens, a picture Live on the first: open the second in the Show panel, pick a
+      video, change its fit, volume and pause. The first doesn't change; going back to it,
+      the panel shows its own picture and settings.
+- [ ] Space on a screen's video pauses that screen's only. Restart: each screen has its own
+      media back.
+- [ ] Sync Settings (right of Live) on: the other screens match at once, then follow the
+      timer, media, masks and patterns, and Live. A blackout stays one screen's. Off: they
+      stay as they are, each set on its own again.
+- [ ] Sync Settings on: quit, connect another display, start: it matches the display last
+      edited.
+- [ ] `seraphim-cli media 2 1` changes screen 2 only.
+- [ ] A camera with Windows Studio Effects (a PC with an NPU): the Effects button lists
+      them, several can be on, the picture shows them (with mpv and Windows' player), and
+      they go back to what they were when the camera stops.
+- [ ] Pull a display's cable and put it back within 3 s: its tile stays, dashed; after 3 s
+      without it the layout closes up. Settings → Debug lists both with their times.
+- [ ] The same within 3 s with a scale or resolution staged for it, not applied: it's
+      staged again.
+- [ ] The pinned widget, Transparent Until Hovered: drag the floating Show panel over it.
+      The panel stays solid and above it, also after clicking the widget.
+- [ ] In cm / in, the displays are as big as in px, and dragging one shows snap guides.
+- [ ] Match a new display with a planned one, change its resolution: a dot after the label.
 
 ### Settings window
 - [ ] Gear opens it; the left list jumps to sections and follows scrolling.

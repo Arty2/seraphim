@@ -443,9 +443,7 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
             if i.consume_key(Modifiers::ALT, key)
                 && let Some(name) = slots.get(k).copied().flatten()
             {
-                if app.settings.test_pattern.image != name {
-                    out.push(Command::UseRecentImage(name.to_owned()));
-                }
+                out.push(Command::UseRecentOn(m.gdi_name.clone(), name.to_owned()));
                 edit(out, m, ScreenEdit::Media(true));
                 edit(out, m, ScreenEdit::Stage(Section::Media, false));
             }

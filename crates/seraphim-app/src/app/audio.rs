@@ -636,11 +636,11 @@ impl SeraphimApp {
         self.mute_fading_step = true;
         if mute {
             // Already fading out: the level to come back to stays the one from before.
-            // Fading in from an unmute: the level it was going to.
+            // Fading to another level: that one.
             if self.mute_after.is_none() {
                 let now = std::time::Instant::now();
                 let level = self
-                    .unmuting
+                    .ramping
                     .take()
                     .filter(|(until, _)| *until > now)
                     .map_or(s.volume, |(_, to)| to);
@@ -662,12 +662,42 @@ impl SeraphimApp {
                 .or_else(|| (s.volume > 0.0).then_some(s.volume))
                 .unwrap_or(seraphim_core::audio::UNMUTE_VOLUME);
             self.unmute_to = None;
-            self.unmuting = Some((std::time::Instant::now() + fade, to));
             self.dispatch(ctx, Command::SetVolume(0.0));
             self.dispatch(ctx, Command::SetMute(false));
             self.dispatch(ctx, Command::RampVolume(to));
         }
         self.mute_fading_step = false;
+    }
+
+    /// Fades the volume to `to`, out of a mute too (from nothing, not from the level the
+    /// mute kept).
+    pub(super) fn fade_volume(&mut self, ctx: &Context, to: f32) {
+        let muted = self.audio_state.as_ref().is_some_and(|s| s.muted);
+        if muted && to > 0.0 && self.mute_after.is_none() {
+            self.unmute_to = Some(to);
+            self.fade_mute(ctx, false);
+            return;
+        }
+        if self.mute_after.is_some() {
+            // Still fading out: not muted yet, so it turns round from where it is.
+            if let Some(s) = &mut self.audio_state {
+                s.muted = false;
+            }
+        }
+        self.dispatch(ctx, Command::RampVolume(to));
+    }
+
+    /// The PC's volume as devices are told it: while it fades, where it's going.
+    pub(super) fn volume_told(&self) -> Option<seraphim_core::remote::state::Volume> {
+        let a = self.audio_state.as_ref()?;
+        let level = self
+            .ramping
+            .filter(|(until, _)| *until > std::time::Instant::now())
+            .map_or(a.volume, |(_, to)| to);
+        Some(seraphim_core::remote::state::Volume {
+            percent: (level.clamp(0.0, 1.0) * 100.0).round() as u8,
+            muted: a.muted,
+        })
     }
 
     /// The end of a mute's fade: muted, and the level put back under the mute.

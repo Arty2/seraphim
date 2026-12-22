@@ -5,6 +5,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod camera_effects;
 pub mod charuco;
 pub mod clicks;
 pub mod control;
@@ -19,6 +20,7 @@ pub mod filewatch;
 pub mod findmouse;
 pub mod gamut;
 pub mod glyphs;
+pub mod grace;
 pub mod history;
 pub mod join;
 pub mod keymap;
@@ -37,6 +39,7 @@ pub mod pointer;
 pub mod profiles;
 pub mod published;
 pub mod rate;
+pub mod remote;
 pub mod search;
 pub mod settings;
 pub mod shortcut;
@@ -48,6 +51,7 @@ pub mod update;
 pub mod usage;
 pub mod vendors;
 pub mod video;
+pub mod virtuals;
 pub mod winactions;
 
 /// The app's version, shown in the toolbar and on the About page.

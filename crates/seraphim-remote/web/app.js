@@ -1,0 +1,911 @@
+// The remote's page: joining, the link to the PC, Watch (one screen) and Control (the
+// Show panel's timer and the soundboard). The PC holds the show; this only draws the
+// state it's sent and asks for changes, as seraphim-cli does.
+
+import { draw } from "./draw.js";
+import {
+  canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
+  running, SECTIONS,
+} from "./face.js";
+
+/** Three of the server's pings (serve.rs, PING) with no word: the link is lost. */
+const QUIET_MS = 16000;
+const RETRY_MS = 1500;
+const CLOCK_EVERY_MS = 60000;
+const CLOCK_SAMPLES = 5;
+const HOLD_MS = 500;
+const PICTURE_RETRY_MS = 3000;
+/** settings.rs, IMAGE_SCALE. */
+const SIZES = [10, 1000];
+/** video.rs, SEEK_STEP and SEEK_STEP_BIG. */
+const SEEK_STEPS_MS = [5000, 30000];
+const VOLUMES = [0, 5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 100];
+/** After a seek, until the player tells its new place. */
+const SEEK_SETTLES_MS = 1500;
+/** show.rs, MASK_PRESETS. */
+const SHAPES = [[16, 9], [4, 3], [239, 100], [1, 1]];
+/** ClockMode::DEFAULT_COUNTDOWN, what Start makes with no timer. */
+const DEFAULT_COUNTDOWN = { kind: "minutes", secs: 900 };
+/** control.rs, VERSION. */
+const REQUEST_VERSION = 1;
+
+const $ = (id) => document.getElementById(id);
+const all = (q, from = document) => [...from.querySelectorAll(q)];
+const body = document.body;
+
+let words = {};
+const t = (id) => words[id] ?? id;
+
+let me = null;
+let show = null;
+/** The PC's clock less this device's, ms. */
+let offset = 0;
+/** The screen this Control device works on: its own choice, not the PC's. */
+let chosen = null;
+/** Each screen's last countdown, for Timer after the stopwatch. */
+const lastCountdown = new Map();
+
+// --- Talking to the PC ----------------------------------------------------------------
+
+async function post(path, data) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  return { status: r.status, data: await r.json().catch(() => ({})) };
+}
+
+/** Sends a request in seraphim-cli's format; says so when it couldn't be done. */
+async function ask(request) {
+  try {
+    const { status, data } = await post("/do", { version: REQUEST_VERSION, ...request });
+    if (status === 401) return start();
+    if (!data.ok) toast(t("remote-failed"));
+  } catch {
+    lose();
+  }
+}
+
+const target = (key = chosen) => (/^\d+$/.test(key) ? { number: Number(key) } : { id: key });
+const timer = (what) => ask({ command: "timer", target: target(), timer: what, hold: true });
+
+let events = null;
+let quiet = 0;
+let retry = 0;
+/** The PIN a link brought, until it's known whether this device needs one. */
+let linked = null;
+
+function heard() {
+  clearTimeout(quiet);
+  quiet = setTimeout(lose, QUIET_MS);
+}
+
+/** The link is gone: keep what's drawn (the timer goes on), try again. */
+function lose() {
+  events?.close();
+  events = null;
+  clearTimeout(quiet);
+  clearTimeout(retry);
+  if (body.dataset.view) body.classList.add("lost");
+  retry = setTimeout(start, RETRY_MS);
+}
+
+/** Joined already? Then the events; else the PIN, a link's if there's one: one opened
+    again may hold an old PIN, which mustn't count as a wrong try. */
+async function start() {
+  clearTimeout(retry);
+  let status;
+  try {
+    ({ status } = await fetch("/me"));
+  } catch {
+    return lose();
+  }
+  if (status !== 200 && status !== 401) return lose();
+  const pin = linked;
+  linked = null;
+  if (status === 401) return pin ? join(pin, false) : askPin();
+  events?.close();
+  events = new EventSource("/events");
+  events.onerror = lose;
+  heard();
+  events.addEventListener("ping", heard);
+  events.addEventListener("gone", () => {
+    events.close();
+    clearTimeout(quiet);
+    askPin();
+  });
+  events.addEventListener("state", (e) => {
+    heard();
+    body.classList.remove("lost");
+    const next = JSON.parse(e.data);
+    // Counted from 0 again when Seraphim restarts: fewer isn't a flash.
+    if (me && next.me.flash > me.flash) flash(next.me.name);
+    me = next.me;
+    show = next.show;
+    body.dataset.view = me.role;
+    update();
+  });
+  setClock();
+}
+
+/** Measures the PC's clock: of a few round trips, the quickest tells it best. */
+async function setClock() {
+  let best = Infinity;
+  try {
+    for (let i = 0; i < CLOCK_SAMPLES; i += 1) {
+      const from = performance.now();
+      const { ms } = await (await fetch("/time")).json();
+      const trip = performance.now() - from;
+      if (trip < best) {
+        best = trip;
+        offset = ms + trip / 2 - Date.now();
+      }
+    }
+  } catch {
+    return; // The events say when the link is lost.
+  }
+  tick();
+}
+setInterval(() => events && setClock(), CLOCK_EVERY_MS);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (events) setClock();
+  else if (body.dataset.view && body.dataset.view !== "pin") start();
+  keepAwake();
+});
+
+// --- The PIN --------------------------------------------------------------------------
+
+let waiting = 0;
+
+function askPin() {
+  me = null;
+  show = null;
+  body.classList.remove("lost");
+  body.dataset.view = "pin";
+  for (const d of all("dialog[open]")) d.close();
+  $("digits").value = "";
+  drawPin();
+  $("digits").focus();
+}
+
+function drawPin() {
+  const typed = $("digits").value;
+  all(".digits span").forEach((s, i) => {
+    s.textContent = typed[i] ?? "";
+    s.classList.toggle("at", i === Math.min(typed.length, 3));
+  });
+}
+
+function pinWait(secs) {
+  clearInterval(waiting);
+  const until = Date.now() + secs * 1000;
+  const box = document.querySelector(".digits");
+  const say = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    box.classList.toggle("wait", left > 0);
+    $("digits").disabled = left > 0;
+    $("wait").textContent = left > 0
+      ? `${t("remote-wait")} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
+      : "";
+    if (left <= 0) {
+      clearInterval(waiting);
+      $("digits").focus();
+    }
+  };
+  say();
+  if (secs > 0) waiting = setInterval(say, 500);
+}
+
+async function join(pin, remember) {
+  let answer;
+  try {
+    answer = await post("/join", { pin, remember });
+  } catch {
+    askPin();
+    $("wait").textContent = t("remote-lost");
+    return;
+  }
+  if (answer.status === 200) {
+    start();
+    return;
+  }
+  if (body.dataset.view !== "pin") askPin();
+  const box = document.querySelector(".digits");
+  box.classList.add("bad");
+  setTimeout(() => {
+    box.classList.remove("bad");
+    $("digits").value = "";
+    drawPin();
+    pinWait(answer.data.wait ?? 0);
+  }, 700);
+}
+
+$("digits").addEventListener("input", () => {
+  $("digits").value = $("digits").value.replace(/\D/g, "");
+  drawPin();
+  if ($("digits").value.length === 4) join($("digits").value, $("remember").checked);
+});
+document.querySelector(".digits").addEventListener("click", () => $("digits").focus());
+
+/** The PIN a scanned link brings after #, taken out of the address at once so it isn't
+    left in the history. */
+function pinFromLink() {
+  const m = /^#(\d{4})$/.exec(location.hash);
+  if (location.hash) history.replaceState(null, "", "/");
+  return m?.[1];
+}
+addEventListener("hashchange", () => {
+  const pin = pinFromLink();
+  if (!pin || show) return;
+  linked = pin;
+  start();
+});
+
+// --- Drawing --------------------------------------------------------------------------
+
+function now() {
+  const unix = Math.floor((Date.now() + offset) / 1000);
+  const local = (((unix + (show?.utc_offset_secs ?? 0)) % 86400) + 86400) % 86400;
+  return { unix, local };
+}
+
+const PATTERNS = {
+  color_bars: "pattern-bars", white: "pattern-white", black: "pattern-black",
+  gray: "pattern-grey", grid: "pattern-grid", charuco: "pattern-charuco",
+  sync: "pattern-sync", noise: "pattern-noise",
+};
+const drawWords = {
+  get paused() { return t("show-paused"); },
+  pattern: (name) => t(PATTERNS[name] ?? "pattern-extra"),
+  media: (kind) => t(`remote-media-${kind}`),
+  picture,
+};
+
+const pictures = new Map();
+
+/** A still's address, once it's here; drawn again when it comes. Kept in the page only:
+    nothing of the show stays on the device. */
+function picture(id) {
+  if (!id) return null;
+  if (!pictures.has(id)) {
+    pictures.set(id, null);
+    fetch(`/picture/${id}`).then(async (r) => {
+      if (!r.ok) throw new Error(r.status);
+      pictures.set(id, URL.createObjectURL(await r.blob()));
+      if (show) update();
+    }).catch(() => setTimeout(() => {
+      pictures.delete(id);
+      // The tiles ask for it again only when they're drawn.
+      if (show) update();
+    }, PICTURE_RETRY_MS));
+  }
+  return pictures.get(id);
+}
+
+const screen = () => show?.screens.find((s) => s.key === chosen);
+
+function drawScreens() {
+  if (!show) return;
+  const at = now();
+  if (me.role === "watch") {
+    const s = show.screens[0];
+    $("no-screen").hidden = Boolean(s);
+    $("watch-screen").style.display = s ? "" : "none";
+    if (s) draw($("watch-screen"), s, s.live, at, show.cues, drawWords, "#000000");
+    return;
+  }
+  const s = screen();
+  if (!s) return;
+  const next = show.preview_on ? preview(s) : s.live;
+  draw($("next-picture").firstElementChild, s, next, at, show.cues, drawWords, "#181818");
+  draw($("live-picture").firstElementChild, s, s.live, at, show.cues, drawWords, "#181818");
+  drawTime(s, at);
+  drawSeek(s.own.media);
+}
+
+/** Draws again on each of the PC's seconds. */
+let ticking = 0;
+function tick() {
+  clearTimeout(ticking);
+  drawScreens();
+  const into = (((Date.now() + offset) % 1000) + 1000) % 1000;
+  ticking = setTimeout(tick, 1000 - into + 15);
+}
+
+/** Sets a button's icon and, when given, its text. */
+function dress(button, icon, text) {
+  button.querySelector("use").setAttribute("href", `/icons.svg#${icon}`);
+  if (text !== undefined) button.querySelector("span").textContent = text;
+}
+
+/** The seek bar: where the video is, unless it's being dragged or has just been. */
+const seeking = { dragged: false, from: null };
+function drawSeek(media) {
+  const played = media?.played;
+  $("seek-row").hidden = !played;
+  if (!played) {
+    seeking.dragged = false;
+    return;
+  }
+  $("seek").max = played.length_ms;
+  const now = Date.now() + offset;
+  // Just sent somewhere: on from there, until the PC has said so itself.
+  if (seeking.from && now > seeking.from.since_ms + SEEK_SETTLES_MS) seeking.from = null;
+  if (!seeking.dragged) {
+    const from = seeking.from
+      ? { ...played, at_ms: seeking.from.at_ms, since_ms: media.paused ? null : seeking.from.since_ms }
+      : played;
+    $("seek").value = playedAt(from, media.looping, now);
+  }
+  $("seek-at").textContent = length($("seek").value);
+  $("seek").setAttribute("aria-valuetext", length($("seek").value));
+  $("seek-length").textContent = length(played.length_ms);
+}
+
+/** A volume's list at `percent`, with a level of the PC's own among the steps. */
+function drawVolume(id, percent) {
+  const steps = [...new Set([...VOLUMES, percent])].sort((a, b) => a - b);
+  rebuild(id, steps, () => steps.map((v) => new Option(`${v} %`, v)));
+  $(id).value = percent;
+}
+
+/** The time in the typed field and what may be taken off: these change by the second. */
+function drawTime(s, at) {
+  const clock = s.own.clock;
+  if (clock) $("typed").value = face(clock, at).digits;
+  for (const b of all("#adjust button")) {
+    const secs = Number(b.dataset.secs);
+    b.disabled = clock ? !countsDown(clock.mode) || (secs < 0 && !canTakeOff(clock, -secs, at)) : secs < 0;
+  }
+}
+
+function update() {
+  if (me.role === "control") updateControl();
+  $("my-name").textContent = me.name;
+  $("remembered").checked = me.remembered;
+  keepAwake();
+  tick();
+}
+
+let hadClock = false;
+let sentMessage = "";
+
+function updateControl() {
+  if (!screen()) {
+    chosen = (show.screens.find((s) => s.audience) ?? show.screens[0])?.key ?? null;
+    hadClock = false;
+  }
+  $("screens").replaceChildren(...show.screens.map((s) => {
+    const b = document.createElement("button");
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", s.key === chosen);
+    const n = document.createElement("b");
+    n.textContent = s.key;
+    const name = document.createElement("span");
+    name.textContent = s.name;
+    b.append(n, name);
+    if (SECTIONS.some((x) => has(s.live, x)) || s.blackout) {
+      const d = document.createElement("i");
+      d.className = "live-dot";
+      b.append(d);
+    }
+    b.onclick = () => {
+      chosen = s.key;
+      seeking.from = null;
+      $("typed").value = "";
+      hadClock = false;
+      sentMessage = null;
+      update();
+    };
+    return b;
+  }));
+  const s = screen();
+  for (const e of all("#pictures button")) e.disabled = !s;
+  $("sections").inert = !s;
+  if (!s) return;
+
+  // The pictures, and Next | Live for the whole screen: with Next off, all is Live.
+  const next = show.preview_on;
+  const set = SECTIONS.filter((x) => has(s.own, x) || has(s.live, x));
+  const live = set.some((x) => !s.staged[x]);
+  $("next-picture").hidden = !next;
+  $("preview").classList.toggle("on", next);
+  for (const b of all("#all-switch button")) b.disabled = !next;
+  light("all-switch", live);
+  // A virtual screen is never set with the displays.
+  const own = s.key.startsWith("V");
+  $("sync").classList.toggle("on", show.sync && !own);
+  $("sync").disabled = own;
+  $("panic").classList.toggle("on", show.panic);
+  $("ftb").classList.toggle("on", s.blackout);
+  dress($("ftb"), s.blackout ? "view--off" : "view");
+  $("clear-all").disabled = !set.length;
+
+  for (const x of SECTIONS) {
+    $(`${x}-switch`).hidden = !next;
+    light(`${x}-switch`, !s.staged[x]);
+    $(`${x}-clear`).disabled = !has(s.own, x) && !has(s.live, x);
+  }
+  drawMedia(s);
+  drawLayers(s);
+
+  // The timer.
+  const clock = s.own.clock;
+  const mode = clock?.mode;
+  if (mode && countsDown(mode)) lastCountdown.set(s.key, mode);
+  $("typed").readOnly = Boolean(clock);
+  if (!clock && hadClock) $("typed").value = "";
+  hadClock = Boolean(clock);
+  $("set").textContent = clock ? t("pw-clear") : t("pw-set");
+  typedChanged();
+  const timed = mode && mode.kind !== "clock";
+  $("reset").disabled = !timed;
+  const [icon, name] = {
+    clock: ["time", "pw-mode-clock"], stopwatch: ["alarm--add", "pw-mode-up"],
+  }[mode?.kind] ?? ["timer", "pw-mode-timer"];
+  dress($("mode"), icon, t(name));
+  $("mode").classList.toggle("on", Boolean(clock));
+  const runs = clock && running(clock);
+  const lap = runs && mode.kind === "stopwatch";
+  dress($("start"), ...(lap ? ["flag", t("pw-lap")] : runs ? ["pause", t("pw-pause")] : ["play", t("pw-start")]));
+  $("start").disabled = Boolean(clock) && !timed;
+  const cues = !mode || countsDown(mode);
+  for (const id of ["heads-up", "times-up", "fade-out"]) $(id).disabled = !cues;
+  $("heads-up").classList.toggle("on", show.cues.heads_up);
+  $("times-up").classList.toggle("on", show.cues.times_up);
+  dress($("fade-out"), ...(show.cues.fade_out ? ["fade", t("pw-fade-out")] : ["delay", t("pw-overtime")]));
+  // The message as it is on the PC, unless it's being typed here.
+  if (s.own.message !== sentMessage && document.activeElement !== $("message")) {
+    $("message").value = s.own.message;
+  }
+  sentMessage = s.own.message;
+  messageChanged();
+
+  drawSounds();
+  const lit = {
+    timer: has(s.live, "timer"), media: has(s.live, "media"),
+    mask: has(s.live, "mask"), pattern: has(s.live, "pattern"),
+  };
+  for (const b of all("footer button")) b.classList.toggle("on", lit[b.dataset.tab]);
+}
+
+/** How a chosen thing is outlined: red while Live, dashed green while it waits. */
+const mark = (s, section, on) => (on ? (s.staged[section] ? " is-next" : " is-live") : "");
+
+/** Rebuilds a row of buttons only when it changed, so none goes from under a finger. */
+function rebuild(id, key, make) {
+  const now = JSON.stringify(key);
+  if ($(id).dataset.drawn === now) return;
+  $(id).dataset.drawn = now;
+  $(id).replaceChildren(...make());
+}
+
+function tile(url, icon, name, state, tap) {
+  const b = document.createElement("button");
+  b.className = `tile${state}`;
+  b.setAttribute("aria-pressed", state !== "");
+  b.innerHTML = url ? "<i><img alt=\"\"></i><span></span>" : `<i><svg><use href="/icons.svg#${icon}"/></svg></i><span></span>`;
+  if (url) b.querySelector("img").src = url;
+  b.lastElementChild.textContent = name;
+  b.onclick = tap;
+  return b;
+}
+
+function drawMedia(s) {
+  const media = s.own.media;
+  const tiles = show.places.map((p) => p && [picture(p.picture), p.kind, p.name || t(`remote-media-${p.kind}`)]);
+  rebuild("places", [chosen, tiles, media?.place, s.staged.media], () => tiles.map((p, i) => {
+    const on = media?.place === i + 1;
+    const [url, kind, name] = p ?? [null, "picture", t("remote-empty")];
+    // The one chosen, tapped again, goes, as on the PC.
+    const b = tile(url, kind === "picture" ? "image" : "video", name, mark(s, "media", on), () => ask({
+      command: "media", target: target(), hold: true, ...(!on && { recent: i + 1 }),
+    }));
+    b.disabled = !p;
+    return b;
+  }));
+  const moves = media && media.kind !== "picture";
+  $("player").hidden = !moves;
+  $("video-volume").hidden = !moves || media.kind === "camera";
+  if (moves) {
+    dress($("play"), ...(media.paused ? ["play", t("pw-play")] : ["pause", t(media.kind === "camera" ? "pw-freeze" : "pw-pause")]));
+    $("loop").classList.toggle("on", media.looping);
+    dress($("video-mute"), media.muted ? "volume--mute" : "volume--up");
+    $("video-mute").classList.toggle("on", media.muted);
+    drawVolume("video-volume", media.muted ? 0 : media.volume_pct);
+  }
+  $("fits").hidden = !media;
+  $("sizes").hidden = !media || media.fit === "stretch";
+  if (!media) return;
+  for (const b of all("[data-fit]")) {
+    b.classList.toggle("on", b.dataset.fit === media.fit);
+    // A video can't be tiled.
+    b.disabled = b.dataset.fit === "tile" && moves;
+  }
+  $("media-white").classList.toggle("white", s.own.media_white);
+  $("media-white").setAttribute("aria-pressed", s.own.media_white);
+  $("size").textContent = `${media.size_pct} %`;
+}
+
+const shapeName = ([w, h]) => ([100, 50, 20].includes(h) ? `${Math.round(w / h * 100) / 100}:1` : `${w}:${h}`);
+const mask = (change) => ask({ command: "mask", target: target(), change, hold: true });
+
+function drawLayers(s) {
+  const own = s.own.mask;
+  const is = ([w, h]) => own?.kind === "aspect" && own.w === w && own.h === h;
+  rebuild("shapes", [chosen, own, s.staged.mask, s.width, s.height], () => SHAPES.map((shape) => {
+    const [w, h] = shape;
+    const b = document.createElement("button");
+    b.className = `btn${mark(s, "mask", is(shape))}`;
+    b.setAttribute("aria-pressed", is(shape));
+    b.textContent = shapeName(shape);
+    // One of the screen's own shape would do nothing.
+    b.disabled = !is(shape) && !cuts({ kind: "aspect", w, h }, s.width, s.height);
+    b.onclick = () => mask(is(shape) ? "off" : { shape: { w, h } });
+    return b;
+  }));
+  const custom = own?.kind === "aspect" && !SHAPES.some(is);
+  if (document.activeElement !== $("shape")) $("shape").value = custom ? shapeName([own.w, own.h]) : "";
+  $("shape").className = `field${mark(s, "mask", custom)}`;
+  $("shape-set").disabled = !parseAspect($("shape").value);
+  $("mask-white").classList.toggle("white", s.own.mask_white);
+  $("mask-white").setAttribute("aria-pressed", s.own.mask_white);
+
+  const tiles = show.patterns.map((p) => [picture(p.picture), p.name, p.label ?? drawWords.pattern(p.name)]);
+  rebuild("patterns", [chosen, tiles, s.own.pattern, s.staged.pattern], () => tiles.map(([url, name, label]) => {
+    const on = s.own.pattern === name;
+    return tile(url, "grid", label, mark(s, "pattern", on), () => ask({
+      command: "pattern", target: target(), pattern: on ? null : name, hold: true,
+    }));
+  }));
+}
+
+function light(id, live) {
+  for (const b of all("button", $(id))) b.classList.toggle("on", (b.dataset.to === "live") === live);
+}
+
+// --- Control: the buttons -------------------------------------------------------------
+
+/** A tap does one thing, a hold (or a right click) another. */
+function press(button, tap, hold) {
+  let held = 0;
+  let done = false;
+  const long = () => {
+    done = true;
+    clearTimeout(held);
+    hold();
+  };
+  button.addEventListener("pointerdown", (e) => {
+    done = false;
+    if (e.button === 0) held = setTimeout(long, HOLD_MS);
+  });
+  for (const e of ["pointerup", "pointerleave", "pointercancel"]) {
+    button.addEventListener(e, () => clearTimeout(held));
+  }
+  button.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (!done) long();
+  });
+  button.addEventListener("click", (e) => {
+    // A key's click (`detail` 0) is always a tap: a right click leaves none behind it.
+    if (!done || e.detail === 0) tap();
+    done = false;
+  });
+}
+
+const live = (section, on) =>
+  ask({ command: "live", target: target(), ...(section && { section }), state: on ? "on" : "off" });
+for (const b of all("#all-switch button")) b.onclick = () => live(null, b.dataset.to === "live");
+$("next-picture").onclick = () => live(null, false);
+$("live-picture").onclick = () => show.preview_on && live(null, true);
+for (const x of SECTIONS) {
+  for (const b of all(`#${x}-switch button`)) b.onclick = () => live(x, b.dataset.to === "live");
+  $(`${x}-clear`).onclick = () => ask({ command: "clear", target: target(), section: x });
+}
+$("panic").onclick = () => ask({ command: "panic", state: "toggle" });
+press(
+  $("ftb"),
+  () => ask({ command: "blackout", target: target(), state: screen().blackout ? "off" : "on" }),
+  () => ask({ command: "blackout_others", target: target(), state: "toggle" }),
+);
+// Off, whatever waits in Next (on any screen) is thrown away, as on the PC.
+$("sync").onclick = () => ask({ command: "sync_screens", target: target(), state: "toggle" });
+$("preview").onclick = () => ask({ command: "preview", state: "toggle" });
+$("clear-all").onclick = () => ask({ command: "clear", target: target() });
+
+const setMedia = (change, on = target()) => ask({ command: "media_set", target: on, change });
+$("play").onclick = () => {
+  seeking.from = null;
+  setMedia({ pause: screen().own.media.paused ? "off" : "on" });
+};
+$("loop").onclick = () => setMedia({ loop: "toggle" });
+$("video-mute").onclick = () => setMedia({ mute: "toggle" });
+// Another level brings the sound back, as on the PC.
+$("video-volume").onchange = async () => {
+  const volume = Number($("video-volume").value);
+  const { muted } = screen().own.media;
+  const on = target();
+  await setMedia({ volume }, on);
+  if (muted) await setMedia({ mute: "off" }, on);
+};
+$("seek").addEventListener("input", () => {
+  seeking.dragged = true;
+  $("seek-at").textContent = length($("seek").value);
+});
+/** Let go: the video goes there. Not every browser says `change` when the bar ends where
+    it was last let go, so the pointer's end counts too, whichever comes first. */
+function seekThere() {
+  if (!seeking.dragged) return;
+  seeking.dragged = false;
+  const at = Number($("seek").value);
+  seeking.from = { at_ms: at, since_ms: Date.now() + offset };
+  setMedia({ seek: at });
+}
+$("seek").addEventListener("change", seekThere);
+$("seek").addEventListener("pointerup", () => setTimeout(seekThere));
+for (const e of ["pointercancel", "blur"]) {
+  $("seek").addEventListener(e, () => { seeking.dragged = false; });
+}
+// The arrows, as over the video on the PC.
+$("seek").addEventListener("keydown", (e) => {
+  const way = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+  if (!way) return;
+  e.preventDefault();
+  $("seek").value = Number($("seek").value) + way * SEEK_STEPS_MS[e.shiftKey ? 1 : 0];
+  seeking.dragged = true;
+  seekThere();
+  drawSeek(screen().own.media);
+});
+$("media-white").onclick = () => setMedia({ white: "toggle" });
+for (const b of all("[data-fit]")) b.onclick = () => setMedia({ fit: b.dataset.fit });
+for (const b of all("[data-by]")) {
+  b.onclick = () => {
+    const to = screen().own.media.size_pct + Number(b.dataset.by);
+    setMedia({ size: Math.min(SIZES[1], Math.max(SIZES[0], to)) });
+  };
+}
+$("size").onclick = () => setMedia({ size: 100 });
+$("mask-white").onclick = () => mask({ white: "toggle" });
+$("shape").addEventListener("input", () => { $("shape-set").disabled = !parseAspect($("shape").value); });
+$("shape-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const shape = parseAspect($("shape").value);
+  if (!shape) return;
+  $("shape").blur();
+  mask({ shape: { w: shape[0], h: shape[1] } });
+});
+
+function typedChanged() {
+  const typed = $("typed").value;
+  const ok = Boolean(parseTyped(typed));
+  const has = Boolean(screen()?.own.clock);
+  $("set").disabled = !has && !ok;
+  // Said once it can't become one by typing on: from the third character.
+  $("typed-bad").hidden = has || ok || typed.trim().length < 3;
+}
+$("typed").addEventListener("input", typedChanged);
+$("set").onclick = () => {
+  if (screen().own.clock) return timer({ do: "off" });
+  const mode = parseTyped($("typed").value);
+  return mode && timer({ do: "set", mode });
+};
+$("typed-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const mode = parseTyped($("typed").value);
+  if (screen()?.own.clock || !mode) return;
+  $("typed").blur();
+  // Enter sets it and starts it, as on the PC.
+  await timer({ do: "set", mode });
+  timer({ do: "pause" });
+});
+
+const startPause = async () => {
+  const clock = screen()?.own.clock;
+  if (!clock) await timer({ do: "set", mode: DEFAULT_COUNTDOWN });
+  if (clock?.mode.kind !== "clock") timer({ do: "pause" });
+};
+$("start").onclick = () => {
+  const clock = screen().own.clock;
+  if (clock && running(clock) && clock.mode.kind === "stopwatch") return timer({ do: "lap" });
+  return startPause();
+};
+$("reset").onclick = () => timer({ do: "reset" });
+$("mode").onclick = () => {
+  const mode = screen().own.clock?.mode;
+  const next = !mode || mode.kind === "stopwatch"
+    ? lastCountdown.get(chosen) ?? DEFAULT_COUNTDOWN
+    : { kind: mode.kind === "clock" ? "stopwatch" : "clock" };
+  timer({ do: "set", mode: next });
+};
+for (const b of all("#adjust button")) {
+  b.onclick = () => {
+    const secs = Number(b.dataset.secs);
+    timer(screen().own.clock ? { do: "adjust", secs } : { do: "set", mode: { kind: "minutes", secs } });
+  };
+}
+const cue = (name) => ask({ command: "cue", cue: name, state: "toggle" });
+$("heads-up").onclick = () => cue("heads_up");
+$("times-up").onclick = () => cue("times_up");
+$("fade-out").onclick = () => cue("fade_out");
+
+/** Send, or Hide while what's in the field is what shows. */
+function messageChanged() {
+  const text = $("message").value.trim();
+  const shown = screen()?.own.message ?? "";
+  const hide = shown !== "" && (text === shown || text === "");
+  $("send").textContent = t(hide ? "pw-message-hide" : "pw-message-send");
+  $("send").disabled = !hide && text === "";
+}
+$("message").addEventListener("input", messageChanged);
+$("message-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("message").value.trim();
+  const shown = screen()?.own.message ?? "";
+  const hide = shown !== "" && (text === shown || text === "");
+  if (!hide && !text) return;
+  $("message").blur();
+  timer({ do: "message", text: hide ? "" : text });
+});
+
+const SOUND_ICONS = {
+  ding: "notification", bells: "notification--new", announcement: "bullhorn",
+  playlist: "music", sound: "document--audio",
+};
+const sound = (s, action) => ask({ command: "sound", slot: s.number - 1, action });
+
+let drawnSounds = "";
+function drawSounds() {
+  // Rebuilt only when it changed, so a button held isn't taken from under the finger.
+  const key = JSON.stringify([show.music, show.sounds]);
+  if (key !== drawnSounds) {
+    drawnSounds = key;
+    const button = (number, icon, label, on, loop, tap, hold) => {
+      const b = document.createElement("button");
+      b.className = `btn${on ? " on" : ""}${loop ? " loop" : ""}`;
+      b.setAttribute("aria-label", `${label} ${number}`);
+      b.setAttribute("aria-pressed", on);
+      b.innerHTML = `<small></small><svg><use href="/icons.svg#${icon}"/></svg>`;
+      b.firstElementChild.textContent = number;
+      press(b, tap, hold);
+      return b;
+    };
+    $("buttons").replaceChildren(
+      button(0, show.music ? "pause" : "music", t("remote-music"), show.music, false,
+        () => ask({ command: "music", state: "toggle" }),
+        () => soundMenu([["renew", "remote-new-piece", () => ask({ command: "music_shuffle" })]])),
+      ...show.sounds.filter((s) => s.filled).map((s) => button(
+        s.number, s.playing ? "stop--filled" : SOUND_ICONS[s.icon], t("remote-sound"), s.playing, s.looping,
+        () => sound(s, s.playing ? "stop" : "play"),
+        () => {
+          const rows = [["play", "pw-play", () => sound(s, "play")], ["stop--filled", "remote-stop", () => sound(s, "stop")]];
+          if (s.icon === "playlist") rows.push(["skip--back", "remote-back", () => sound(s, "back")]);
+          // The built-in sounds don't loop.
+          if (["playlist", "sound"].includes(s.icon)) {
+            rows.push([s.looping ? "checkbox--checked" : "checkbox", "remote-loop", () => sound(s, { loop: s.looping ? "off" : "on" })]);
+          }
+          soundMenu(rows);
+        },
+      )),
+    );
+  }
+  const v = show.volume;
+  $("mute").hidden = $("volume").hidden = !v;
+  if (v) {
+    drawVolume("volume", v.muted ? 0 : v.percent);
+    dress($("mute"), v.muted ? "volume--mute" : "volume--up");
+    $("mute").classList.toggle("on", v.muted);
+  }
+}
+
+function soundMenu(rows) {
+  $("sound-menu").replaceChildren(...rows.map(([icon, id, run]) => {
+    const b = document.createElement("button");
+    b.className = "btn";
+    b.innerHTML = `<svg><use href="/icons.svg#${icon}"/></svg><span></span>`;
+    b.lastElementChild.textContent = t(id);
+    b.onclick = () => {
+      $("sound-menu").close();
+      run();
+    };
+    return b;
+  }));
+  $("sound-menu").showModal();
+}
+$("stop-sounds").onclick = () => ask({ command: "sound", action: "stop" });
+$("mute").onclick = () => ask({ command: "mute", state: show.volume.muted ? "off" : "on", fade: true });
+$("volume").onchange = () => ask({ command: "volume", percent: Number($("volume").value), fade: true });
+
+function tab(name) {
+  body.dataset.tab = name;
+  for (const b of all("footer button")) b.setAttribute("aria-selected", b.dataset.tab === name);
+}
+for (const b of all("footer button")) b.onclick = () => tab(b.dataset.tab);
+
+/** The Show panel's keys, on a device with a keyboard. */
+addEventListener("keydown", (e) => {
+  if (me?.role !== "control" || body.classList.contains("lost") || !screen()) return;
+  // The lists and the seek bar have no use of their own for these keys.
+  if (e.target.matches("input:not([type=range])") || document.querySelector("dialog[open]")) return;
+  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
+  const press = {
+    PageUp: startPause, Home: () => $("mode").click(), End: () => $("times-up").click(),
+    PageDown: () => $("heads-up").click(), Delete: () => $("ftb").click(),
+    Insert: () => $("typed").focus(),
+    " ": !e.target.matches("button, select") && screen().own.clock && startPause,
+  }[e.key];
+  if (!press) return;
+  e.preventDefault();
+  press();
+});
+
+// --- Watch, the menu, the rest --------------------------------------------------------
+
+let touched = 0;
+$("watch").addEventListener("pointerdown", () => {
+  $("watch").classList.add("touched");
+  clearTimeout(touched);
+  touched = setTimeout(() => $("watch").classList.remove("touched"), 4000);
+});
+// iPhone's Safari has no full screen for a page: Add to Home Screen gives one.
+$("full").hidden = !document.documentElement.requestFullscreen;
+$("full").onclick = () => (document.fullscreenElement
+  ? document.exitFullscreen()
+  : document.documentElement.requestFullscreen());
+
+let lock = null;
+/** A screen that shows the show mustn't go to sleep, where the browser lets a page ask. */
+async function keepAwake() {
+  if (!me || document.visibilityState !== "visible" || lock || !navigator.wakeLock) return;
+  try {
+    lock = await navigator.wakeLock.request("screen");
+    lock.addEventListener("release", () => { lock = null; });
+  } catch {
+    lock = null; // Low battery, or the browser says no.
+  }
+}
+
+for (const b of all(".menu")) b.onclick = () => $("menu").showModal();
+for (const d of all("dialog")) {
+  d.addEventListener("click", (e) => e.target === d && d.close());
+}
+$("remembered").onchange = () => post("/remember", { on: $("remembered").checked }).catch(lose);
+$("leave").onclick = async () => {
+  $("menu").close();
+  await post("/leave", {}).catch(() => {});
+};
+
+let toasting = 0;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("on");
+  clearTimeout(toasting);
+  toasting = setTimeout(() => $("toast").classList.remove("on"), 3000);
+}
+
+function flash(name) {
+  $("flash").textContent = name;
+  $("flash").classList.add("on");
+  setTimeout(() => $("flash").classList.remove("on"), 2500);
+}
+
+// --- Start ----------------------------------------------------------------------------
+
+async function load() {
+  try {
+    words = await (await fetch("/words.json")).json();
+  } catch {
+    setTimeout(load, RETRY_MS);
+    return;
+  }
+  document.title = t("remote-title");
+  for (const e of all("[data-t]")) e.textContent = t(e.dataset.t);
+  for (const e of all("[data-label]")) e.setAttribute("aria-label", t(e.dataset.label));
+  for (const e of all("[data-hint]")) e.placeholder = t(e.dataset.hint);
+  tab("timer");
+  linked = pinFromLink();
+  start();
+}
+load();

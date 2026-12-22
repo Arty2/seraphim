@@ -7,6 +7,7 @@
 //! A GIF's frames come as patches; `seraphim_core::animation` puts them together.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use seraphim_core::animation::{Disposal, Patch};
 use seraphim_core::model::IRect;
@@ -21,9 +22,9 @@ use windows::Win32::Media::MediaFoundation::{
     IMFSourceReader, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
     MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_PD_DURATION,
     MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-    MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFCreateAttributes,
-    MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFShutdown,
-    MFStartup, MFVideoFormat_RGB32,
+    MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR,
+    MF_VERSION, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
+    MFMediaType_Video, MFSTARTUP_FULL, MFShutdown, MFStartup, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
@@ -104,10 +105,10 @@ pub enum Decoded {
 }
 
 /// COM for this thread while it lives (uninitialised only if this started it).
-struct Com(bool);
+pub(crate) struct Com(bool);
 
 impl Com {
-    fn start() -> Self {
+    pub(crate) fn start() -> Self {
         // SAFETY: plain call; a thread already in COM (any model) just keeps it.
         Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
     }
@@ -291,10 +292,10 @@ unsafe fn read_u8(m: &IWICMetadataQueryReader, name: PCWSTR) -> Option<u8> {
 }
 
 /// Media Foundation for this call while it lives.
-struct Mf(bool);
+pub(crate) struct Mf(bool);
 
 impl Mf {
-    fn start() -> Self {
+    pub(crate) fn start() -> Self {
         // SAFETY: plain call, matched in Drop; it counts.
         Self(unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.is_ok())
     }
@@ -465,6 +466,12 @@ impl VideoFrames {
                 None,
                 Some(&mut sample),
             )?;
+            // Taken over by its player, unplugged, or stopped: no more frames come.
+            let ended =
+                (MF_SOURCE_READERF_ERROR.0 | MF_SOURCE_READERF_ENDOFSTREAM.0).cast_unsigned();
+            if flags & ended != 0 {
+                return Err(MediaError::NoVideo);
+            }
             let due = self.camera_last.is_none_or(|t| t.elapsed() >= CAMERA_EVERY);
             match sample {
                 Some(sample) if due => {
@@ -727,6 +734,8 @@ pub struct Camera {
     /// The picture size it sends by default, pixels; `None` when it couldn't be asked
     /// (in use, or off for apps).
     pub native: Option<(u32, u32)>,
+    /// The effects it offers; `None` when it couldn't be asked.
+    pub effects: Option<seraphim_core::camera_effects::CameraEffects>,
 }
 
 /// The cameras Windows has, with their own picture sizes. Empty when there are none or
@@ -737,9 +746,13 @@ pub fn cameras() -> Vec<Camera> {
     let _mf = Mf::start();
     camera_devices()
         .into_iter()
-        .map(|(name, device)| Camera {
-            name,
-            native: native_size(&device),
+        .map(|(name, device)| {
+            let (native, effects) = ask(&device);
+            Camera {
+                name,
+                native,
+                effects,
+            }
         })
         .collect()
 }
@@ -752,13 +765,21 @@ pub fn camera_names() -> Vec<String> {
     camera_devices().into_iter().map(|(name, _)| name).collect()
 }
 
-/// The size a camera sends by default: its first stream's current format.
-fn native_size(device: &windows::Win32::Media::MediaFoundation::IMFActivate) -> Option<(u32, u32)> {
+/// The size a camera sends by default (its first stream's current format), and the
+/// effects it offers.
+fn ask(
+    device: &windows::Win32::Media::MediaFoundation::IMFActivate,
+) -> (
+    Option<(u32, u32)>,
+    Option<seraphim_core::camera_effects::CameraEffects>,
+) {
     use windows::Win32::Media::MediaFoundation::IMFMediaSource;
     // SAFETY: plain COM calls on a device Media Foundation listed, on this thread; the
     // source is shut down after (the device object stays listed).
     unsafe {
-        let source: IMFMediaSource = device.ActivateObject().ok()?;
+        let Ok(source) = device.ActivateObject::<IMFMediaSource>() else {
+            return (None, None);
+        };
         let size = (|| {
             let pd = source.CreatePresentationDescriptor().ok()?;
             let mut selected = windows::core::BOOL::default();
@@ -770,9 +791,10 @@ fn native_size(device: &windows::Win32::Media::MediaFoundation::IMFActivate) -> 
             let (w, h) = ((size >> 32) as u32, (size & 0xffff_ffff) as u32);
             (w > 0 && h > 0).then_some((w, h))
         })();
+        let effects = crate::camera_effects::offered(&source);
         let _ = source.Shutdown();
         let _ = device.ShutdownObject();
-        size
+        (size, Some(effects))
     }
 }
 
@@ -784,10 +806,26 @@ pub(crate) fn camera_source(
 ) -> Option<windows::Win32::Media::MediaFoundation::IMFMediaSource> {
     let (_, device) = camera_devices().into_iter().find(|(n, _)| n == name)?;
     // SAFETY: a device Media Foundation listed, activated on this thread.
-    unsafe { device.ActivateObject() }
-        .inspect_err(|e| tracing::warn!(error = %e, "camera didn't open"))
-        .ok()
+    let opened = unsafe { device.ActivateObject() };
+    let mut told = NOT_OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+    match opened {
+        Ok(source) => {
+            told.retain(|n| n != name);
+            Some(source)
+        }
+        Err(e) => {
+            if !told.iter().any(|n| n == name) {
+                told.push(name.to_owned());
+                tracing::warn!(error = %e, "camera didn't open");
+            }
+            None
+        }
+    }
 }
+
+/// The cameras that didn't open when last tried, by name: warned about once each until
+/// they do, as they're tried again every few seconds.
+static NOT_OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The video capture devices, by name. COM and Media Foundation must be up.
 fn camera_devices() -> Vec<(String, windows::Win32::Media::MediaFoundation::IMFActivate)> {

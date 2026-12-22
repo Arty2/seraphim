@@ -33,6 +33,7 @@ impl SeraphimApp {
         self.refresh_output(ctx, &gdi_name);
         self.restack_if_changed(ctx, &before, &id);
         self.mirror_to_partner(ctx, &gdi_name);
+        self.sync_screens(ctx, &gdi_name);
     }
 
     /// What monitor `key`'s output window draws for `screen`: its layers and the chosen
@@ -184,6 +185,8 @@ impl SeraphimApp {
         });
         let as_media = screen.media.is_some();
         let fade_ms = self.settings.test_pattern.fade_ms;
+        let paused = self.media_set(&id).paused;
+        let path = video.as_ref().map(|v| v.path.clone());
         if let Some(o) = self.outputs.get_mut(gdi_name) {
             // A new pattern or picture crossfades, as does the timer or message coming or
             // going (Preview ↔ Live); a ticking clock just changes.
@@ -200,6 +203,12 @@ impl SeraphimApp {
             }
             o.win
                 .set_faded(screen.pattern, if fade { fade_ms } else { 0 });
+            // Another video starts paused or playing as its media is, not as the one before
+            // it here was.
+            if path.is_some() && path != o.video {
+                o.win.set_video_paused(paused);
+            }
+            o.video = path;
             o.win.set_video(video, as_media);
             return;
         }
@@ -242,11 +251,17 @@ impl SeraphimApp {
         ) {
             Ok(win) => {
                 win.set_video(video, as_media);
-                if self.video_paused {
+                if paused {
                     win.set_video_paused(true);
                 }
-                self.outputs
-                    .insert(gdi_name.to_owned(), Output { win, shared });
+                self.outputs.insert(
+                    gdi_name.to_owned(),
+                    Output {
+                        win,
+                        shared,
+                        video: path,
+                    },
+                );
                 self.restack(ctx);
             }
             Err(e) => tracing::error!(error = %e, screen = gdi_name, "output window not opened"),
@@ -256,7 +271,7 @@ impl SeraphimApp {
     /// Clocks tick: each output window with a clock is drawn again once a second.
     pub(super) fn tick_clocks(&mut self, ctx: &Context) {
         let now = seraphim_win::os::now();
-        // A countdown on a connected screen just turned orange or reached zero: the
+        // A countdown on a connected or virtual screen just turned orange or reached zero: the
         // bell (Heads Up), the three bells and the fade to black, each if asked for.
         let from = self.bells_checked.replace(now.unix).unwrap_or(now.unix);
         if from < now.unix {
@@ -265,13 +280,13 @@ impl SeraphimApp {
             let mut warned = false;
             let mut ring_zero = false;
             let mut zero: Vec<String> = Vec::new();
-            for m in self.monitors() {
-                if let Some(c) = self.show.live(&m.key.id()).clock {
+            for (gdi, id) in self.timer_screens() {
+                if let Some(c) = self.show.live(&id).clock {
                     let cues = c.cues(from, now.unix);
                     warned |= cues.heads_up;
                     ring_zero |= cues.bells;
                     if cues.zero {
-                        zero.push(m.gdi_name.clone());
+                        zero.push(gdi);
                     }
                 }
             }
@@ -279,9 +294,9 @@ impl SeraphimApp {
             let (chime, bells, fade) = (s.chime_at_warning, s.bells_at_zero, s.fade_at_zero);
             // A bell to come: the sound output is kept awake, so it's heard from its start.
             self.bells_ahead = (chime || bells)
-                && self.monitors().iter().any(|m| {
+                && self.timer_screens().iter().any(|(_, id)| {
                     self.show
-                        .live(&m.key.id())
+                        .live(id)
                         .clock
                         .is_some_and(|c| c.zero_ahead(now.unix))
                 });
@@ -319,9 +334,9 @@ impl SeraphimApp {
         }
         // The longest overtime on any screen in the main window's title (the taskbar).
         let overtime = self
-            .monitors()
+            .timer_screens()
             .iter()
-            .filter_map(|m| self.show.live(&m.key.id()).clock?.overtime(now))
+            .filter_map(|(_, id)| self.show.live(id).clock?.overtime(now))
             .max();
         let title = seraphim_core::show::main_title(&self.i18n.t("app-name"), overtime);
         if title != self.main_title {
@@ -336,9 +351,9 @@ impl SeraphimApp {
             .outputs
             .values()
             .any(|o| o.shared.lock().is_ok_and(|s| s.screen.clock.is_some()));
-        // Only clocks on connected screens have tiles to tick on.
-        let on_tiles = self.monitors().iter().any(|m| {
-            let s = self.show.screen(&m.key.id());
+        // A virtual screen's has a tile too, and its cues are the PC's to give.
+        let on_tiles = self.timer_screens().iter().any(|(_, id)| {
+            let s = self.show.screen(id);
             s.clock.is_some() || s.on_air.clock.is_some()
         });
         if any || on_tiles {
@@ -347,20 +362,31 @@ impl SeraphimApp {
         }
     }
 
-    /// Stop: every screen showing the media fades to black over the Fade Time (staying
+    /// Stop: every screen showing the Show panel's media fades to black over the Fade Time (staying
     /// black), and once it's black the media comes off it ([`Self::finish_video_stop`]).
     pub(super) fn stop_video(&mut self, ctx: &Context) {
-        let screens: Vec<String> = self
-            .monitors()
-            .iter()
+        // Another screen's Stop still fading ends with this one's.
+        let earlier = self.video_stopping.take().map_or_else(Vec::new, |(_, s)| s);
+        let mut screens: Vec<String> = self
+            .timer_screens()
+            .into_iter()
             // Only where the media shows: one held on Stage isn't on the screen.
-            .filter(|m| self.show.live(&m.key.id()).media.is_some())
-            .map(|m| m.gdi_name.clone())
+            .filter(|(_, id)| self.shows_panel_media(id) && self.show.live(id).media.is_some())
+            .map(|(gdi, _)| gdi)
             .collect();
+        if screens.is_empty() {
+            // Nothing to fade: paused now, while the panel is still on the screen meant.
+            self.pause_shown(true);
+        }
         for g in &screens {
             if !self.is_blacked_out(g) {
                 self.fade_blackout(ctx, g.clone());
                 self.stop_blackouts.push(g.clone());
+            }
+        }
+        for g in earlier {
+            if !screens.contains(&g) {
+                screens.push(g);
             }
         }
         let ms = u64::from(self.settings.test_pattern.fade_ms);
@@ -370,7 +396,8 @@ impl SeraphimApp {
     }
 
     /// The second half of Stop: once the fade to black is done, the media comes off the
-    /// screens behind it and the video is paused for next time.
+    /// screens behind it and their video is paused for next time (the Show panel may be
+    /// on another screen by now, whose video plays on).
     pub(super) fn finish_video_stop(&mut self, ctx: &Context) {
         let Some((at, _)) = &self.video_stopping else {
             return;
@@ -384,35 +411,22 @@ impl SeraphimApp {
             return;
         };
         for g in screens {
+            // Disconnected during the fade: nothing of its to pause.
+            if self.screen_id(&g).is_none() {
+                continue;
+            }
             self.edit_screen(ctx, &g, |s| s.media = None);
-        }
-        self.video_paused = true;
-        for o in self.outputs.values() {
-            o.win.set_video_paused(true);
+            self.pause_on(ctx, &g, true);
         }
     }
 
-    /// Playing again after Stop: the screens Stop faded to black fade back (a blackout of
-    /// your own stays), and a Stop still fading leaves the media where it is. `only`:
-    /// just that screen (its media put back), else every one.
-    pub(super) fn resume_after_stop(&mut self, ctx: &Context, only: Option<&str>) {
-        if self.stop_blackouts.is_empty() {
-            return;
-        }
-        if only.is_none() {
-            self.video_stopping = None;
-        }
-        let lift: Vec<String> = self
-            .stop_blackouts
-            .iter()
-            .filter(|g| only.is_none_or(|o| o == g.as_str()))
-            .cloned()
-            .collect();
-        self.stop_blackouts.retain(|g| !lift.contains(g));
-        for g in lift {
-            if self.is_blacked_out(&g) {
-                self.fade_blackout(ctx, g);
-            }
+    /// Playing again after Stop: screen `gdi_name`, if Stop faded it to black, fades back
+    /// (a blackout of your own stays).
+    pub(super) fn resume_after_stop(&mut self, ctx: &Context, gdi_name: &str) {
+        let before = self.stop_blackouts.len();
+        self.stop_blackouts.retain(|g| g != gdi_name);
+        if self.stop_blackouts.len() != before && self.is_blacked_out(gdi_name) {
+            self.fade_blackout(ctx, gdi_name.to_owned());
         }
     }
 
@@ -437,18 +451,7 @@ impl SeraphimApp {
         let (pid, pgdi) = partner;
         let from = self.show.screen(&key.id());
         let before = self.show.live(&pid);
-        self.show.update(&pid, |p| {
-            p.pattern = from.pattern;
-            p.media.clone_from(&from.media);
-            p.clock.clone_from(&from.clock);
-            p.message.clone_from(&from.message);
-            p.mask = from.mask;
-            p.mask_white = from.mask_white;
-            p.media_white = from.media_white;
-            p.timer_white = from.timer_white;
-            p.staged = from.staged;
-            p.on_air.clone_from(&from.on_air);
-        });
+        self.show.update(&pid, |p| p.take_sections(&from));
         self.refresh_output(ctx, &pgdi);
         let after = self.show.live(&pid);
         self.bars_changed(&pgdi, &before, &after);
@@ -458,6 +461,9 @@ impl SeraphimApp {
     /// No picture is chosen any more (settings reset): open patterns stop showing the
     /// old one.
     pub(super) fn forget_picture(&mut self, ctx: &Context) {
+        self.screen_media.clear();
+        self.media_of = None;
+        self.on_air_media.clear();
         self.pattern_image = None;
         self.pattern_image_tried = false;
         self.pattern_video = None;
@@ -485,26 +491,22 @@ impl SeraphimApp {
                     if let Some(id) = self.screen_id(&g) {
                         self.show.update(&id, |s| s.pattern = Some(p));
                         self.mirror_to_partner(ctx, &g);
+                        self.sync_screens(ctx, &g);
                     }
                 }
-                seraphim_win::pattern::PatternEvent::VideoPaused(_, paused) => {
-                    // Space on one screen pauses or plays them all.
-                    self.video_paused = paused;
-                    for o in self.outputs.values() {
-                        o.win.set_video_paused(paused);
-                    }
-                    if !paused {
-                        self.resume_after_stop(ctx, None);
-                    }
+                seraphim_win::pattern::PatternEvent::VideoPaused(g, paused) => {
+                    // Space on a screen pauses or plays its media (every screen's, with
+                    // Sync Settings on).
+                    self.pause_on(ctx, &g, paused);
                 }
                 seraphim_win::pattern::PatternEvent::Restack => self.restack(ctx),
                 seraphim_win::pattern::PatternEvent::SyncOffset(ms) => {
                     self.settings.test_pattern.sync_offset_ms = ms;
                 }
-                seraphim_win::pattern::PatternEvent::VideoEnded(_) => {
+                seraphim_win::pattern::PatternEvent::VideoEnded(g) => {
                     // Shown as paused, so Play starts it over; screens still playing it
                     // carry on (Play leaves them playing).
-                    self.video_paused = true;
+                    self.note_paused(&g, true);
                 }
                 seraphim_win::pattern::PatternEvent::VideoFailed(g, why) => {
                     tracing::warn!(screen = g, error = %why, "video not played");
@@ -522,6 +524,7 @@ impl SeraphimApp {
                             s.clock = None;
                         });
                         self.mirror_to_partner(ctx, &g);
+                        self.sync_screens(ctx, &g);
                     }
                 }
             }
@@ -547,6 +550,8 @@ impl SeraphimApp {
             .filter(|m| m.mirror_of.is_none())
             .map(|m| m.gdi_name.clone())
             .collect();
+        // A screen that's back has its own media again.
+        self.load_others_media(ctx);
         self.masks.retain(|g, _| here.contains(g));
         self.outputs.retain(|g, _| here.contains(g));
         for g in here {
@@ -579,6 +584,8 @@ pub(super) const CLOCK_TICK: std::time::Duration = std::time::Duration::from_mil
 pub(super) struct Output {
     pub(super) win: seraphim_win::pattern::PatternWindow,
     shared: std::sync::Arc<std::sync::Mutex<OutputState>>,
+    /// The video last given to it.
+    video: Option<std::path::PathBuf>,
 }
 
 /// What an output window draws: the screen's layers and the picture for its media.

@@ -22,6 +22,7 @@ fn media(path: &str) -> Media {
         muted: true,
         position_secs: 0.0,
         paused: false,
+        ..Media::picked()
     }
 }
 

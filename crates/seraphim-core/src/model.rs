@@ -29,7 +29,11 @@ impl MonitorKey {
     /// `DEL-A1D2-7F2K3J3`, or with the numeric serial, or the device path as a last
     /// resort. Two identical monitors reporting the same serial (see [`disambiguate_keys`])
     /// add a short hash of their port: `DEL-A1D2-7F2K3J3-1A2B3C4D`.
+    /// A virtual screen's is its short name, `V1`.
     pub fn id(&self) -> String {
+        if let Some(n) = crate::virtuals::number_of(self) {
+            return crate::virtuals::id(n);
+        }
         let serial = self
             .serial_str
             .clone()

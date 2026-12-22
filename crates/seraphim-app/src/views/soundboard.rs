@@ -13,8 +13,8 @@
 //! right-clicking it, opens its popup ([`super::sound_popup`]): its tracks, transport,
 //! Loop and Replace; the others show a tip. The Show panel's toggle sits at the top (the
 //! Tabular view, which has no canvas corner for it, adds the panic button under it), with
-//! an em dash under them; the volume menu at the bottom, level with the canvas's audio
-//! row; the buttons scroll between them when the window is short.
+//! an em dash under them; Stop and the volume at the bottom, the volume level with the
+//! canvas's audio row; the buttons scroll between them when the window is short.
 
 use egui::{Align2, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
@@ -35,7 +35,8 @@ pub const SLOT_RECTS_KEY: &str = "soundboard_slot_rects";
 /// The bar's padding above and below, points: its first button level with the canvas's
 /// top corner buttons.
 const MARGIN_Y: i8 = 14;
-/// The volume control's height, at the bar's bottom.
+/// The volume control's width, the buttons' own, and its height, at the bar's bottom.
+const VOLUME_W: f32 = BUTTON;
 const VOLUME_H: f32 = 30.0;
 /// Room kept round the volume field for its hover and focus outline, points: egui draws
 /// a field's stroke and its hover growth just outside the field's own rect.
@@ -67,10 +68,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     full.center().x,
                     bottom - super::canvas::CORNER - theme::BUTTON_H / 2.0,
                 ),
-                vec2(WIDTH - 8.0, VOLUME_H),
+                vec2(VOLUME_W, VOLUME_H),
+            );
+            let stop = Rect::from_center_size(
+                pos2(full.center().x, at.top() - BUTTON / 2.0),
+                vec2(BUTTON, BUTTON),
             );
             let buttons =
-                Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), at.top() - 6.0));
+                Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), stop.top() - 6.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(buttons), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("soundboard_scroll")
@@ -84,6 +89,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         });
                     });
             });
+            stop_button(ui, app, stop, out);
             volume(ui, app, at, out);
         });
     super::sound_popup::show(ui.ctx(), app, out);
@@ -297,6 +303,27 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
     ui.add_space(6.0);
 }
 
+/// Stops every sound, the waiting music too; dimmed while none plays.
+fn stop_button(ui: &mut Ui, app: &SeraphimApp, r: Rect, out: &mut Vec<Command>) {
+    let resp = ui.interact(r, ui.scope_id().with("soundboard stop"), Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .circle_filled(r.center(), BUTTON / 2.0, theme::HOVER);
+    }
+    let plays = app.music_playing() || app.sound_playing().is_some();
+    Icon::StopOutline.paint(
+        ui,
+        Rect::from_center_size(r.center(), vec2(theme::ICON, theme::ICON)),
+        if plays { theme::TEXT } else { theme::TEXT3 },
+    );
+    let resp = resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(app.i18n.t("sound-stop-tip"));
+    if resp.clicked() {
+        out.push(Command::StopSounds);
+    }
+}
+
 /// The soundboard's volume, with no box of its own: drag it or type it, double-click for
 /// 100 %, right-click for the presets (0, 25, 50, 75, 100 %), as the canvas's combo.
 fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
@@ -311,6 +338,8 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
             // outside the field) isn't cut off.
             ui.set_clip_rect(at.expand(OUTLINE_ROOM).intersect(ui.clip_rect()));
             ui.spacing_mut().interact_size.x = at.width();
+            // `100 %` in the buttons' width.
+            ui.spacing_mut().button_padding.x = 2.0;
             // No box of its own, like the sound buttons above it: a fill only while
             // hovered (and the field while typed in).
             let idle = &mut ui.visuals_mut().widgets.inactive;

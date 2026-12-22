@@ -1,0 +1,230 @@
+//! Virtual screens: screens with no display behind them, V1, V2…, shown on the remote's
+//! Watch devices (docs/proposals/virtual-screens.md).
+//!
+//! In the app one stands as a [`Monitor`] whose key ([`VirtualScreen::key`]) and display
+//! name nothing on the desktop has, as a disconnected display's stand-in: its layers are
+//! kept in the show under its id, and no window opens for it.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{ColorState, IRect, Mode, Monitor, MonitorKey, OutputTech, Rotation, TargetRef};
+
+/// A virtual screen's key's device path starts with this (no real one does).
+const VIRTUAL: &str = "virtual:";
+/// The longer and the shorter side, pixels: every virtual screen is 16:9.
+const LONG: i32 = 1920;
+const SHORT: i32 = 1080;
+const REFRESH_MHZ: u32 = 60_000;
+/// The most there can be.
+const MOST: u32 = 16;
+/// Longest name, in characters.
+pub const MAX_NAME_CHARS: usize = 40;
+
+/// One virtual screen, as saved in `seraphim.show.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct VirtualScreen {
+    /// Its number, from 1: V1.
+    pub number: u32,
+    /// The user's name for it ("Lectern"); empty for none.
+    #[serde(default)]
+    pub name: String,
+    /// 1080 × 1920 rather than 1920 × 1080.
+    #[serde(default)]
+    pub portrait: bool,
+    /// The display it's a live copy of, by its id in the show; `None` for a show of its
+    /// own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
+}
+
+/// `V` and its number: how it's called, and its id in the show.
+pub fn id(number: u32) -> String {
+    format!("V{number}")
+}
+
+/// The number of a virtual screen's key, if it's one.
+pub fn number_of(key: &MonitorKey) -> Option<u32> {
+    key.device_path
+        .as_deref()?
+        .strip_prefix(VIRTUAL)?
+        .parse()
+        .ok()
+}
+
+impl VirtualScreen {
+    pub fn id(&self) -> String {
+        id(self.number)
+    }
+
+    /// Its key in the app: no make, model or serial.
+    pub fn key(&self) -> MonitorKey {
+        MonitorKey {
+            pnp_id: String::new(),
+            product: 0,
+            serial: None,
+            serial_str: None,
+            device_path: Some(format!("{VIRTUAL}{}", self.number)),
+        }
+    }
+
+    /// Width and height, pixels.
+    pub fn size(&self) -> (i32, i32) {
+        if self.portrait {
+            (SHORT, LONG)
+        } else {
+            (LONG, SHORT)
+        }
+    }
+
+    /// It as a display at `at` (its top left corner), called `unnamed` when it has no
+    /// name. Its number is 0, as a disconnected display's.
+    pub fn monitor(&self, at: (i32, i32), unnamed: &str) -> Monitor {
+        let (w, h) = self.size();
+        Monitor {
+            key: self.key(),
+            number: 0,
+            gdi_name: format!("{}{}", crate::profiles::STAND_IN, self.id()),
+            target: TargetRef::default(),
+            friendly_name: unnamed.to_owned(),
+            device_path: String::new(),
+            container_id: None,
+            adapter_name: None,
+            output: OutputTech::Other,
+            via_usb: None,
+            rect: IRect::new(at.0, at.1, w, h),
+            primary: false,
+            rotation: Rotation::default(),
+            mode: Mode {
+                width: w.unsigned_abs(),
+                height: h.unsigned_abs(),
+                refresh_mhz: REFRESH_MHZ,
+            },
+            scale_pct: None,
+            scale_options: Vec::new(),
+            mirror_of: None,
+            nickname: (!self.name.is_empty()).then(|| self.name.clone()),
+            size_override_mm: None,
+            modes: Vec::new(),
+            color: ColorState::default(),
+            edid_raw: None,
+            edid: None,
+        }
+    }
+}
+
+/// The lowest number none of `screens` has; `None` when there are as many as can be.
+pub fn next_number(screens: &[VirtualScreen]) -> Option<u32> {
+    (1..=MOST).find(|n| screens.iter().all(|s| s.number != *n))
+}
+
+/// What's read from a file made usable: numbers in range and each once, in order; none
+/// follows another virtual screen.
+pub fn tidy(screens: &mut Vec<VirtualScreen>) {
+    screens.sort_by_key(|s| s.number);
+    screens.dedup_by_key(|s| s.number);
+    screens.retain(|s| (1..=MOST).contains(&s.number));
+    for s in screens {
+        s.name = s.name.trim().chars().take(MAX_NAME_CHARS).collect();
+        if s.follows.as_deref().is_some_and(crate::remote::is_virtual) {
+            s.follows = None;
+        }
+    }
+}
+
+/// Where the canvas has virtual screens of these sizes: one under the other, right of
+/// `displays` with a gap, from their top.
+pub fn beside(displays: &[IRect], sizes: &[(i32, i32)]) -> Vec<IRect> {
+    const GAP: i32 = 480;
+    let left = displays
+        .iter()
+        .map(|r| r.x + r.w)
+        .max()
+        .map_or(0, |right| right + GAP);
+    let mut top = displays.iter().map(|r| r.y).min().unwrap_or(0);
+    sizes
+        .iter()
+        .map(|&(w, h)| {
+            let r = IRect::new(left, top, w, h);
+            top += h + GAP;
+            r
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(number: u32) -> VirtualScreen {
+        VirtualScreen {
+            number,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn its_key_display_name_and_show_id_agree() {
+        let s = VirtualScreen {
+            name: "Lectern".into(),
+            portrait: true,
+            ..v(12)
+        };
+        assert_eq!(s.key().id(), "V12");
+        assert!(crate::remote::is_virtual(&s.key().id()));
+        assert_eq!(number_of(&s.key()), Some(12));
+        let m = s.monitor((5, 6), "Virtual Screen");
+        assert_eq!(crate::profiles::stand_in_id(&m.gdi_name), Some("V12"));
+        assert_eq!(m.rect, IRect::new(5, 6, 1080, 1920));
+        assert_eq!(m.nickname.as_deref(), Some("Lectern"));
+        assert_eq!(v(1).monitor((0, 0), "Virtual Screen").nickname, None);
+        assert_eq!(number_of(&crate::profiles::planned_key(1)), None);
+    }
+
+    #[test]
+    fn a_new_one_takes_the_lowest_free_number() {
+        assert_eq!(next_number(&[]), Some(1));
+        assert_eq!(next_number(&[v(1), v(3)]), Some(2));
+        let all: Vec<_> = (1..=MOST).map(v).collect();
+        assert_eq!(next_number(&all), None);
+    }
+
+    #[test]
+    fn a_hand_edited_list_is_made_usable() {
+        let mut list = vec![
+            VirtualScreen {
+                follows: Some("V1".into()),
+                ..v(2)
+            },
+            v(0),
+            v(2),
+            v(1000),
+            VirtualScreen {
+                follows: Some("DEL-1".into()),
+                name: format!(" {}", "x".repeat(200)),
+                ..v(1)
+            },
+        ];
+        tidy(&mut list);
+        assert_eq!(list.iter().map(|s| s.number).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(list[0].follows.as_deref(), Some("DEL-1"));
+        assert_eq!(list[0].name.chars().count(), MAX_NAME_CHARS);
+        assert_eq!(list[1].follows, None);
+    }
+
+    #[test]
+    fn they_stand_right_of_the_displays_and_touch_nothing() {
+        let displays = [
+            IRect::new(-1920, 100, 1920, 1080),
+            IRect::new(0, 0, 2560, 1440),
+        ];
+        let r = beside(&displays, &[v(1).size(), v(2).size()]);
+        assert_eq!(r[0].y, 0);
+        assert!(r[0].x > 2560);
+        assert_eq!(r[1].x, r[0].x);
+        assert!(r[1].y > r[0].y + r[0].h);
+        assert_eq!(
+            beside(&[], &[(1920, 1080)])[0],
+            IRect::new(0, 0, 1920, 1080)
+        );
+    }
+}

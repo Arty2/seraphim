@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c1c1c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Seraphim</title>
+<link rel="icon" href="/seraphim.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body data-view="">
+
+<main id="pin">
+  <img src="/seraphim.svg" alt="Seraphim" width="72" height="72">
+  <div class="digits">
+    <span></span><span></span><span></span><span></span>
+    <input id="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="4" data-label="remote-pin">
+  </div>
+  <label class="check"><input type="checkbox" id="remember"> <span data-t="remote-remember"></span></label>
+  <p id="wait" role="status"></p>
+</main>
+
+<main id="watch">
+  <svg class="screen" id="watch-screen" role="img"></svg>
+  <p id="no-screen" data-t="remote-no-screen"></p>
+  <nav>
+    <button id="full" class="btn"><svg><use href="/icons.svg#maximize"/></svg><span data-t="remote-full-screen"></span></button>
+    <button class="btn menu" data-label="remote-menu"><svg><use href="/icons.svg#settings"/></svg></button>
+  </nav>
+</main>
+
+<main id="control">
+  <div id="sounds" role="group" data-label="remote-sounds">
+    <button class="btn square" id="mute" data-label="remote-mute"><svg><use href="/icons.svg#volume--up"/></svg></button>
+    <div id="strip">
+      <div id="buttons"></div>
+      <button class="btn square" id="stop-sounds" data-label="remote-stop-sounds"><svg><use href="/icons.svg#stop--outline"/></svg></button>
+      <select class="volume" id="volume" data-label="remote-volume"></select>
+    </div>
+  </div>
+  <header>
+    <i class="dot"></i>
+    <div id="screens" role="tablist" data-label="remote-screens"></div>
+    <button class="btn menu quiet" data-label="remote-menu"><svg><use href="/icons.svg#settings"/></svg></button>
+  </header>
+
+  <section id="pictures">
+    <div class="halves">
+      <div class="row">
+        <button class="btn danger square" id="panic" data-label="remote-panic"><svg><use href="/icons.svg#cube-view"/></svg></button>
+        <button class="btn danger" id="ftb"><svg><use href="/icons.svg#view"/></svg><span data-t="show-ftb"></span></button>
+      </div>
+      <button class="btn" id="clear-all"><svg><use href="/icons.svg#reset--alt"/></svg><span data-t="show-clear-all"></span></button>
+    </div>
+    <div class="pair">
+      <button class="picture next" id="next-picture" data-label="show-stage"><svg class="screen"></svg></button>
+      <button class="picture live" id="live-picture" data-label="show-live"><svg class="screen"></svg></button>
+    </div>
+    <div class="row">
+      <button class="btn square" id="preview" data-label="remote-preview"><svg><use href="/icons.svg#split-screen"/></svg></button>
+      <div class="switch" id="all-switch">
+        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
+        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
+      </div>
+      <button class="btn square" id="sync" data-label="remote-sync"><svg><use href="/icons.svg#sync-settings"/></svg></button>
+    </div>
+  </section>
+
+  <div id="sections">
+  <section id="timer" class="tab">
+    <div class="head">
+      <h2 data-t="pw-clock"></h2>
+      <div class="switch small" id="timer-switch">
+        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
+        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
+      </div>
+      <button class="btn quiet" id="timer-clear" data-label="pw-clear"><svg><use href="/icons.svg#reset--alt"/></svg></button>
+    </div>
+    <form class="row" id="typed-form">
+      <input class="field" id="typed" autocomplete="off" maxlength="8" data-hint="pw-typed-hint" data-label="pw-typed-hint" enterkeyhint="go">
+      <button class="btn fit" type="button" id="set"></button>
+    </form>
+    <p class="note" id="typed-bad" data-t="pw-typed-bad" hidden></p>
+    <div class="row">
+      <button class="btn" id="reset"><svg><use href="/icons.svg#skip--back"/></svg><span data-t="pw-reset"></span></button>
+      <button class="btn" id="mode"><svg><use href="/icons.svg#timer"/></svg><span></span></button>
+      <button class="btn" id="start"><svg><use href="/icons.svg#play"/></svg><span></span></button>
+    </div>
+    <div class="row" id="adjust">
+      <button class="btn" data-secs="-60">−1</button>
+      <button class="btn" data-secs="60">+1</button>
+      <button class="btn" data-secs="-300">−5</button>
+      <button class="btn" data-secs="600">+10</button>
+    </div>
+    <div class="row">
+      <button class="btn" id="heads-up"><svg><use href="/icons.svg#notification"/></svg><span data-t="pw-heads-up"></span></button>
+      <button class="btn" id="times-up"><svg><use href="/icons.svg#notification--new"/></svg><span data-t="pw-times-up"></span></button>
+      <button class="btn" id="fade-out"><svg><use href="/icons.svg#delay"/></svg><span></span></button>
+    </div>
+    <form class="row" id="message-form">
+      <input class="field" id="message" autocomplete="off" maxlength="500" data-hint="pw-message-hint" data-label="pw-message-hint" enterkeyhint="send">
+      <button class="btn fit" id="send"></button>
+    </form>
+  </section>
+
+  <section id="media" class="tab">
+    <div class="head">
+      <h2 data-t="pw-media"></h2>
+      <div class="switch small" id="media-switch">
+        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
+        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
+      </div>
+      <button class="btn quiet" id="media-clear" data-label="pw-clear"><svg><use href="/icons.svg#reset--alt"/></svg></button>
+    </div>
+    <div id="places"></div>
+    <div class="row" id="player">
+      <button class="btn" id="play"><svg><use href="/icons.svg#play"/></svg><span></span></button>
+      <button class="btn square" id="loop" data-label="remote-loop"><svg><use href="/icons.svg#repeat"/></svg></button>
+      <button class="btn square" id="video-mute" data-label="remote-mute"><svg><use href="/icons.svg#volume--up"/></svg></button>
+      <select class="volume" id="video-volume" data-label="remote-video-volume"></select>
+    </div>
+    <div class="row seek" id="seek-row">
+      <output id="seek-at"></output>
+      <input type="range" id="seek" min="0" step="1" data-label="remote-seek">
+      <output id="seek-length"></output>
+    </div>
+    <div class="row" id="fits">
+      <button class="btn" data-fit="fit" data-label="fit-fit"><svg><use href="/icons.svg#center-to-fit"/></svg></button>
+      <button class="btn" data-fit="cover" data-label="fit-cover"><svg><use href="/icons.svg#fit-to-height"/></svg></button>
+      <button class="btn" data-fit="stretch" data-label="fit-stretch"><svg><use href="/icons.svg#maximize"/></svg></button>
+      <button class="btn" data-fit="tile" data-label="fit-tile"><svg><use href="/icons.svg#grid"/></svg></button>
+      <button class="btn square" id="media-white" data-label="remote-media-white"><svg><use href="/icons.svg#color-switch"/></svg></button>
+    </div>
+    <div class="row" id="sizes">
+      <button class="btn square" data-by="-10" data-label="remote-smaller"><svg><use href="/icons.svg#subtract"/></svg></button>
+      <button class="btn" id="size" data-label="remote-size"></button>
+      <button class="btn square" data-by="10" data-label="remote-larger"><svg><use href="/icons.svg#add"/></svg></button>
+    </div>
+  </section>
+
+  <section id="mask" class="tab">
+    <div class="head">
+      <h2 data-t="pw-masks"></h2>
+      <div class="switch small" id="mask-switch">
+        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
+        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
+      </div>
+      <button class="btn quiet" id="mask-clear" data-label="pw-clear"><svg><use href="/icons.svg#reset--alt"/></svg></button>
+    </div>
+    <div class="row" id="shapes"></div>
+    <form class="row" id="shape-form">
+      <input class="field" id="shape" autocomplete="off" maxlength="12" data-hint="pw-mask-custom-hint" data-label="remote-shape" enterkeyhint="go">
+      <button class="btn fit" id="shape-set" data-t="pw-set"></button>
+      <button class="btn square" type="button" id="mask-white" data-label="remote-mask-white"><svg><use href="/icons.svg#color-switch"/></svg></button>
+    </form>
+  </section>
+
+  <section id="pattern" class="tab">
+    <div class="head">
+      <h2 data-t="pw-patterns"></h2>
+      <div class="switch small" id="pattern-switch">
+        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
+        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
+      </div>
+      <button class="btn quiet" id="pattern-clear" data-label="pw-clear"><svg><use href="/icons.svg#reset--alt"/></svg></button>
+    </div>
+    <div id="patterns"></div>
+  </section>
+  </div>
+
+  <footer role="tablist">
+    <button data-tab="timer"><svg><use href="/icons.svg#timer"/></svg><span data-t="pw-clock"></span><i class="dot"></i></button>
+    <button data-tab="media"><svg><use href="/icons.svg#image"/></svg><span data-t="pw-media"></span><i class="dot"></i></button>
+    <button data-tab="mask"><svg><use href="/icons.svg#crop"/></svg><span data-t="pw-masks"></span><i class="dot"></i></button>
+    <button data-tab="pattern"><svg><use href="/icons.svg#grid"/></svg><span data-t="pw-patterns"></span><i class="dot"></i></button>
+  </footer>
+</main>
+
+<dialog id="menu">
+  <h2 id="my-name"></h2>
+  <label class="check"><input type="checkbox" id="remembered"> <span data-t="remote-remember"></span></label>
+  <button class="btn" id="leave"><svg><use href="/icons.svg#close"/></svg><span data-t="remote-leave"></span></button>
+</dialog>
+
+<dialog id="sound-menu"></dialog>
+
+<p id="lost" role="status" data-t="remote-lost"></p>
+<p id="toast" role="alert"></p>
+<div id="flash"></div>
+</body>
+</html>

@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.4.22, unreleased: polish, ChArUco, pointer colours, on top of v0.4.21** (Linux-checked only: gates, fmt,
+**v0.5.0 (beta, 2026-12-22): remote devices, virtual screens, media per screen, polish, ChArUco, pointer colours** (Linux-checked only: gates, fmt,
 core and CLI tests, clippy for Windows with the default and all features; OpenCV 4's
 ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 [plan-next.md](plan-next.md) 0d (fourth pass), 0e and B:
@@ -18,12 +18,34 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   (`seraphim_core::pointer`, `seraphim_win::pointer`); with a show on the screen, the
   previews' pointer is edged Live where the audience sees it, Preview where an output
   window hides it (`pointer_seen`).
+- A disconnected display keeps its place for 3 s (Settings → General → `disconnect_grace_s`,
+  0 for off), and Settings → Debug logs each disconnect and reconnect (`grace.rs`). Back
+  by then, it has its staged edits again (`Staging::stage_again`); a blackout always
+  returns with its display.
+- Media per screen: what it is, fit, size, offset, turn, and pause, loop, volume, mute.
+  The Show panel's fields are its screen's; the others' are in `app/screen_media.rs` and
+  `seraphim.show.toml`. Sync Settings (right of Live, `ui.sync_screens`) sets every
+  screen's sections together, matching at once when switched on, and at start matching
+  the last edited one (if it's connected; `Show::last_edited`; when it leaves while
+  Seraphim runs, one that matches it stands for it); a display that connects then, or stops
+  being a duplicate, matches too (a planned display's own sections give way to it).
+- Camera effects (Windows Studio Effects) in the Media section, several at once. Whether
+  they reach a camera mpv plays is unknown until tried on a PC with an NPU. A live camera
+  preview that ended is dropped and retried every 2 s instead of staying frozen.
+- In cm / in the canvas fits as big as in Pixels and shows snap guides; a matched
+  display's staged settings have a dot.
 - Fixes: a closed window in `restack` no longer warns; Find My Mouse's on-screen arrow
   stays above the overlays; sharper pattern-file miniatures; the Show panel keeps its
   width when Windows snaps it.
 - The updater verifies v0.4.19-beta's real attestation (checked here, not in a test).
 
-Next: run the TESTING.md items these touch (Find My Mouse, Patterns, the demo script's
+- **Devices and virtual screens**, media, masks and patterns from a device included (Linux-checked: core, CLI and server tests over real
+  sockets, the page in Chromium at phone and tablet size against a made-up show, clippy for
+  Windows). **Not run:** the app's own part (Devices, Settings → Remote, virtual screens on
+  the canvas) hasn't been seen drawn; TLS (`seraphim_win::tls`) has only been compiled, as
+  Wine has no ECDSA keys: its handshake test runs in Windows CI. No real phone has joined.
+
+Next: run the TESTING.md items these touch (Devices, Find My Mouse, Patterns, the demo script's
 ChArUco check) on Windows; `pwsh scripts/lint-ps1.ps1` (no PowerShell here).
 
 **v0.4.21, built when PR #38 was marked ready, not released** (PR #38's v0.4.17 work merged with main's v0.4.18–v0.4.20; Linux-checked only: gates, fmt, core and CLI tests, clippy for
@@ -514,8 +536,7 @@ real monitors.
   display delay in `sync::seen_at` (laptop screen and speakers); the timer's red tint on
   Iris Xe; Move Pointer Here on scaled and rotated screens; the waiting music by ear and
   with a device unplugged; joined monitors on two touching screens.
-- **Big features for later:** [proposals](proposals/README.md) (remote control, virtual
-  screens). Finished plans and old notes were removed; they are in git history (`docs/archive/` at 41ef908).
+- **Big features for later:** [proposals](proposals/README.md). Finished plans and old notes were removed; they are in git history (`docs/archive/` at 41ef908).
 
 **In progress, v0.4.8 (plan-next §0; Linux-checked only: gates, fmt, core and CLI tests, clippy for Windows with default and all features):**
 done so far: the Screen X timer shortcuts (`Action::FocusTimer`, `timer_focus`, their
@@ -647,6 +668,6 @@ newer version, were unreadable, or couldn't be moved aside (docs/architecture.md
 ## Next action
 
 Run the TESTING.md checklist on a Windows 11 machine, starting with
-`seraphim.exe --demo`, then the real monitors, and record the results here. Then the
-v0.4.8 UI polish ([plan-next.md](plan-next.md) §0, agreed, no mockups needed), v0.4.9 the updater, v0.4.10 the rest of the Show and canvas work, then the
-rest of plan-next.md and the remote control.
+`seraphim.exe --demo`, then the real monitors, and record the results here. Then what's
+left of the remote control's second release ([plan-next.md](plan-next.md) §2) is the one
+feature left in the plan.

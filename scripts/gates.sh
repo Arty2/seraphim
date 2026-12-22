@@ -32,7 +32,7 @@ if need Cargo.toml && need Cargo.lock && need "$CHANGELOG"; then
   if [ -z "$version" ]; then
     fail "no version in Cargo.toml's [workspace.package]"
   else
-    bad=$(grep -E '^seraphim-(core|win) *= *\{' Cargo.toml | grep -v "version = \"$version\"")
+    bad=$(grep -E '^seraphim-(core|win|remote) *= *\{' Cargo.toml | grep -v "version = \"$version\"")
     [ -z "$bad" ] && ok "workspace dependencies are $version" \
       || fail "Cargo.toml's workspace dependency lines aren't version $version: $bad"
     lock=$(tr -d '\r' < Cargo.lock | awk '/^name = "seraphim-/{n=$3; getline; gsub(/"/,"",$3); print n"="$3}' | grep -v "=$version\$")
@@ -81,7 +81,7 @@ $allows"
 
 # Unsafe lives only in seraphim-win, behind safe functions.
 unsafe=$(grep -rn --include='*.rs' -E '(^|[^_[:alnum:]])unsafe *(\{|fn|impl|extern)' \
-  crates/seraphim-core crates/seraphim-app crates/seraphim-cli | grep -vE ':[[:space:]]*//')
+  crates/seraphim-core crates/seraphim-remote crates/seraphim-app crates/seraphim-cli | grep -vE ':[[:space:]]*//')
 [ -z "$unsafe" ] && ok "unsafe only in seraphim-win" \
   || fail "unsafe outside seraphim-win:
 $unsafe"

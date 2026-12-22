@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::IRect;
 use crate::patterns::Pattern;
+use crate::virtuals::VirtualScreen;
 
 /// `seraphim.show.toml`'s format version.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -671,6 +672,50 @@ pub struct Media {
     /// Video only: where it was, seconds, to resume after a pause or a restart.
     pub position_secs: f64,
     pub paused: bool,
+    /// Its size, percent of its fitted size; 0 as read from a file without it
+    /// ([`Self::saved_per_screen`]).
+    #[serde(default)]
+    pub scale_pct: u32,
+    /// Moved from the centre, screen pixels.
+    #[serde(default)]
+    pub offset: (i32, i32),
+    /// Turned clockwise, degrees.
+    #[serde(default)]
+    pub rotation_deg: u32,
+    #[serde(default)]
+    pub flip: crate::settings::MediaFlip,
+    /// Video only: its volume, percent.
+    #[serde(default = "full_pct")]
+    pub volume_pct: u32,
+}
+
+const fn full_pct() -> u32 {
+    100
+}
+
+impl Media {
+    /// The one picked in the Show panel, as it's set there.
+    pub fn picked() -> Self {
+        Self {
+            path: String::new(),
+            fit: crate::settings::ImageFit::default(),
+            looping: true,
+            muted: true,
+            position_secs: 0.0,
+            paused: false,
+            scale_pct: full_pct(),
+            offset: (0, 0),
+            rotation_deg: 0,
+            flip: crate::settings::MediaFlip::None,
+            volume_pct: full_pct(),
+        }
+    }
+
+    /// Whether it was saved as this screen's own, with how it lies: older files had one
+    /// media for every screen, and only its name here.
+    pub const fn saved_per_screen(&self) -> bool {
+        self.scale_pct != 0
+    }
 }
 
 /// Its path left out: a file's path is personal, and a screen's Debug can reach a log or
@@ -723,6 +768,16 @@ pub struct Screen {
     /// above hold what waits to go Live ([`Self::to_preview`], [`Self::go_live`]).
     #[serde(default, skip_serializing_if = "OnAir::is_empty")]
     pub on_air: OnAir,
+}
+
+impl Screen {
+    /// Every section as `from` has it, what waits in Preview too. The blackout stays its
+    /// own.
+    pub fn take_sections(&mut self, from: &Self) {
+        let blackout = self.blackout;
+        self.clone_from(from);
+        self.blackout = blackout;
+    }
 }
 
 /// What a screen shows for its sections held in Preview: switching a section to Preview
@@ -1216,6 +1271,10 @@ mod pattern_name {
 /// Every screen's layers and the audience marks, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Show {
+    /// The screen last edited with Sync Settings on, by its id: the others match it when
+    /// Seraphim starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_edited: Option<String>,
     /// By [`crate::model::MonitorKey::id`]; screens that aren't connected keep theirs for
     /// when they come back.
     #[serde(default)]
@@ -1223,6 +1282,9 @@ pub struct Show {
     /// The screens the audience sees, by the same ids.
     #[serde(default)]
     pub audience: Vec<String>,
+    /// The virtual screens, by number; their layers are in `screens` too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub virtual_screens: Vec<VirtualScreen>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1303,11 +1365,15 @@ impl Show {
         }
     }
 
-    /// Another picture or video picked (`now`; `was` before it): the Media sections take
-    /// it, so a screen whose Media is Live shows it, and one in Preview gets it as what
-    /// waits; what a screen in Preview shows keeps naming `was`.
-    pub fn media_picked(&mut self, now: &str, was: &str) {
-        for s in self.screens.values_mut() {
+    /// Another picture or video picked (`now`; `was` before it) for the screens `whose`
+    /// says yes to: their Media sections take it, so one whose Media is Live shows it, and
+    /// one in Preview gets it as what waits; what a screen in Preview shows keeps naming
+    /// `was`.
+    pub fn media_picked(&mut self, now: &str, was: &str, whose: impl Fn(&str) -> bool) {
+        for (id, s) in &mut self.screens {
+            if !whose(id) {
+                continue;
+            }
             if let Some(m) = &mut s.media {
                 now.clone_into(&mut m.path);
             }
@@ -1319,11 +1385,46 @@ impl Show {
         }
     }
 
-    /// The show reset (its file deleted): no audience, and every screen clear but for
-    /// its blackout.
+    /// The virtual screen with this id (`V1`), if there's one.
+    pub fn virtual_screen(&self, id: &str) -> Option<&VirtualScreen> {
+        self.virtual_screens.iter().find(|v| v.id() == id)
+    }
+
+    /// Adds a virtual screen with a show of its own, empty, and returns its number;
+    /// `None` when there are as many as can be.
+    pub fn add_virtual(&mut self) -> Option<u32> {
+        let number = crate::virtuals::next_number(&self.virtual_screens)?;
+        self.virtual_screens.push(VirtualScreen {
+            number,
+            ..Default::default()
+        });
+        self.virtual_screens.sort_by_key(|v| v.number);
+        Some(number)
+    }
+
+    /// Takes virtual screen `number` out, with what it showed.
+    pub fn remove_virtual(&mut self, number: u32) {
+        let id = crate::virtuals::id(number);
+        self.virtual_screens.retain(|v| v.number != number);
+        self.screens.remove(&id);
+        self.set_audience(&id, false);
+    }
+
+    /// The screen whose layers `id` shows: the one it follows, for a virtual screen that
+    /// does; else itself.
+    pub fn source<'a>(&'a self, id: &'a str) -> &'a str {
+        self.virtual_screen(id)
+            .and_then(|v| v.follows.as_deref())
+            .unwrap_or(id)
+    }
+
+    /// The show reset (its file deleted): no audience, no virtual screens, and every
+    /// screen clear but for its blackout.
     pub fn keep_only_blackouts(&mut self) {
         self.audience.clear();
-        self.screens.retain(|_, s| s.blackout);
+        self.virtual_screens.clear();
+        self.screens
+            .retain(|id, s| s.blackout && !crate::remote::is_virtual(id));
         for s in self.screens.values_mut() {
             s.keep_only_blackout();
         }
@@ -1345,12 +1446,59 @@ impl Show {
     /// Gives screen `to` what was set up for `from` (an anticipated monitor's, taken over
     /// by a connected one): its layers, unless `to` has its own, and its audience mark.
     pub fn hand_over(&mut self, from: &str, to: &str) {
-        if let Some(screen) = self.screens.remove(from) {
+        let keeps_own = self.screens.contains_key(to);
+        let had_layers = if let Some(screen) = self.screens.remove(from) {
             self.screens.entry(to.to_owned()).or_insert(screen);
-        }
+            true
+        } else {
+            false
+        };
         if self.is_audience(from) {
             self.set_audience(from, false);
             self.set_audience(to, true);
+        }
+        if self.last_edited.as_deref() == Some(from) {
+            // With layers of its own, `to` isn't what was last edited: none is known.
+            self.last_edited = (!keeps_own).then(|| to.to_owned());
+        } else if self.last_edited.as_deref() == Some(to) && had_layers && !keeps_own {
+            // Left clear when it was last edited, `to` has others' layers now.
+            self.last_edited = None;
+        }
+    }
+
+    /// The last edited screen left: one of `connected` that matches it stands for it.
+    ///
+    /// What changes from here reaches only the connected ones, and only a connected one is
+    /// matched when Seraphim starts. Nothing when it's still there, or none matches it.
+    pub fn last_edited_left(&mut self, connected: &[String]) {
+        let Some(gone) = self
+            .last_edited
+            .as_ref()
+            .filter(|id| !connected.contains(id))
+        else {
+            return;
+        };
+        let from = self.screen(gone);
+        let same = connected.iter().find(|id| {
+            let own = self.screen(id);
+            let mut synced = own.clone();
+            synced.take_sections(&from);
+            synced == own
+        });
+        if let Some(id) = same.cloned() {
+            self.last_edited = Some(id);
+        }
+    }
+
+    /// The screens `connected` other than the one last edited take its sections (Sync
+    /// Settings, when Seraphim starts); nothing when that one isn't among them.
+    pub fn match_last_edited(&mut self, connected: &[String]) {
+        let Some(from_id) = self.last_edited.clone().filter(|id| connected.contains(id)) else {
+            return;
+        };
+        let from = self.screen(&from_id);
+        for id in connected.iter().filter(|id| **id != from_id) {
+            self.update(id, |s| s.take_sections(&from));
         }
     }
 
@@ -1371,10 +1519,13 @@ impl Show {
             Err(_) => return empty(false),
         };
         match crate::tomlfile::from_str::<File>(&text) {
-            Ok(f) if f.schema_version <= SCHEMA_VERSION => Loaded {
-                show: f.show,
-                writable: true,
-            },
+            Ok(mut f) if f.schema_version <= SCHEMA_VERSION => {
+                crate::virtuals::tidy(&mut f.show.virtual_screens);
+                Loaded {
+                    show: f.show,
+                    writable: true,
+                }
+            }
             _ => empty(std::fs::rename(path, crate::settings::aside_path(path, "bad")).is_ok()),
         }
     }
@@ -2468,6 +2619,28 @@ mod tests {
     }
 
     #[test]
+    fn a_virtual_screen_shows_its_own_layers_or_those_it_follows() {
+        let mut show = Show::default();
+        show.update("A", |s| s.message = "On stage".into());
+        show.add_virtual();
+        show.update("V1", |s| s.message = "Wrap up".into());
+        show.set_audience("V1", true);
+        assert_eq!(show.source("V1"), "V1");
+        assert_eq!(show.source("A"), "A");
+        show.virtual_screens[0].follows = Some("A".into());
+        assert_eq!(show.source("V1"), "A");
+        // Taken out, nothing of it is left for the next one with its number.
+        show.remove_virtual(1);
+        assert!(show.virtual_screen("V1").is_none());
+        assert!(show.screen("V1").is_clear() && !show.is_audience("V1"));
+        // A reset takes them out, black or not.
+        show.add_virtual();
+        show.update("V1", |s| s.blackout = true);
+        show.keep_only_blackouts();
+        assert_eq!(show, Show::default());
+    }
+
+    #[test]
     fn show_round_trips_and_drops_clear_screens() {
         let mut show = Show::default();
         show.update("A", |s| {
@@ -2487,9 +2660,17 @@ mod tests {
         show.update("C", |s| s.message = "Doors open".into());
         show.update("B", |s| s.blackout = true);
         show.set_audience("B", true);
+        show.last_edited = Some("A".into());
         show.update("B", |s| s.blackout = false);
         assert!(!show.screens.contains_key("B"), "nothing left on B");
         assert!(show.is_audience("B"));
+        // A virtual screen of each kind.
+        assert_eq!(show.add_virtual(), Some(1));
+        assert_eq!(show.add_virtual(), Some(2));
+        show.update("V1", |s| s.message = "Wrap up".into());
+        show.virtual_screens[1].name = "Overflow".into();
+        show.virtual_screens[1].portrait = true;
+        show.virtual_screens[1].follows = Some("A".into());
         let dir = std::env::temp_dir().join(format!("seraphim-show-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("seraphim.show.toml");
@@ -2649,11 +2830,7 @@ mod tests {
     fn a_picture_picked_in_preview_waits() {
         let media = |path: &str| Media {
             path: path.into(),
-            fit: crate::settings::ImageFit::default(),
-            looping: true,
-            muted: true,
-            position_secs: 0.0,
-            paused: false,
+            ..Media::picked()
         };
         let mut show = Show::default();
         // Screen a: Live, showing whatever is picked (an older show: no name).
@@ -2664,7 +2841,10 @@ mod tests {
             s.to_preview(Section::Media);
             s.media = Some(media(""));
         });
-        show.media_picked("two.png", "one.png");
+        // Screen c has a picture of its own.
+        show.update("c", |s| s.media = Some(media("three.png")));
+        show.media_picked("two.png", "one.png", |id| id != "c");
+        assert_eq!(show.live("c").media.unwrap().path, "three.png", "its own");
         assert!(
             !format!("{:?}", show.screen("a")).contains("two.png"),
             "no path in Debug"
@@ -2686,6 +2866,124 @@ mod tests {
         );
         show.update("b", |s| s.go_live(Section::Media));
         assert_eq!(show.live("b").media.unwrap().path, "two.png");
+    }
+
+    /// A show saved before media was per screen has only its name and fit.
+    #[test]
+    fn media_saved_without_its_look_is_told_apart() {
+        let mut show = Show::default();
+        show.update("a", |s| s.media = Some(Media::picked()));
+        let text = crate::tomlfile::to_string(&show).unwrap();
+        let read = |t: &str| {
+            let show: Show = crate::tomlfile::from_str(t).unwrap();
+            show.screen("a").media.unwrap()
+        };
+        assert!(read(&text).saved_per_screen());
+        let older: String = text
+            .lines()
+            .filter(|l| !l.starts_with("scale_pct"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert_ne!(older, text);
+        assert!(!read(&older).saved_per_screen());
+    }
+
+    #[test]
+    fn at_start_the_others_match_the_last_edited() {
+        let mut show = Show::default();
+        show.update("a", |s| s.message = "Back soon".into());
+        show.update("b", |s| {
+            s.pattern = Some(Pattern::Grid);
+            s.blackout = true;
+        });
+        show.update("away", |s| s.pattern = Some(Pattern::Grid));
+        let before = show.clone();
+        let here = ["a".to_owned(), "b".to_owned(), "new".to_owned()];
+        // None known, or one that isn't connected: nothing changes.
+        show.match_last_edited(&here);
+        assert_eq!(show, before);
+        show.last_edited = Some("away".into());
+        show.match_last_edited(&here);
+        assert_eq!(show.screens, before.screens);
+        show.last_edited = Some("a".into());
+        show.match_last_edited(&here);
+        assert_eq!(show.screen("new"), show.screen("a"));
+        assert_eq!(show.screen("b").message, "Back soon");
+        assert_eq!(show.screen("b").pattern, None);
+        assert!(show.screen("b").blackout, "its own");
+        assert_eq!(show.screen("away"), before.screen("away"));
+    }
+
+    #[test]
+    fn handed_over_the_last_edited_goes_along_only_with_its_layers() {
+        let mut show = Show::default();
+        show.update("planned", |s| s.message = "Back soon".into());
+        show.last_edited = Some("planned".into());
+        let mut own = show.clone();
+        show.hand_over("planned", "real");
+        assert_eq!(show.last_edited.as_deref(), Some("real"));
+        assert_eq!(show.screen("real").message, "Back soon");
+        // One keeping its own layers isn't what the others should match.
+        own.update("real", |s| s.pattern = Some(Pattern::Grid));
+        own.update("other", |s| s.message = "Back soon".into());
+        own.hand_over("planned", "real");
+        own.match_last_edited(&["real".to_owned(), "other".to_owned()]);
+        assert_eq!(own.screen("other").message, "Back soon");
+        assert_eq!(own.screen("other").pattern, None);
+    }
+
+    #[test]
+    fn handed_layers_a_clear_last_edited_screen_is_no_longer_it() {
+        let mut show = Show::default();
+        show.update("planned", |s| s.message = "Old".into());
+        show.last_edited = Some("real".into());
+        show.hand_over("planned", "real");
+        show.match_last_edited(&["real".to_owned(), "other".to_owned()]);
+        assert_eq!(show.screen("real").message, "Old");
+        assert_eq!(show.screen("other"), Screen::default(), "left clear");
+    }
+
+    #[test]
+    fn when_the_last_edited_leaves_one_that_matches_stands_for_it() {
+        let mut show = Show::default();
+        show.update("odd", |s| s.pattern = Some(Pattern::Grid));
+        show.update("a", |s| s.message = "Back soon".into());
+        show.update("b", |s| {
+            s.message = "Back soon".into();
+            s.blackout = true;
+        });
+        show.last_edited = Some("a".into());
+        let ids = |l: &[&str]| l.iter().map(|&s| s.to_owned()).collect::<Vec<_>>();
+        show.last_edited_left(&ids(&["odd", "b", "a"]));
+        assert_eq!(show.last_edited.as_deref(), Some("a"), "still there");
+        show.last_edited_left(&ids(&["odd"]));
+        assert_eq!(show.last_edited.as_deref(), Some("a"), "none matches it");
+        show.last_edited_left(&ids(&["odd", "b"]));
+        assert_eq!(show.last_edited.as_deref(), Some("b"));
+        // Another connected while Seraphim was closed matches it at the next start.
+        show.match_last_edited(&ids(&["b", "new"]));
+        assert_eq!(show.screen("new").message, "Back soon");
+    }
+
+    #[test]
+    fn synced_screens_match_but_for_the_blackout() {
+        let mut from = Screen {
+            blackout: true,
+            media: Some(Media::picked()),
+            clock: Some(Clock::new(ClockMode::Clock)),
+            message: "Back soon".into(),
+            mask_white: true,
+            ..Screen::default()
+        };
+        from.to_preview(Section::Media);
+        let mut to = Screen {
+            pattern: Some(Pattern::Grid),
+            ..Screen::default()
+        };
+        to.take_sections(&from);
+        assert!(!to.blackout);
+        to.blackout = true;
+        assert_eq!(to, from);
     }
 
     /// `off` while the section waits in Next takes it off the screen too, not only what
@@ -2766,6 +3064,11 @@ mod tests {
                 muted: false,
                 position_secs: 0.0,
                 paused: false,
+                scale_pct: 140,
+                offset: (-12, 30),
+                rotation_deg: 90,
+                flip: crate::settings::MediaFlip::Horizontal,
+                volume_pct: 60,
             }),
             timer_white: true,
             ..Default::default()
@@ -2916,6 +3219,7 @@ mod tests {
                 muted: true,
                 position_secs: 0.0,
                 paused: false,
+                ..Media::picked()
             });
             x.staged.set(Section::Media, true);
         });

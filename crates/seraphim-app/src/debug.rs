@@ -123,12 +123,38 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
     }
 
     let seed = app.music_pieces.now();
+    let (remembered, connected) = app.remote.counts();
+    writeln!(s, "\n[Remote]")?;
+    writeln!(
+        s,
+        "On: {}, port {}, devices: {remembered} remembered, {connected} connected",
+        app.remote.is_on(),
+        app.settings.remote.port
+    )?;
+
     writeln!(s, "\n[Waiting music]")?;
     writeln!(
         s,
         "Seed {seed}{} (--music-seed {seed} plays it again)",
         if app.music_playing() { ", playing" } else { "" }
     )?;
+    writeln!(s, "\n[Display connections]")?;
+    if app.grace.log().len() == 0 {
+        writeln!(s, "No disconnects since start.")?;
+    }
+    for e in app.grace.log() {
+        writeln!(
+            s,
+            "{} display {} {}",
+            seraphim_core::crash::iso_utc(e.at),
+            e.number,
+            if e.connected {
+                "connected"
+            } else {
+                "disconnected"
+            }
+        )?;
+    }
     if let Some(crash) = crate::errors::last_crash() {
         writeln!(s, "\n[Crash before this start]")?;
         // The exception filter and Windows' record don't pass through `redact`.

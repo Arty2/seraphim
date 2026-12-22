@@ -9,8 +9,8 @@ sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef
    preview cursors' colours, the stale warning. Built as far as Linux allows (0d's
    fourth pass, 0e); what's left needs a Windows run or the owner's answer.
 2. **Updater and larger Show / canvas work** (A, B): the updater (built; checked against
-   v0.4.19-beta's real attestation), disconnect grace and log, camera effects, a picture
-   per screen, the ChArUco pattern (B, built), the preview cursor's border that follows
+   v0.4.19-beta's real attestation), disconnect grace and log, camera effects, media
+   per screen and Sync Settings, the ChArUco pattern (B, all built), the preview cursor's border that follows
    what covers it (0e, built).
 3. **Remote control** (section 2). The waiting music is built and has no open questions.
 
@@ -41,10 +41,7 @@ colors too). The owner's answers are in each line.
 ### Toolbars, canvas, Inspector
 
 CI checks to add with the new work
-- Round-trip tests with each saved-struct change (the grace delay in settings, with 0
-  meaning none).
-- Grace: a core test of the layout holding a disconnected display for the delay, then
-  releasing it; 0 releases at once; a reconnect inside the delay keeps the position.
+- Round-trip tests with each saved-struct change.
 - Updater (v0.4.9): built, with tests of the hash and attestation refusal (on a real
   attestation), a truncated zip, the swap, the undo and the rollback, in a temp folder
   and with the network faked.
@@ -54,9 +51,8 @@ CI checks to add with the new work
 Done (Linux type-check and clippy only; not run on Windows): the Live button's outline when
 lit; FTB with no fill, only its outline and label in the Live colour.
 Not built, because the code has no such feature yet: everything about anticipated and
-matched monitors and "Remove not connected" (Manage setups). Not started: the
-`monitors.…: unknown; kept in [unknown]` warning, snap guides in cm / in, the square px / cm
-button.
+matched monitors and "Remove not connected" (Manage setups). Later passes (0d, 0e) built
+the rest.
 
 Owner's notes, to do next session. Not built; check each against the code first.
 
@@ -73,14 +69,9 @@ Owner's notes, to do next session. Not built; check each against the code first.
   real monitor reports (size, capabilities, ...).
 - Inspector: show the matched indicator below the port and graphics card (there is room,
   so drop the tooltip).
-- Scheduled (On) indicator for the Main Monitor: reuse the connected-monitor icon
-  combinations, but in the nickname text color (not the audience color etc).
-- Settings log: `monitors.BNQ-7955-EBK01805019: unknown; kept in [unknown]` warns on
-  load; find out why the key is unknown and whether it should warn.
 
 ### Canvas
 - Keep the Layout button named "Layout" (the earlier idea to rename it to Canvas is dropped).
-- Snap guides also work in unit mode (cm/in).
 - The px / cm button is square, the same width as the Panic button.
 
 ### Show panel
@@ -102,8 +93,6 @@ Owner's notes, to do next session. Check each against the code first.
 ### Inspector / monitors
 - Move "Native Mode" below Refresh Rate, and set its label in italics.
 - Done: "Matched from" becomes just "Matched".
-- Any setting changed after a monitor was matched to a real monitor gets the dot indicator.
-- Best fit the monitors in cm mode too.
 - The role comes above Scale & Layout.
 - Disconnected monitors: the size may start below the circle, as it does for real monitors.
 - Esc with the Inspector focused does not unselect the selected monitor.
@@ -155,9 +144,8 @@ Owner's notes, to do next session. Check each against the code first.
 
 ### Show panel
 - Snapped to the side of the window, the panel becomes wider; it must not.
-- Dragged over the transparent widget, the panel itself turns a bit transparent: fix.
 - Rename "Clear All" to "Clear Everything".
-- The top Next / Live buttons meet in the center (the owner's sentence was cut off after
+- (Settled 2026-12-21: leave them as they are.) The top Next / Live buttons meet in the center (the owner's sentence was cut off after
   "like": confirm the intended look).
 - The Panic button uses the Cube view icon.
 
@@ -184,12 +172,8 @@ Inspector (staged as `Change::Match`), Physical Size for disconnected displays (
 one's also sets its `size_mm`) and the remove-not-connected button
 (`Profile::remove_not_connected`, planned ones too). Not brought over: the resolution
 following a new physical size, and the Matched line (#38's "Matched from" line stands in).
-Still open: snap guides in cm / in (dragging is Pixels only: a move is staged in desktop
-pixels, and the physical canvas isn't linear in them); the dot on settings changed after a
-match; the Main Monitor's scheduled (On) indicator (what it should show isn't clear);
-"best fit in cm" (no best-fit exists to extend); the settings-log warning (the reader
-already skips `[monitors]`, so it needs the file that made it); and the Windows-only
-visual ones listed above.
+What was still open here is settled in 0e's last pass, but for the Windows-only visual
+ones listed above.
 
 Fourth pass (type-checked, clippy and core tests only; not run on Windows): Find My
 Mouse's on-screen arrow puts itself back on top every few ticks, so a restack doesn't
@@ -198,12 +182,19 @@ the blackout's dimming (the canvas already did); pattern-file miniatures (the Gr
 made at 480 × 270 and drawn from the nearest of three halved copies (egui's wgpu
 renderer makes no mipmaps) instead of stretched up from 136 × 80; the Show panel snapped to a side gets its own width back when Windows' Snap widened it
 (`placement::snap_to_side` takes the width; a test reproduces it). The px / cm button is
-already a square icon button. Still left: the panel going transparent over the widget,
-the live camera preview, the Next / Live buttons (the owner confirms), the settings-log
-warning, snap guides and best fit in cm, the dot after a match, the Main Monitor's
-scheduled indicator.
+already a square icon button.
 
 ## 0e. Review of 2026-12-20 / 21 (polish; not run on Windows)
+
+Last pass (2026-12-21, type-checked, clippy and core tests only): in cm / in the canvas
+fits displays as big as in Pixels (`layout::physical_max_scale`) and dragging shows snap
+guides (`layout::aligned`: the aligned edges of both tiles); on a matched display a staged
+setting has the matched line's dot. The settings-log warning is right: since the rename
+to `[displays]` an old `[monitors]` section isn't read, and is kept in `[unknown]`. The
+Main Monitor's scheduled (On) indicator is dropped for now (owner). The Show panel going
+transparent over the widget: the pinned widget is topmost and the panel wasn't, so the
+see-through widget was drawn over it; the panel now stays above the pinned widget
+(`widget_pinned`, `widget_under_panel`; check on Windows).
 
 Done in this session (type-checked and clippy only):
 - The widget's border and shadow: hidden by clearing `WS_CAPTION` and `WS_THICKFRAME`
@@ -262,18 +253,10 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
 
 ## B. v0.4.10: the larger Show and canvas work (release 3 of 3)
 
-- Disconnect grace: a display that disconnects keeps its place on the canvas for about 3 s, drawn like a
-  moved one with a dashed border, so a cable knocked out by accident doesn't rearrange
-  the layout. One delay control in Settings → Application (default 3 s; 0 means no grace, so
-  no separate on / off); the layout is only rearranged once the delay passes without it
-  returning.
-- Disconnect log: each display disconnect and reconnect is logged with its time in
-  Settings → Debug (no names, serials or ids), so a flaky cable shows and the grace delay
-  can be tuned.
-- Camera: a Resolution dropdown and, to its right, an **Effects** dropdown listing the
-  camera filters the System NPU provides (Windows Studio Effects: background blur, eye
-  contact, automatic framing). Disabled when the device offers none; None is the default.
-  Needs a mockup before it's built.
+- Built (2026-12-21, not run on Windows): the disconnect grace (`seraphim_core::grace`,
+  Settings → General, 3 s) and its log (Settings → Debug); the camera's Effects menu
+  (Windows Studio Effects; needs a PC with an NPU to check); media per screen, picture,
+  look and playback, and Sync Settings (`app/screen_media.rs`). See status.md.
 - **ArUco pattern, replacing the Checkerboard** (built as a ChArUco board, see below) (owner's choice, 2026-12-21): square
   ArUco markers (one dictionary, the id in each) tiled over the screen, for cameras and
   projection mapping to find the screen's corners and cells. Each marker is named as the
@@ -284,9 +267,6 @@ releases (TESTING.md, Updater). As built, where it differs from the first idea:
   decodes back to its id (a decoder in the core tests, or a known-answer table). Settings
   and files that name the Checkerboard read as ArUco (`Pattern::Checkerboard` is
   renamed; its number 06 stays), the Grid's square size is kept for the cell size.
-- Media's picture per screen (the known limit below), so a screen's Preview can hold the
-  next picture without changing the Live one.
-
 Built as a ChArUco board instead (owner, 2026-12-21: "a charuco board, the markers unique
 in every monitor if set to extend, no text"), so the names above are dropped:
 `seraphim_core::charuco`, OpenCV's `DICT_4X4_1000`. A chessboard of the Grid's squares in
@@ -303,10 +283,6 @@ found every marker and every chessboard corner on rendered 1920×1080, 3840×216
 number 06; `checkerboard` reads as it. The miniature draws the board's squares and a black
 square per marker; `blend_ramp` runs over the overlap as before.
 
-### Known limit this answers
-- Media's picture is one for all screens: choosing another while Media is in Preview
-  changes the screen's too. Holding the next one in Preview needs a picture per screen.
-
 ## 1. Waiting music: soundboard button 00 (built)
 
 Built: Ctrl+0 plays and stops it (fading), Stop All is Ctrl+Shift+0, it ducks under cues,
@@ -315,9 +291,14 @@ the sounds folder is ignored, so 00 is always the generated music. The earlier o
 questions (its key; replacing it by a file) are answered, so nothing is open. How it's
 made and its decisions: `docs/archive/plan-show-panel.md` (git history, 41ef908).
 
-## 2. Last: remote control: the Show panel on another device
+## 2. Remote control: the Show panel on another device (first release built)
 
-Worked out in [proposals/remote-control.md](proposals/remote-control.md) (decisions and designs), kept for later;
+Built, not yet run on Windows: Devices, Watch and Control, virtual screens, and media, masks
+and patterns from a device. Left: Seraphim's folders, links and cameras, and the
+media's place and turn from a device; sound on a device
+([proposals/remote-control.md](proposals/remote-control.md), "As built").
+
+Worked out in [proposals/remote-control.md](proposals/remote-control.md) (decisions and designs);
 the notes below are the starting point it answered.
 
 - A web app that copies the Show panel's look, for a phone or tablet on the same Wi-Fi

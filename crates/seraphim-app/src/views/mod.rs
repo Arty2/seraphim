@@ -17,4 +17,5 @@ pub mod sound_popup;
 pub mod soundboard;
 pub mod table;
 pub mod usage;
+pub mod virtual_screens;
 pub mod widget;

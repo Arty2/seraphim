@@ -51,9 +51,12 @@ mod mouse;
 mod outputs;
 mod planned;
 mod profile;
+pub mod remote;
 mod restack;
+mod screen_media;
 mod show;
 pub mod updater;
+pub mod virtuals;
 mod windows;
 
 use audio::NowPlaying;
@@ -82,6 +85,10 @@ pub enum ExitChoice {
 /// Everything the UI can ask for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
+    /// Devices: the show on phones, tablets and TVs.
+    Remote(remote::Ask),
+    /// The virtual screens: a new one, or one changed or taken out.
+    Virtual(virtuals::Edit),
     /// The answer to "Save before quitting?".
     Exit(ExitChoice),
     ToggleView,
@@ -254,6 +261,10 @@ pub enum Command {
     ChoosePatternImage,
     /// Uses a picture from the recent list.
     UseRecentImage(String),
+    /// The same for this screen (by display name), whichever the Show panel works on.
+    UseRecentOn(String, String),
+    /// Sync Settings: every screen set together, matching this one (by display name) now.
+    SyncScreens(String, bool),
     /// Shows a camera as the media (by its name), or none.
     UseCamera(Option<String>),
     /// Shows a web video (a YouTube link, say) as the media.
@@ -262,6 +273,8 @@ pub enum Command {
     DownloadLink(String),
     /// The size cameras are asked for (`None`: their own).
     SetCameraSize(Option<(u32, u32)>),
+    /// The effects the camera puts on its own picture.
+    SetCameraEffects(seraphim_core::camera_effects::CameraEffects),
     /// Lists the cameras again (a worker; the Show panel's camera menu reads them).
     ListCameras,
     /// Digits typed over a tile for a countdown (screen, digits), or none.
@@ -489,6 +502,11 @@ pub struct SeraphimApp {
     /// By screen id: the media a screen shows while its Media waits in Next
     /// ([`Self::keep_on_air_media`]).
     pub on_air_media: std::collections::HashMap<String, media::OnAirMedia>,
+    /// The media of the screens other than the one the Show panel works on, by screen:
+    /// that one's ([`Self::media_of`]) is in Settings, `pattern_image` and `pattern_video`.
+    screen_media: std::collections::HashMap<String, screen_media::ScreenMedia>,
+    /// The screen whose media the Show panel's fields are.
+    media_of: Option<String>,
     pattern_image_tried: bool,
     /// The media when it's a video: its file name in `images\`.
     pub pattern_video: Option<String>,
@@ -496,6 +514,10 @@ pub struct SeraphimApp {
     /// (Settings → Show → Play Videos and Cameras in the Show Panel), and its newest frame.
     live_video: Option<crate::media::LiveVideo>,
     pub live_video_tex: Option<egui::TextureHandle>,
+    /// When a live picture that ended (its camera taken by the player, say) starts again.
+    live_retry: Option<std::time::Instant>,
+    /// Keep the chosen effects on the cameras in use, one each.
+    camera_effects: Vec<seraphim_win::camera_effects::Keeper>,
     /// The screen's position as last seen, and when: the picture runs on from it
     /// between the player's reports.
     live_seen: Option<(f64, std::time::Instant)>,
@@ -561,6 +583,10 @@ pub struct SeraphimApp {
     pub staging: seraphim_core::staging::Staging,
     /// A reverted Apply's setup, staged again after the next display reading.
     restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
+    /// Disconnected displays keeping their place, and the log of comings and goings.
+    pub grace: seraphim_core::grace::Grace,
+    /// Staged edits a disconnect dropped, staged again if the display is back by then.
+    lost_edits: Vec<(std::time::Instant, seraphim_core::staging::LostEdits)>,
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
     /// once, and while both are connected and touch ([`seraphim_core::join::span`]).
     pub joins: Vec<seraphim_core::join::Join>,
@@ -752,6 +778,8 @@ pub struct SeraphimApp {
     pub history_open: bool,
     /// The profile whose settings are staged, for the History description.
     staged_profile: Option<String>,
+    /// The show on phones, tablets and TVs.
+    pub remote: remote::Remote,
     /// Why the last Apply failed, shown in the Staged list.
     #[cfg(feature = "apply")]
     pub apply_error: Option<String>,
@@ -785,8 +813,8 @@ pub struct SeraphimApp {
     /// Set while the mute fade itself changes the sound (so that isn't taken as the user
     /// changing it, which would cancel the fade).
     mute_fading_step: bool,
-    /// An unmute fading in: until when, and the level it's going to.
-    unmuting: Option<(std::time::Instant, f32)>,
+    /// The volume fading: until when, and the level it's going to.
+    ramping: Option<(std::time::Instant, f32)>,
     /// Started in the tray (`--tray`): the window is hidden once eframe has shown it
     /// after the first frame.
     hide_after_first_frame: bool,
@@ -1075,7 +1103,7 @@ impl SeraphimApp {
             panic_muted: false,
             unmute_to: None,
             mute_fading_step: false,
-            unmuting: None,
+            ramping: None,
             hide_after_first_frame: in_tray,
             show_at_start: true,
             self_rect: None,
@@ -1135,10 +1163,14 @@ impl SeraphimApp {
             control_ready,
             pattern_image: None,
             on_air_media: std::collections::HashMap::new(),
+            screen_media: std::collections::HashMap::new(),
+            media_of: None,
             pattern_image_tried: false,
             pattern_video: None,
             live_video: None,
             live_video_tex: None,
+            live_retry: None,
+            camera_effects: Vec::new(),
             live_seen: None,
             preview_started: None,
             mpv: uses_mpv,
@@ -1178,6 +1210,8 @@ impl SeraphimApp {
             quit_after_save: false,
             staging: seraphim_core::staging::Staging::default(),
             restage: None,
+            grace: Default::default(),
+            lost_edits: Vec::new(),
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
             seams: Vec::new(),
@@ -1274,6 +1308,7 @@ impl SeraphimApp {
             confirm: None,
             history_open: false,
             staged_profile: None,
+            remote: remote::Remote::default(),
             #[cfg(feature = "apply")]
             apply_error: None,
         };
@@ -1281,6 +1316,7 @@ impl SeraphimApp {
             crate::demo::load(&mut app, ctx);
         } else {
             app.sync_update_check(ctx);
+            app.start_remote(ctx);
         }
         app
     }
@@ -1527,6 +1563,7 @@ impl SeraphimApp {
                 // what's known of it until it's back.
                 let still_there = self.selected.as_ref().is_some_and(|k| {
                     monitors.iter().any(|m| &m.key == k)
+                        || self.virtual_of(k).is_some()
                         || (!self.staging.is_forgotten(k)
                             && self
                                 .active_profile()
@@ -1618,6 +1655,40 @@ impl SeraphimApp {
                         .collect(),
                     _ => Vec::new(),
                 };
+                // With Sync Settings on, one that stopped being a duplicate missed what
+                // changed meanwhile, as one that just connected.
+                let to_match: Vec<seraphim_core::model::MonitorKey> = match &self.displays {
+                    Displays::Ready(prev) => monitors
+                        .iter()
+                        .filter(|m| {
+                            arrived.contains(&m.key)
+                                || prev.iter().any(|p| p.key == m.key && p.mirror_of.is_some())
+                        })
+                        .map(|m| m.key.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                self.share_pair_media();
+                if let Displays::Ready(prev) = &self.displays {
+                    let delay = std::time::Duration::from_secs(u64::from(
+                        self.settings.window.disconnect_grace_s,
+                    ));
+                    let unix = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let now = std::time::Instant::now();
+                    self.grace.update(prev, &monitors, delay, now, unix);
+                    if let Some(next) = self.grace.next_release() {
+                        ctx.request_repaint_after(next.saturating_duration_since(now));
+                    }
+                    self.lost_edits.retain(|(until, _)| *until > now);
+                    self.lost_edits.extend(
+                        self.staging
+                            .lost_to(prev, &monitors)
+                            .into_iter()
+                            .map(|l| (now + delay, l)),
+                    );
+                }
                 match &self.displays {
                     Displays::Ready(prev) => {
                         for k in self.staging.reconcile(prev, &monitors) {
@@ -1628,6 +1699,14 @@ impl SeraphimApp {
                         }
                     }
                     _ => self.staging = seraphim_core::staging::Staging::new(&monitors),
+                }
+                // Back within the disconnect delay: with what was staged for it.
+                let (back, away): (Vec<_>, Vec<_>) = std::mem::take(&mut self.lost_edits)
+                    .into_iter()
+                    .partition(|(_, l)| l.can_return(&monitors));
+                self.lost_edits = away;
+                for (_, l) in back {
+                    self.staging.stage_again(&l, &monitors);
                 }
                 let first = !matches!(self.displays, Displays::Ready(_));
                 self.watch_ddc(&monitors);
@@ -1644,6 +1723,11 @@ impl SeraphimApp {
                         self.open_show_at_start();
                     }
                 }
+                // (Not on the first reading: the show isn't restored yet.)
+                if !first {
+                    self.sync_left();
+                }
+                self.sync_arrived(&to_match);
                 self.restore_active_profile(&arrived);
                 // A reverted Apply: what was applied goes back into Staged.
                 if let Some(setup) = self.restage.take() {
@@ -1867,6 +1951,12 @@ impl eframe::App for SeraphimApp {
             );
         }
         self.files_gone(ctx);
+        // Displays whose disconnect delay has passed leave the canvas.
+        let now = std::time::Instant::now();
+        self.grace.release(now);
+        if let Some(next) = self.grace.next_release() {
+            ctx.request_repaint_after(next.saturating_duration_since(now));
+        }
         // Settings → History's limit on the waiting music's pieces.
         self.music_pieces
             .set_limit(self.settings.safety.music_kept as usize);
@@ -1971,6 +2061,7 @@ impl eframe::App for SeraphimApp {
             self.quit_now(ctx);
         }
         self.control_requests(ctx);
+        self.remote_tick(ctx);
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
         let fading = self.fading_out.len();
@@ -1989,6 +2080,7 @@ impl eframe::App for SeraphimApp {
         self.tick_clocks(ctx);
         self.finish_video_stop(ctx);
         self.sync_live_video(ctx);
+        self.sync_camera_effects();
         self.save_show(Some(ctx));
         self.sync_update_check(ctx);
         self.poll_update(ctx);
@@ -2018,6 +2110,7 @@ impl eframe::App for SeraphimApp {
         for (g, o) in &self.outputs {
             o.win.hush(self.blackouts.contains_key(g));
         }
+        self.follow_media_target(ctx);
         self.pattern_events(ctx);
         if let Some(h) = &mut self.hotkeys {
             let recording =
@@ -2070,6 +2163,7 @@ impl eframe::App for SeraphimApp {
                                 self.monitors().iter().find(|m| &m.key == k).cloned()
                             })
                             .or_else(|| self.selected_stand_in())
+                            .or_else(|| self.virtual_target(self.selected.as_ref()?))
                             .map(|m| m.gdi_name.clone());
                         if let Some(g) = target {
                             self.dispatch(ctx, Command::Screen(g, edit));
@@ -2078,13 +2172,7 @@ impl eframe::App for SeraphimApp {
                 }
             }
         }
-        if self.pattern_image.is_none()
-            && !self.settings.test_pattern.image.is_empty()
-            && !self.pattern_image_tried
-        {
-            self.pattern_image_tried = true;
-            self.load_pattern_image(ctx);
-        }
+        self.load_media_once(ctx);
         // Copied only when the workers publish something new.
         if let Some(s) = self.ddc.as_ref().and_then(|d| d.newer(&mut self.ddc_seen)) {
             self.ddc_state = s;
@@ -2239,7 +2327,11 @@ impl eframe::App for SeraphimApp {
         }
 
         if self.widget.is_some() {
+            let was_hovered = self.widget_hovered;
             self.widget_hovered = ctx.input(|i| i.pointer.hover_pos().is_some());
+            if was_hovered && self.widget_see_through() {
+                self.widget_under_panel(&ctx);
+            }
             // Its border and shadow only while hovered (or held, as when resizing).
             let framed = self.widget_hovered || ctx.input(|i| i.pointer.any_down());
             if let Some(h) = self.hwnd
@@ -2339,11 +2431,18 @@ impl eframe::App for SeraphimApp {
     }
 
     fn on_exit(&mut self) {
+        self.stop_remote();
         self.settings.window.geometry = if self.settings.window.remember_geometry {
             self.live_geometry
         } else {
             None
         };
+        // The camera's own effects go back to how they were found; short enough not to
+        // hang exit.
+        seraphim_win::camera_effects::Keeper::finish(
+            std::mem::take(&mut self.camera_effects),
+            std::time::Duration::from_secs(2),
+        );
         // Overlays never outlive Seraphim.
         self.blackouts.clear();
         // Saved before the new copy started, which may have written the files since.
@@ -2628,14 +2727,7 @@ impl ScreenEdit {
                 s.stage_all(true);
             }
             ScreenEdit::Media(on) => {
-                s.media = on.then(|| seraphim_core::show::Media {
-                    path: String::new(),
-                    fit: seraphim_core::settings::ImageFit::default(),
-                    looping: true,
-                    muted: true,
-                    position_secs: 0.0,
-                    paused: false,
-                });
+                s.media = on.then(seraphim_core::show::Media::picked);
             }
         }
     }

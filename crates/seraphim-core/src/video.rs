@@ -399,6 +399,34 @@ pub fn mpv_seek(delta: f64) -> String {
     mpv_command(&["seek".into(), delta.into(), "relative".into()])
 }
 
+/// Seeks to `secs` from the start, to the exact frame.
+pub fn mpv_seek_to(secs: f64) -> String {
+    mpv_command(&["seek".into(), secs.into(), "absolute+exact".into()])
+}
+
+/// A video's length as mpv tells it over and over. A live stream's grows as it plays: it
+/// has none.
+#[derive(Debug, Default)]
+pub struct LengthTold {
+    last: Option<f64>,
+    grown: u32,
+}
+
+impl LengthTold {
+    /// Takes the next answer; the length, if it's one to go by.
+    pub fn next(&mut self, told: Option<f64>) -> Option<f64> {
+        /// A file's may be put right once or twice as it opens.
+        const LIVE: u32 = 3;
+        if let (Some(was), Some(now)) = (self.last, told)
+            && now > was
+        {
+            self.grown += 1;
+        }
+        self.last = told.or(self.last);
+        told.filter(|l| *l > 0.0 && self.grown < LIVE)
+    }
+}
+
 /// Whether a line from mpv's pipe answers a command (it has `error`), rather than
 /// being an event (it has `event`, and may have an `error` too).
 pub fn mpv_is_answer(line: &str) -> bool {
@@ -535,6 +563,19 @@ mod tests {
         assert_eq!(seek_target(3.0, -5.0, Some(60.0)), 0.0);
         assert_eq!(seek_target(58.0, 5.0, Some(60.0)), 60.0);
         assert_eq!(seek_target(10.0, 30.0, None), 40.0);
+    }
+
+    #[test]
+    fn a_live_stream_has_no_length() {
+        let mut file = LengthTold::default();
+        let told: Vec<_> = [None, Some(9.5), Some(10.0), Some(10.0), Some(10.0)]
+            .map(|l| file.next(l))
+            .to_vec();
+        assert_eq!(told, [None, Some(9.5), Some(10.0), Some(10.0), Some(10.0)]);
+        let mut live = LengthTold::default();
+        let last = (1..9).map(|n| live.next(Some(f64::from(n)))).last();
+        assert_eq!(last, Some(None));
+        assert_eq!(live.next(Some(8.0)), None, "nor once it stops growing");
     }
 
     #[test]
