@@ -261,7 +261,10 @@ impl SeraphimApp {
     ) -> seraphim_core::control::Reply {
         use seraphim_core::control::{Reply, Request, Switch, Timer};
         use seraphim_core::show::ClockMode;
-        tracing::info!("seraphim-cli request");
+        // `watch show` asks for the state twice a second: not the log's business.
+        if !matches!(request, Request::State) {
+            tracing::info!("seraphim-cli request");
+        }
         let targets = |app: &Self, t| app.control_targets(t);
         match request {
             Request::Blackout { target, state } => {
@@ -963,6 +966,10 @@ impl SeraphimApp {
                         "mode": c.mode,
                         "digits": face.digits,
                         "running": c.running(),
+                        // When it reaches zero (a stopwatch: started), and when it was
+                        // paused, Unix seconds: a script can count for itself.
+                        "ends_at": c.ends_at,
+                        "paused_at": c.paused_at,
                         "laps": face.laps,
                     })
                 }),

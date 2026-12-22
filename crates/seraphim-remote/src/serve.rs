@@ -298,7 +298,7 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
     });
     if joined.is_none() {
         tracing::warn!("remote: a device can't join, the list is full");
-        return Response::status(503);
+        return Response::json(503, &json!({ "full": true }));
     }
     tracing::info!(remember = asked.remember, "remote: a device joined");
     let kept = asked.remember.then_some(COOKIE_SECS);

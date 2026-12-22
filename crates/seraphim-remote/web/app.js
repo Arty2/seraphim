@@ -230,7 +230,7 @@ async function join(pin, remember) {
   if (answer.status === 503) {
     $("digits").value = "";
     drawPin();
-    $("wait").textContent = t("remote-failed");
+    $("wait").textContent = t(answer.data.full ? "remote-full" : "remote-failed");
     return;
   }
   const box = document.querySelector(".digits");

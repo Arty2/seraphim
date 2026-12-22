@@ -7,6 +7,7 @@ pub const WORDS: &[&str] = &[
     "remote-pin",
     "remote-wait",
     "remote-lost",
+    "remote-full",
     "remote-no-screen",
     "remote-menu",
     "remote-leave",

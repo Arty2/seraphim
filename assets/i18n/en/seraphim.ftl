@@ -1001,6 +1001,7 @@ remote-remember = Remember This Device
 remote-pin = PIN
 remote-wait = Try again in
 remote-lost = Connection lost. Trying again…
+remote-full = Too many devices are in. Disconnect one in Seraphim, under Devices.
 remote-no-screen = Choose this device's screen in Seraphim, under Devices.
 remote-menu = This Device
 remote-leave = Disconnect

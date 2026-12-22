@@ -40,6 +40,9 @@ Commands:
   displays [--ddc]   Connected displays: ids, modes, positions, color, sizes; with --ddc
                      also brightness, contrast and input over DDC/CI (slow: seconds)
   watch              One line per display change (plug, unplug, mode), until stopped
+  watch show         One line per change of the show (what `state` tells, but for running
+                     digits: `ends_at` says when they reach zero), and one when Seraphim
+                     isn't running; it doesn't start it
   profiles           Saved setups, how many of their displays are connected, how many
                      display settings differ, and whether one is the current setup
   queue <setup>      What loading the setup would change (the Queue)
@@ -291,6 +294,8 @@ pub enum Command {
         ddc: bool,
     },
     Watch,
+    /// `watch show`: the running app's `state`, at each change.
+    WatchShow,
     Profiles,
     Stage(String),
     Validate(String),
@@ -361,6 +366,7 @@ impl Args {
             Some("version") => Command::Version,
             Some("displays") if words.len() == 1 => Command::Monitors { ddc },
             Some("watch") if words.len() == 1 => Command::Watch,
+            Some("watch") if words[1..] == ["show"] => Command::WatchShow,
             Some("profiles") if words.len() == 1 => Command::Profiles,
             Some("queue") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
@@ -394,7 +400,10 @@ impl Args {
                     wait,
                 }
             }
-            Some(w @ ("displays" | "profiles" | "watch")) => {
+            Some("watch") => {
+                return Err(CliError::Usage("watch takes nothing, or show".into()));
+            }
+            Some(w @ ("displays" | "profiles")) => {
                 return Err(CliError::Usage(format!("{w} takes no arguments")));
             }
             Some(other) => {
@@ -627,8 +636,8 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
             let ddc = ddc.then(|| source.ddc(&monitors));
             Ok(monitors_reply(&monitors, ddc.as_ref()))
         }
-        Command::Watch => Err(CliError::Usage(
-            "watch streams replies: use the watch function".into(),
+        Command::Watch | Command::WatchShow => Err(CliError::Usage(
+            "watch streams replies: use the watch functions".into(),
         )),
         Command::Profiles => {
             let monitors = monitors(source, &settings)?;
@@ -755,6 +764,51 @@ pub fn watch(source: &dyn Source, data: Option<&Path>, emit: &mut dyn FnMut(Valu
         last = Some(v.clone());
         emit(v)
     });
+}
+
+/// How often `watch show` asks: soon enough for a button's light, little work for the app.
+const SHOW_STEP: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// `watch show`: the running app's `state` now and after every change of it.
+///
+/// Each goes to `emit` with `"event": "show"`; `"event": "not_running"` while Seraphim
+/// doesn't run (it isn't started), `"event": "error"` when it answers with one; until
+/// `emit` returns false.
+pub fn watch_show(source: &dyn Source, emit: &mut dyn FnMut(Value) -> bool) {
+    let mut last: Option<Value> = None;
+    loop {
+        let v = match control(source, &seraphim_core::control::Request::State, false) {
+            Ok(mut v) => {
+                v["event"] = json!("show");
+                v
+            }
+            Err(CliError::NotFound(_)) => json!({ "version": VERSION, "event": "not_running" }),
+            Err(e) => {
+                json!({ "version": VERSION, "event": "error", "message": e.to_json()["error"]["message"] })
+            }
+        };
+        let told = without_digits(v.clone());
+        if last.as_ref() != Some(&told) {
+            last = Some(told);
+            if !emit(v) {
+                return;
+            }
+        }
+        source.pause(SHOW_STEP);
+    }
+}
+
+/// A `state` reply without its clocks' digits, which change every second by themselves.
+fn without_digits(mut v: Value) -> Value {
+    for list in ["screens", "virtual_screens"] {
+        let screens = v["data"].get_mut(list).and_then(Value::as_array_mut);
+        for s in screens.into_iter().flatten() {
+            if let Some(clock) = s.get_mut("clock").and_then(Value::as_object_mut) {
+                clock.remove("digits");
+            }
+        }
+    }
+    v
 }
 
 /// The `monitors` reply, with DDC/CI values when read.

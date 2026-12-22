@@ -40,7 +40,7 @@ README's pictures are the `views\` PNGs a person's real-PC run of
 
 - `git status` first; keep unrelated changes. One bounded task at a time; reproduce a
   bug in a test before fixing it when you can.
-- Ask the person every question interactively (the question tool), never only in a reply.
+- Put every question and suggestion to the person in the question tool, never only in a reply.
 - Expected failures return `Result`; no `unwrap`/`expect` on fallible paths outside tests.
 - User-facing text goes in `assets/i18n/en/seraphim.ftl`; error types' `Display` is for
   the log, and `app/src/messages.rs` maps them to Fluent. The Debug report and logs stay

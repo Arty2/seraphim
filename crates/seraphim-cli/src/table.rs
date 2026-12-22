@@ -13,6 +13,7 @@ use crate::Command;
 pub fn render(command: &Command, v: &Value) -> String {
     match command {
         Command::Monitors { .. } | Command::Watch => monitors(v),
+        Command::WatchShow => show(v),
         Command::Profiles => profiles(v),
         Command::Stage(_) => stage(v),
         Command::Validate(_) => format!(
@@ -38,6 +39,46 @@ pub fn render(command: &Command, v: &Value) -> String {
             text(&v["version"])
         ),
     }
+}
+
+/// `watch show`: a line for each screen with what it shows, then a blank one.
+fn show(v: &Value) -> String {
+    match v["event"].as_str() {
+        Some("show") => {}
+        Some("not_running") => return "Seraphim isn't running.\n".to_owned(),
+        _ => return format!("error: {}\n", text(&v["message"])),
+    }
+    let mut out = String::new();
+    for list in ["screens", "virtual_screens"] {
+        for s in v["data"][list].as_array().into_iter().flatten() {
+            let mut on = Vec::new();
+            if s["blackout"] == true {
+                on.push("blackout".to_owned());
+            }
+            if s["clock"].is_object() {
+                on.push(format!("timer {}", text(&s["clock"]["digits"])));
+            }
+            for x in ["media", "mask"] {
+                if s[x] == true {
+                    on.push(x.to_owned());
+                }
+            }
+            if s["pattern"].is_string() {
+                on.push(text(&s["pattern"]));
+            }
+            if on.is_empty() {
+                on.push("—".to_owned());
+            }
+            let which = if s["number"].is_null() {
+                &s["id"]
+            } else {
+                &s["number"]
+            };
+            let _ = writeln!(out, "{}  {}", text(which), on.join(", "));
+        }
+    }
+    out.push('\n');
+    out
 }
 
 /// `setting`: one `name  value` a line.
