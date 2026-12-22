@@ -144,7 +144,6 @@ Owner's notes, to do next session. Check each against the code first.
 
 ### Show panel
 - Snapped to the side of the window, the panel becomes wider; it must not.
-- Dragged over the transparent widget, the panel itself turns a bit transparent: fix.
 - Rename "Clear All" to "Clear Everything".
 - (Settled 2026-12-21: leave them as they are.) The top Next / Live buttons meet in the center (the owner's sentence was cut off after
   "like": confirm the intended look).
@@ -183,7 +182,7 @@ the blackout's dimming (the canvas already did); pattern-file miniatures (the Gr
 made at 480 × 270 and drawn from the nearest of three halved copies (egui's wgpu
 renderer makes no mipmaps) instead of stretched up from 136 × 80; the Show panel snapped to a side gets its own width back when Windows' Snap widened it
 (`placement::snap_to_side` takes the width; a test reproduces it). The px / cm button is
-already a square icon button. Still left: the panel going transparent over the widget.
+already a square icon button.
 
 ## 0e. Review of 2026-12-20 / 21 (polish; not run on Windows)
 
@@ -193,8 +192,9 @@ guides (`layout::aligned`: the aligned edges of both tiles); on a matched displa
 setting has the matched line's dot. The settings-log warning is right: since the rename
 to `[displays]` an old `[monitors]` section isn't read, and is kept in `[unknown]`. The
 Main Monitor's scheduled (On) indicator is dropped for now (owner). The Show panel going
-transparent over the widget: no cause found in the code (it fills its window opaque), so
-it needs a Windows run.
+transparent over the widget: the pinned widget is topmost and the panel wasn't, so the
+see-through widget was drawn over it; the panel now stays above the pinned widget
+(`widget_pinned`, `widget_under_panel`; check on Windows).
 
 Done in this session (type-checked and clippy only):
 - The widget's border and shadow: hidden by clearing `WS_CAPTION` and `WS_THICKFRAME`

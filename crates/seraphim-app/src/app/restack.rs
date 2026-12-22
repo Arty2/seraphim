@@ -23,7 +23,7 @@ impl SeraphimApp {
     pub(super) fn restack(&mut self, ctx: &Context) {
         let covered = self.on_covered_screen();
         self.above_overlays = covered;
-        let top = (self.settings.ui.pinned && self.widget.is_some()) || covered;
+        let top = self.widget_pinned() || covered;
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_level(top)));
         let me = self.hwnd;
         // The viewport command alone doesn't undo a topmost set directly below (winit
@@ -89,8 +89,9 @@ impl SeraphimApp {
                 None => seraphim_win::shell::set_topmost(h, true),
             }
         }
-        // The floating Show panel goes above them all: it's never covered.
-        if any
+        // The floating Show panel goes above them all, the pinned widget too: it's never
+        // covered.
+        if (any || self.widget_pinned())
             && let Some(title) = views::pattern_window::window_title(ctx, self)
             && let Some(panel) = seraphim_win::shell::own_window(&title)
         {
@@ -126,7 +127,7 @@ impl SeraphimApp {
     /// The pinned widget stays above every other window: when another app's window is
     /// made topmost over it, it goes back on top. Checked twice a second.
     pub(super) fn keep_pinned_on_top(&mut self, ctx: &Context) {
-        if !(self.settings.ui.pinned && self.widget.is_some()) || self.is_demo() {
+        if !self.widget_pinned() || self.is_demo() {
             return;
         }
         let Some(me) = self.hwnd else {
@@ -142,6 +143,25 @@ impl SeraphimApp {
             }
         }
         ctx.request_repaint_after(PINNED_CHECK);
+    }
+
+    /// Whether Seraphim is the widget, kept above every other window.
+    pub fn widget_pinned(&self) -> bool {
+        self.settings.ui.pinned && self.widget.is_some()
+    }
+
+    /// The pinned widget, see-through again as the pointer leaves it, goes under the
+    /// floating Show panel: clicked, it came above it, and the widget's tiles over the
+    /// panel look as if the panel itself were see-through.
+    pub(super) fn widget_under_panel(&self, ctx: &Context) {
+        if self.widget_pinned()
+            && !self.is_demo()
+            && let Some(me) = self.hwnd
+            && let Some(title) = views::pattern_window::window_title(ctx, self)
+            && let Some(panel) = seraphim_win::shell::own_window(&title)
+        {
+            seraphim_win::shell::place_below(me, panel);
+        }
     }
 
     /// Whether any overlay window is up on a screen (a blackout, mask, output, seam).

@@ -27,6 +27,22 @@ pub struct MonitorSetup {
     pub mirror_of: Option<MonitorKey>,
 }
 
+/// One display's staged edits, lost to a disconnect ([`Staging::lost_to`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LostEdits {
+    /// As it was connected.
+    was: MonitorSetup,
+    staged: MonitorSetup,
+}
+
+impl LostEdits {
+    /// Whether what they need is connected: the display, and the one it's to duplicate.
+    pub fn can_return(&self, current: &[Monitor]) -> bool {
+        let here = |k: &MonitorKey| current.iter().any(|m| &m.key == k);
+        here(&self.staged.key) && self.staged.mirror_of.as_ref().is_none_or(here)
+    }
+}
+
 impl MonitorSetup {
     /// The setup a connected monitor has now (`all` resolves its mirror source).
     pub fn from_monitor(m: &Monitor, all: &[Monitor]) -> Self {
@@ -551,6 +567,76 @@ impl Staging {
                 options: m.scale_options.clone(),
             })
             .collect()
+    }
+
+    /// The staged edits [`Self::reconcile`] is about to drop because a display went away:
+    /// its own, and those of one staged to duplicate it.
+    pub fn lost_to(&self, previous: &[Monitor], current: &[Monitor]) -> Vec<LostEdits> {
+        let gone = |k: &MonitorKey| {
+            previous.iter().any(|m| &m.key == k) && !current.iter().any(|m| &m.key == k)
+        };
+        let shift = self.shift(previous);
+        previous
+            .iter()
+            .filter_map(|m| {
+                let was = MonitorSetup::from_monitor(m, previous);
+                let mut staged = self.target(&m.key)?.clone();
+                staged.rect.x -= shift.0;
+                staged.rect.y -= shift.1;
+                staged.number = was.number;
+                let lost = gone(&m.key)
+                    || (staged.mirror_of != was.mirror_of
+                        && staged.mirror_of.as_ref().is_some_and(gone));
+                (lost && staged != was).then_some(LostEdits { was, staged })
+            })
+            .collect()
+    }
+
+    /// Stages `lost` again, once its display is back ([`LostEdits::can_return`]).
+    ///
+    /// Only what was edited; the rest stays as connected now. A new place only when it
+    /// came back where it was, as it's a move from there.
+    pub fn stage_again(&mut self, lost: &LostEdits, current: &[Monitor]) {
+        let LostEdits { was, staged } = lost;
+        let key = &staged.key;
+        let Some(now) = current.iter().find(|m| &m.key == key) else {
+            return;
+        };
+        if staged.rotation != was.rotation {
+            self.change_rotation(key, staged.rotation, false);
+        }
+        if staged.mode != was.mode {
+            self.change_mode(key, staged.mode, false);
+        }
+        if staged.scale_pct != was.scale_pct
+            && let Some(pct) = staged.scale_pct
+        {
+            self.set_scale(key, pct);
+        }
+        if staged.hdr != was.hdr
+            && let Some(on) = staged.hdr
+        {
+            self.set_hdr(key, on);
+        }
+        if staged.primary && !was.primary {
+            self.set_primary(key);
+        }
+        if staged.mirror_of != was.mirror_of {
+            self.stage_mirror(key, staged.mirror_of.clone());
+        }
+        let to = (staged.rect.x, staged.rect.y);
+        if staged.mirror_of.is_none()
+            && to != (was.rect.x, was.rect.y)
+            && (now.rect.x, now.rect.y) == (was.rect.x, was.rect.y)
+        {
+            let shift = self.shift(current);
+            let to = (to.0 + shift.0, to.1 + shift.1);
+            self.remember_placed(key, to);
+            if let Some(t) = self.target_mut(key) {
+                (t.rect.x, t.rect.y) = to;
+            }
+            self.resolve(key);
+        }
     }
 
     /// After a display change: monitors that went away lose their staged edits (their
@@ -1834,6 +1920,58 @@ mod tests {
         assert_eq!(dropped, vec![cur[1].key.clone()]);
         assert_eq!(s.targets().len(), 1);
         assert!(s.is_empty(&cur[..1]));
+    }
+
+    /// A cable knocked out and put back: what was staged is staged again.
+    #[test]
+    fn edits_lost_to_a_disconnect_are_staged_again() {
+        let cur = setup();
+        let (a, b) = (cur[0].key.clone(), cur[1].key.clone());
+        let mut s = Staging::new(&cur);
+        s.set_scale(&b, 125);
+        s.set_rotation(&b, Rotation::Portrait);
+        s.move_to(&b, 1920, 300);
+        let before = s.changes(&cur);
+        assert!(before.len() >= 3, "{before:?}");
+        let lost = s.lost_to(&cur, &cur[..1]);
+        assert_eq!(lost.len(), 1);
+        s.reconcile(&cur, &cur[..1]);
+        assert!(!lost[0].can_return(&cur[..1]));
+        s.reconcile(&cur[..1], &cur);
+        assert!(s.is_empty(&cur));
+        assert!(lost[0].can_return(&cur));
+        s.stage_again(&lost[0], &cur);
+        assert_eq!(s.changes(&cur), before);
+
+        // One staged to duplicate the display that left.
+        let mut s = Staging::new(&cur);
+        assert!(s.stage_mirror(&b, Some(a.clone())));
+        let lost = s.lost_to(&cur, &cur[1..]);
+        assert_eq!(lost.len(), 1);
+        s.reconcile(&cur, &cur[1..]);
+        assert!(!lost[0].can_return(&cur[1..]));
+        s.reconcile(&cur[1..], &cur);
+        s.stage_again(&lost[0], &cur);
+        assert_eq!(s.target(&b).unwrap().mirror_of, Some(a));
+
+        // Nothing staged, nothing lost.
+        assert!(Staging::new(&cur).lost_to(&cur, &cur[..1]).is_empty());
+    }
+
+    /// The edits were applied before it came back: nothing is staged twice.
+    #[test]
+    fn edits_already_applied_are_not_staged_again() {
+        let cur = setup();
+        let b = cur[1].key.clone();
+        let mut s = Staging::new(&cur);
+        s.move_to(&b, 1920, 300);
+        let lost = s.lost_to(&cur, &cur[..1]);
+        s.reconcile(&cur, &cur[..1]);
+        let mut back = cur.clone();
+        back[1].rect.y = 300;
+        s.reconcile(&cur[..1], &back);
+        s.stage_again(&lost[0], &back);
+        assert!(s.is_empty(&back), "{:?}", s.changes(&back));
     }
 
     #[test]

@@ -19,8 +19,9 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   previews' pointer is edged Live where the audience sees it, Preview where an output
   window hides it (`pointer_seen`).
 - A disconnected display keeps its place for 3 s (Settings → General → `disconnect_grace_s`,
-  0 for off), and Settings → Debug logs each disconnect and reconnect (`grace.rs`). Its
-  staged edits and blackout still drop at once.
+  0 for off), and Settings → Debug logs each disconnect and reconnect (`grace.rs`). Back
+  by then, it has its staged edits again (`Staging::stage_again`); a blackout always
+  returns with its display.
 - Media per screen: what it is, fit, size, offset, turn, and pause, loop, volume, mute.
   The Show panel's fields are its screen's; the others' are in `app/screen_media.rs` and
   `seraphim.show.toml`. Sync Settings (right of Live, `ui.sync_screens`) sets every
