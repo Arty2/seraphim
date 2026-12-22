@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.4.22 · unreleased
+## v0.5.0 · 2026-12-22
 
 ### New
 - Devices, in the Show panel's title bar: phones, tablets and TVs on the same network show a screen, or run its timer, media, masks, patterns, blackout and sounds, in a browser, let in by a QR code or PIN; virtual screens (V1, V2…) are screens for them only, with a timer of their own or a copy of a display, in `seraphim-cli` too (`timer V1 15`), which also sets masks and how media plays (`mask 1 4:3`, `media 1 pause`, `media 1 seek 1:30`); a video's Mute fades; a Stop button above the soundboard's volume

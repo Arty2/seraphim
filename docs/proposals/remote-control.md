@@ -1,6 +1,6 @@
 # Remote control of the Show panel
 
-| Status | R1–R5 and part of R7 built for v0.4.22, not yet run on Windows |
+| Status | R1–R5 and part of R7 built for v0.5.0, not yet run on Windows |
 |---|---|
 | Size | Large (new crate, web app, phases R1–R6) |
 | Depends on | `seraphim-cli`'s requests (`core/control.rs`): a device sends the same ones |

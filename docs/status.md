@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.4.22, unreleased: polish, ChArUco, pointer colours, on top of v0.4.21** (Linux-checked only: gates, fmt,
+**v0.5.0 (beta, 2026-12-22): remote devices, virtual screens, media per screen, polish, ChArUco, pointer colours** (Linux-checked only: gates, fmt,
 core and CLI tests, clippy for Windows with the default and all features; OpenCV 4's
 ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 [plan-next.md](plan-next.md) 0d (fourth pass), 0e and B:
