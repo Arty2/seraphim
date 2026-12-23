@@ -81,6 +81,9 @@ pub fn apply_error(i18n: &I18n, e: &seraphim_win::apply::ApplyError) -> String {
         ApplyError::Query(d) => i18n.t_args("err-apply-query", &[("detail", d.to_string().into())]),
         ApplyError::Invalid(code) => i18n.t_args("err-apply-invalid", &[("code", (*code).into())]),
         ApplyError::Failed(code) => i18n.t_args("err-apply-failed", &[("code", (*code).into())]),
+        ApplyError::NotSaved(code) => {
+            i18n.t_args("err-apply-not-saved", &[("code", (*code).into())])
+        }
         ApplyError::Missing => i18n.t("err-apply-missing"),
         ApplyError::Topology => i18n.t("err-apply-topology"),
         ApplyError::CrossAdapter => i18n.t("err-apply-cross-adapter"),

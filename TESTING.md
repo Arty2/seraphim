@@ -528,6 +528,11 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Show button** at the top of the soundboard opens the Show panel, in both views.
 - [ ] **Bottom bar**: Queue + Apply as wide as the Inspector, above it; with no profile:
       Manage Setups. Keep-or-revert: Revert first, Enter reverts.
+- [ ] **Ended during the countdown**: Apply a new resolution, then end seraphim.exe in Task
+      Manager before the countdown runs out. Start Seraphim: the earlier setup is staged, with
+      a line saying why, and Apply puts it back. Again, but restart the PC instead: the earlier
+      layout and resolution are back by themselves.
+- [ ] **Keep lasts**: Apply, Keep: no flicker on Keep, and the setup is still there after a restart.
 - [ ] **Audio**: the volume is a field (drag, type, ▾ presets, double-click 100 %), on
       the canvas, the soundboard (right-click for presets) and a video; Mute fades out,
       unmute fades back in to the level before.

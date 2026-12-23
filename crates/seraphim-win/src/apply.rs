@@ -1,10 +1,10 @@
 //! Applying a staged setup, with a snapshot to restore (PLAN.md §6).
 //!
 //! Snapshot what's active, build the target from it, `SDC_VALIDATE`, apply, and restore
-//! the snapshot on Revert or when the countdown runs out.
+//! the snapshot on Revert or when the countdown runs out. Windows only remembers the new
+//! setup once it's kept ([`save`]).
 //!
-//! The app only calls this when built with its `apply` feature, which is off until this
-//! has been tested on real hardware. Mirroring changes are applied by rebuilding the
+//! The app only calls this when built with its `apply` feature (on by default). Mirroring changes are applied by rebuilding the
 //! clone groups (shared sources) from the staged setup.
 
 use seraphim_core::model::{IRect, Rotation, TargetRef};
@@ -35,6 +35,8 @@ pub enum ApplyError {
     Invalid(i32),
     #[error("Windows couldn't apply the setup (error {0})")]
     Failed(i32),
+    #[error("Windows couldn't save the setup (error {0})")]
+    NotSaved(i32),
     #[error("a display is no longer connected")]
     Missing,
     #[error("this mirroring setup isn't possible (mirror of a mirror, or no free source)")]
@@ -103,7 +105,25 @@ pub fn validate(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError>
     .map_err(ApplyError::Invalid)
 }
 
+/// Has Windows remember the active topology and modes, once what [`apply`] did is kept.
+///
+/// # Errors
+///
+/// When the active setup can't be read, or Windows doesn't take it.
+pub fn save() -> Result<(), ApplyError> {
+    let (paths, modes) = query_config()?;
+    set(
+        &paths,
+        &modes,
+        SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_SAVE_TO_DATABASE,
+    )
+    .map_err(ApplyError::NotSaved)
+}
+
 /// Applies the setup (topology and modes, then HDR and scale).
+///
+/// The topology and modes aren't in Windows' database until [`save`]: ended before that,
+/// a restart brings the earlier ones back. HDR and scale Windows remembers at once.
 pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
     // Each monitor's scale before Apply: a new resolution can come with a new scale, and
     // only a scale the user staged (one that differs from this) is set afterwards.
@@ -118,7 +138,7 @@ pub fn apply(targets: &[(TargetRef, MonitorSetup)]) -> Result<(), ApplyError> {
     set(
         &paths,
         &modes,
-        SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_SAVE_TO_DATABASE,
+        SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
     )
     .map_err(ApplyError::Failed)?;
     for path in &paths {

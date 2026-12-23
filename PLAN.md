@@ -206,8 +206,10 @@ Seraphim writes, implementation notes, and where to start for common changes.
 4. Show the countdown bar (length set in Settings → Safety). **Keep** → save to the
    database and push the snapshot to history. **Revert** or timeout → reapply the snapshot.
 5. If Seraphim crashes mid-countdown, Windows has not saved to its database, so the next
-   reboot or display re-detection restores the previous config. The snapshot is also written
-   to disk and offered for restore on next launch.
+   reboot or display re-detection restores the previous layout and modes (HDR and scale
+   Windows remembers at once). The earlier setup is also in `seraphim.history.toml`
+   (`unconfirmed`) from before Apply; if it differs at the next launch, it's staged, ready
+   to apply.
 
 ### Layout maths (`seraphim-core::layout`, fully unit-tested)
 - **The desktop is continuous:** a dropped display snaps so it shares an edge segment with
@@ -261,8 +263,8 @@ the settings keys and `seraphim-cli`'s words keep `profile`.
 ### History and undo
 Each **Keep** pushes `{time, description, before_snapshot}`. Undo reapplies the snapshot
 through the same Apply and countdown flow. The history size is set in Settings → Safety.
-`history.json` is `{schema_version, entries}`; a broken or newer file is renamed
-`history.json.bad` rather than overwritten.
+`seraphim.history.toml` is `{schema_version, unconfirmed, entries}`; a broken or newer file is renamed
+`seraphim.history.toml.bad` rather than overwritten.
 
 ---
 

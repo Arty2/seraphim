@@ -21,6 +21,11 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   `win/freeze.rs`; before, its handle was closed first and it stayed suspended). The test
   `a_walked_thread_runs_on` failed before the fix and passes after it, under Wine; not run
   on Windows.
+- v0.5.2, Apply: saved in Windows' database on Keep only (`win::apply::save`), and the
+  earlier setup waits in `seraphim.history.toml` (`unconfirmed`) until then; a start that
+  finds it stages it (`offer_interrupted`). The file's part is tested; the rest is only
+  type-checked. **Try on Windows** (TESTING.md, "Ended during the countdown"): that Keep
+  doesn't flicker and lasts a restart, and what ending the process mid-countdown leaves.
 - v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
   in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
   shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,

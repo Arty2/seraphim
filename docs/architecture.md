@@ -45,7 +45,7 @@ crates/
 │  ├─ duplicate.rs  why a duplicate may not work (other card, USB, rate, HDR, shape)
 │  ├─ join.rs       two monitors joined into one screen: can_join, span (slices, overlap),
 │  │                work area, crop
-│  ├─ history.rs    undo entries; history.json
+│  ├─ history.rs    undo entries, a change not kept yet; seraphim.history.toml
 │  ├─ profiles.rs   ProfileStore (profiles\*.json), matching, import/export bundles
 │  ├─ settings.rs   Settings, seraphim.conf (TOML) read/validate/write; write_atomic
 │  ├─ paths.rs      DataDirs (%APPDATA% or portable data\)
@@ -168,7 +168,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
 | --- | --- | --- | --- |
 | `seraphim.conf` | `core/settings.rs` | TOML, `schema_version` | Not TOML or not UTF-8 → renamed `.bad`. Newer → read what's understood, copied to `seraphim.conf.v<N>` first. If the rename/copy fails or the file can't be read, settings aren't saved that session. |
 | `profiles\*.json` | `core/profiles.rs` | JSON, `schema_version` | Newer or broken → not loaded, and `ProfileStore::save` refuses to write over it |
-| `history.json` | `core/history.rs` | JSON `{schema_version, entries}` | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
+| `seraphim.history.toml` | `core/history.rs` | TOML `{schema_version, unconfirmed, entries}`; `unconfirmed` is written before Apply and leaves on Keep or Revert | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
 | `show.json` | `core/show.rs` | JSON `{schema_version, screens, audience}` | Invalid or newer → renamed `.bad`; an empty show |
 | `seraphim.devices.toml` | `core/remote/devices.rs` | TOML: remembered devices, each with a hash of its token | Invalid or newer → renamed `.bad`; one that can't be read is left, and nothing is remembered that session |
 

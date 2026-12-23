@@ -12,6 +12,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - `seraphim-cli clear all` no longer takes Live sections off the screens when only what waits in Preview should go
 - An Update and Restart that couldn't start its download no longer restarts Seraphim after a later Download
 - When Seraphim stops responding for a few seconds, noting why no longer leaves it stuck for good
+- A display change you haven't kept yet no longer stays if Seraphim closes unexpectedly: restarting the PC brings the earlier layout back, and Seraphim's next start offers the setup from before it
 - The widget opens small, instead of nearly as wide as the full window
 - A device that can't join because too many are in says so, instead of refusing the PIN
 

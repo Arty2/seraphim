@@ -410,11 +410,9 @@ pub enum Command {
 #[cfg(feature = "apply")]
 pub struct Pending {
     snapshot: seraphim_win::apply::Snapshot,
-    before: Vec<seraphim_core::staging::MonitorSetup>,
     /// What was applied: staged again if it's reverted, so nothing staged is lost.
     applied: Vec<seraphim_core::staging::MonitorSetup>,
     pub deadline: std::time::Instant,
-    pub description: String,
 }
 
 /// How often Seraphim samples its own CPU and memory use.
@@ -1723,6 +1721,8 @@ impl SeraphimApp {
                         .map(|p| p.joins_for(self.monitors(), by))
                         .unwrap_or_default();
                     self.set_joins(joins);
+                    #[cfg(feature = "apply")]
+                    self.offer_interrupted();
                     if self.show_at_start {
                         self.open_show_at_start();
                     }

@@ -933,6 +933,8 @@ impl SeraphimApp {
                 };
                 self.staging.discard(monitors);
                 self.staged_open = false;
+                #[cfg(feature = "apply")]
+                let _ = self.apply_error.take();
                 self.staged_profile = None;
             }
             Command::Undo => {
