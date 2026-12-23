@@ -2,22 +2,27 @@
 //!
 //! A hidden top-level window on its own thread receives `WM_DISPLAYCHANGE`,
 //! `WM_DEVICECHANGE` and `WM_SETTINGCHANGE` broadcasts, waits 300 ms for them to settle,
-//! then re-enumerates and reports.
+//! then re-enumerates and reports. It also hears when Windows turns the displays off and
+//! on (`GUID_CONSOLE_DISPLAY_STATE`).
 
 use std::cell::RefCell;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
 use seraphim_core::model::Monitor;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SetTimer, TranslateMessage, WINDOW_EX_STYLE,
-    WM_APP, WM_CLOSE, WM_DESTROY, WM_DEVICECHANGE, WM_DISPLAYCHANGE, WM_SETTINGCHANGE, WM_TIMER,
-    WNDCLASSEXW, WS_OVERLAPPED,
+use windows::Win32::System::Power::{
+    POWERBROADCAST_SETTING, RegisterPowerSettingNotification, UnregisterPowerSettingNotification,
 };
-use windows::core::w;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetMessageW, KillTimer, MSG, PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SetTimer, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_DEVICECHANGE, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW,
+    WS_OVERLAPPED,
+};
+use windows::core::{GUID, w};
 
 use crate::display;
 
@@ -25,6 +30,9 @@ const DEBOUNCE_MS: u32 = 300;
 const TIMER_ID: usize = 1;
 /// Posted by [`Watcher::refresh`].
 const WM_REFRESH: u32 = WM_APP + 1;
+
+/// `GUID_CONSOLE_DISPLAY_STATE`: a u32, 0 off, 1 on, 2 dimmed.
+const DISPLAY_STATE: GUID = GUID::from_u128(0x6fe6_9556_704a_47a0_8f24_c28d_936f_da47);
 
 /// What the watcher reports: the current displays, or why they couldn't be read.
 pub type Report = Result<Vec<Monitor>, String>;
@@ -35,15 +43,21 @@ pub struct Watcher {
 }
 
 type Callback = Box<dyn FnMut(Report)>;
+type PowerCallback = Box<dyn Fn(bool)>;
 
 thread_local! {
     static ON_CHANGE: RefCell<Option<Callback>> = const { RefCell::new(None) };
+    static ON_POWER: RefCell<Option<PowerCallback>> = const { RefCell::new(None) };
 }
 
 impl Watcher {
     /// Starts watching. `on_change` runs on the watcher thread: once at start, then after
-    /// every settled display change.
-    pub fn start(on_change: impl FnMut(Report) + Send + 'static) -> std::io::Result<Self> {
+    /// every settled display change. `on_power` runs there too: whether Windows has the
+    /// displays on, at start and when that changes.
+    pub fn start(
+        on_change: impl FnMut(Report) + Send + 'static,
+        on_power: impl Fn(bool) + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("display-watcher".into())
@@ -55,8 +69,23 @@ impl Watcher {
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
                 on_change(display::enumerate().map_err(|e| e.to_string()));
                 ON_CHANGE.with(|c| *c.borrow_mut() = Some(Box::new(on_change)));
-                if hwnd.is_some() {
+                ON_POWER.with(|c| *c.borrow_mut() = Some(Box::new(on_power)));
+                if let Some(h) = hwnd {
+                    let handle = HANDLE(h.0);
+                    // SAFETY: this thread's live window, and a GUID that outlives the call.
+                    let power = unsafe {
+                        RegisterPowerSettingNotification(
+                            handle,
+                            &DISPLAY_STATE,
+                            DEVICE_NOTIFY_WINDOW_HANDLE,
+                        )
+                    }
+                    .inspect_err(|e| tracing::warn!("display on/off notices: {e}"));
                     pump();
+                    if let Ok(p) = power {
+                        // SAFETY: registered above, let go once.
+                        let _ = unsafe { UnregisterPowerSettingNotification(p) };
+                    }
                 }
             })?;
         let hwnd = rx
@@ -157,6 +186,21 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             // handling answers them as "yes" instead of an accidental 0.
             // SAFETY: default handling.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_POWERBROADCAST if wparam.0 == PBT_POWERSETTINGCHANGE as usize && lparam.0 != 0 => {
+            // SAFETY: for this event Windows passes a POWERBROADCAST_SETTING, valid during
+            // the message.
+            let setting = unsafe { &*(lparam.0 as *const POWERBROADCAST_SETTING) };
+            if setting.PowerSetting == DISPLAY_STATE && setting.DataLength >= 1 {
+                // The low byte tells 0, 1 and 2 apart.
+                let on = setting.Data[0] != 0;
+                ON_POWER.with(|c| {
+                    if let Some(f) = c.borrow().as_ref() {
+                        f(on);
+                    }
+                });
+            }
+            LRESULT(1)
         }
         WM_TIMER if wparam.0 == TIMER_ID => {
             // SAFETY: timer on our own window.

@@ -657,6 +657,7 @@ impl SeraphimApp {
             Command::SetDdcChoice(key, code, value) => self.set_ddc_choice(&key, code, value),
             #[cfg(not(feature = "apply"))]
             Command::SetDdcChoice(..) => {}
+            Command::TurnOnDdc(key) => self.turn_on_ddc(&key),
             Command::OpenPatternWindow(target) => {
                 // The panel follows the selection: opened for a monitor, that monitor is
                 // selected, so it shows that one whichever was selected before.

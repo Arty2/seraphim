@@ -305,7 +305,13 @@ mod windows {
         }
 
         fn ddc(&self, monitors: &[Monitor]) -> HashMap<String, DdcState> {
-            seraphim_win::ddc::read_now(&seraphim_win::ddc::targets_for(monitors))
+            use seraphim_win::ddc;
+            // Nowhere to note what's being read, or what's turned off: not read.
+            let Some(dir) = super::default_data(false) else {
+                return HashMap::new();
+            };
+            let off = ddc::recover(&dir).off;
+            ddc::read_now(&ddc::targets_for(monitors, &off), &ddc::guard(&dir))
         }
 
         fn control(&self, line: &str) -> Option<String> {
@@ -363,9 +369,12 @@ mod windows {
         /// The app's display watcher: a report now, then one per settled display change.
         fn watch(&self, report: &mut dyn FnMut(Result<Vec<Monitor>, String>) -> bool) {
             let (tx, rx) = std::sync::mpsc::channel();
-            let watcher = seraphim_win::watcher::Watcher::start(move |r| {
-                let _ = tx.send(r);
-            });
+            let watcher = seraphim_win::watcher::Watcher::start(
+                move |r| {
+                    let _ = tx.send(r);
+                },
+                |_displays_on| {},
+            );
             let _watcher = match watcher {
                 Ok(w) => w,
                 Err(e) => {

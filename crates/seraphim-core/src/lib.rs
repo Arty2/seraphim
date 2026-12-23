@@ -11,6 +11,8 @@ pub mod clicks;
 pub mod control;
 pub mod crash;
 pub mod ddc;
+pub mod ddc_guard;
+pub mod ddc_read;
 pub mod demo;
 pub mod duplicate;
 pub mod edges;

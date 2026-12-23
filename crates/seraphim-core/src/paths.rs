@@ -71,6 +71,11 @@ impl DataDirs {
         self.root.join("seraphim.history.toml")
     }
 
+    /// The displays DDC/CI is turned off for ([`crate::ddc_guard`]).
+    pub fn ddc_file(&self) -> PathBuf {
+        self.root.join(crate::ddc_guard::FILE)
+    }
+
     /// The soundboard's sounds, numbered by button (`seraphim_core::sounds`), in
     /// `assets\sounds\` beside the app, as the release zip has them.
     pub fn sounds(&self) -> PathBuf {

@@ -18,6 +18,33 @@ pub fn windows_build() -> Option<u32> {
     status.is_ok().then_some(info.dwBuildNumber)
 }
 
+/// Seconds since Windows started, sleep counted.
+pub fn uptime_secs() -> u64 {
+    // SAFETY: plain Win32 call.
+    unsafe { windows::Win32::System::SystemInformation::GetTickCount64() / 1000 }
+}
+
+/// Whether process `pid` is still running (also when it's someone else's, and can't be
+/// looked at).
+pub fn process_running(pid: u32) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, WAIT_TIMEOUT};
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    // SAFETY: plain Win32 call; the handle is closed below.
+    match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        Ok(process) => {
+            // SAFETY: a live process handle, closed once. Waiting 0 ms only asks.
+            unsafe {
+                let running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+                let _ = CloseHandle(process);
+                running
+            }
+        }
+        Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult(),
+    }
+}
+
 /// Whether this Windows is new enough.
 pub fn is_supported() -> bool {
     windows_build().is_some_and(|b| b >= MIN_BUILD)

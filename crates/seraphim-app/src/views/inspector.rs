@@ -1176,6 +1176,11 @@ fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut V
 fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let i18n = &app.i18n;
     caps_heading(ui, &i18n.t("sec-monitor-hw"));
+    if let Some(why) = app.ddc_blocked(m) {
+        ddc_off(ui, app, m, why, out);
+        ui.add_space(8.0);
+        return;
+    }
     let Some(d) = app.ddc_of(m) else {
         kv_row(ui, &i18n.t("k-ddc"), &i18n.t("ddc-none")).on_hover_text(i18n.t("ddc-none-tip"));
         ui.add_space(8.0);
@@ -1274,6 +1279,37 @@ fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<C
         }
     }
     ui.add_space(8.0);
+}
+
+/// DDC/CI turned off for this display: why, and turning it on again where that can help.
+fn ddc_off(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    why: seraphim_core::ddc_guard::Blocked,
+    out: &mut Vec<Command>,
+) {
+    use seraphim_core::ddc_guard::Blocked;
+    let i18n = &app.i18n;
+    kv_row(ui, &i18n.t("k-ddc"), &i18n.t("ddc-off"));
+    let text = i18n.t(match why {
+        Blocked::Known => "ddc-off-known",
+        Blocked::WentDown => "ddc-off-went-down",
+    });
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .font(theme::small())
+                .color(theme::TEXT3),
+        )
+        .wrap(),
+    );
+    if why == Blocked::WentDown {
+        ui.add_space(6.0);
+        if Btn::text(&i18n.t("ddc-turn-on")).show(ui).clicked() {
+            out.push(Command::TurnOnDdc(m.key.clone()));
+        }
+    }
 }
 
 /// A row with a label and a dropdown of `options` at its right, as the display editor's;

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::ddc::{BRIGHTNESS_VCP, CONTRAST_VCP};
 use crate::join::Join;
 use crate::model::{IRect, Mode, Monitor, MonitorKey, Rotation};
 use crate::settings::{MatchBy, write_atomic};
@@ -412,7 +413,7 @@ impl Profile {
         for &(pi, mi) in &m.pairs {
             let d = &self.displays[pi];
             let key = &monitors[mi].key;
-            for (code, pct) in [(0x10, d.brightness), (0x12, d.contrast)] {
+            for (code, pct) in [(BRIGHTNESS_VCP, d.brightness), (CONTRAST_VCP, d.contrast)] {
                 if let Some(pct) = pct {
                     out.push((key.clone(), code, pct.min(100)));
                 }

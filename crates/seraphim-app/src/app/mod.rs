@@ -40,6 +40,7 @@ mod apply;
 mod audio;
 mod commands;
 mod control;
+mod ddc;
 mod downloads;
 mod joins;
 mod keys;
@@ -245,6 +246,9 @@ pub enum Command {
     /// Switches a monitor's input (VCP 0x60) or power mode (0xD6) to a value, over
     /// DDC/CI; asked first when Settings → Safety says so. Only in builds with Apply.
     SetDdcChoice(MonitorKey, u8, u16),
+    /// Uses DDC/CI again on a monitor it was turned off for, after the PC went down
+    /// while reading it.
+    TurnOnDdc(MonitorKey),
     /// The answer to the audience confirmation (go ahead, or not).
     Confirmed(bool),
     /// The panic button: black out the audience screens (or all), or bring them back.
@@ -842,6 +846,8 @@ pub struct SeraphimApp {
     audio: Option<seraphim_win::audio::Audio>,
     /// DDC/CI reader (read-only until M4).
     ddc: Option<seraphim_win::ddc::Ddc>,
+    /// The displays DDC/CI is turned off for.
+    ddc_off: seraphim_core::ddc_guard::Off,
     /// Latest DDC/CI values, by `MonitorKey::id()`.
     pub ddc_state: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
     /// Latest audio state from Windows; `None` when there's no output or no audio thread.
@@ -929,14 +935,29 @@ impl SeraphimApp {
             })
             .flatten();
 
+        // Before the watcher, which tells it when the displays sleep and wake.
+        let (ddc, ddc_off) = if demo {
+            (None, seraphim_core::ddc_guard::Off::default())
+        } else {
+            ddc::start(ctx, &startup.dirs.root)
+        };
+        let ddc_power = ddc.as_ref().map(seraphim_win::ddc::Ddc::power_listener);
+
         let (tx, reports) = channel();
         let repaint = ctx.clone();
         let watcher = (!demo)
             .then(|| {
-                Watcher::start(move |report| {
-                    let _ = tx.send(report);
-                    repaint.request_repaint();
-                })
+                Watcher::start(
+                    move |report| {
+                        let _ = tx.send(report);
+                        repaint.request_repaint();
+                    },
+                    move |on| {
+                        if let Some(tell) = &ddc_power {
+                            tell(on);
+                        }
+                    },
+                )
                 .inspect_err(|e| tracing::error!("display watcher: {e}"))
                 .ok()
             })
@@ -1152,14 +1173,8 @@ impl SeraphimApp {
             mouse_edges: None,
             mouse_edges_for: (MouseEdges::Off, Vec::new()),
             mouse_edges_failed: false,
-            ddc: (!demo)
-                .then(|| {
-                    let repaint = ctx.clone();
-                    seraphim_win::ddc::Ddc::start(move || repaint.request_repaint())
-                        .inspect_err(|e| tracing::error!("DDC/CI thread: {e}"))
-                        .ok()
-                })
-                .flatten(),
+            ddc,
+            ddc_off,
             ddc_state: std::collections::HashMap::new(),
             profiles: loaded_profiles,
             profile_store,
@@ -1507,19 +1522,6 @@ impl SeraphimApp {
         theme::set_on_top_color(rgb(w.on_top_color));
         theme::apply(ctx);
         self.accent_applied = Some(want);
-    }
-
-    /// Tells the DDC/CI reader which monitors to read.
-    fn watch_ddc(&self, monitors: &[Monitor]) {
-        let Some(ddc) = &self.ddc else {
-            return;
-        };
-        ddc.watch(seraphim_win::ddc::targets_for(monitors));
-    }
-
-    /// The monitor's DDC/CI values, if it answered.
-    pub fn ddc_of(&self, m: &Monitor) -> Option<&seraphim_core::ddc::DdcState> {
-        self.ddc_state.get(&m.key.id()).filter(|s| s.responds())
     }
 
     /// Takes the newest display report and keeps the selection valid.

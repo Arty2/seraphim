@@ -390,11 +390,13 @@ impl SeraphimApp {
             _ => state.contrast.as_mut(),
         };
         if let Some(v) = vcp {
+            let Some(raw) = v.raw(pct) else {
+                return;
+            };
             // Shown at once; the next reading confirms it.
-            // Rounded, so it reads back as the same percent ([`Vcp::percent`]).
-            v.current = (u32::from(pct.min(100)) * v.max + 50) / 100;
+            v.current = raw;
             if let Some(d) = &self.ddc {
-                d.set(&id, code, v.current);
+                d.set(&id, code, raw);
             }
         }
     }

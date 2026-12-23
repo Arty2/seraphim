@@ -3,6 +3,10 @@
 //! What a monitor reports for VCP 0x10 (brightness), 0x12 (contrast), 0x60 (input
 //! source) and 0xD6 (power mode), and its capabilities string.
 
+/// VCP code of the brightness.
+pub const BRIGHTNESS_VCP: u8 = 0x10;
+/// VCP code of the contrast.
+pub const CONTRAST_VCP: u8 = 0x12;
 /// VCP code of the input source.
 pub const INPUT_VCP: u8 = 0x60;
 /// VCP code of the power mode (MCCS 2.2): [`POWER_ON`], 2 standby, 3 suspend, 4 off
@@ -51,6 +55,14 @@ impl Vcp {
         }
         ((u64::from(self.current.min(self.max)) * 100 + u64::from(self.max) / 2)
             / u64::from(self.max)) as u8
+    }
+
+    /// The raw value for `pct` percent, rounded so it reads back as the same percent.
+    /// `None` when the monitor gave no range: any percent of it would be 0, a black
+    /// screen.
+    pub fn raw(self, pct: u8) -> Option<u32> {
+        let raw = (u64::from(pct.min(100)) * u64::from(self.max) + 50) / 100;
+        (self.max > 0).then_some(u32::try_from(raw).unwrap_or(self.max))
     }
 }
 
@@ -122,7 +134,7 @@ pub fn parse_capabilities(s: &str) -> Capabilities {
             while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
                 i += 1;
             }
-            if let Ok(code) = u8::from_str_radix(&vcp[start..i], 16) {
+            for code in hex_bytes(&vcp[start..i]) {
                 caps.vcp.push(code);
                 last = Some(code);
             }
@@ -130,8 +142,9 @@ pub fn parse_capabilities(s: &str) -> Capabilities {
             let close = matching(bytes, i).unwrap_or(bytes.len());
             let values = || -> Vec<u16> {
                 vcp[i + 1..close.min(vcp.len())]
-                    .split_ascii_whitespace()
-                    .filter_map(|v| u16::from_str_radix(v, 16).ok())
+                    .split(|c: char| !c.is_ascii_hexdigit())
+                    .flat_map(hex_bytes)
+                    .map(u16::from)
                     .collect()
             };
             match last {
@@ -145,6 +158,13 @@ pub fn parse_capabilities(s: &str) -> Capabilities {
         }
     }
     caps
+}
+
+/// The bytes of a run of hex digits: `10`, or several written without spaces (`101262`).
+fn hex_bytes(run: &str) -> impl Iterator<Item = u8> + '_ {
+    run.as_bytes()
+        .chunks(2)
+        .filter_map(|b| u8::from_str_radix(std::str::from_utf8(b).ok()?, 16).ok())
 }
 
 /// The contents of `name(...)` at the top level of a capabilities string, with nested
@@ -248,6 +268,31 @@ mod tests {
         assert_eq!(c.vcp, vec![0x10, 0x12, 0x60]);
         assert_eq!(c.inputs, vec![0x0F, 0x11]);
         assert!(parse_capabilities("((((").vcp.is_empty());
+    }
+
+    #[test]
+    fn reads_codes_without_spaces() {
+        // As some displays write them; taken in pairs, the codes and the values alike.
+        let c = parse_capabilities("(vcp(021012 60(0F1112)D6(0104))mccs_ver(2.2))");
+        assert_eq!(c.vcp, vec![0x02, 0x10, 0x12, 0x60, 0xD6]);
+        assert_eq!(c.inputs, vec![0x0F, 0x11, 0x12]);
+        assert_eq!(c.power_modes, vec![1, 4]);
+    }
+
+    #[test]
+    fn a_percent_of_no_range_is_no_value() {
+        // Sent as a raw value it would be 0: a black screen.
+        assert_eq!(Vcp { current: 0, max: 0 }.raw(70), None);
+        let v = Vcp {
+            current: 0,
+            max: 255,
+        };
+        assert_eq!(v.raw(100), Some(255));
+        for pct in 0..=100 {
+            let current = v.raw(pct).unwrap_or_default();
+            assert_eq!(Vcp { current, ..v }.percent(), pct);
+        }
+        assert_eq!(v.raw(200), Some(255));
     }
 
     #[test]

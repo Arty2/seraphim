@@ -282,6 +282,10 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
     writeln!(s, "\n[DDC/CI] (read-only)")?;
     if let Displays::Ready(monitors) = &app.displays {
         for m in monitors {
+            if let Some(why) = app.ddc_blocked(m) {
+                writeln!(s, "  {} turned off: {why:?}", m.number)?;
+                continue;
+            }
             match app.ddc_state.get(&m.key.id()) {
                 None => writeln!(s, "  {} not read yet / no HMONITOR", m.number)?,
                 Some(d) if !d.responds() => writeln!(s, "  {} no answer", m.number)?,
