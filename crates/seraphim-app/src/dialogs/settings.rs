@@ -713,6 +713,30 @@ fn page(
                         }
                     });
 
+                    let sub = t("set-timer-warning-sub");
+                    row(ui, &t("set-timer-warning"), Some(&sub), |ui| {
+                        let opts: Vec<(u32, String)> = seraphim_core::settings::TIMER_WARNING_MIN
+                            .iter()
+                            .map(|&min| {
+                                let name = match min {
+                                    0 => t("timer-warning-auto"),
+                                    _ => {
+                                        app.i18n.t_args("timer-warning-min", &[("min", min.into())])
+                                    }
+                                };
+                                (min, name)
+                            })
+                            .collect();
+                        if let Some(v) = dropdown(ui, s.show.timer_warning_min, &opts, CONTROL_W) {
+                            s.show.timer_warning_min = v;
+                        }
+                    });
+                    toggle_row(
+                        ui,
+                        &t("set-keep-awake"),
+                        Some(&t("set-keep-awake-sub")),
+                        &mut s.show.keep_awake,
+                    );
                     toggle_row(
                         ui,
                         &t("set-warn-audience"),

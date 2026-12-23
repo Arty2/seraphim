@@ -259,7 +259,7 @@ pub fn monitors() -> Vec<Monitor> {
         via: None,
     };
     let projector = Spec {
-        pnp: "EPS",
+        pnp: "SEC",
         product: 0x0A11,
         serial: 0x0000_5005,
         name: "EPSON PROJ",
@@ -321,7 +321,7 @@ pub fn monitors() -> Vec<Monitor> {
     );
     proj.target.source_id = 0;
     proj.target.target_id = 105;
-    proj.key = MonitorKey::new("EPS", 0x0A11, Some(0x5005), None, "");
+    proj.key = MonitorKey::new("SEC", 0x0A11, Some(0x5005), None, "");
     // A device of its own, not display 1's (audio is matched by container id).
     proj.container_id = Some(0x5EA0_0000_0000_0000_0000_0000_0000_0005);
     list.push(proj);
@@ -425,7 +425,7 @@ mod tests {
         let ms = monitors();
         assert_eq!(ms.len(), 5);
         assert_eq!(ms.iter().filter(|m| m.primary).count(), 1);
-        let proj = ms.iter().find(|m| m.key.pnp_id == "EPS").unwrap();
+        let proj = ms.iter().find(|m| m.key.pnp_id == "SEC").unwrap();
         assert_eq!(proj.mirror_of, Some(1));
         for m in &ms {
             let e = m.edid.as_ref().expect("demo EDIDs parse");

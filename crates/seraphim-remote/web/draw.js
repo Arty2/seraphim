@@ -209,9 +209,10 @@ const PLAIN = { black: BLACK, white: WHITE, gray: "#808080" };
 /**
  * Draws a screen's layers into `svg`. `words`: {paused, pattern(name), media(kind)} and
  * picture(id), a still's address once it's here;
- * `desktop`: the color where nothing covers the desktop.
+ * `desktop`: the color where nothing covers the desktop; `plays`: the media moves, or the
+ * desktop does, behind `svg` (video.js, live.js), so there it's left clear.
  */
-export function draw(svg, screen, layers, now, cues, words, desktop) {
+export function draw(svg, screen, layers, now, cues, words, desktop, plays = false) {
   const { width: w, height: h } = screen;
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
   const all = { x: 0, y: 0, w, h };
@@ -226,11 +227,11 @@ export function draw(svg, screen, layers, now, cues, words, desktop) {
       out.push(...named(layers, w, h, words));
     }
   } else if (isClear(layers)) {
-    out.push(box(all, desktop));
+    if (!plays) out.push(box(all, desktop));
   } else {
     const shows = layers.media || layers.clock || layers.message;
-    out.push(box(all, shows ? ground(layers) : desktop));
-    if (layers.media) {
+    if (!plays) out.push(box(all, shows ? ground(layers) : desktop));
+    if (layers.media && !plays) {
       const url = layers.media.size && words.picture(layers.media.picture);
       out.push(...(url ? still(svg, layers.media, w, h, url, screen.copy_of) : named(layers, w, h, words)));
     }

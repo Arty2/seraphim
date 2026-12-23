@@ -2,6 +2,8 @@
 //! setup from the canvas ruler before they're connected, and taken over by a new monitor
 //! that fits, silently when only one does, asked when more than one does.
 
+use std::collections::btree_map::Entry;
+
 use seraphim_core::model::{IRect, MonitorKey};
 use seraphim_core::profiles::{self, ProfileDisplay};
 
@@ -13,8 +15,12 @@ const MM_PER_INCH: f64 = 25.4;
 impl SeraphimApp {
     /// Queues an anticipated monitor at `rect` of the staged desktop, `size_mm` big if
     /// known: where nothing else is (touching the nearest monitor, as a drop), named by
-    /// its diagonal.
+    /// its diagonal. With no setup current, today's displays are saved as one first, to
+    /// hold it; the Inspector opens, as it's where the new display is set up.
     pub(super) fn plan_monitor(&mut self, rect: IRect, size_mm: Option<(f64, f64)>) {
+        self.settings.ui.inspector = true;
+        let size_mm = size_mm.map(seraphim_core::settings::fit_size_mm);
+        self.save_setup_if_none();
         let Some(p) = self.active_profile() else {
             return;
         };
@@ -36,13 +42,7 @@ impl SeraphimApp {
         // From the staged desktop to where the profile keeps its monitors.
         let (ox, oy) = p.offset(monitors, by);
         let in_profile = IRect::new(at.x - shift.0 - ox, at.y - shift.1 - oy, at.w, at.h);
-        let staged_keys: Vec<MonitorKey> = self
-            .staging
-            .planned()
-            .iter()
-            .map(|d| d.key.clone())
-            .collect();
-        let key = profiles::planned_key(p.next_planned(&staged_keys));
+        let key = profiles::planned_key(p.next_planned(&self.planned_keys()));
         let name = match size_mm {
             Some((w, h)) => {
                 let inches = w.hypot(h) / MM_PER_INCH;
@@ -55,6 +55,48 @@ impl SeraphimApp {
         let d = ProfileDisplay::planned(key.clone(), &name, in_profile, size_mm);
         self.staging.edit(|s| s.plan(d));
         self.selected = Some(key);
+    }
+
+    /// Saves today's displays as a setup when none is current.
+    pub(super) fn save_setup_if_none(&mut self) {
+        if self.active_profile().is_none() {
+            let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
+            let name = profiles::unique_name(&self.i18n.t("profile-placeholder"), &existing);
+            self.save_profile(&name);
+        }
+    }
+
+    /// After a planned display was taken out of a setup: what was set for it goes, its
+    /// projector's password included, unless another setup has it too (copied from the
+    /// first).
+    pub(super) fn drop_planned(&mut self, key: &MonitorKey) {
+        let mut kept =
+            (self.profiles.iter().flat_map(|p| &p.displays)).chain(self.staging.planned());
+        if profiles::planned_number(key).is_none() || kept.any(|d| &d.key == key) {
+            return;
+        }
+        self.forget_projector(key);
+        self.settings.monitors.remove(&key.id());
+    }
+
+    /// Every planned display's key, in any setup, staged, or only remembered: what's set
+    /// for one (a nickname, a projector) is kept by its key, so a new one takes none of
+    /// these.
+    pub(super) fn planned_keys(&self) -> Vec<MonitorKey> {
+        // A key's id ends in its number.
+        let any = profiles::planned_key(0).id();
+        let stem = any.trim_end_matches('0');
+        let remembered = (self.settings.monitors.keys())
+            .filter_map(|id| id.strip_prefix(stem)?.parse().ok())
+            .map(profiles::planned_key);
+        self.profiles
+            .iter()
+            .flat_map(|p| &p.displays)
+            .chain(self.staging.planned())
+            .filter(|d| d.planned)
+            .map(|d| d.key.clone())
+            .chain(remembered)
+            .collect()
     }
 
     /// Queues `real` taking over the anticipated `placeholder`, and moving where it is.
@@ -164,7 +206,16 @@ impl SeraphimApp {
                 self.show.update(&to, |s| s.blackout = true);
             }
             if let Some(prefs) = self.settings.monitors.remove(&from) {
-                self.settings.monitors.entry(to).or_insert(prefs);
+                match self.settings.monitors.entry(to) {
+                    Entry::Vacant(e) => {
+                        e.insert(prefs);
+                    }
+                    Entry::Occupied(mut e) => {
+                        if let Some(unused) = e.get_mut().take_projector(prefs) {
+                            self.let_go(&unused);
+                        }
+                    }
+                }
             }
         }
         self.save_show(None);
@@ -211,6 +262,11 @@ impl SeraphimApp {
             .staging
             .prepared_for(key)
             .cloned()
+            // Changed at once, not staged: the setup's own.
+            .map(|now| ProfileDisplay {
+                power_on: d.power_on,
+                ..now
+            })
             .unwrap_or_else(|| d.clone());
         Some((d, now))
     }

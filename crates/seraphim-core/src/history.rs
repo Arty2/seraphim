@@ -2,6 +2,9 @@
 //! before it; Undo re-applies that snapshot through the normal Apply and countdown.
 //!
 //! The size comes from Settings → History.
+//!
+//! A change applied but not kept yet is written here first ([`History::begin`]): if
+//! Seraphim ends before the answer, the next start finds the setup to go back to.
 
 use std::collections::VecDeque;
 use std::io;
@@ -27,6 +30,8 @@ pub struct Entry {
 #[derive(Debug, Clone, Default)]
 pub struct History {
     entries: VecDeque<Entry>,
+    /// Applied, waiting for Keep or Revert.
+    unconfirmed: Option<Entry>,
     max: usize,
     /// Set when the file on disk must not be replaced (see `load`).
     read_only: bool,
@@ -37,6 +42,7 @@ impl History {
     pub fn new(max: usize) -> Self {
         Self {
             entries: VecDeque::new(),
+            unconfirmed: None,
             max,
             read_only: false,
         }
@@ -49,6 +55,26 @@ impl History {
         }
         self.entries.push_front(e);
         self.entries.truncate(self.max);
+    }
+
+    /// Notes a change about to be applied. Save before applying it. One still waiting
+    /// couldn't be reverted: it stays in place, so its earlier setup goes into the list.
+    pub fn begin(&mut self, e: Entry) {
+        self.keep();
+        self.unconfirmed = Some(e);
+    }
+
+    /// The change being applied was kept: it becomes the newest entry.
+    pub fn keep(&mut self) {
+        if let Some(e) = self.unconfirmed.take() {
+            self.push(e);
+        }
+    }
+
+    /// Takes the change that was never kept: reverted, not applied after all, or (at
+    /// start) left by a run that ended before the answer.
+    pub fn take_unconfirmed(&mut self) -> Option<Entry> {
+        self.unconfirmed.take()
     }
 
     /// Takes the newest entry, for Undo.
@@ -77,7 +103,7 @@ impl History {
         self.entries.is_empty()
     }
 
-    /// Forgets every entry.
+    /// Forgets every entry (not a change still waiting for Keep or Revert).
     pub fn clear(&mut self) {
         self.entries.clear();
     }
@@ -105,6 +131,7 @@ impl History {
         };
         let why = match crate::tomlfile::from_str::<File>(&text) {
             Ok(f) if f.schema_version <= SCHEMA_VERSION => {
+                history.unconfirmed = f.unconfirmed;
                 history.entries = f.entries.into();
                 history.entries.truncate(max);
                 return Loaded {
@@ -135,7 +162,7 @@ impl History {
         if self.read_only {
             return Ok(());
         }
-        if self.entries.is_empty() {
+        if self.entries.is_empty() && self.unconfirmed.is_none() {
             return match std::fs::remove_file(path) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
@@ -143,6 +170,7 @@ impl History {
         }
         let file = FileRef {
             schema_version: SCHEMA_VERSION,
+            unconfirmed: self.unconfirmed.as_ref(),
             entries: self.entries.iter().collect(),
         };
         let text = crate::tomlfile::to_string(&file).map_err(io::Error::other)?;
@@ -162,12 +190,16 @@ pub struct Loaded {
 #[derive(serde::Deserialize)]
 struct File {
     schema_version: u32,
+    #[serde(default)]
+    unconfirmed: Option<Entry>,
     entries: Vec<Entry>,
 }
 
 #[derive(serde::Serialize)]
 struct FileRef<'a> {
     schema_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unconfirmed: Option<&'a Entry>,
     entries: Vec<&'a Entry>,
 }
 
@@ -210,6 +242,42 @@ mod tests {
         h.clear();
         h.save(&path).unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_unconfirmed_change_outlives_the_run() {
+        let dir = temp("history-unconfirmed");
+        let path = dir.join("seraphim.history.toml");
+        // Even with a history that keeps nothing.
+        let mut h = History::new(0);
+        h.begin(e(7));
+        h.clear();
+        h.save(&path).unwrap();
+        let mut back = History::load(&path, 0).history;
+        assert!(back.is_empty(), "not in the list until it's kept");
+        assert_eq!(back.take_unconfirmed(), Some(e(7)));
+        back.save(&path).unwrap();
+        assert!(!path.exists());
+
+        let mut h = History::new(5);
+        h.push(e(1));
+        h.begin(e(2));
+        h.keep();
+        h.save(&path).unwrap();
+        let mut back = History::load(&path, 5).history;
+        assert_eq!(back.iter().map(|x| x.when).collect::<Vec<_>>(), vec![2, 1]);
+        assert_eq!(back.take_unconfirmed(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_change_keeps_one_that_couldnt_be_reverted() {
+        let mut h = History::new(5);
+        h.begin(e(1));
+        // Windows refused the revert, and another change is applied.
+        h.begin(e(2));
+        assert_eq!(h.take_unconfirmed(), Some(e(2)));
+        assert_eq!(h.pop(), Some(e(1)), "the setup from before both");
     }
 
     fn temp(name: &str) -> std::path::PathBuf {

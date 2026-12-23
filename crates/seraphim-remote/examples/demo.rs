@@ -1,22 +1,26 @@
 //! The remote's page with a made-up show and no Windows: for working on the page, and
 //! for driving it in a browser. In the clear and to this PC only.
 //!
-//! `cargo run -p seraphim-remote --example demo` prints the link to open. Typed here,
-//! `watch`, `control`, `flash` and `off` act on every device; `stop` ends it.
+//! `cargo run -p seraphim-remote --example demo -- [port] [a video file] [an .h264 file]`
+//! prints the link to open; the video is the second place's, played by the devices; the
+//! raw H.264 (with access unit delimiters) stands for the desktop, live. Typed here,
+//! `watch`, `control`, `flash` and `off` act on every device, `shut` closes every
+//! screen to them (and opens them again); `stop` ends it.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Read};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use seraphim_core::control::{
     Cue, MaskChange, MediaChange, Reply, Request, SoundAction, Switch, Target, Timer,
 };
 use seraphim_core::patterns::Pattern;
 use seraphim_core::remote::devices::{Devices, Role};
+use seraphim_core::remote::live::{FPS, Writer};
 use seraphim_core::remote::picture::{Format, Picture};
 use seraphim_core::remote::state::{
-    CueState, MediaKind, MediaState, PatternChoice, Place, Played, ScreenState, SoundButton, State,
-    Tell, VERSION, Volume,
+    Colors, CueState, MediaKind, MediaState, PatternChoice, Place, Played, ScreenState,
+    SoundButton, State, Tell, VERSION, Volume,
 };
 use seraphim_core::settings::{ImageFit, MediaFlip};
 use seraphim_core::show::{Clock, ClockMode, Mask, Media, Now, Screen, Section};
@@ -110,11 +114,15 @@ struct Stills {
     photo: Picture,
     patterns: Vec<(Pattern, Picture)>,
     media: MediaState,
+    /// The second place's video is a real file, whose length devices find in it.
+    real: bool,
     /// Where the video was, ms, and when.
     from: (u64, u64),
 }
 
 const VIDEO_MS: u64 = 95_000;
+const VIDEO_ID: &str = "opening";
+const DESKTOP_ID: &str = "desktop";
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -130,7 +138,11 @@ impl Stills {
         } else {
             now_ms() - since
         };
-        (at + on) % VIDEO_MS
+        if self.real {
+            at + on
+        } else {
+            (at + on) % VIDEO_MS
+        }
     }
 }
 
@@ -139,8 +151,9 @@ impl Tell for Stills {
         let m = &self.media;
         let video = m.kind == MediaKind::Video;
         MediaState {
+            video: (video && self.real).then(|| VIDEO_ID.into()),
             played: video.then(|| Played {
-                length_ms: VIDEO_MS,
+                length_ms: (!self.real).then_some(VIDEO_MS),
                 at_ms: self.at_ms(),
                 since_ms: (!m.paused).then(now_ms),
             }),
@@ -158,6 +171,10 @@ struct Demo {
     screens: Vec<(&'static str, (u32, u32), Screen)>,
     sounds: Vec<SoundButton>,
     state: State,
+    /// There's something to send as the desktop.
+    desktop: bool,
+    /// No screen is for devices.
+    shut: bool,
 }
 
 fn now() -> Now {
@@ -208,6 +225,7 @@ impl Demo {
                 media: MediaState {
                     kind: MediaKind::Picture,
                     picture: Some(photo.id().into()),
+                    video: None,
                     size: Some((1920, 1080)),
                     fit: ImageFit::Cover,
                     size_pct: 100,
@@ -222,6 +240,7 @@ impl Demo {
                     played: None,
                 },
                 photo,
+                real: false,
                 patterns: patterns.to_vec(),
                 from: (0, now_ms()),
             },
@@ -232,9 +251,16 @@ impl Demo {
                 ("Lectern", (1920, 1080), Screen::default()),
             ],
             sounds,
+            desktop: false,
+            shut: false,
             state: State {
                 version: VERSION,
                 preview_on: true,
+                colors: Colors {
+                    live: "#b00020".into(),
+                    next: "#33ddaa".into(),
+                    ..Colors::default()
+                },
                 cues: CueState {
                     heads_up: true,
                     ..CueState::default()
@@ -263,6 +289,9 @@ impl Demo {
                     let mut out =
                         ScreenState::new(key.clone(), key, (*name).into(), *size, s, &self.stills);
                     out.audience = i > 0 && i != VIRTUAL;
+                    out.open = i > 0 && !self.shut;
+                    out.desktop = (self.desktop && out.audience && out.shows_desktop())
+                        .then(|| DESKTOP_ID.into());
                     out
                 })
                 .collect(),
@@ -393,6 +422,7 @@ impl Demo {
                 target,
                 section,
                 state,
+                ..
             } => {
                 if let Some((_, _, s)) = at(&target).and_then(|i| self.screens.get_mut(i)) {
                     for x in Section::ALL {
@@ -406,7 +436,9 @@ impl Demo {
                     }
                 }
             }
-            Request::Clear { target, section } => {
+            Request::Clear {
+                target, section, ..
+            } => {
                 if let Some((_, _, s)) = at(&target).and_then(|i| self.screens.get_mut(i)) {
                     match section {
                         Some(x) => s.clear(x),
@@ -490,6 +522,19 @@ impl Demo {
     }
 }
 
+/// Raw H.264's pictures, each from its delimiter to the next.
+fn pictures(film: &[u8]) -> Vec<&[u8]> {
+    const DELIMITER: [u8; 5] = [0, 0, 0, 1, 9];
+    let starts: Vec<usize> = film
+        .windows(DELIMITER.len())
+        .enumerate()
+        .filter(|(_, w)| *w == DELIMITER)
+        .map(|(i, _)| i)
+        .collect();
+    let ends = starts.iter().skip(1).copied().chain([film.len()]);
+    starts.iter().zip(ends).map(|(s, e)| &film[*s..e]).collect()
+}
+
 fn main() -> std::io::Result<()> {
     let port = std::env::args()
         .nth(1)
@@ -514,9 +559,32 @@ fn main() -> std::io::Result<()> {
         }
     });
     let mut demo = Demo::new();
+    if let Some(file) = std::env::args_os().nth(2) {
+        demo.stills.real = true;
+        server.set_videos(HashMap::from([(VIDEO_ID.to_owned(), file.into())]));
+    }
     let patterns = demo.stills.patterns.iter().map(|(_, p)| p);
     server.set_pictures(patterns.chain([&demo.stills.photo]).cloned());
+    let film = std::env::args_os().nth(3).map(std::fs::read).transpose()?;
+    let film = film.unwrap_or_default();
+    let film = pictures(&film);
+    demo.desktop = !film.is_empty();
+    let mut desktop = None;
     loop {
+        if server.watched_live().is_empty() {
+            desktop = None;
+        } else if demo.desktop {
+            let (out, writer, began, n) = desktop.get_or_insert_with(|| {
+                let out = server.live(DESKTOP_ID);
+                (out, Writer::new((1280, 720)), Instant::now(), 0usize)
+            });
+            while began.elapsed() * FPS > Duration::from_secs(*n as u64) {
+                if let Some(p) = writer.picture(film[*n % film.len()]) {
+                    out.send(p);
+                }
+                *n += 1;
+            }
+        }
         for ask in server.asks() {
             let reply = demo.act(ask.request.clone());
             ask.answer(reply);
@@ -531,8 +599,10 @@ fn main() -> std::io::Result<()> {
                     _ => {}
                 }
             }
-            if line.trim() == "stop" {
-                return Ok(());
+            match line.trim() {
+                "stop" => return Ok(()),
+                "shut" => demo.shut = !demo.shut,
+                _ => {}
             }
         }
         server.publish(demo.state());

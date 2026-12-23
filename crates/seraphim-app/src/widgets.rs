@@ -1690,7 +1690,7 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
 const BADGE_NOTCH: f32 = 0.3;
 
 /// A monitor's number in a square box (`.num`); 0, a disconnected monitor's, shows its icon. `through` (surely a dock or adapter in
-/// between, `Link::is_dock_or_adapter`) cuts the box's top-right corner, like a plug.
+/// between, `Link::is_dock_or_adapter`) cuts the box's bottom-right corner, like a plug.
 pub fn number_badge(
     ui: &Ui,
     rect: Rect,
@@ -1705,12 +1705,12 @@ pub fn number_badge(
         let cut = (rect.width() * BADGE_NOTCH).round();
         // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
         let r = rect.shrink(0.5);
-        // The top right corner cut off.
+        // The bottom right corner cut off.
         let points = vec![
             r.left_top(),
-            pos2(r.right() - cut, r.top()),
-            pos2(r.right(), r.top() + cut),
-            r.right_bottom(),
+            r.right_top(),
+            pos2(r.right(), r.bottom() - cut),
+            pos2(r.right() - cut, r.bottom()),
             r.left_bottom(),
         ];
         p.add(egui::Shape::convex_polygon(

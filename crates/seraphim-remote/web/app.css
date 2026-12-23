@@ -1,13 +1,15 @@
-/* Seraphim's own colors (theme.rs), sizes for fingers. */
+/* Seraphim's own colors (theme.rs), sizes for fingers. The PC sends its accent, next and
+   live (app.js, paint). */
 :root {
   --bg: #1c1c1c; --bg2: #232323; --bg3: #2b2b2b; --line: #363636; --line2: #444;
   --text: #e4e4e4; --text2: #a8a8a8; --text3: #8c8c8c;
-  --accent: #33b1ff; --live: #fa4d56; --next: #42be65;
+  --accent: #33b1ff; --live: #ff6b72; --next: #42be65; --linked: #42be65;
+  --accent-ink: #000; --live-ink: #000;
   --tall: 44px; --gap: 8px;
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-[hidden] { display: none !important; }
+[hidden], .none > * { display: none !important; }
 html, body { height: 100%; }
 body {
   font: 15px/1.35 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
@@ -35,7 +37,7 @@ button { cursor: pointer; }
 /* As the pictures under it: Clear Everything is as wide as Live. */
 .halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
 .btn.on { color: var(--accent); border-color: var(--accent); }
-.btn.danger.on { background: var(--live); border-color: var(--live); color: #000; }
+.btn.danger.on { background: var(--live); border-color: var(--live); color: var(--live-ink); }
 .btn:disabled { opacity: .35; }
 .row { display: flex; gap: var(--gap); }
 .check { display: flex; align-items: center; gap: 10px; min-height: var(--tall); }
@@ -48,12 +50,19 @@ button { cursor: pointer; }
 .field:read-only { color: var(--text2); }
 .note { color: var(--text3); font-size: 13px; }
 h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text3); }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--next); flex: none; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--linked); flex: none; }
 
 /* A drawn screen; its black fades in and out over it. */
 .screen { display: block; width: 100%; height: 100%; }
 .screen .black { fill: #000; opacity: 0; transition: opacity .5s; pointer-events: none; }
 .screen .black.on { opacity: 1; }
+
+/* A video plays behind the drawn screen, which is left clear there (video.js). */
+.stage { position: relative; display: block; }
+.stage .screen { position: relative; }
+.play { position: absolute; overflow: hidden; }
+.play video { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; object-fit: fill; }
+.play.desktop video { width: 100%; height: 100%; object-fit: contain; }
 
 /* The PIN: the logo, four fields, Remember This Device. */
 #pin { min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; }
@@ -75,6 +84,11 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #watch nav { position: absolute; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
 #watch.touched nav, #watch nav:focus-within { opacity: 1; pointer-events: auto; }
 #watch nav .btn { flex: 0 0 auto; min-width: var(--tall); }
+#no-choice { padding: 24px; color: var(--text2); }
+#watch-stage { width: 100%; height: 100%; }
+#cant-play { position: absolute; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 4px 8px; font-size: 13px; color: var(--text2); background: rgb(0 0 0 / .6); border-radius: 4px; }
+/* Above the buttons while they show: a phone has no room beside them. */
+#watch.touched #cant-play { bottom: calc(72px + env(safe-area-inset-bottom)); }
 #no-screen { position: absolute; color: var(--text3); padding: 24px; text-align: center; }
 
 /* Control, on a phone: the pictures on top, one tab under them. */
@@ -83,6 +97,8 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #screens { flex: 1; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 #screens button { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 6px; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--text2); }
 #screens button[aria-selected="true"] { border-color: var(--accent); color: var(--text); background: var(--bg3); }
+/* Not one the audience sees: there, but not to be chosen. */
+#screens button:disabled { opacity: .35; }
 #screens b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; border-radius: 3px; color: var(--text); }
 #screens .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
 #control section { padding: 12px; display: flex; flex-direction: column; gap: var(--gap); }
@@ -152,6 +168,8 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
   #control section { overflow-y: auto; min-height: 0; }
   #sections { display: block; overflow-y: auto; min-height: 0; }
   #sections section { overflow: visible; }
+  /* As in the Show panel: only the section with the focus has its switch outlined. */
+  #sections section:not(.focused) .switch .on { border-color: transparent; }
   #sections section + section { border-top: 1px solid var(--line); }
   #pictures { border: 0; border-right: 1px solid var(--line); }
   .pair { flex-direction: column-reverse; }
@@ -179,7 +197,7 @@ dialog h2 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog .btn { flex: none; justify-content: flex-start; }
 
-#flash { display: none; position: fixed; inset: 0; z-index: 9; background: var(--accent); color: #000; place-items: center; text-align: center; font-size: 12vmin; font-weight: 700; }
+#flash { display: none; position: fixed; inset: 0; z-index: 9; background: var(--accent); color: var(--accent-ink); place-items: center; text-align: center; font-size: 12vmin; font-weight: 700; }
 #flash.on { display: grid; animation: flash .5s steps(1) 5; }
 @keyframes flash { 50% { filter: invert(1); } }
 @media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } .screen .black { transition: none; } }

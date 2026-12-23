@@ -18,6 +18,33 @@ pub fn windows_build() -> Option<u32> {
     status.is_ok().then_some(info.dwBuildNumber)
 }
 
+/// Seconds since Windows started, sleep counted.
+pub fn uptime_secs() -> u64 {
+    // SAFETY: plain Win32 call.
+    unsafe { windows::Win32::System::SystemInformation::GetTickCount64() / 1000 }
+}
+
+/// Whether process `pid` is still running (also when it's someone else's, and can't be
+/// looked at).
+pub fn process_running(pid: u32) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, WAIT_TIMEOUT};
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    // SAFETY: plain Win32 call; the handle is closed below.
+    match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        Ok(process) => {
+            // SAFETY: a live process handle, closed once. Waiting 0 ms only asks.
+            unsafe {
+                let running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+                let _ = CloseHandle(process);
+                running
+            }
+        }
+        Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult(),
+    }
+}
+
 /// Whether this Windows is new enough.
 pub fn is_supported() -> bool {
     windows_build().is_some_and(|b| b >= MIN_BUILD)
@@ -60,6 +87,25 @@ pub fn local_time(unix_secs: u64) -> Option<LocalTime> {
         minute: local.wMinute,
         second: local.wSecond,
     })
+}
+
+/// Asks Windows not to turn the displays off or sleep by itself, or to do as it likes
+/// again. From the UI thread: Windows forgets it when the thread that asked ends.
+///
+/// A closed lid, the power button and Sleep in the Start menu work as ever.
+pub fn keep_awake(on: bool) {
+    use windows::Win32::System::Power::{
+        ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+    };
+    let state = if on {
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    };
+    // SAFETY: plain call. It gives the state before, or 0 when it failed.
+    if unsafe { SetThreadExecutionState(state) }.0 == 0 {
+        tracing::warn!(on, "keep awake: Windows refused");
+    }
 }
 
 /// The time now, for the clock layer: Unix seconds and seconds since local midnight.

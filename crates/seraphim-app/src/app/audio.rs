@@ -198,12 +198,7 @@ impl SeraphimApp {
     /// files are read afresh (one replaced under the same name may differ), off the UI
     /// thread: single files and playlists' entries without `#EXTINF` lengths.
     pub(super) fn sound_lengths_step(&mut self, ctx: &Context) {
-        for found in self.sound_lengths_rx.try_iter().collect::<Vec<_>>() {
-            for (path, length) in found {
-                self.sound_lengths_asked.remove(&path);
-                self.sound_lengths.insert(path, length);
-            }
-        }
+        self.take_lengths();
         let revision = self.folders.sounds_revision;
         if self.sound_lengths_for == Some(revision) {
             return;
@@ -228,6 +223,19 @@ impl SeraphimApp {
                     .cloned(),
             );
         }
+        self.read_lengths(ctx, want);
+    }
+
+    /// Takes the lengths read so far.
+    pub(super) fn take_lengths(&mut self) {
+        for (path, length) in self.sound_lengths_rx.try_iter().flatten() {
+            self.sound_lengths_asked.remove(&path);
+            self.sound_lengths.insert(path, length);
+        }
+    }
+
+    /// Reads how long these files are, off the UI thread, for `sound_lengths`.
+    pub(super) fn read_lengths(&mut self, ctx: &Context, mut want: Vec<String>) {
         want.sort_unstable();
         want.dedup();
         if want.is_empty() {

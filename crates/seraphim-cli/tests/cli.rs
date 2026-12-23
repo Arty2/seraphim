@@ -171,8 +171,18 @@ fn arguments() {
         args(&["sync", "offset", "-0.12"]).unwrap().command,
         Command::Control { .. }
     ));
+    let Command::Control { request, .. } =
+        args(&["focus", "2", "timer", "--front"]).unwrap().command
+    else {
+        panic!("not a control command")
+    };
+    assert!(matches!(
+        request,
+        seraphim_core::control::Request::Focus { front: true, .. }
+    ));
     for bad in [
         &["stage"][..],
+        &["live", "focused", "--front"],
         &["displays", "x"],
         &["--data"],
         &["--nope"],
@@ -360,7 +370,9 @@ fn watch_show_tells_changes_but_not_ticking_digits() {
         serde_json::json!({ "version": 1, "ok": true, "data": { "screens": [
             { "number": 1, "blackout": black, "media": true, "pattern": null,
               "clock": { "digits": digits, "ends_at": ends_at } }
-        ], "virtual_screens": [] } })
+        ], "virtual_screens": [],
+           // Another app takes the keyboard and gives it back.
+           "show_panel": { "display": 1, "section": "timer", "keyboard": digits != "4:58" } } })
         .to_string()
     }
     impl Source for Show {
@@ -401,7 +413,10 @@ fn watch_show_tells_changes_but_not_ticking_digits() {
     assert_eq!(digits(2), "9:57");
     let table = |v| seraphim_cli::table::render(&Command::WatchShow, v);
     assert_eq!(table(&lines[0]), "Seraphim isn't running.\n");
-    assert_eq!(table(&lines[3]), "1  blackout, timer 9:56, media\n\n");
+    assert_eq!(
+        table(&lines[3]),
+        "1  blackout, timer 9:56, media\nfocus  1 timer\n\n"
+    );
 }
 
 #[test]

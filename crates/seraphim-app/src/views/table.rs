@@ -620,6 +620,10 @@ fn cells(
     // panel), as on the canvas.
     row.col(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(34.0, ui.available_height()), Sense::hover());
+        // A duplicate has neither: its source's are its own.
+        if app.is_duplicate(m) {
+            return;
+        }
         let eye = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
         crate::widgets::blackout_eye(
             ui,
@@ -632,6 +636,9 @@ fn cells(
     });
     row.col(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(38.0, ui.available_height()), Sense::hover());
+        if app.is_duplicate(m) {
+            return;
+        }
         let square = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
         super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Table, out);
     });

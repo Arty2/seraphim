@@ -646,11 +646,17 @@ impl Monitor {
 
     /// Short brand name: "Dell".
     pub fn brand(&self) -> String {
+        if crate::projector::may_be_epson(self) {
+            return "Epson".into();
+        }
         vendors::short_name(&self.key.pnp_id).map_or_else(|| self.key.pnp_id.clone(), str::to_owned)
     }
 
     /// Full manufacturer: "Dell Inc. (DEL)".
     pub fn manufacturer(&self) -> String {
+        if crate::projector::may_be_epson(self) {
+            return format!("Seiko Epson ({})", self.key.pnp_id);
+        }
         match vendors::long_name(&self.key.pnp_id) {
             Some(name) => format!("{name} ({})", self.key.pnp_id),
             None => self.key.pnp_id.clone(),

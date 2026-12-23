@@ -181,6 +181,8 @@ pub struct Staging {
     /// Monitors of the current profile that aren't connected, with settings changed for
     /// when they connect: written over the profile's entries on Apply.
     prepared: Vec<ProfileDisplay>,
+    /// The setup a person picked, staged and not applied yet.
+    picked: Option<String>,
 }
 
 /// One state of the staged setup, for Undo and Redo.
@@ -193,6 +195,7 @@ struct Snapshot {
     planned: Vec<ProfileDisplay>,
     matched: Vec<(MonitorKey, MonitorKey)>,
     prepared: Vec<ProfileDisplay>,
+    picked: Option<String>,
 }
 
 /// How many steps Undo keeps: far more than anyone clicks back through, and a few
@@ -228,6 +231,7 @@ impl Staging {
             planned: Vec::new(),
             matched: Vec::new(),
             prepared: Vec::new(),
+            picked: None,
         }
     }
 
@@ -240,6 +244,7 @@ impl Staging {
             planned: self.planned.clone(),
             matched: self.matched.clone(),
             prepared: self.prepared.clone(),
+            picked: self.picked.clone(),
         }
     }
 
@@ -251,6 +256,36 @@ impl Staging {
         self.planned = s.planned;
         self.matched = s.matched;
         self.prepared = s.prepared;
+        self.picked = s.picked;
+    }
+
+    /// Remembers the setup a person picked, which is staged, until [`Self::take_picked`].
+    /// Undo and Redo go past it as past the rest.
+    pub fn pick(&mut self, setup: &str) {
+        self.picked = Some(setup.to_owned());
+    }
+
+    /// The setup picked, if it's still what's staged.
+    pub fn picked(&self) -> Option<&str> {
+        self.picked.as_deref()
+    }
+
+    /// Takes the setup picked: applied, or dropped. Undo doesn't bring it back.
+    pub fn take_picked(&mut self) -> Option<String> {
+        for s in self.undo.iter_mut().chain(&mut self.redo) {
+            s.picked = None;
+        }
+        self.picked.take()
+    }
+
+    /// A setup got another name.
+    pub fn rename_picked(&mut self, from: &str, to: &str) {
+        let steps = self.undo.iter_mut().chain(&mut self.redo);
+        for p in std::iter::once(&mut self.picked).chain(steps.map(|s| &mut s.picked)) {
+            if p.as_deref() == Some(from) {
+                *p = Some(to.to_owned());
+            }
+        }
     }
 
     /// Makes an edit (a drag, a new mode, Unstage, ...) one step for Undo: when `f`
@@ -329,6 +364,7 @@ impl Staging {
             s.planned.clear();
             s.matched.clear();
             s.prepared.clear();
+            s.picked = None;
         });
     }
 
@@ -766,6 +802,7 @@ impl Staging {
     pub fn keep_steps_from(&mut self, old: Staging) {
         self.undo = old.undo;
         self.redo = old.redo;
+        self.picked = old.picked;
     }
 
     /// Keeps mirroring one level deep: a monitor whose source is itself mirroring follows
@@ -1483,6 +1520,28 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn a_picked_setup_is_undone_and_redone_with_its_changes() {
+        let mut s = Staging::new(&[]);
+        let plan = |n| {
+            let r = crate::model::IRect::new(0, 0, 1920, 1080);
+            ProfileDisplay::planned(crate::profiles::planned_key(n), "A", r, None)
+        };
+        s.edit(|s| s.plan(plan(1)));
+        s.pick("Hall");
+        s.edit(|s| s.plan(plan(2)));
+        assert!(s.undo());
+        assert_eq!(s.picked(), Some("Hall"), "only what came after it");
+        assert!(s.undo());
+        assert_eq!(s.picked(), None);
+        s.rename_picked("Hall", "Main Hall");
+        assert!(s.redo());
+        assert_eq!(s.picked(), Some("Main Hall"));
+        assert_eq!(s.take_picked().as_deref(), Some("Main Hall"));
+        assert!(s.undo() && s.redo());
+        assert_eq!(s.picked(), None, "applied once");
     }
 
     #[test]

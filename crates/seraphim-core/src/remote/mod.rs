@@ -2,14 +2,17 @@
 //! the show from a web page Seraphim serves (docs/proposals/remote-control.md).
 //!
 //! Pure: what a device is sent ([`state`]), who the devices are ([`devices`]), the PIN
-//! and its limits ([`pin`]), the QR code ([`qr`]) and which requests a device may make
+//! and its limits ([`pin`]), the QR code ([`qr`]), the videos it plays ([`videos`]), a screen's live
+//! picture ([`live`]) and which requests a device may make
 //! ([`check`]). The server itself is the `seraphim-remote` crate.
 
 pub mod devices;
+pub mod live;
 pub mod picture;
 pub mod pin;
 pub mod qr;
 pub mod state;
+pub mod videos;
 
 use crate::control::{MaskChange, MediaChange, Request, Target, Timer};
 use crate::settings::{IMAGE_SCALE, MEDIA_SLOTS, VIDEO_VOLUME};
@@ -24,6 +27,9 @@ pub const MAX_MESSAGE_CHARS: usize = 500;
 /// Why a device's request isn't carried out ([`check`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Refused {
+    /// The audience doesn't see that screen.
+    #[error("that screen isn't open to devices")]
+    Shut,
     /// Seraphim takes it from scripts on the PC, not from another device.
     #[error("not a request a remote may make")]
     NotForRemotes,
@@ -47,6 +53,10 @@ pub enum Refused {
 pub fn check(r: &Request) -> Result<(), Refused> {
     match r {
         Request::Timer { target, timer, .. } => one_screen(target).and_then(|()| in_range(timer)),
+        // The Show panel's focus is the PC's.
+        Request::Live { focused: true, .. }
+        | Request::Clear { focused: true, .. }
+        | Request::Focus { .. } => Err(Refused::NotForRemotes),
         Request::Blackout { target, .. }
         | Request::BlackoutOthers { target, .. }
         | Request::Live { target, .. }
@@ -106,6 +116,28 @@ pub fn check(r: &Request) -> Result<(), Refused> {
     }
 }
 
+/// The screen a request that passed [`check`] is about, as a device names it; none for
+/// the show as a whole.
+pub fn screen_of(r: &Request) -> Option<String> {
+    match r {
+        Request::Timer { target, .. }
+        | Request::Blackout { target, .. }
+        | Request::BlackoutOthers { target, .. }
+        | Request::Live { target, .. }
+        | Request::SyncScreens { target, .. }
+        | Request::Pattern { target, .. }
+        | Request::Clear { target, .. }
+        | Request::Media { target, .. }
+        | Request::MediaSet { target, .. }
+        | Request::Mask { target, .. } => match target {
+            Target::Number(n) => Some(n.to_string()),
+            Target::Id(id) => Some(id.clone()),
+            Target::All | Target::Audience | Target::Focused => None,
+        },
+        _ => None,
+    }
+}
+
 fn within(ok: bool) -> Result<(), Refused> {
     ok.then_some(()).ok_or(Refused::Value)
 }
@@ -115,7 +147,7 @@ fn one_screen(t: &Target) -> Result<(), Refused> {
     match t {
         Target::Number(_) => Ok(()),
         Target::Id(id) if is_virtual(id) => Ok(()),
-        Target::Id(_) | Target::All | Target::Audience => Err(Refused::Screen),
+        Target::Id(_) | Target::All | Target::Audience | Target::Focused => Err(Refused::Screen),
     }
 }
 

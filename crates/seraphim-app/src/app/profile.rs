@@ -88,6 +88,7 @@ impl SeraphimApp {
         let mut handed = Vec::new();
         // What was taken off the staging, put back if the save fails.
         let mut taken = None;
+        let mut carried = None;
         if let Some(prev) = self.active_profile().filter(|a| a.name == name) {
             let mut prev = prev.clone();
             let monitors = self.monitors().to_vec();
@@ -97,6 +98,15 @@ impl SeraphimApp {
             p = p.keeping_disconnected(&prev, &monitors, by);
             handed.clone_from(&t.matched);
             taken = Some(t);
+            carried = Some(prev);
+        }
+        // Which projectors it switches on is kept too, whichever setup is current.
+        // One just taken over from a planned display included.
+        let prev = carried
+            .as_ref()
+            .or_else(|| self.profiles.iter().find(|a| a.name == name));
+        if let Some(prev) = prev {
+            p = p.keeping_power_on(prev, self.monitors(), by);
         }
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
@@ -110,6 +120,9 @@ impl SeraphimApp {
         if saved {
             self.settings.ui.profile = name.to_owned();
             self.hand_over_matched(&handed);
+            for key in taken.iter().flat_map(|t| &t.forgotten) {
+                self.drop_planned(key);
+            }
         } else if let Some(t) = taken {
             self.restage(t);
         }
@@ -207,6 +220,9 @@ impl SeraphimApp {
         );
         if self.store_profile(p) {
             self.hand_over_matched(&t.matched);
+            for key in &t.forgotten {
+                self.drop_planned(key);
+            }
         } else {
             self.restage(t);
         }
@@ -230,10 +246,11 @@ impl SeraphimApp {
                 }
             }
             if let Some(d) = p.displays.iter_mut().find(|d| d.key == e.key) {
-                // Its place is the setup's (moves follow).
+                // Its place is the setup's (moves follow), and whether it's switched on.
                 *d = ProfileDisplay {
                     x: d.x,
                     y: d.y,
+                    power_on: d.power_on,
                     ..e.clone()
                 };
             }
@@ -390,11 +407,13 @@ impl SeraphimApp {
             _ => state.contrast.as_mut(),
         };
         if let Some(v) = vcp {
+            let Some(raw) = v.raw(pct) else {
+                return;
+            };
             // Shown at once; the next reading confirms it.
-            // Rounded, so it reads back as the same percent ([`Vcp::percent`]).
-            v.current = (u32::from(pct.min(100)) * v.max + 50) / 100;
+            v.current = raw;
             if let Some(d) = &self.ddc {
-                d.set(&id, code, v.current);
+                d.set(&id, code, raw);
             }
         }
     }

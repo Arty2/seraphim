@@ -51,6 +51,12 @@ fn clocks() -> Vec<Clock> {
             all.push(c);
         }
     }
+    for secs in [180, 600, 1800] {
+        let mut c = Clock::new(ClockMode::Minutes { secs });
+        c.warn_secs = Some(180);
+        c.start(start);
+        all.push(c);
+    }
     all
 }
 
@@ -58,7 +64,8 @@ fn vectors() -> Value {
     let mut faces = Vec::new();
     for c in clocks() {
         for after in [
-            0, 1, 29, 30, 31, 59, 60, 61, 480, 540, 600, 1500, 1800, 3661, 5100, 5400, 9001,
+            0, 1, 29, 30, 31, 59, 60, 61, 480, 419, 420, 540, 600, 1500, 1619, 1620, 1800, 3661,
+            5100, 5400, 9001,
         ] {
             let now = Now {
                 unix: 1_000_000 + after,
@@ -155,6 +162,7 @@ impl Tell for Picked {
         MediaState {
             kind: MediaKind::Picture,
             picture: None,
+            video: None,
             size: None,
             fit: ImageFit::Fit,
             size_pct: 100,

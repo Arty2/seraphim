@@ -7,16 +7,19 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Envelope, Reply, VERSION};
+use seraphim_core::remote::Refused;
 use seraphim_core::remote::devices::{DeviceId, Role, TokenHash, name_from_agent};
 use seraphim_core::remote::state::State;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::http::{self, Bad, Method, Request, Response};
+use crate::live::{self, LIVE};
+use crate::video::{self, VIDEO};
 use crate::{Ask, Connection, REPLY_WAIT, Shared, since_epoch, unix_now};
 
 /// How long one read or write may take: past it the device is gone.
-const SOCKET_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const SOCKET_WAIT: Duration = Duration::from_secs(10);
 /// How long a connection may sit between requests, and one request take to arrive.
 const REQUEST_WAIT: Duration = Duration::from_secs(30);
 /// How often an event stream says it's still there; the page takes three missed ones for
@@ -55,6 +58,16 @@ const FILES: &[(&str, &str, &[u8])] = &[
         include_bytes!("../web/face.js"),
     ),
     (
+        "/video.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/video.js"),
+    ),
+    (
+        "/live.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/live.js"),
+    ),
+    (
         "/draw.js",
         "text/javascript; charset=utf-8",
         include_bytes!("../web/draw.js"),
@@ -85,6 +98,10 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
     if limits.is_err() {
         return;
     }
+    // Its time limits, once TLS has the socket itself.
+    let Ok(limits) = socket.try_clone() else {
+        return;
+    };
     let mut stream: Box<dyn Connection> = match &shared.secure {
         None => Box::new(socket),
         Some(tls) => {
@@ -113,6 +130,15 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
                 // It ends when the device goes; an error only says so.
                 let _ = events(shared, &mut *stream, &r);
                 return;
+            }
+            Ok(r) if r.method == Method::Get && r.path.starts_with(LIVE) => {
+                let _ = live::send(shared, &mut stream, &limits, &r);
+                return;
+            }
+            Ok(r) if r.method == Method::Get && r.path.starts_with(VIDEO) => {
+                if !matches!(video::send(shared, &mut stream, &limits, &r), Ok(true)) {
+                    return;
+                }
             }
             Ok(r) => {
                 let answer = answer(shared, &r, from);
@@ -152,7 +178,7 @@ fn to_https(mut socket: TcpStream) {
 }
 
 /// The device a request comes from, if it's in.
-fn device(shared: &Shared, r: &Request) -> Option<DeviceId> {
+pub(crate) fn device(shared: &Shared, r: &Request) -> Option<DeviceId> {
     let mut i = shared.lock();
     i.forget_gone();
     i.devices.find(r.cookie(COOKIE)?)
@@ -341,7 +367,11 @@ fn carry_out(shared: &Shared, r: &Request, id: DeviceId) -> Response {
         Ok(_) => return refused(400, "another version of the request format".into()),
         Err(e) => return refused(400, format!("not a request: {e}")),
     };
-    if let Err(why) = seraphim_core::remote::check(&request) {
+    let open = || {
+        let shut = shared.lock().state.is_shut_to(&request);
+        (!shut).then_some(()).ok_or(Refused::Shut)
+    };
+    if let Err(why) = seraphim_core::remote::check(&request).and_then(|()| open()) {
         tracing::warn!(error = %why, "remote: request refused");
         return refused(403, why.to_string());
     }
@@ -405,7 +435,7 @@ impl Drop for Stream<'_> {
 }
 
 /// The show as a device's role gets it.
-fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
+pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
     use std::borrow::Cow;
     let d = i.devices.get(id)?;
     Some(match d.role {

@@ -40,9 +40,11 @@ mod apply;
 mod audio;
 mod commands;
 mod control;
+mod ddc;
 mod downloads;
 mod joins;
 mod keys;
+mod live;
 pub mod marks;
 mod masks;
 pub mod media;
@@ -51,6 +53,7 @@ mod mouse;
 mod outputs;
 mod planned;
 mod profile;
+mod projectors;
 pub mod remote;
 mod restack;
 mod screen_media;
@@ -244,6 +247,21 @@ pub enum Command {
     /// Switches a monitor's input (VCP 0x60) or power mode (0xD6) to a value, over
     /// DDC/CI; asked first when Settings → Safety says so. Only in builds with Apply.
     SetDdcChoice(MonitorKey, u8, u16),
+    /// Uses DDC/CI again on a monitor it was turned off for, after the PC went down
+    /// while reading it.
+    TurnOnDdc(MonitorKey),
+    /// Tries a projector's address and PJLink password for a display (an empty one: that
+    /// stored), and links them once the projector answers.
+    ConnectProjector(MonitorKey, String, seraphim_core::projector::Secret),
+    /// Stops trying: the display stays as it was, whatever the projector answers.
+    CancelProjector(MonitorKey),
+    /// Forgets which projector a display is, and its password.
+    ForgetProjector(MonitorKey),
+    /// Switches a display's projector on, or to standby (asked first when Settings →
+    /// Safety says so). Only in builds with Apply.
+    PowerProjector(MonitorKey, seraphim_core::projector::Target),
+    /// The current setup switches this display's projector on with it, or not.
+    SwitchOnWithSetup(MonitorKey, bool),
     /// The answer to the audience confirmation (go ahead, or not).
     Confirmed(bool),
     /// The panic button: black out the audience screens (or all), or bring them back.
@@ -257,6 +275,8 @@ pub enum Command {
     PinPatternWindow(bool),
     /// The pattern window docked beside the Inspector, or floating in its own window.
     DockPatternWindow(bool),
+    /// The pointer went to this section of the Show panel, or out of them.
+    PointerInSection(Option<seraphim_core::show::Section>),
     /// Picks a picture for the media layer and copies it into `images\`.
     ChoosePatternImage,
     /// Uses a picture from the recent list.
@@ -410,11 +430,9 @@ pub enum Command {
 #[cfg(feature = "apply")]
 pub struct Pending {
     snapshot: seraphim_win::apply::Snapshot,
-    before: Vec<seraphim_core::staging::MonitorSetup>,
     /// What was applied: staged again if it's reverted, so nothing staged is lost.
     applied: Vec<seraphim_core::staging::MonitorSetup>,
     pub deadline: std::time::Instant,
-    pub description: String,
 }
 
 /// How often Seraphim samples its own CPU and memory use.
@@ -668,6 +686,8 @@ pub struct SeraphimApp {
     pub shots: Option<crate::demo::Shots>,
     /// The screenshot walk: what the Show panel opens or scrolls to for its picture.
     pub demo_focus: Option<crate::demo::Focus>,
+    /// The Show panel's section with the focus.
+    pub focus: seraphim_core::focus::Focus,
     #[cfg(feature = "apply")]
     pub pending: Option<Pending>,
     /// Applied changes kept for Undo (Settings → History), in `seraphim.history.toml`.
@@ -707,6 +727,8 @@ pub struct SeraphimApp {
     sound_expected: bool,
     /// A running countdown has a bell to come (checked once a second).
     bells_ahead: bool,
+    /// Windows is asked not to sleep (Keep Awake While Live).
+    awake: bool,
     /// A Stop under way: when its fade to black ends, and the screens to take the media
     /// off.
     video_stopping: Option<(std::time::Instant, Vec<String>)>,
@@ -837,6 +859,8 @@ pub struct SeraphimApp {
     audio: Option<seraphim_win::audio::Audio>,
     /// DDC/CI reader (read-only until M4).
     ddc: Option<seraphim_win::ddc::Ddc>,
+    /// The displays DDC/CI is turned off for.
+    ddc_off: seraphim_core::ddc_guard::Off,
     /// Latest DDC/CI values, by `MonitorKey::id()`.
     pub ddc_state: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
     /// Latest audio state from Windows; `None` when there's no output or no audio thread.
@@ -850,6 +874,8 @@ pub struct SeraphimApp {
     /// Volume and mute asked for but not yet reported back; reports that predate them
     /// don't undo them (a dragged slider, a held volume key).
     audio_requested: seraphim_core::audio::Requested,
+    /// The displays that are projectors, over PJLink.
+    linked: projectors::Linked,
     /// The DDC/CI thread's last report taken into `ddc_state`.
     ddc_seen: seraphim_core::published::Revision,
     /// Whether the audio thread was last told to check for playback.
@@ -924,14 +950,29 @@ impl SeraphimApp {
             })
             .flatten();
 
+        // Before the watcher, which tells it when the displays sleep and wake.
+        let (ddc, ddc_off) = if demo {
+            (None, seraphim_core::ddc_guard::Off::default())
+        } else {
+            ddc::start(ctx, &startup.dirs.root)
+        };
+        let ddc_power = ddc.as_ref().map(seraphim_win::ddc::Ddc::power_listener);
+
         let (tx, reports) = channel();
         let repaint = ctx.clone();
         let watcher = (!demo)
             .then(|| {
-                Watcher::start(move |report| {
-                    let _ = tx.send(report);
-                    repaint.request_repaint();
-                })
+                Watcher::start(
+                    move |report| {
+                        let _ = tx.send(report);
+                        repaint.request_repaint();
+                    },
+                    move |on| {
+                        if let Some(tell) = &ddc_power {
+                            tell(on);
+                        }
+                    },
+                )
                 .inspect_err(|e| tracing::error!("display watcher: {e}"))
                 .ok()
             })
@@ -1147,15 +1188,10 @@ impl SeraphimApp {
             mouse_edges: None,
             mouse_edges_for: (MouseEdges::Off, Vec::new()),
             mouse_edges_failed: false,
-            ddc: (!demo)
-                .then(|| {
-                    let repaint = ctx.clone();
-                    seraphim_win::ddc::Ddc::start(move || repaint.request_repaint())
-                        .inspect_err(|e| tracing::error!("DDC/CI thread: {e}"))
-                        .ok()
-                })
-                .flatten(),
+            ddc,
+            ddc_off,
             ddc_state: std::collections::HashMap::new(),
+            linked: projectors::Linked::new(ctx, demo),
             profiles: loaded_profiles,
             profile_store,
             last_save: None,
@@ -1223,6 +1259,7 @@ impl SeraphimApp {
             staged_open: false,
             shots: None,
             demo_focus: None,
+            focus: seraphim_core::focus::Focus::default(),
             update_rx: None,
             update_channel: seraphim_core::settings::UpdateChannel::default(),
             update: None,
@@ -1306,6 +1343,7 @@ impl SeraphimApp {
             bells_checked: None,
             sound_expected: false,
             bells_ahead: false,
+            awake: false,
             recent_checked: false,
             recent_gone: None,
             demo_restore: std::collections::HashMap::new(),
@@ -1502,19 +1540,6 @@ impl SeraphimApp {
         self.accent_applied = Some(want);
     }
 
-    /// Tells the DDC/CI reader which monitors to read.
-    fn watch_ddc(&self, monitors: &[Monitor]) {
-        let Some(ddc) = &self.ddc else {
-            return;
-        };
-        ddc.watch(seraphim_win::ddc::targets_for(monitors));
-    }
-
-    /// The monitor's DDC/CI values, if it answered.
-    pub fn ddc_of(&self, m: &Monitor) -> Option<&seraphim_core::ddc::DdcState> {
-        self.ddc_state.get(&m.key.id()).filter(|s| s.responds())
-    }
-
     /// Takes the newest display report and keeps the selection valid.
     fn poll_displays(&mut self, ctx: &Context) {
         let Some(report) = self.reports.try_iter().last() else {
@@ -1531,7 +1556,9 @@ impl SeraphimApp {
                 if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {
                     return;
                 }
+                self.follow_projectors(&monitors);
                 self.previews.displays_changed();
+                self.remote.displays_changed();
                 tracing::info!(
                     "{} display(s): {}",
                     monitors.len(),
@@ -1723,6 +1750,8 @@ impl SeraphimApp {
                         .map(|p| p.joins_for(self.monitors(), by))
                         .unwrap_or_default();
                     self.set_joins(joins);
+                    #[cfg(feature = "apply")]
+                    self.offer_interrupted();
                     if self.show_at_start {
                         self.open_show_at_start();
                     }
@@ -2064,8 +2093,20 @@ impl eframe::App for SeraphimApp {
         if std::mem::take(&mut self.quit_asked) {
             self.quit_now(ctx);
         }
+        let panel = self.pattern_target().map(|m| m.gdi_name);
+        self.focus.panel(panel.as_deref());
+        if self.hidden {
+            // The panel isn't drawn, so it can't tell that the pointer left.
+            self.focus.pointer(None, remote::now_ms());
+        }
         self.control_requests(ctx);
+        if self.show.set_warning(self.settings.show.warning_secs()) {
+            for g in self.outputs.keys().cloned().collect::<Vec<_>>() {
+                self.refresh_output(ctx, &g);
+            }
+        }
         self.remote_tick(ctx);
+        self.keep_awake_tick();
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();
         let fading = self.fading_out.len();
@@ -2086,6 +2127,10 @@ impl eframe::App for SeraphimApp {
         self.sync_live_video(ctx);
         self.sync_camera_effects();
         self.save_show(Some(ctx));
+        // In the tray or minimized, `ui`, which saves them otherwise, doesn't run.
+        if self.hidden || ctx.input(|i| i.viewport().minimized == Some(true)) {
+            self.persist(Some(ctx));
+        }
         self.sync_update_check(ctx);
         self.poll_update(ctx);
         self.sync_video_player(ctx);
@@ -2177,6 +2222,7 @@ impl eframe::App for SeraphimApp {
             }
         }
         self.load_media_once(ctx);
+        self.update_projectors(ctx);
         // Copied only when the workers publish something new.
         if let Some(s) = self.ddc.as_ref().and_then(|d| d.newer(&mut self.ddc_seen)) {
             self.ddc_state = s;
@@ -2455,7 +2501,8 @@ impl eframe::App for SeraphimApp {
             std::mem::take(&mut self.camera_effects),
             std::time::Duration::from_secs(2),
         );
-        // Overlays never outlive Seraphim.
+        // Overlays never outlive Seraphim, nor do the projectors' closed shutters.
+        self.unmute_projectors();
         self.blackouts.clear();
         // Saved before the new copy started, which may have written the files since.
         if self.handed_over {
@@ -2535,6 +2582,8 @@ pub enum Confirm {
         code: u8,
         value: u16,
     },
+    /// A projector to standby, over PJLink.
+    ProjectorStandby(MonitorKey),
 }
 
 /// The movable pattern window (Clock / Timer, Media, Masks, Patterns).
@@ -2547,6 +2596,8 @@ pub struct PatternWindowState {
     /// Docked beside the Inspector, rather than floating in a window of its own. Each
     /// opening decides ([`Self::opened`]); Dock / Float changes it while it's open.
     pub docked: bool,
+    /// Opened by `seraphim-cli focus`: its window didn't take the keyboard.
+    pub quiet: bool,
 }
 
 impl PatternWindowState {
@@ -2564,6 +2615,7 @@ impl PatternWindowState {
             on_top: before.is_some_and(|w| w.on_top),
             last: Some(key),
             docked: !in_widget && before.is_none_or(|w| w.docked),
+            quiet: before.is_some_and(|w| w.quiet),
         }
     }
 }
@@ -2613,6 +2665,7 @@ mod pattern_window_tests {
             on_top: true,
             last: Some(key(1)),
             docked: false,
+            quiet: false,
         };
         let two = key(2);
         assert_eq!(w.target(Some(&two)), Some(&two));

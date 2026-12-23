@@ -539,13 +539,10 @@ impl SeraphimApp {
             .iter()
             .find(|(g, _)| self.screen_id(g).as_deref() == Some(id))?;
         let ms = |secs: f64| (secs * 1000.0) as u64;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?;
         Some(seraphim_core::remote::state::Played {
-            length_ms: ms(o.win.video_length()?),
+            length_ms: Some(ms(o.win.video_length()?)),
             at_ms: ms(o.win.video_position()?),
-            since_ms: (!paused).then(|| u64::try_from(now.as_millis()).unwrap_or(u64::MAX)),
+            since_ms: (!paused).then(super::remote::now_ms),
         })
     }
 

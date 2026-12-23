@@ -21,6 +21,7 @@ use seraphim_core::staging::{Change, MonitorSetup, Staging};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+pub mod projector;
 pub mod table;
 
 /// The JSON contract's version; bumped when a field changes meaning or goes away.
@@ -55,6 +56,21 @@ Commands:
                      `seraphim-cli completions powershell | Out-String | Invoke-Expression`
                      to your $PROFILE
   help               This text
+
+Projector (PJLink, on the local network only; every line sent and received is in
+`transcript`, the password never; --format table reads best at a terminal):
+  projector <address> [probe]         What it says about itself: maker, model, name,
+                                      power, errors, lamp hours, inputs; class 2's
+                                      serial number, checked against the displays' EDID
+  projector <address> status          Power, errors, lamp hours, A/V mute
+  projector <address> on [--wait]     Switch on; --wait follows it until it's on
+  projector <address> standby [--wait]
+                                      To standby; --wait follows it until it's there
+  projector <address> send <request>  One request as typed: \"%1POWR ?\", \"INPT 31\"
+  <address> is 192.168.1.40, 192.168.1.40:4352 or a name. The password, when the
+  projector asks for one: --password-stdin (the first line of input), else the
+  SERAPHIM_PJLINK_PASSWORD environment variable, else asked for at the terminal.
+  --timeout <s> waits longer for an answer (default 5).
 
 Control (the running Seraphim acts; <display> is a number, an id, V1 for a virtual
 screen, all or audience):
@@ -104,6 +120,14 @@ screen, all or audience):
                                       12 hundredths earlier)
   live <display> <timer|media|mask|pattern|all> [on|off|toggle]
                                       on: Live; off: in Preview (the screen keeps what it shows)
+  live focused | clear focused        The section with the Show panel's focus (`focused`
+                                      also takes a display's or a section's place)
+  focus [<display>] <timer|media|mask|pattern|next|back|off> [--front]
+                                      Move the Show panel's focus, opening the panel on
+                                      that display if needed; no display: where it is.
+                                      The keyboard stays where it was; --front brings
+                                      Seraphim to the front with it. `state` and `watch
+                                      show` tell the focus: `show_panel`
   preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
                                       and throws away what waited in Preview
   profile load <name>                 Stage the setup in Seraphim (as Load Setup)
@@ -126,7 +150,9 @@ screen, all or audience):
   setting [<name> [<value>]]          Read every setting it takes, one, or set one:
                                       hide_from_capture, check_updates, start_with_windows,
                                       remember_geometry, widget_transparent (on|off),
-                                      update_channel (stable|prerelease), fade_ms
+                                      update_channel (stable|prerelease), fade_ms,
+                                      keep_awake (on|off), timer_warning_min (0:
+                                      automatic)
   brightness <display> <0-100>        Over DDC/CI, as the Inspector's sliders (displays
   contrast <display> <0-100>          that don't answer DDC/CI: failed)
   update check                        Ask GitHub for the newest release now: current,
@@ -143,8 +169,11 @@ Options:
   --start       A control command that only asks or takes something away starts
                 Seraphim too (in the tray) when it isn't running
   --wait        update: wait (up to 5 minutes) until the new version answers
+  --password-stdin, --timeout <s>
+                projector (above); --wait also follows its on and standby
 
-Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.";
+Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.
+A failed projector command prints its transcript with the error.";
 
 /// Why a command failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -309,6 +338,8 @@ pub enum Command {
         /// `update --wait`: return once the new version answers.
         wait: bool,
     },
+    /// Talk PJLink to a projector (`projector::run`).
+    Projector(projector::Args),
     /// `completions powershell`: the tab-completion script.
     Completions,
 }
@@ -321,8 +352,11 @@ impl Args {
         let mut format = Format::Json;
         let mut ddc = false;
         let mut replace = false;
+        let mut front = false;
         let mut start = false;
+        let mut password_stdin = false;
         let mut wait = false;
+        let mut timeout = None;
         let mut words = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -331,8 +365,20 @@ impl Args {
                 "--pretty" => pretty = true,
                 "--ddc" => ddc = true,
                 "--replace" => replace = true,
+                "--front" => front = true,
                 "--start" => start = true,
+                "--password-stdin" => password_stdin = true,
                 "--wait" => wait = true,
+                "--timeout" => {
+                    let secs = it
+                        .next()
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .filter(|s| (0.1..=600.0).contains(s))
+                        .ok_or_else(|| {
+                            CliError::Usage("--timeout needs seconds, 0.1 to 600".into())
+                        })?;
+                    timeout = Some(std::time::Duration::from_secs_f64(secs));
+                }
                 "--format" => {
                     format = match it.next().as_deref() {
                         Some("json") => Format::Json,
@@ -371,6 +417,12 @@ impl Args {
             Some("queue") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "display id or number")?),
+            Some("projector") => Command::Projector(projector::Args::parse(
+                &words[1..],
+                password_stdin,
+                wait,
+                timeout,
+            )?),
             Some("completions") => match arg(&words, "shell (powershell)")?.as_str() {
                 "powershell" | "pwsh" => Command::Completions,
                 other => {
@@ -383,7 +435,8 @@ impl Args {
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
                 | "profile" | "state" | "screenshot" | "sound" | "media" | "mask" | "sync"
                 | "cameras" | "reset" | "restart" | "update" | "quit" | "identify" | "window"
-                | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute",
+                | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute"
+                | "focus",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -393,6 +446,11 @@ impl Args {
                 {
                     *path = absolute(path)?;
                     *r = replace;
+                }
+                if let seraphim_core::control::Request::Focus { front: f, .. } = &mut request {
+                    *f = front;
+                } else if front {
+                    return Err(CliError::Usage("--front goes with focus".into()));
                 }
                 Command::Control {
                     request,
@@ -413,6 +471,11 @@ impl Args {
                 }));
             }
         };
+        if (password_stdin || timeout.is_some()) && !matches!(command, Command::Projector(_)) {
+            return Err(CliError::Usage(
+                "--password-stdin and --timeout go with projector".into(),
+            ));
+        }
         if ddc && !matches!(command, Command::Monitors { .. }) {
             return Err(CliError::Usage("--ddc goes with displays".into()));
         }
@@ -435,8 +498,10 @@ impl Args {
                 ..
             }
         );
-        if wait && !is_update {
-            return Err(CliError::Usage("--wait goes with update".into()));
+        if wait && !is_update && !matches!(command, Command::Projector(_)) {
+            return Err(CliError::Usage(
+                "--wait goes with update, or projector on or standby".into(),
+            ));
         }
         if replace && !is_screenshot {
             return Err(CliError::Usage("--replace goes with screenshot".into()));
@@ -477,6 +542,7 @@ pub const COMMANDS: &[&str] = &[
     "mute",
     "sync",
     "live",
+    "focus",
     "preview",
     "profile",
     "reset",
@@ -639,6 +705,9 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
         Command::Watch | Command::WatchShow => Err(CliError::Usage(
             "watch streams replies: use the watch functions".into(),
         )),
+        Command::Projector(_) => Err(CliError::Usage(
+            "projector talks to the network: use projector::run".into(),
+        )),
         Command::Profiles => {
             let monitors = monitors(source, &settings)?;
             let (profiles, unreadable) = read_profiles(data);
@@ -787,7 +856,7 @@ pub fn watch_show(source: &dyn Source, emit: &mut dyn FnMut(Value) -> bool) {
                 json!({ "version": VERSION, "event": "error", "message": e.to_json()["error"]["message"] })
             }
         };
-        let told = without_digits(v.clone());
+        let told = only_the_show(v.clone());
         if last.as_ref() != Some(&told) {
             last = Some(told);
             if !emit(v) {
@@ -798,8 +867,15 @@ pub fn watch_show(source: &dyn Source, emit: &mut dyn FnMut(Value) -> bool) {
     }
 }
 
-/// A `state` reply without its clocks' digits, which change every second by themselves.
-fn without_digits(mut v: Value) -> Value {
+/// A `state` reply without what changes by itself, or with the show as it was: its clocks'
+/// digits, and which app has the keyboard.
+fn only_the_show(mut v: Value) -> Value {
+    if let Some(panel) = v["data"]
+        .get_mut("show_panel")
+        .and_then(Value::as_object_mut)
+    {
+        panel.remove("keyboard");
+    }
     for list in ["screens", "virtual_screens"] {
         let screens = v["data"].get_mut(list).and_then(Value::as_array_mut);
         for s in screens.into_iter().flatten() {
