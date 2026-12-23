@@ -206,10 +206,14 @@ impl SeraphimApp {
                     Some(Confirm::DdcChoice { key, code, value }) if go => {
                         self.set_ddc_choice(&key, code, value);
                     }
+                    Some(Confirm::ProjectorStandby(key)) if go => {
+                        self.power_projector(&key, seraphim_core::projector::Target::Standby);
+                    }
                     #[cfg(feature = "apply")]
                     Some(Confirm::Apply) if go => {
                         self.forget_staged();
                         self.apply_staged(true);
+                        self.switch_on_waiting();
                     }
                     _ => {}
                 }
@@ -523,6 +527,7 @@ impl SeraphimApp {
                 self.undo_into_history = 0;
                 self.settings.ui.profile.clone_from(&name);
                 self.load_profile(&name);
+                self.setup_picked(&name);
             }
             Command::OpenProfiles(open) => self.profiles_open = open,
             Command::OpenPalette(open) => self.palette_open = open,
@@ -554,8 +559,9 @@ impl SeraphimApp {
                     }
                     self.profiles[i] = p;
                     if self.settings.ui.profile == from {
-                        self.settings.ui.profile = to;
+                        self.settings.ui.profile.clone_from(&to);
                     }
+                    self.staging.rename_picked(&from, &to);
                     self.sort_profiles();
                 }
             }
@@ -573,9 +579,13 @@ impl SeraphimApp {
                     self.profile_error("profile-delete-failed", &name, &e);
                     return;
                 }
+                let gone = self.profiles.iter().find(|p| p.name == name).cloned();
                 self.profiles.retain(|p| p.name != name);
                 if self.settings.ui.profile == name {
                     self.settings.ui.profile.clear();
+                }
+                for d in gone.into_iter().flat_map(|p| p.displays) {
+                    self.drop_planned(&d.key);
                 }
             }
             Command::UpdateProfileFromCurrent(name) => {
@@ -655,6 +665,12 @@ impl SeraphimApp {
             Command::SetDdcChoice(key, code, value) => self.set_ddc_choice(&key, code, value),
             #[cfg(not(feature = "apply"))]
             Command::SetDdcChoice(..) => {}
+            Command::TurnOnDdc(key) => self.turn_on_ddc(&key),
+            Command::ConnectProjector(..)
+            | Command::CancelProjector(_)
+            | Command::ForgetProjector(_)
+            | Command::PowerProjector(..)
+            | Command::SwitchOnWithSetup(..) => self.projector_command(cmd),
             Command::OpenPatternWindow(target) => {
                 // The panel follows the selection: opened for a monitor, that monitor is
                 // selected, so it shows that one whichever was selected before.
@@ -678,8 +694,13 @@ impl SeraphimApp {
                     PatternWindowState::opened(self.pattern_window.as_ref(), k, in_widget)
                 });
             }
+            Command::PointerInSection(over) => {
+                self.focus.pointer(over, super::remote::now_ms());
+                ctx.request_repaint();
+            }
             Command::DockPatternWindow(dock) => {
                 if let Some(w) = &mut self.pattern_window {
+                    w.quiet = false;
                     w.docked = dock;
                 }
             }
@@ -930,7 +951,10 @@ impl SeraphimApp {
                     _ => &[],
                 };
                 self.staging.discard(monitors);
+                self.staging.take_picked();
                 self.staged_open = false;
+                #[cfg(feature = "apply")]
+                let _ = self.apply_error.take();
                 self.staged_profile = None;
             }
             Command::Undo => {
@@ -963,6 +987,7 @@ impl SeraphimApp {
             Command::UndoHistory(n) => {
                 // From the History list: Ctrl+Z starts over (the Undo key sets it after).
                 self.undo_into_history = 0;
+                self.staging.take_picked();
                 if let Some(e) = self.history.iter().nth(n) {
                     let before = e.before.clone();
                     let missing = self.staging.edit(|s| s.stage_setup(&before));
@@ -982,6 +1007,7 @@ impl SeraphimApp {
             Command::Apply if self.is_demo() => {
                 self.forget_staged();
                 self.demo_apply(ctx);
+                self.switch_on_waiting();
             }
             #[cfg(feature = "apply")]
             Command::Apply if self.confirm.is_some() => {}
@@ -994,6 +1020,7 @@ impl SeraphimApp {
                 self.undo_into_history = 0;
                 self.forget_staged();
                 self.apply_staged(true);
+                self.switch_on_waiting();
             }
             #[cfg(not(feature = "apply"))]
             Command::Apply => {
@@ -1088,9 +1115,8 @@ impl SeraphimApp {
                         .map(|d| d.key.clone())
                         .collect();
                     if self.store_profile(p) {
-                        // Nothing of an anticipated monitor is left to keep.
-                        for d in before.iter().filter(|d| d.planned) {
-                            self.settings.monitors.remove(&d.key.id());
+                        for key in &gone {
+                            self.drop_planned(key);
                         }
                         if self.selected.as_ref().is_some_and(|k| gone.contains(k)) {
                             self.selected = None;

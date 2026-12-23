@@ -218,6 +218,59 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: v0.5.5, PJLink in the app (needs the projector on the network)
+
+- [ ] **Connect**: select the projector's display, Inspector → PJLink: address, password,
+      Connect. The tab gets a green open lock; model, name, serial, class and hours show.
+      Hover the serial: does it say it's the same as the display's? Restart Seraphim: still
+      connected, nothing asked. A wrong password says so and isn't kept.
+- [ ] **Credential Manager** (Windows Credentials) lists "Seraphim projector …" with no
+      address or serial in it. Forget (two clicks) removes it.
+- [ ] **Standby** (Power in the PJLink tab, or the red button when hovering the number square
+      in the Inspector): asks first, then "Cooling down…"; the
+      display becomes a DISCONNECTED outline with a power button.
+- [ ] **On** from that button: yellow, WARMING UP with the time, for about a minute; then
+      the display is back.
+- [ ] **Blackout**: hold the projector's eye to fade: the shutter closes once it's black, and
+      opens as the fade back starts. Double-click: at once, both ways. Quit Seraphim during a
+      blackout: the shutter opens. With the projector as the sound output, the sound button
+      is red meanwhile. End it in Task Manager during one, start it again: opens.
+- [ ] **On with Setup**: switch it on for the projector, put it in standby, pick the setup
+      again: it switches on (with Apply when there are changes to apply).
+- [ ] **Hours in standby**: after a night in standby, the power button still works.
+- [ ] **Measure**: right-click two grid dots diagonally. Over the length the pointer is a text
+      cursor, over the display icon a hand, elsewhere on the lines an X that clears it. So is
+      the size under it: type `1920x1080` or `3840 X 2160`; `99999x5000` becomes 7680 × 5000.
+      The
+      icon plans a display, with no setup saved and with the Inspector closed too.
+- [ ] **The scripts' screens**: with a second display connected, `seraphim-real-test.ps1`
+      shows its patterns there, never on the main one.
+- [ ] `.\seraphim-cli --format table projector <address>` now lists the Epson display and
+      whether its serial matches.
+
+### Test now: v0.5.3, the projector tool (needs the Epson on the network)
+
+Run these in a terminal in the extracted folder; `--format table` reads best. Note what
+each prints, especially the `probe` table: it answers the questions in
+`docs/proposals/projector-power.md` (done on 2026-12-23, except the serial: v0.5.3 and v0.5.4 didn't recognize an Epson's EDID).
+
+- [x] **Probe**: `.\seraphim-cli --format table projector <its address>`. With a PJLink
+      password set, it asks `PJLink password:` without showing what's typed. Prints the
+      conversation (`->` sent, `<-` received, the digest as `[md5 digest]`), then maker,
+      model, name, power, errors, lamp hours, inputs and, for class 2, the serial; then
+      the Epson displays connected now and whether their EDID serial matches (copy that
+      table into the report: it decides how the app tells projectors apart).
+- [ ] **Wrong password**: typing a wrong one ends with `refused the password (PJLINK ERRA)`
+      and exit code 4, the conversation printed above it.
+- [x] **Standby and on**: `... projector <address> standby --wait` lists `cooling` then
+      `standby` with seconds; the display leaves Windows. `... on --wait` lists
+      `warming_up` then `on`; note how many seconds, and whether the display came back.
+      (2026-12-23, EB-PU1008B: standby in 6 s, on in 56 s.)
+- [x] **In standby**: `... projector <address> status` still answers while it's off. If it
+      says `no PJLink answer`, check Standby Mode → Communication On on the projector.
+- [ ] **One request**: `... projector <address> send "%1INPT ?"` prints that one exchange.
+- [ ] **Not local**: `... projector 8.8.8.8` is refused at once (exit 2), nothing sent.
+
 ### Test now: v0.4.7 fixes (built, not yet tried on Windows)
 - [ ] **Show panel from the widget**: widget mode, hover: Pin, Show, exit at the top right;
       Show opens the panel floating beside the widget, unpinned too; Show again closes it.
@@ -274,6 +327,51 @@ Needs a phone or tablet on the PC's network; two are better.
       With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
       and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
       the PC with the Show panel closed still shows on the device.
+- [ ] **A video on a device**: on an iPhone, an Android phone, a TV and a PC's browser, a
+      Watch device on a screen playing an MP4 (H.264) plays it silently, by itself, within
+      about half a second of the screen; the timer, masks and FTB lie over it. The button
+      at the bottom right turns its sound on there; the PC's Mute and volume act on it too
+      (an iPhone keeps its own volume). Pause, over 30 s too, seek, Loop, another fit, size,
+      turn and flip: it follows. With mpv and with Windows' player. On a Control device the
+      Live picture moves, silently; Next is a still. A WMV or AVI: the still, and the note
+      at the bottom left. Lock the phone and open it again: back in step.
+- [ ] **A video on a virtual screen** with a show of its own: it plays on the devices, though
+      nothing on the PC plays it; Pause and the device's seek bar act on it. Without Loop,
+      Play turns to paused at its end, in the tray too, and Play starts it over.
+- [ ] **Audience displays only**: with no display marked, a new device says to mark one, and a
+      Control device's screens are all greyed out. Mark display 2: Watch shows it, Control
+      can choose it; display 1 stays grey, there and in Devices, whose tooltip says why.
+      Unmark 2: it leaves the devices at once. A virtual screen can always be chosen, unless
+      it follows a display that isn't marked. Holding FTB on the device leaves display 1 as
+      it is; Sync Settings is greyed out there. The panic button silences a device's video.
+- [ ] **The desktop, live**: an audience display with nothing on it: a Watch device shows its
+      desktop, pointer included, within a second or two, moving smoothly and less than half
+      a second late; no yellow border on the display. Its colors match. Seraphim's own output
+      windows aren't in it. Start a timer: the timer alone; clear it: the desktop is back.
+      FTB: black. A mask lies over it. Try an HDR, a portrait and a 4K display, an iPhone, a
+      TV, and a page reloaded twice quickly. Note Seraphim's processor use in Task Manager
+      with one and two displays sent; with the page closed it goes back to what it was.
+      Unplug the display and plug it in again while watched: it moves again. In `--demo`: no
+      desktop is sent.
+- [ ] **The remote's colors and keys**: change Live and Preview Color in Settings: a Control
+      device's follow at once. On one with a keyboard, the section under the pointer is
+      outlined; Ctrl+Shift+Enter puts it in Next, Ctrl+Enter Live, Shift+Space swaps.
+- [ ] **Timer Warning** (Settings → Show): at 3 min, a 15-minute countdown turns orange, and
+      Heads Up rings, at 3:00, on the display and a device; a 2-minute one still at 1:00.
+      Changed while one runs, it takes effect at once, without a late ring.
+- [ ] **Keep Awake While Live**: Windows' screen and sleep timeouts at 1 minute (on mains
+      power), a timer on display 2, hands off for 3 minutes: nothing goes dark, and
+      `powercfg /requests` lists seraphim.exe under DISPLAY and SYSTEM. Clear Everything:
+      it's gone from the list and the screens go dark. The same with only a blackout.
+- [ ] **The Show panel's focus**: with PowerPoint in front, `seraphim-cli focus 2 mask`: the
+      panel opens on display 2, scrolled to Masks and outlined, and typing still goes to
+      PowerPoint (docked and floating). `live focused` swaps its Preview and Live. The
+      pointer lying over the Timer doesn't take it back; moved into Media, it does.
+      `focus next`, `focus off`. With the pointer on the canvas, Ctrl+Enter still applies
+      staged changes. `--front` brings Seraphim forward with the keyboard, from
+      the tray too. `watch show` prints each move once, not the sections passed over.
+- [ ] **A large video (over 2 GB) and the show**: with two devices playing it, the PC's own
+      playback and the timer stay smooth; Task Manager shows no growing memory.
 - [ ] **Stop on the soundboard** (main window, right above the waiting music; it stays put when
       the sounds scroll): stops every sound and the
       music; bright while one plays, dimmed otherwise. `100 %` still fits the narrower volume.
@@ -529,6 +627,11 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Show button** at the top of the soundboard opens the Show panel, in both views.
 - [ ] **Bottom bar**: Queue + Apply as wide as the Inspector, above it; with no profile:
       Manage Setups. Keep-or-revert: Revert first, Enter reverts.
+- [ ] **Ended during the countdown**: Apply a new resolution, then end seraphim.exe in Task
+      Manager before the countdown runs out. Start Seraphim: the earlier setup is staged, with
+      a line saying why, and Apply puts it back. Again, but restart the PC instead: the earlier
+      layout and resolution are back by themselves.
+- [ ] **Keep lasts**: Apply, Keep: no flicker on Keep, and the setup is still there after a restart.
 - [ ] **Audio**: the volume is a field (drag, type, ▾ presets, double-click 100 %), on
       the canvas, the soundboard (right-click for presets) and a video; Mute fades out,
       unmute fades back in to the level before.
@@ -1074,7 +1177,8 @@ request #3, in rough order of risk.
       (make the window short), clear of the box; a double-click goes to Layout; clicks on the
       box never reach the row under it. Scrolled to the end, + Add Planned Display is in the clear.
 - [ ] Table's last row, + Add Planned Display: queues a 24″ Full HD display right of the others and
-      selects it; Undo takes it out, Apply saves it. With no setup it's dim and its tip says why.
+      selects it; Undo takes it out, Apply saves it. With no setup loaded, today's displays are saved as
+      one first.
 - [ ] The Inspector's toggle sits at the top of the soundboard column, centred, with a
       short line under it; the sound buttons start below the line and scroll under it.
       The toolbar has the window buttons alone at its right end.
@@ -1267,6 +1371,17 @@ request #3, in rough order of risk.
 - [ ] Laptop screen / TV / dock: "Not available" with an explanation.
 - [ ] Table brightness and contrast columns fill in. Settings → Debug → [DDC/CI] lists each.
 - [ ] Nothing about the display changes (Seraphim only reads).
+- [ ] **The guard** (nothing crashes in this test). Quit Seraphim. In its data folder make
+      `ddc-reading-1.txt` with three lines: `1000 10 1`, your display's model as Settings →
+      Debug has it without the dash (`DELA1D2`), `end`; end the last line with Enter. Start
+      Seraphim: the Inspector says DDC/CI is turned off for that display and why, the file is
+      gone and `seraphim.ddc.toml` lists the model. `seraphim-cli displays --ddc` leaves it
+      out. Turn On Again: the sliders are back, after a restart of Seraphim too.
+- [ ] While the values are first read, quit Seraphim, then restart the PC: nothing is
+      turned off. The same with a Windows restart while Seraphim runs, and with Ctrl+C
+      during `seraphim-cli displays --ddc`.
+- [ ] Let the displays sleep and wake them: brightness and the inputs are still there, and
+      right within about ten seconds.
 
 ### Widget mode
 - [ ] Widget button (close slot) → small window of previews, no taskbar button, near where

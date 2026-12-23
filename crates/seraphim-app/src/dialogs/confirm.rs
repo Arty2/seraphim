@@ -1,7 +1,8 @@
 //! Second confirmations for changes that would show on an audience screen: a window
 //! dropped onto one (Settings → History, off by default), and a staged change that would
 //! flash or move one (in builds with Apply); and before a monitor is turned off or
-//! switched to another input over DDC/CI (Settings → Safety).
+//! switched to another input over DDC/CI, or a projector put in standby over PJLink
+//! (Settings → Safety).
 
 use egui::{Color32, CornerRadius, Frame, Id, Margin, Modal, RichText, Stroke, Ui};
 
@@ -35,6 +36,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             t("confirm-power-body"),
             t("confirm-power"),
         ),
+        Confirm::ProjectorStandby(_) => (
+            t("confirm-projector-title"),
+            // The title says it all.
+            String::new(),
+            t("power-standby"),
+        ),
         #[cfg(feature = "apply")]
         Confirm::Apply => (
             t("confirm-apply-title"),
@@ -61,8 +68,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Icon::Events.paint(ui, r, theme::DANGER);
                 ui.label(RichText::new(title).font(egui::FontId::new(14.5, theme::semibold())));
             });
-            ui.add_space(8.0);
-            ui.label(RichText::new(body).color(theme::TEXT2));
+            if !body.is_empty() {
+                ui.add_space(8.0);
+                ui.label(RichText::new(body).color(theme::TEXT2));
+            }
             ui.add_space(14.0);
             let b = crate::widgets::dialog_buttons(
                 ui,

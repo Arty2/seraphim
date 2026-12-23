@@ -3,6 +3,8 @@
 // state it's sent and asks for changes, as seraphim-cli does.
 
 import { draw } from "./draw.js";
+import { Desktop } from "./live.js";
+import { Player } from "./video.js";
 import {
   canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
   running, SECTIONS,
@@ -129,6 +131,7 @@ async function start() {
     me = next.me;
     show = next.show;
     body.dataset.view = me.role;
+    paint(show.colors);
     update();
   });
   setClock();
@@ -168,6 +171,7 @@ let waiting = 0;
 function askPin() {
   me = null;
   show = null;
+  for (const where of Object.keys(players)) rest(where);
   keepPictures(new Set());
   for (const svg of all("svg")) {
     if (svg.still) {
@@ -266,6 +270,16 @@ addEventListener("hashchange", () => {
 
 // --- Drawing --------------------------------------------------------------------------
 
+/** The PC's own accent, Preview and Live colors, with black or white to write on them. */
+function paint(colors) {
+  for (const [name, color] of Object.entries(colors)) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+    const ink = r * 0.299 + g * 0.587 + b * 0.114 > 110 ? "#000" : "#fff";
+    body.style.setProperty(`--${name}`, color);
+    body.style.setProperty(`--${name}-ink`, ink);
+  }
+}
+
 function now() {
   const unix = Math.floor((Date.now() + offset) / 1000);
   const local = (((unix + (show?.utc_offset_secs ?? 0)) % 86400) + 86400) % 86400;
@@ -318,7 +332,52 @@ function keepPictures(named) {
   }
 }
 
-const screen = () => show?.screens.find((s) => s.key === chosen);
+/** The chosen screen, while it's one a device may have. */
+const screen = () => show?.screens.find((s) => s.key === chosen && s.open);
+
+/** Where the screen's video plays: full size on a Watch device, small and silent in a
+    Control one's Live picture. */
+const players = {
+  watch: new Player($("watch-stage"), () => drawScreens()),
+  live: new Player($("live-stage"), () => drawScreens()),
+};
+/** And where its desktop shows live, while nothing covers it. */
+const desktops = {
+  watch: new Desktop($("watch-stage"), () => drawScreens()),
+  live: new Desktop($("live-stage"), () => drawScreens()),
+};
+function rest(where) {
+  players[where].stop();
+  desktops[where].stop();
+}
+
+/** Draws what a screen shows, its video or its desktop moving behind it. */
+function drawLive(where, s, at, desktop) {
+  const player = players[where];
+  const video = player.follow(s, s?.live.media, Date.now() + offset, show.panic);
+  const plays = desktops[where].follow(s) || video;
+  if (s) draw(player.svg, s, s.live, at, show.cues, drawWords, desktop, plays);
+}
+
+let watched = null;
+/** Watch's own: the note when its video can't play here, and the sound's button. */
+function drawWatched(media) {
+  const { player, button } = { player: players.watch, button: $("sound-here") };
+  $("cant-play").hidden = !player.failed && !desktops.watch.failed;
+  button.hidden = !player.shows;
+  // Muted on the PC, it's silent whatever this device says.
+  button.disabled = Boolean(media?.muted);
+  const on = player.sound && !media?.muted;
+  button.setAttribute("aria-pressed", on);
+  button.querySelector("use").setAttribute("href", `/icons.svg#volume--${on ? "up" : "mute"}`);
+  // A video that starts shows for a moment that its sound can be turned on.
+  if (player.shows && watched !== player.id) {
+    watched = player.id;
+    touch();
+  } else if (!player.id) {
+    watched = null;
+  }
+}
 
 function drawScreens() {
   if (!show) return;
@@ -327,14 +386,18 @@ function drawScreens() {
     const s = show.screens[0];
     $("no-screen").hidden = Boolean(s);
     $("watch-screen").style.display = s ? "" : "none";
-    if (s) draw($("watch-screen"), s, s.live, at, show.cues, drawWords, "#000000");
+    rest("live");
+    drawLive("watch", s, at, "#000000");
+    drawWatched(s?.live.media);
     return;
   }
+  rest("watch");
   const s = screen();
-  if (!s) return;
+  $("no-choice").hidden = Boolean(s);
+  if (!s) return rest("live");
   const next = show.preview_on ? preview(s) : s.live;
   draw($("next-picture").firstElementChild, s, next, at, show.cues, drawWords, "#181818");
-  draw($("live-picture").firstElementChild, s, s.live, at, show.cues, drawWords, "#181818");
+  drawLive("live", s, at, "#181818");
   drawTime(s, at);
   drawSeek(s.own.media);
 }
@@ -357,7 +420,9 @@ function dress(button, icon, text) {
 /** The seek bar: where the video is, unless it's being dragged or has just been. */
 const seeking = { dragged: false, from: null };
 function drawSeek(media) {
-  const played = media?.played;
+  // The length of one on a virtual screen comes from the file, once it's here.
+  const length_ms = media?.played?.length_ms ?? players.live.length;
+  const played = media?.played && length_ms && { ...media.played, length_ms };
   $("seek-row").hidden = !played;
   if (!played) {
     seeking.dragged = false;
@@ -408,13 +473,15 @@ let sentMessage = "";
 
 function updateControl() {
   if (!screen()) {
-    chosen = (show.screens.find((s) => s.audience) ?? show.screens[0])?.key ?? null;
+    const open = show.screens.filter((s) => s.open);
+    chosen = (open.find((s) => s.audience) ?? open[0])?.key ?? null;
     hadClock = false;
   }
   $("screens").replaceChildren(...show.screens.map((s) => {
     const b = document.createElement("button");
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", s.key === chosen);
+    b.disabled = !s.open;
     const n = document.createElement("b");
     n.textContent = s.key;
     const name = document.createElement("span");
@@ -435,8 +502,11 @@ function updateControl() {
     };
     return b;
   }));
+  drawSounds();
   const s = screen();
   for (const e of all("#pictures button")) e.disabled = !s;
+  // Nothing of the screen it had stays to be seen.
+  for (const id of ["pictures", "sections"]) $(id).classList.toggle("none", !s);
   $("sections").inert = !s;
   if (!s) return;
 
@@ -451,7 +521,11 @@ function updateControl() {
   // A virtual screen is never set with the displays.
   const own = s.key.startsWith("V");
   $("sync").classList.toggle("on", show.sync && !own);
-  $("sync").disabled = own;
+  // It would set displays this device may not use too.
+  $("sync").disabled = own || show.screens.some((x) => !x.open);
+  // With no display marked it's for every one of them, and so for the PC only.
+  $("panic").disabled = !show.screens.some((x) => x.audience && !x.key.startsWith("V"))
+    && show.screens.some((x) => !x.open);
   $("panic").classList.toggle("on", show.panic);
   $("ftb").classList.toggle("on", s.blackout);
   dress($("ftb"), s.blackout ? "view--off" : "view");
@@ -497,7 +571,6 @@ function updateControl() {
   sentMessage = s.own.message;
   messageChanged();
 
-  drawSounds();
   const lit = {
     timer: has(s.live, "timer"), media: has(s.live, "media"),
     mask: has(s.live, "mask"), pattern: has(s.live, "pattern"),
@@ -857,11 +930,46 @@ function tab(name) {
 }
 for (const b of all("footer button")) b.onclick = () => tab(b.dataset.tab);
 
+/** The section this device's keys act on: the open tab, or where all show the one the
+    pointer (or Tab) went to last. As on the PC, a mouse that leaves takes it along. */
+let over = null;
+const tabbed = () => getComputedStyle(document.querySelector("#control footer")).display !== "none";
+const focused = () => (tabbed() ? body.dataset.tab : over);
+function setOver(section) {
+  over = section;
+  for (const x of SECTIONS) $(x).classList.toggle("focused", x === section);
+}
+for (const x of SECTIONS) {
+  for (const e of ["pointerenter", "focusin"]) $(x).addEventListener(e, () => setOver(x));
+}
+$("sections").addEventListener("pointerleave", (e) => e.pointerType === "mouse" && setOver(null));
+
+/** Next and Live by key, as on the PC: Ctrl+Enter puts the section Live, Ctrl+Shift+Enter
+    in Next, Shift+Space the other way round; over the pictures, that's every section. */
+function switchKey(e) {
+  if (e.altKey || e.metaKey || e.repeat || !show.preview_on) return false;
+  const [s, x] = [screen(), focused()];
+  if (e.key === "Enter" && e.ctrlKey && x) {
+    if (e.shiftKey) live(x, false);
+    else if (has(s.own, x)) live(x, true);
+    return true;
+  }
+  if (e.key !== " " || !e.shiftKey || e.ctrlKey) return false;
+  if ($("pictures").matches(":hover")) live(null, !SECTIONS.some((y) => has(s.own, y) && !s.staged[y]));
+  else if (x) live(x, s.staged[x]);
+  else return false;
+  return true;
+}
+
 /** The Show panel's keys, on a device with a keyboard. */
 addEventListener("keydown", (e) => {
   if (me?.role !== "control" || body.classList.contains("lost") || !screen()) return;
   // The lists and the seek bar have no use of their own for these keys.
   if (e.target.matches("input:not([type=range])") || document.querySelector("dialog[open]")) return;
+  if (switchKey(e)) {
+    e.preventDefault();
+    return;
+  }
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
   const press = {
     PageUp: startPause, Home: () => $("mode").click(), End: () => $("times-up").click(),
@@ -877,11 +985,18 @@ addEventListener("keydown", (e) => {
 // --- Watch, the menu, the rest --------------------------------------------------------
 
 let touched = 0;
-$("watch").addEventListener("pointerdown", () => {
+/** Shows Watch's buttons for a while. */
+function touch() {
   $("watch").classList.add("touched");
   clearTimeout(touched);
   touched = setTimeout(() => $("watch").classList.remove("touched"), 4000);
-});
+}
+for (const e of ["pointerdown", "pointermove"]) $("watch").addEventListener(e, touch);
+// A browser lets a page play sound only from a press: this one.
+$("sound-here").onclick = () => {
+  players.watch.setSound(!players.watch.sound);
+  drawScreens();
+};
 // iPhone's Safari has no full screen for a page: Add to Home Screen gives one.
 $("full").hidden = !document.documentElement.requestFullscreen;
 $("full").onclick = () => (document.fullscreenElement

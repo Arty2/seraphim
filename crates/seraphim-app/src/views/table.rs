@@ -214,22 +214,17 @@ fn layout_corner(ui: &mut Ui, app: &SeraphimApp, area: Rect, out: &mut Vec<Comma
 const HOVER_ALPHA: u8 = 16;
 
 /// The table's last row: + where the numbers are, adding a planned display to the current
-/// setup (off with none to add it to).
+/// setup (with none, today's displays are saved as one first).
 fn add_row(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let can = app.active_profile().is_some();
     // As wide as the rows above, at least what's in view.
     let w = ui.min_rect().width().max(ui.clip_rect().width());
     let (r, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
-    let hot = can && resp.hovered();
+    let hot = resp.hovered();
     if hot {
         ui.painter()
             .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x24, 0x24, 0x24));
     }
-    let color = match (can, hot) {
-        (false, _) => theme::TEXT3,
-        (true, false) => theme::TEXT2,
-        (true, true) => theme::TEXT,
-    };
+    let color = if hot { theme::TEXT } else { theme::TEXT2 };
     let badge = Rect::from_center_size(
         pos2(r.left() + NUMBER_COL / 2.0, r.center().y),
         egui::Vec2::splat(26.0),
@@ -247,15 +242,10 @@ fn add_row(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         theme::body(),
         color,
     );
-    let resp = resp.on_hover_text(app.i18n.t(if can {
-        "add-planned-tip"
-    } else {
-        "measure-plan-no-setup"
-    }));
-    if can
-        && resp
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
+    if resp
+        .on_hover_text(app.i18n.t("add-planned-tip"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
     {
         out.push(Command::AddPlanned);
     }
@@ -828,6 +818,10 @@ fn cells(
     // panel), as on the canvas.
     row.col(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(34.0, ui.available_height()), Sense::hover());
+        // A duplicate has neither: its source's are its own.
+        if app.is_duplicate(m) {
+            return;
+        }
         let eye = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
         crate::widgets::blackout_eye(
             ui,
@@ -840,6 +834,9 @@ fn cells(
     });
     row.col(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(38.0, ui.available_height()), Sense::hover());
+        if app.is_duplicate(m) {
+            return;
+        }
         let square = Rect::from_center_size(r.center(), vec2(26.0, 26.0));
         super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Table, out);
     });

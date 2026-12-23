@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::ddc::{BRIGHTNESS_VCP, CONTRAST_VCP};
 use crate::join::Join;
 use crate::model::{IRect, Mode, Monitor, MonitorKey, Rotation};
 use crate::settings::{MatchBy, write_atomic};
@@ -61,6 +62,10 @@ pub struct ProfileDisplay {
     /// (its resolution the nearest it offers), then this goes.
     #[serde(default, skip_serializing_if = "is_false")]
     pub apply_on_connect: bool,
+    /// A projector: loading the profile switches it on over PJLink, on a PC that has its
+    /// address and password.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub power_on: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -96,6 +101,9 @@ const PLANNED_REFRESH_MHZ: u32 = 60_000;
 /// Full HD, the resolution of an anticipated monitor drawn in Physical until it's
 /// matched (turned for a portrait one).
 pub const PLANNED_PHYSICAL_MODE: (u32, u32) = (1920, 1080);
+
+/// The most pixels a planned display has on a side: 8K's width.
+pub const PLANNED_MAX_PX: u32 = 7680;
 
 /// The diagonal, inches, of a planned display added in the Table view.
 pub const PLANNED_DIAGONAL_IN: f64 = 24.0;
@@ -266,6 +274,7 @@ impl ProfileDisplay {
             planned: true,
             size_mm,
             apply_on_connect: false,
+            power_on: false,
         }
     }
 
@@ -358,6 +367,7 @@ impl Profile {
                 planned: false,
                 size_mm: None,
                 apply_on_connect: false,
+                power_on: false,
             })
             .collect();
         Self {
@@ -390,6 +400,39 @@ impl Profile {
             self.displays.push(d);
         }
         self
+    }
+
+    /// The same profile, its displays switched on with it where `previous` has them so: a
+    /// choice, not something read from the monitors.
+    pub fn keeping_power_on(
+        mut self,
+        previous: &Profile,
+        monitors: &[Monitor],
+        by: MatchBy,
+    ) -> Self {
+        for key in previous.to_switch_on(monitors, by) {
+            if let Some(d) = self.displays.iter_mut().find(|d| d.key == key) {
+                d.power_on = true;
+            }
+        }
+        self
+    }
+
+    /// The displays to switch on with the profile: a connected one by its key now, one
+    /// that isn't by the key the profile has.
+    pub fn to_switch_on(&self, monitors: &[Monitor], by: MatchBy) -> Vec<MonitorKey> {
+        let m = match_monitors(self, monitors, by);
+        self.displays
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.power_on)
+            .map(|(i, d)| {
+                m.pairs
+                    .iter()
+                    .find(|&&(pi, _)| pi == i)
+                    .map_or_else(|| d.key.clone(), |&(_, mi)| monitors[mi].key.clone())
+            })
+            .collect()
     }
 
     /// The same profile, storing `joins`.
@@ -428,7 +471,7 @@ impl Profile {
         for &(pi, mi) in &m.pairs {
             let d = &self.displays[pi];
             let key = &monitors[mi].key;
-            for (code, pct) in [(0x10, d.brightness), (0x12, d.contrast)] {
+            for (code, pct) in [(BRIGHTNESS_VCP, d.brightness), (CONTRAST_VCP, d.contrast)] {
                 if let Some(pct) = pct {
                     out.push((key.clone(), code, pct.min(100)));
                 }
@@ -527,6 +570,33 @@ impl Profile {
             .filter_map(planned_number)
             .max()
             .map_or(1, |n| n + 1)
+    }
+
+    /// The profile's duplicates with no connected monitor: they have no place of their own.
+    pub fn disconnected_duplicates(
+        &self,
+        monitors: &[Monitor],
+        by: MatchBy,
+    ) -> Vec<&ProfileDisplay> {
+        match_monitors(self, monitors, by)
+            .missing
+            .into_iter()
+            .map(|i| &self.displays[i])
+            .filter(|d| d.mirror_of.is_some())
+            .collect()
+    }
+
+    /// Gives the profile's `old` display the key it has now, wherever the profile names it:
+    /// matched by its model or after a change of port, it had another.
+    pub fn rekey(&mut self, old: &MonitorKey, new: &MonitorKey) {
+        let keys = self
+            .displays
+            .iter_mut()
+            .flat_map(|d| std::iter::once(&mut d.key).chain(d.mirror_of.as_mut()))
+            .chain(self.joins.iter_mut().flat_map(|j| [&mut j.a, &mut j.b]));
+        for k in keys.filter(|k| *k == old) {
+            *k = new.clone();
+        }
     }
 
     /// The profile's displays with no connected monitor, each where the profile has it
@@ -1014,6 +1084,25 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn a_rekeyed_display_is_renamed_everywhere_and_duplicates_are_found() {
+        let (old, new) = (planned_key(1), planned_key(2));
+        let r = IRect::new(0, 0, 1920, 1080);
+        let mut p = Profile::from_current("Hall", &[]);
+        p.displays
+            .push(ProfileDisplay::planned(old.clone(), "A", r, None));
+        let mut b = ProfileDisplay::planned(planned_key(3), "B", r, None);
+        b.planned = false;
+        b.mirror_of = Some(old.clone());
+        p.displays.push(b);
+        p.rekey(&old, &new);
+        assert_eq!(p.displays[0].key, new);
+        assert_eq!(p.displays[1].mirror_of, Some(new));
+        let duplicates = p.disconnected_duplicates(&[], MatchBy::default());
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].name, "B");
     }
 
     #[test]
@@ -1598,5 +1687,23 @@ mod tests {
             "settings waiting for it are kept"
         );
         assert!(!back.displays[0].apply_on_connect);
+    }
+
+    #[test]
+    fn a_projector_switched_on_with_a_setup_stays_so_when_its_saved_again() {
+        let by = MatchBy::ModelAndSerial;
+        let both = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut p = Profile::from_current("Hall", &both);
+        assert_eq!(p.to_switch_on(&both, by), vec![]);
+        p.displays[1].power_on = true;
+        assert_eq!(Profile::from_toml(&p.to_toml()).expect("reads back"), p);
+        // Off (not connected) and on.
+        let one = vec![mon(1, 10, 0, true)];
+        assert_eq!(p.to_switch_on(&one, by), vec![both[1].key.clone()]);
+        assert_eq!(p.to_switch_on(&both, by), vec![both[1].key.clone()]);
+        // Saved while it's on.
+        let saved = Profile::from_current("Hall", &both).keeping_power_on(&p, &both, by);
+        assert!(saved.displays[1].power_on);
+        assert!(!saved.displays[0].power_on);
     }
 }

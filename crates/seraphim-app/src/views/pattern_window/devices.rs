@@ -3,6 +3,7 @@
 //! (docs/proposals/remote-control.md).
 
 use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Ui, pos2, vec2};
+use seraphim_core::model::MonitorKey;
 use seraphim_core::remote::devices::{MAX_NAME_CHARS, Role};
 use seraphim_core::remote::qr::{QUIET, Qr};
 use seraphim_remote::DeviceView;
@@ -297,8 +298,8 @@ fn device(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
     });
 }
 
-/// The screens a Watch device can show, as their numbers, the virtual ones last; the one
-/// it shows is marked.
+/// The screens, as their numbers, the virtual ones last, for a Watch device to show one;
+/// that one is marked. Those the audience doesn't see are there, but can't be chosen.
 fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
     let mut shown: Vec<_> = app
         .monitors()
@@ -309,20 +310,26 @@ fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command
     for (v, m) in app.virtual_monitors(&[]) {
         shown.push((v.key(), v.id(), crate::specs::title(&m)));
     }
-    // With none chosen: the audience's first, else the first (State::watched).
+    let open = |k: &MonitorKey| app.show.is_open_to_devices(&k.id());
+    // With none chosen: the audience's first, else the first it may have (State::watched).
     let first = shown
         .iter()
         .find(|(k, _, _)| app.is_audience(k))
-        .or(shown.first())
+        .or(shown.iter().find(|(k, _, _)| open(k)))
         .map(|(k, _, _)| k.id());
     let now = d.screen.clone().or(first);
     for (key, number, title) in shown {
         let id = key.id();
-        let tip = app
-            .i18n
-            .t_args("devices-screen-tip", &[("screen", title.into())]);
-        if crate::widgets::square_choice(ui, &number, now.as_ref() == Some(&id))
-            .on_hover_text(tip)
+        let open = open(&key);
+        let tip = |id| app.i18n.t_args(id, &[("screen", title.clone().into())]);
+        let choice = ui
+            .add_enabled_ui(open, |ui| {
+                crate::widgets::square_choice(ui, &number, open && now.as_ref() == Some(&id))
+            })
+            .inner;
+        if choice
+            .on_hover_text(tip("devices-screen-tip"))
+            .on_disabled_hover_text(tip("devices-screen-off-tip"))
             .clicked()
         {
             out.push(Command::Remote(Ask::Screen(d.id, id)));

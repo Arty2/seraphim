@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sketch: DDC/CI turned off for a display (Inspector)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--cv:#181818;--dot:#2c2c2c;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#8c8c8c;--acc:#4589ff;--ok:#2ecc71;--danger:#da1e28;--warn:#f1c21b}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:linear-gradient(135deg,#3b4a5c,#6b5a7a 60%,#2d3b4a);padding:28px;display:flex;flex-direction:column;gap:38px;width:1520px}
+h1{color:#fff;font-size:20px;font-weight:600}
+h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top:4px;max-width:900px;line-height:1.5}
+.cap{color:#fff;font-weight:600;font-size:15px;margin-bottom:10px}.cap small{font-weight:400;color:#d8d8e8}
+.row{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}
+.item{display:flex;flex-direction:column;gap:10px}
+.note{color:#e8e8f0;font-size:12px;line-height:1.5;width:310px;background:rgba(0,0,0,.25);border-radius:8px;padding:10px 12px}
+.note b{color:#fff} code{font-size:11px}
+.ic{fill:currentColor;flex:none;width:18px;height:18px}.ic.s{width:14px;height:14px}
+
+/* Inspector (theme::INSPECTOR_W = 310, BG2) */
+.insp{width:310px;background:var(--bg2);border:1px solid var(--ln);border-radius:4px;overflow:hidden;position:relative}
+.ph{height:80px;padding:14px 14px 0;display:flex;gap:10px}
+.badge{width:26px;height:26px;border-radius:5px;background:#3a3a3a;border:1px solid #4a4a4a;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;flex:none}
+.ph .t b{font-weight:600;font-size:14px}.ph .t small{display:block;color:var(--tx3);font-size:11px;margin-top:3px;line-height:1.45}
+.tabs{height:40px;border-bottom:1px solid var(--ln);display:flex;align-items:stretch;padding-left:4px;position:relative}
+.tab{padding:0 10px;display:flex;align-items:center;gap:6px;color:var(--tx3);position:relative}
+.tab.on{color:var(--tx)}.tab.on:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--acc)}
+.tab .dot{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.copy{position:absolute;right:14px;top:4px;height:32px;display:flex;align-items:center;gap:7px;color:var(--tx2);padding:0 9px;border-radius:6px;font-size:12.5px}
+.body{padding:4px 14px 14px}
+.h{font:600 11px "Segoe UI";letter-spacing:.8px;color:var(--tx3);margin:6px 0 6px;display:flex;align-items:center;gap:6px}
+.kv{height:28px;display:flex;align-items:center;justify-content:space-between;color:var(--tx2)}
+.kv span:last-child{color:var(--tx);display:flex;align-items:center;gap:6px}
+.kv .dim{color:var(--tx3)!important}
+.kv .okc{color:var(--ok)!important}
+.lbl{color:var(--tx2);margin:6px 0 5px;font-size:12.5px}
+.field{height:32px;border:1px solid var(--ln2);border-radius:6px;background:var(--bg);display:flex;align-items:center;padding:0 10px;color:var(--tx);font-size:12.5px;gap:8px}
+.field .ph2{color:var(--tx3)}.field .grow{flex:1}.field .eye{color:var(--tx3)}
+.field.focus{border-color:var(--acc)}
+.field.bad{border-color:var(--danger)}
+.btns{display:flex;gap:8px;margin-top:12px}
+.btn{height:34px;border:1px solid var(--ln2);background:var(--bg3);border-radius:6px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--tx);font-size:12.5px;padding:0 12px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.q{background:none;border-color:transparent;color:var(--tx2)}
+.btn.dis{opacity:.35}
+.btn.grow{flex:1}
+.msg{margin-top:10px;font-size:12px;line-height:1.45;color:var(--tx2);display:flex;gap:8px;align-items:flex-start}
+.msg .ic{margin-top:1px}
+.msg.err{color:#ffb3b8}.msg.err .ic{color:var(--danger)}
+.msg.warn .ic{color:var(--warn)}
+.msg.ok .ic{color:var(--ok)}
+.hint{margin-top:12px;padding:9px 10px;border:1px solid var(--ln);border-radius:6px;font-size:11.5px;line-height:1.5;color:var(--tx3)}
+.hint b{color:var(--tx2);font-weight:600}
+.chk{height:28px;display:flex;align-items:center;gap:8px;color:var(--tx2)}
+.chk .box{width:16px;height:16px;border:1px solid var(--ln2);border-radius:3px;background:var(--bg);display:flex;align-items:center;justify-content:center}
+.chk .box.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.staged{color:var(--acc)!important}
+.powrow{height:34px;display:flex;align-items:center;gap:8px;margin:2px 0}
+.powrow .k{color:var(--tx2);flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;color:var(--tx)}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+.pill.warm i{background:var(--warn)}.pill.off i{background:#666}
+.tip{position:absolute;width:236px;line-height:1.4;background:#2a2a2a;border:1px solid var(--ln2);border-radius:6px;padding:6px 9px;font-size:11.5px;color:var(--tx);box-shadow:0 6px 18px rgba(0,0,0,.45);z-index:2}
+.mark{outline:2px dashed #f1c40f;outline-offset:3px;border-radius:6px}
+.fade{opacity:.45}
+
+.small{font-size:11.5px;line-height:1.45;color:var(--tx3)}
+</style></head><body>
+<h1>DDC/CI turned off for a display
+<small>Sketch for <code>docs/proposals/monitor-controls.md</code>, part A (built in v0.5.4). Reading some displays' settings can crash Windows, so Seraphim leaves them alone; the Inspector's Display section says why, in the place of its sliders. Laptop brightness and Speaker Volume (part C) and the widget and Table (part D) are still to be drawn.</small></h1>
+<div>
+  <div class="row">
+    <div class="item">
+      <div class="insp"><div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div></div>
+        <div class="body"><div class="h">DISPLAY</div><div class="kv"><span>Brightness</span><span>70 %</span></div><div class="kv"><span>Contrast</span><span>50 %</span></div></div></div>
+      <div class="note"><b>a · As usual.</b> The display answers: sliders, input and power, unchanged.</div>
+    </div>
+    <div class="item">
+      <div class="insp"><div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div></div>
+        <div class="body"><div class="h">DISPLAY</div><div class="kv"><span>DDC/CI</span><span>Turned off</span></div><div class="small">Reading this display model's settings can crash Windows, so Seraphim never asks it. Use the display's own buttons.</div></div></div>
+      <div class="note"><b>b · A model known to crash Windows.</b> Nothing to press: turning it on would only bring the crash.</div>
+    </div>
+    <div class="item">
+      <div class="insp"><div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div></div>
+        <div class="body"><div class="h">DISPLAY</div><div class="kv"><span>DDC/CI</span><span>Turned off</span></div><div class="small">The PC went down while Seraphim was reading this display's settings, so Seraphim stopped asking it. If it was a coincidence, such as a power cut, turn it on again. Save your work first.</div><div class="btns" style="margin-top:6px"><div class="btn">Turn On Again</div></div></div></div>
+      <div class="note"><b>c · The PC went down during the read.</b> Turn On Again lasts until it happens once more. It holds for every display of the same model.</div>
+    </div>
+  </div>
+</div>
+</body></html>

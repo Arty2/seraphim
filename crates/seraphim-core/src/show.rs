@@ -223,6 +223,10 @@ pub struct Clock {
     pub total_secs: i64,
     /// Paused at this moment (Unix seconds); the countdown resumes from where it was.
     pub paused_at: Option<i64>,
+    /// Settings' Timer Warning, seconds before zero ([`Show::set_warning`]); none for the
+    /// automatic one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warn_secs: Option<i64>,
     /// A stopwatch's laps, in order: each one's length, seconds ([`Clock::lap`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub laps: Vec<i64>,
@@ -266,8 +270,18 @@ impl Clock {
             ends_at: None,
             total_secs: 0,
             paused_at: None,
+            warn_secs: None,
             laps: Vec::new(),
         }
+    }
+
+    /// How long before zero a countdown of `total` seconds turns orange: as set, unless
+    /// it's no longer than that and would start orange, else by its length
+    /// ([`WARN_STEPS`]).
+    fn warns_at(&self, total: i64) -> i64 {
+        self.warn_secs
+            .filter(|w| *w < total)
+            .unwrap_or_else(|| warn_secs(total))
     }
 
     /// Starts (or restarts) a countdown from `now`; the clock just runs.
@@ -410,7 +424,7 @@ impl Clock {
     ///
     /// Both are Unix seconds; not for one started already inside its warning.
     pub fn reached_warning(&self, from: i64, to: i64) -> bool {
-        let warn = warn_secs(self.total_secs);
+        let warn = self.warns_at(self.total_secs);
         self.running()
             && self.mode.counts_down()
             && self.total_secs > warn
@@ -504,7 +518,7 @@ impl Clock {
                 };
                 let left = self.left(now).unwrap_or(total);
                 let long = total >= 3600;
-                let warn_from = warn_secs(total);
+                let warn_from = self.warns_at(total);
                 let started = self.ends_at.is_some();
                 // Stopped at 0:00 (Fade Out) isn't paused: it has ended.
                 let paused = started && self.paused_at.is_some() && left > 0;
@@ -1272,6 +1286,24 @@ impl Screen {
             && self.on_air.is_empty()
     }
 
+    /// Gives its clocks Settings' Timer Warning; whether that changed one.
+    fn set_warning(&mut self, secs: Option<i64>) -> bool {
+        let mut changed = false;
+        for c in [&mut self.clock, &mut self.on_air.clock]
+            .into_iter()
+            .flatten()
+        {
+            changed |= c.warn_secs != secs;
+            c.warn_secs = secs;
+        }
+        changed
+    }
+
+    /// Whether it shows anything: black counts, the audience sees that too.
+    pub fn shows_something(&self) -> bool {
+        !self.live().is_clear()
+    }
+
     /// Whether its window takes the mouse and keys (and hides the pointer): a pattern,
     /// media, the clock or a message fill the screen; a blackout or a mask alone let
     /// clicks through to the desktop, as a blackout always has.
@@ -1305,6 +1337,9 @@ mod pattern_name {
 /// Every screen's layers and the audience marks, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Show {
+    /// Settings' Timer Warning, for every clock ([`Self::set_warning`]).
+    #[serde(skip)]
+    warning: Option<i64>,
     /// The screen last edited with Sync Settings on, by its id: the others match it when
     /// Seraphim starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1344,6 +1379,7 @@ impl Show {
     pub fn update(&mut self, id: &str, f: impl FnOnce(&mut Screen)) {
         let mut s = self.screen(id);
         f(&mut s);
+        s.set_warning(self.warning);
         if !s.worth_keeping() {
             self.screens.remove(id);
         } else {
@@ -1467,6 +1503,24 @@ impl Show {
     /// Whether the audience sees screen `id`.
     pub fn is_audience(&self, id: &str) -> bool {
         self.audience.iter().any(|a| a == id)
+    }
+
+    /// Every countdown warns `secs` before its end, or by its length with none: Settings'
+    /// Timer Warning. Whether that changed a clock: its output window has it to draw.
+    pub fn set_warning(&mut self, secs: Option<i64>) -> bool {
+        self.warning = secs;
+        let mut changed = false;
+        for s in self.screens.values_mut() {
+            changed |= s.set_warning(secs);
+        }
+        changed
+    }
+
+    /// Whether a device may have screen `id`: a display the audience sees, or a virtual
+    /// screen, which is there for devices. One that follows a display goes as that does.
+    pub fn is_open_to_devices(&self, id: &str) -> bool {
+        let source = self.source(id);
+        self.is_audience(source) || crate::remote::is_virtual(source)
     }
 
     /// Marks a screen as one the audience sees, or not.
@@ -2265,6 +2319,50 @@ mod tests {
         assert_eq!(band_at(601, 301), Band::Normal);
         assert_eq!(band_at(601, 300), Band::Warning);
         assert_eq!(band_at(3600, 300), Band::Warning);
+    }
+
+    #[test]
+    fn a_warning_of_your_own_replaces_the_automatic_one() {
+        let mut show = Show::default();
+        for (id, secs) in [("a", 1800), ("b", 180)] {
+            let mut c = Clock::new(ClockMode::Minutes { secs });
+            c.start(at(0, 0));
+            show.update(id, |s| s.clock = Some(c));
+        }
+        show.set_warning(Some(180));
+        let clock = |show: &Show, id: &str| show.screen(id).clock.unwrap();
+        let long = clock(&show, "a");
+        assert_eq!(long.face(at(1800 - 181, 0)).band, Band::Normal);
+        assert_eq!(long.face(at(1800 - 180, 0)).band, Band::Warning);
+        assert!(long.reached_warning(1800 - 181, 1800 - 180));
+        assert!(!long.reached_warning(1800 - 301, 1800 - 300));
+        // As long as the warning: it would start orange, so it warns by its length.
+        let short = clock(&show, "b");
+        assert_eq!(short.face(at(1, 0)).band, Band::Normal);
+        assert_eq!(short.face(at(60, 0)).band, Band::Warning);
+        // One set later has it from the start: its output window draws it at once.
+        assert!(!show.set_warning(Some(180)));
+        show.update("c", |s| s.clock = Some(long.clone()));
+        show.update("c", |s| {
+            s.clock = Some(Clock::new(ClockMode::Minutes { secs: 900 }))
+        });
+        assert_eq!(clock(&show, "c").warn_secs, Some(180));
+        assert!(show.set_warning(None));
+        assert!(clock(&show, "a").reached_warning(1800 - 301, 1800 - 300));
+    }
+
+    #[test]
+    fn a_screen_shows_something_when_live_or_black() {
+        let mut s = Screen::default();
+        assert!(!s.shows_something());
+        s.blackout = true;
+        assert!(s.shows_something());
+        s.blackout = false;
+        s.staged.set(Section::Timer, true);
+        s.message = "Later".into();
+        assert!(!s.shows_something(), "only in Preview");
+        s.staged.set(Section::Timer, false);
+        assert!(s.shows_something());
     }
 
     #[test]
@@ -3432,5 +3530,21 @@ mod tests {
         assert!(!show.screens.contains_key("planned:1"));
         assert!(show.is_audience("DEL-1"));
         assert!(!show.is_audience("planned:1"));
+    }
+
+    #[test]
+    fn devices_get_audience_displays_and_virtual_screens() {
+        let mut show = Show::default();
+        show.set_audience("BEAMER", true);
+        show.add_virtual();
+        show.add_virtual();
+        assert!(show.is_open_to_devices("BEAMER"));
+        assert!(!show.is_open_to_devices("LAPTOP"));
+        assert!(show.is_open_to_devices("V1"));
+        // A copy is no way round it.
+        show.virtual_screens[1].follows = Some("LAPTOP".into());
+        assert!(!show.is_open_to_devices("V2"));
+        show.set_audience("LAPTOP", true);
+        assert!(show.is_open_to_devices("V2"));
     }
 }

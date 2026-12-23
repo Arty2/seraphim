@@ -13,8 +13,9 @@
 
     -Mode Real
         Uses the real Seraphim on this PC's monitors (starting it if it isn't running).
-        It picks the screens least in use (not for the audience, nothing on them; with a
-        single monitor, the one there is), without asking,
+        It picks secondary and audience displays, never the main one (the one being worked
+        on) while another is connected: the least in use first, then an audience display
+        first. With a single display, it uses that one. Without asking, it
         shows patterns, blackouts and a countdown on them for a few seconds each, and puts
         every screen it touched back as it was at the end, even when a check fails or the
         run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
@@ -380,9 +381,10 @@ if ($CanRun) {
     }
 }
 
-# The screens the checks use: the least in use first (not for the audience, then nothing
-# on them), so with a single monitor, or none free, the run still goes ahead on the
-# screens there are. Every one touched is put back as it was at the end.
+# The screens the checks use: never the main display while another is connected (someone
+# works there), the least in use first, then one for the audience first. With one
+# secondary display, both are that one; with a single display, both are the main one.
+# Every one touched is put back as it was at the end.
 $A = 0
 $B = 0
 $AHeld = $false
@@ -397,7 +399,16 @@ if ($CanRun) {
     }
     $previewOf = { param($x) @($(if ($x.preview) { $x.preview } else { @() }) | Where-Object { $_ }) }
     $inUse = { param($x) [int][bool]$x.blackout + [int][bool]$x.pattern + [int][bool]$x.media + [int][bool]$x.clock + [int][bool]$x.message + [int][bool]$x.mask + 2 * @(& $heldOf $x).Count }
-    $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int][bool]$_.audience } }, @{ Expression = { & $inUse $_ } })
+    # `state` doesn't say which display is the main one; `displays` does.
+    $listed = Invoke-Cli @('displays')
+    $main = @()
+    if ($listed.Code -eq 0 -and $listed.Json) {
+        $main = @($listed.Json.displays | Where-Object { $_.primary } | ForEach-Object { [int]$_.number })
+    }
+    Check 'displays says which display is the main one' { if ($main.Count -gt 0) { $true } else { 'none is marked primary' } }
+    $Free = @($Before.screens | Sort-Object -Property @{ Expression = { [int]($main -contains [int]$_.number) } }, @{ Expression = { & $inUse $_ } }, @{ Expression = { [int](-not $_.audience) } })
+    $secondary = @($Free | Where-Object { $main -notcontains [int]$_.number })
+    if ($secondary.Count -gt 0) { $Free = $secondary }
     Check 'Seraphim reports a screen to test on' { if ($Free.Count -gt 0) { $true } else { 'no screens' } }
     if ($Free.Count -gt 0) {
         $A = [int]$Free[0].number
@@ -468,7 +479,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'displays as a table: a line per display' {

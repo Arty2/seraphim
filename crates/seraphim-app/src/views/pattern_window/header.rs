@@ -46,7 +46,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         // ▾, Pin and Dock; Close when floating, after the name.
         let buttons = 4.0 + f32::from(u8::from(close));
         let title = crate::specs::title(m);
-        let identity = crate::specs::identity(m);
+        let identity = crate::specs::identity(m, app.brand(m));
         let title_font = theme::title();
         // Only as wide as the name (or what it is) needs, so ▾ follows it rather than
         // sitting with Pin and Dock, where it would read as a window control.
@@ -72,7 +72,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         if let Some(v) = app.virtual_of(&m.key) {
             crate::widgets::text_badge(ui, badge, &v.id(), font, fill, stroke);
         } else {
-            crate::widgets::number_badge(ui, badge, m.number, font, fill, stroke, false);
+            let through = m.link().is_dock_or_adapter();
+            crate::widgets::number_badge(ui, badge, m.number, font, fill, stroke, through);
         }
         let left = badge.right() + BADGE_GAP;
         // The ☐ / ★ just below the badge's top, the name's capitals centred on it.
@@ -592,8 +593,8 @@ pub(super) fn section_head(
         let split = r.left() + preview_w;
         let left = Rect::from_min_max(r.min, egui::pos2(split, r.bottom()));
         // Both labels the size the narrower Preview half allows; the lit half outlined
-        // only while the section has the focus (the pointer over it).
-        let focused = super::focused_section(ui.ctx(), &m.gdi_name) == Some(section);
+        // only while the section has the focus.
+        let focused = app.focus.on(&m.gdi_name) == Some(section);
         // The line between the halves, as the border; left out where a lit half's outline
         // takes that edge, or half a pixel of grey would show beside it.
         if !focused {

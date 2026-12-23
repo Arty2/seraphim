@@ -16,6 +16,7 @@ use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
     VERSION,
 };
+use seraphim_core::remote::videos::{self, Counted, Playing};
 use seraphim_remote::{DeviceView, Server};
 
 use super::SeraphimApp;
@@ -91,6 +92,13 @@ pub struct Remote {
     stills: HashMap<String, Picture>,
     /// They, or the patterns', changed since the server had them.
     pub(super) stills_changed: bool,
+    /// Random, for the videos' ids; another each time the server starts.
+    salt: [u8; 16],
+    /// Where the videos play on the virtual screens with a show of their own, by the
+    /// screens' ids: nothing on the PC plays them.
+    counted: HashMap<String, Counted>,
+    /// The displays' live pictures being sent.
+    lives: super::live::Lives,
 }
 
 /// What Devices shows of a server that's on.
@@ -163,6 +171,10 @@ impl Remote {
         self.stills_changed = true;
     }
 
+    pub(super) fn displays_changed(&mut self) {
+        self.lives.displays_changed();
+    }
+
     pub(super) fn drop_still(&mut self, name: &str) {
         self.stills_changed |= self.stills.remove(name).is_some();
     }
@@ -170,6 +182,12 @@ impl Remote {
     /// The id of media `name`'s still, once it's made.
     fn still_of(&self, name: &str) -> Option<String> {
         self.stills.get(name).map(|p| p.id().to_owned())
+    }
+
+    /// What devices call the video file `name`; none for anything else.
+    fn video_id(&self, name: &str) -> Option<String> {
+        (media_kind(name) == MediaKind::Video && SeraphimApp::media_name_ok(name))
+            .then(|| videos::id(&self.salt, name))
     }
 
     /// Switched on (listening, or about to).
@@ -290,6 +308,9 @@ impl SeraphimApp {
         if let Step::Starting(rx) = &self.remote.step {
             match rx.try_recv() {
                 Ok(Ok(r)) => {
+                    if let Err(e) = seraphim_win::tls::random(&mut self.remote.salt) {
+                        tracing::warn!(error = %e, "remote: no random numbers for the videos' ids");
+                    }
                     self.remote.step = Step::On(Box::new(r));
                     self.remote.stills_changed = true;
                 }
@@ -322,7 +343,10 @@ impl SeraphimApp {
         if let Some(at) = self.remote.save_again {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
         }
+        // With the server off too, so a video paused meanwhile keeps its place.
+        self.count_videos(ctx);
         let Step::On(r) = &self.remote.step else {
+            self.remote.lives = super::live::Lives::default();
             return;
         };
         for ask in r.server.asks() {
@@ -330,9 +354,11 @@ impl SeraphimApp {
                 command = crate::freeze::command_name(&ask.request),
                 "remote: request"
             );
-            let reply = self.control(ctx, ask.request.clone());
+            let reply = self.control_from_device(ctx, ask.request.clone());
             ask.answer(reply);
         }
+        // What they asked for may have changed what plays.
+        self.count_videos(ctx);
         let state = self.remote_state();
         if let Step::On(r) = &self.remote.step {
             // Before the state that names them.
@@ -341,7 +367,10 @@ impl SeraphimApp {
                 r.server
                     .set_pictures(media.chain(self.folders.stills.values()).cloned());
             }
+            r.server.set_videos(self.remote_videos());
+            let sources = self.live_sources(&state);
             r.server.publish(state);
+            self.remote.lives.tick(&r.server, &sources);
         }
     }
 
@@ -398,6 +427,8 @@ impl SeraphimApp {
                 );
                 s.audience = self.show.is_audience(&id);
                 s.blackout = self.is_blacked_out(&m.gdi_name);
+                s.open = self.show.is_open_to_devices(&id);
+                s.desktop = self.desktop_id(&s, &id);
                 s
             })
             .collect();
@@ -420,6 +451,8 @@ impl SeraphimApp {
                 .map(|d| (d.rect.w.unsigned_abs(), d.rect.h.unsigned_abs()));
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
+            s.open = self.show.is_open_to_devices(&id);
+            s.desktop = self.desktop_id(&s, source);
             screens.push(s);
         }
         let playing = self.sound_playing();
@@ -464,6 +497,11 @@ impl SeraphimApp {
             sounds,
             music: self.music_playing(),
             volume: self.volume_told(),
+            colors: seraphim_core::remote::state::Colors {
+                accent: rgb_text(crate::theme::accent()),
+                next: rgb_text(crate::theme::preview()),
+                live: rgb_text(crate::theme::live()),
+            },
         }
     }
 
@@ -524,6 +562,132 @@ impl SeraphimApp {
             .filter(|n| Self::media_name_ok(n) && media_kind(n) != MediaKind::Camera)
     }
 
+    /// What devices call the desktop of display `source`, which screen `s` shows, while
+    /// the audience sees it and nothing covers it.
+    fn desktop_id(&self, s: &ScreenState, source: &str) -> Option<String> {
+        // The demo's displays aren't there; what is, is the PC's own.
+        if self.is_demo() {
+            return None;
+        }
+        let there = self.monitors().iter().any(|m| m.key.id() == source);
+        (s.audience && there && s.shows_desktop())
+            .then(|| videos::id(&self.remote.salt, &format!("desktop {source}")))
+    }
+
+    /// The displays whose desktops `state` says devices may have.
+    fn live_sources(&self, state: &State) -> HashMap<String, super::live::Source> {
+        self.monitors()
+            .iter()
+            .filter(|m| m.mirror_of.is_none())
+            .filter_map(|m| {
+                let id = m.key.id();
+                let s = state.screens.iter().find(|s| s.id == id)?;
+                Some((s.desktop.clone()?, (m.gdi_name.clone(), m.rect)))
+            })
+            .collect()
+    }
+
+    /// The files of the videos the screens show, for the devices that play them.
+    fn remote_videos(&self) -> HashMap<String, std::path::PathBuf> {
+        self.timer_screens()
+            .into_iter()
+            .filter_map(|(_, id)| {
+                let live = self.show.screen(&id).live();
+                let name = live
+                    .media
+                    .as_ref()
+                    .map(|_| self.told_media(&id, &live, true).0)?;
+                Some((self.remote.video_id(name)?, self.media_path(name)))
+            })
+            .collect()
+    }
+
+    /// Goes on counting where the virtual screens' own videos are.
+    fn count_videos(&mut self, ctx: &Context) {
+        // In the tray nothing else takes them in.
+        self.take_lengths();
+        let now = now_ms();
+        let shown: Vec<(String, String, String, Playing)> = self
+            .own_virtuals()
+            .filter_map(|(gdi, id)| {
+                let live = self.show.screen(&id).live();
+                live.media.as_ref()?;
+                let (name, set) = self.told_media(&id, &live, true);
+                let length = self.sound_lengths.get(&self.length_path(name)).copied();
+                let how = Playing {
+                    paused: set.paused,
+                    looping: set.looping,
+                    length_ms: length
+                        .flatten()
+                        .and_then(|l| u64::try_from(l.as_millis()).ok()),
+                };
+                (media_kind(name) == MediaKind::Video).then(|| (gdi, id, name.to_owned(), how))
+            })
+            .collect();
+        // Read again each time it starts: a file replaced under the same name may be longer
+        // or shorter. The length known until then holds meanwhile.
+        let unread = shown
+            .iter()
+            .filter_map(|(_, id, name, how)| {
+                let path = self.length_path(name);
+                let starts = Counted::starts(self.remote.counted.get(id), name, *how);
+                let unknown = !self.sound_lengths.contains_key(&path);
+                ((starts || unknown) && !self.sound_lengths_asked.contains(&path)).then_some(path)
+            })
+            .collect();
+        self.read_lengths(ctx, unread);
+        let mut before = std::mem::take(&mut self.remote.counted);
+        let mut ended = Vec::new();
+        self.remote.counted = shown
+            .into_iter()
+            .map(|(gdi, id, name, how)| {
+                let c = Counted::follow(before.remove(&id), &name, how, now);
+                match c.left_ms(now) {
+                    Some(0) => ended.push(gdi),
+                    Some(left) => ctx.request_repaint_after(Duration::from_millis(left)),
+                    None => {}
+                }
+                (id, c)
+            })
+            .collect();
+        // As on a display: shown as paused, so Play starts it over.
+        for gdi in ended {
+            self.note_paused(&gdi, true);
+        }
+    }
+
+    /// Media `name`'s file, as `sound_lengths` has it.
+    fn length_path(&self, name: &str) -> String {
+        self.media_path(name).to_string_lossy().into_owned()
+    }
+
+    /// Sends the video on virtual screen `id` to `at_ms`; whether one plays there.
+    pub(super) fn seek_counted(&mut self, id: &str, at_ms: u32) -> bool {
+        let c = self.remote.counted.get_mut(id);
+        c.map(|c| c.seek(at_ms.into(), now_ms())).is_some()
+    }
+
+    /// The media screen `id` has (`on_air`: shows, `s` being what's live), and its name in
+    /// the recent list.
+    fn told_media<'a>(
+        &'a self,
+        id: &str,
+        s: &'a seraphim_core::show::Screen,
+        on_air: bool,
+    ) -> (&'a str, super::screen_media::MediaSet<'a>) {
+        let set = if on_air {
+            self.shown_set(id, s)
+        } else {
+            self.media_set(id)
+        };
+        // Its picture is still being decoded: named all the same.
+        let name = match set.name {
+            "" => self.media_set(id).name,
+            n => n,
+        };
+        (name, set)
+    }
+
     /// The PC's addresses read again, while Devices is open: it may have joined another
     /// network.
     fn remote_seen(&mut self, ctx: &Context) {
@@ -579,6 +743,17 @@ impl SeraphimApp {
     }
 }
 
+fn rgb_text(c: egui::Color32) -> String {
+    seraphim_core::settings::Rgb([c.r(), c.g(), c.b()]).to_string()
+}
+
+/// Milliseconds since 1970.
+pub(super) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
 /// What kind of media the recent list's `name` is.
 fn media_kind(name: &str) -> MediaKind {
     if seraphim_core::video::camera_of(name).is_some() {
@@ -600,21 +775,13 @@ struct Told<'a> {
 
 impl Tell for Told<'_> {
     fn media(&self, s: &seraphim_core::show::Screen, on_air: bool) -> MediaState {
-        let set = if on_air {
-            self.app.shown_set(self.id, s)
-        } else {
-            self.app.media_set(self.id)
-        };
-        // Its picture is still being decoded: named all the same.
-        let name = match set.name {
-            "" => self.app.media_set(self.id).name,
-            n => n,
-        };
+        let (name, set) = self.app.told_media(self.id, s, on_air);
         let decoded = set.picture.filter(|p| p.name == name);
         let tp = &self.app.settings.test_pattern;
         MediaState {
             kind: media_kind(name),
             picture: self.app.remote.still_of(name),
+            video: on_air.then(|| self.app.remote.video_id(name)).flatten(),
             size: self
                 .app
                 .recent_size(name)
@@ -631,7 +798,10 @@ impl Tell for Told<'_> {
             volume_pct: set.volume_pct,
             // What waits in Next isn't playing, whatever the screen plays meanwhile.
             played: (on_air || !s.staged.media)
-                .then(|| self.app.played(self.id, set.paused))
+                .then(|| match self.app.remote.counted.get(self.id) {
+                    Some(c) => Some(c.played()),
+                    None => self.app.played(self.id, set.paused),
+                })
                 .flatten(),
         }
     }

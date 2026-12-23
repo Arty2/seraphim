@@ -19,9 +19,9 @@ one-off Windows runner, copied unrenamed into `docs/screenshots/`); new UI is pr
 - The app's `apply` feature (Apply, scale and DDC/CI writes) is on by default, by the
   owner's decision (2026-12-11). Don't switch it off by default. Every display change
   still goes through keep-or-revert.
-- The only outgoing requests are the update check and, when the user asks, the updater's
-  download of a release zip and its attestation from GitHub (WinHTTP). The remote's server
-  listens on the local network only while on. No HTTP/TLS crates (`deny.toml`), no telemetry.
+- The only outgoing requests: the update check; when the user asks, the updater's zip and attestation
+  from GitHub (WinHTTP); PJLink (CLI `projector`, the PJLink tab), to a local address only. The remote's
+  server listens on the local network only while on. No HTTP/TLS crates (`deny.toml`), no telemetry.
 - Find where to start for common changes in docs/architecture.md, "Where to start".
 - Words: users read **display** for the device (UI, README, CLI, files), never monitor; screen
   is what the audience sees. Code keeps `Monitor` and `show::Screen`; don't rename them.
@@ -65,7 +65,7 @@ one-off Windows runner, copied unrenamed into `docs/screenshots/`); new UI is pr
   `cargo update -w` so `Cargo.lock` follows, and rename the top `CHANGELOG.md` heading
   to the new version (`## v0.3.2 · unreleased`). Unreleased changes stay in that one section; a release
   gives it its date. `scripts/gates.sh` checks they agree.
-- Pull requests open as drafts, with the template filled in (What / Why / Verified).
+- Pull requests open as drafts, with the template filled in, in plain words.
   CI checks every push, and builds `seraphim.exe` once when it's marked ready for review.
 - Watch a pull request (its CI, its comments) only when asked; never start following one
   or schedule check-ins on your own initiative.

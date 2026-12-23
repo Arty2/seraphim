@@ -69,20 +69,31 @@ impl SeraphimApp {
                     .map(|m| (m.target, t))
             })
             .collect();
-        let result = seraphim_win::apply::snapshot()
-            .and_then(|snapshot| seraphim_win::apply::apply(&targets).map(|()| snapshot));
+        let mut begun = false;
+        let result = seraphim_win::apply::snapshot().and_then(|snapshot| {
+            // On disk before anything changes, for the next start to find if this run ends
+            // before the answer.
+            self.history.begin(seraphim_core::history::Entry {
+                when: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+                description: self.staged_description(&changes),
+                before: seraphim_core::staging::Staging::new(&monitors)
+                    .targets()
+                    .to_vec(),
+            });
+            begun = true;
+            self.save_history();
+            seraphim_win::apply::apply(&targets).map(|()| snapshot)
+        });
         match result {
             Ok(snapshot) => {
                 tracing::info!(changes = changes.len(), countdown, "applied");
                 let secs = u64::from(self.settings.safety.revert_seconds.max(5));
                 self.pending = Some(Pending {
                     snapshot,
-                    before: seraphim_core::staging::Staging::new(&monitors)
-                        .targets()
-                        .to_vec(),
                     applied: self.staging.targets().to_vec(),
                     deadline: std::time::Instant::now() + std::time::Duration::from_secs(secs),
-                    description: self.staged_description(&changes),
                 });
                 self.apply_error = None;
                 self.staged_open = false;
@@ -92,24 +103,27 @@ impl SeraphimApp {
             }
             Err(e) => {
                 tracing::error!("apply: {e}");
+                // Only this attempt's: one a refused revert left there still counts.
+                if begun {
+                    self.history.take_unconfirmed();
+                    self.save_history();
+                }
                 self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
             }
         }
     }
 
-    /// Keeps the applied change: it goes into History.
+    /// Keeps the applied change: Windows remembers it, and it goes into History.
     #[cfg(feature = "apply")]
     pub(super) fn keep_applied(&mut self) {
-        if let Some(p) = self.pending.take() {
+        if self.pending.take().is_some() {
+            if let Err(e) = seraphim_win::apply::save() {
+                tracing::error!("keep: {e}");
+                self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
+            }
             self.history
                 .set_max(self.settings.safety.history_size as usize);
-            self.history.push(seraphim_core::history::Entry {
-                when: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs()),
-                description: p.description,
-                before: p.before,
-            });
+            self.history.keep();
             self.save_history();
             self.staged_profile = None;
         }
@@ -122,13 +136,44 @@ impl SeraphimApp {
             // that follows the revert would otherwise leave nothing staged).
             self.restage = Some(p.applied.clone());
             match seraphim_win::apply::restore(&p.snapshot) {
-                Ok(()) => tracing::info!("reverted; the applied changes stay staged"),
+                Ok(()) => {
+                    tracing::info!("reverted; the applied changes stay staged");
+                    self.history.take_unconfirmed();
+                    self.save_history();
+                }
+                // Left unconfirmed on disk: the next start offers the earlier setup.
                 Err(e) => {
                     tracing::error!("revert: {e}");
                     self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
                 }
             }
         }
+    }
+
+    /// At start: a change the last run applied but ended before Keep or Revert. If it's
+    /// still in place, the setup from before it is staged, and listed in History, so Apply
+    /// puts it back.
+    #[cfg(feature = "apply")]
+    pub(super) fn offer_interrupted(&mut self) {
+        if self.is_demo() {
+            return;
+        }
+        let Some(e) = self.history.take_unconfirmed() else {
+            return;
+        };
+        let missing = self.staging.edit(|s| s.stage_setup(&e.before));
+        let changes = self.staging.changes(self.monitors()).len();
+        tracing::warn!(
+            changes,
+            missing,
+            "the last run ended before an applied change was kept"
+        );
+        if changes > 0 {
+            self.history.push(e);
+            self.apply_error = Some(self.i18n.t("apply-interrupted"));
+            self.staged_open = true;
+        }
+        self.save_history();
     }
 
     pub(super) fn save_history(&self) {

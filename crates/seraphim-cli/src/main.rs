@@ -30,6 +30,9 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
+    if let Command::Projector(p) = &args.command {
+        return projector(&args.command, p, args.demo, out);
+    }
     let data = args.data.clone().or_else(|| default_data(args.demo));
     let source: Box<dyn Source> = if args.demo {
         demo_source()
@@ -140,6 +143,87 @@ fn fail(e: &CliError, out: Out) -> ExitCode {
     ExitCode::from(e.exit_code() as u8)
 }
 
+/// `projector`: talks to the projector, with the connected displays (when they can be
+/// read) to match its serial number against.
+fn projector(
+    command: &Command,
+    p: &seraphim_cli::projector::Args,
+    demo: bool,
+    out: Out,
+) -> ExitCode {
+    let source = if demo { Some(demo_source()) } else { system() };
+    let monitors = source.and_then(|s| s.monitors().ok());
+    let mut password = PasswordSource {
+        stdin: p.password_stdin,
+    };
+    match seraphim_cli::projector::run(p, &mut password, monitors.as_deref()) {
+        Ok(v) => print(command, &v, out),
+        Err((e, partial)) if partial.is_null() => fail(&e, out),
+        Err((e, partial)) => {
+            let v = seraphim_cli::projector::error_reply(&e, &partial);
+            let text = match out.format {
+                Format::Table => seraphim_cli::table::error(&v),
+                Format::Json if out.pretty => {
+                    serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
+                }
+                Format::Json => serde_json::to_string(&v).unwrap_or_default() + "\n",
+            };
+            let _ = std::io::stderr().lock().write_all(text.as_bytes());
+            ExitCode::from(e.exit_code() as u8)
+        }
+    }
+}
+
+/// The projector's password: the first line of standard input with `--password-stdin`,
+/// else the environment variable, else asked for at the console (Windows, echo off).
+struct PasswordSource {
+    stdin: bool,
+}
+
+impl PasswordSource {
+    fn interactive(&self) -> bool {
+        use std::io::IsTerminal as _;
+        !self.stdin
+            && std::env::var_os(seraphim_cli::projector::PASSWORD_ENV).is_none()
+            && std::io::stdin().is_terminal()
+    }
+}
+
+impl seraphim_cli::projector::Password for PasswordSource {
+    fn get(&mut self) -> Option<String> {
+        if self.stdin {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).ok()?;
+            let line = line.trim_end_matches(['\r', '\n']).to_owned();
+            return (!line.is_empty()).then_some(line);
+        }
+        if let Some(p) = std::env::var_os(seraphim_cli::projector::PASSWORD_ENV) {
+            return p.into_string().ok().filter(|p| !p.is_empty());
+        }
+        if self.interactive() {
+            return prompt_hidden();
+        }
+        None
+    }
+
+    fn is_prompt(&self) -> bool {
+        self.interactive()
+    }
+}
+
+#[cfg(windows)]
+fn prompt_hidden() -> Option<String> {
+    seraphim_win::console::read_hidden("PJLink password: ")
+        .ok()
+        .filter(|p| !p.is_empty())
+}
+
+/// Elsewhere there's no way here to turn echo off: no prompt, rather than show it.
+#[cfg(not(windows))]
+fn prompt_hidden() -> Option<String> {
+    None
+}
+
 /// Seraphim's own data folder (where the app keeps seraphim.conf.toml and profiles), unless
 /// running the demo, which has none.
 fn default_data(demo: bool) -> Option<PathBuf> {
@@ -221,7 +305,13 @@ mod windows {
         }
 
         fn ddc(&self, monitors: &[Monitor]) -> HashMap<String, DdcState> {
-            seraphim_win::ddc::read_now(&seraphim_win::ddc::targets_for(monitors))
+            use seraphim_win::ddc;
+            // Nowhere to note what's being read, or what's turned off: not read.
+            let Some(dir) = super::default_data(false) else {
+                return HashMap::new();
+            };
+            let off = ddc::recover(&dir).off;
+            ddc::read_now(&ddc::targets_for(monitors, &off), &ddc::guard(&dir))
         }
 
         fn control(&self, line: &str) -> Option<String> {
@@ -279,9 +369,12 @@ mod windows {
         /// The app's display watcher: a report now, then one per settled display change.
         fn watch(&self, report: &mut dyn FnMut(Result<Vec<Monitor>, String>) -> bool) {
             let (tx, rx) = std::sync::mpsc::channel();
-            let watcher = seraphim_win::watcher::Watcher::start(move |r| {
-                let _ = tx.send(r);
-            });
+            let watcher = seraphim_win::watcher::Watcher::start(
+                move |r| {
+                    let _ = tx.send(r);
+                },
+                |_displays_on| {},
+            );
             let _watcher = match watcher {
                 Ok(w) => w,
                 Err(e) => {
@@ -315,6 +408,7 @@ mod windows {
                 ApplyError::Invalid(_)
                 | ApplyError::Query(_)
                 | ApplyError::Failed(_)
+                | ApplyError::NotSaved(_)
                 | ApplyError::Missing => ValidateError::Failed(e.to_string()),
             })
         }

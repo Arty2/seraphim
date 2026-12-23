@@ -118,6 +118,8 @@ fn main() {
         announce_crashes(logs, unclean);
     }
     let result = run(dirs, i18n, demo, instance);
+    // Perhaps in the middle of a DDC/CI read: the PC didn't go down in it.
+    seraphim_win::ddc::leave();
     // A clean exit, however it went: the next start doesn't look for a crash. Only this
     // run's marker: after an update's handover it's the new copy's.
     if let Some(logs) = &logs {

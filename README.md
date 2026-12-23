@@ -56,13 +56,15 @@ Each screen has a Show panel with four sections:
 Set things up in <kbd>Preview</kbd> and send them <kbd>Live</kbd> when you're ready, or turn Preview off and
 every change shows at once. Mark the screens the audience sees: the panic button blacks
 them all out in one click (and mutes the sound), and brings them back with another.
-Between acts, Clear All in the Show panel takes everything off one screen at once.
+Between acts, Clear All in the Show panel takes everything off one screen at once. The PC
+and its displays stay awake while a screen shows something.
 
 ### Use phones, tablets and TVs
 
 Switch on **Devices** in the Show panel's title bar and scan its QR code, or type the
 address and the PIN: any browser on the same network then shows one of your screens, full
-size, with its timer to the second. Give a device Control to run every screen's timer,
+size, with its timer to the second and its video playing, or its desktop live. Only displays
+marked for the audience can be shown or run. Give a device Control to run their timer,
 message and blackout, and the soundboard, from it. A **virtual screen** has no display
 behind it: a timer only the speaker sees, or a copy of a display for another room. Nothing
 goes through the internet. Browsers show a security warning the first time, because
@@ -95,6 +97,26 @@ number whichever port it's on. Two displays or projectors can be joined into one
 with an overlap for projectors that blend their edges. Displays that answer DDC/CI
 can be put in standby, woken, or switched to another input from the Inspector.
 
+### Switch projectors on and off
+
+Seraphim switches projectors on and to standby over the network, with PJLink, a standard
+most makers support (Epson, Panasonic, Sony, NEC, Sharp and others).
+
+1. In the projector's own menu, switch PJLink on and set its password, and keep the network
+   on in standby (Epson: Standby Mode, Communication On). A fixed address helps.
+2. Select its display in Seraphim, and in the Inspector's PJLink tab enter the projector's
+   address and PJLink password.
+
+The tab then has its power switch and says its model, serial number and light-source hours.
+A projector that's off keeps its place on the canvas, with a power button there too. With
+**On with Setup**, loading a setup switches it on. It takes about a minute to warm up.
+
+A blackout also closes its shutter (A/V mute, its picture and sound) once the screen has faded
+to black, and opens it again as the blackout goes.
+
+The password is kept in Windows Credential Manager on that PC, never in a setup or a file.
+Seraphim only connects to addresses on the local network.
+
 ### Stay out of the way
 
 The widget is a small window of live previews that stays on top.
@@ -106,8 +128,8 @@ changed, and each action can have up to three. They are saved in their own file,
 ### Script it
 
 `seraphim-cli.exe` lists displays, setups and EDIDs as JSON, and drives
-a running Seraphim (blackouts, timers, media, patterns, sounds, setups) from a script
-or a Stream Deck. `seraphim-cli help` lists the commands.
+a running Seraphim (blackouts, timers, media, patterns, sounds, setups, the Show panel's
+focus) from a script or a Stream Deck. `seraphim-cli help` lists the commands.
 
 ## Limitations
 
@@ -120,8 +142,9 @@ or a Stream Deck. `seraphim-cli help` lists the commands.
   size.
 - Windows may say the program is unknown, as it isn't signed yet: choose <kbd>More info</kbd>, then
   <kbd>Run anyway</kbd>.
-- Phones, tablets and TVs show a video as a still picture; cameras and web videos are only
-  named there.
+- Phones, tablets and TVs play video files their browser can play, and show a still picture
+  of the others. Cameras and web videos are only named there. A display's desktop reaches
+  them at up to 1280 × 720, without sound.
 
 ## Development
 

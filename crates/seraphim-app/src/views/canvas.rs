@@ -259,8 +259,25 @@ pub(crate) fn disconnected(
         );
         (d, r)
     });
-    p.disconnected(app.monitors(), by)
-        .into_iter()
+    let mut all = p.disconnected(app.monitors(), by);
+    // A duplicate has no place of its own. One that's a projector is shown even so, right of
+    // everything, for its power button.
+    let duplicates = p.disconnected_duplicates(app.monitors(), by);
+    for d in duplicates {
+        if app.projector_address(&d.key).is_none() {
+            continue;
+        }
+        let rects = || {
+            let here = app.monitors().iter().map(|m| m.rect);
+            here.chain(all.iter().map(|(_, r)| *r))
+        };
+        let right = rects().map(|r| r.x + r.w).max().unwrap_or(0);
+        let top = rects().map(|r| r.y).min().unwrap_or(0);
+        let w = i32::try_from(d.mode.width).unwrap_or(i32::MAX);
+        let h = i32::try_from(d.mode.height).unwrap_or(i32::MAX);
+        all.push((d, IRect::new(right, top, w, h)));
+    }
+    all.into_iter()
         .chain(staged)
         // Taken out, or taken over by a monitor now connected: no outline.
         .filter(|(d, _)| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
@@ -683,7 +700,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         output_tile.is_some_and(|(i, _)| app.selected.as_ref() == Some(&monitors[i].key));
     let warn = audio.is_some_and(|s| views::audio::to_speakerless(app, s));
     if let (Some(s), Some((_, r))) = (audio, output_tile) {
-        views::audio::link(ui, s, r, mute, highlight, warn);
+        let silenced = s.is_silenced() || app.projector_silences_sound();
+        views::audio::link(ui, silenced, r, mute, highlight, warn);
     }
 
     // Where each tile's labels go: tiles touch, so above / below / inside by what's free.
@@ -940,7 +958,6 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         physical: !pixels,
         densities: &densities,
         desktop: &desktop,
-        can_plan: app.active_profile().is_some() && !app.read_only(),
     };
     views::measure::show(ui, app, &ruler_bg, GRID, &space, out);
 }
@@ -1494,7 +1511,12 @@ fn header(
     // a click opens the Show panel), kept in from the edge so it doesn't touch a
     // neighbor's header. The number always shows: on a tile too narrow for all three,
     // the square goes first, then the eye (both are in the Inspector too).
-    let (show_square, show_eye) = header_controls(rect.width());
+    // A duplicate has neither: its source's are its own.
+    let (show_square, show_eye) = if app.is_duplicate(m) {
+        (false, false)
+    } else {
+        header_controls(rect.width())
+    };
     let mut right = rect.right() - EYE_MARGIN;
     if show_square {
         let square = Rect::from_center_size(
@@ -2312,7 +2334,11 @@ fn disconnected_outline(
     let whole = whole.on_hover_text(tip);
     let resp = drags.then(|| whole.on_hover_cursor(egui::CursorIcon::Grab));
     let line_y = head.center().y;
-    let (show_square, show_eye) = header_controls(head.width());
+    let (show_square, show_eye) = if app.is_duplicate(&m) {
+        (false, false)
+    } else {
+        header_controls(head.width())
+    };
     let mut right = head.right() - EYE_MARGIN;
     if show_square {
         let square = Rect::from_center_size(pos2(right - BADGE / 2.0, line_y), vec2(BADGE, BADGE));
@@ -2331,10 +2357,19 @@ fn disconnected_outline(
         );
         right = eye.left();
     }
-    let word = app.i18n.t("canvas-disconnected");
+    // A projector on its way on: how long it's been, in place of the word.
+    let warming = app
+        .projector_address(&d.key)
+        .and_then(|a| app.projector_status(a))
+        .and_then(|s| super::projector::progress(&app.i18n, s));
+    let word = warming
+        .as_ref()
+        .map_or_else(|| app.i18n.t("canvas-disconnected"), |w| w.to_uppercase());
     // A screen the audience sees: red (tally), dashed all the same; selected, the
     // accent (as a tile's border).
-    let color = if app.is_audience(&d.key) {
+    let color = if warming.is_some() {
+        theme::WARNING
+    } else if app.is_audience(&d.key) {
         theme::DANGER
     } else if app.selected.as_ref() == Some(&d.key) {
         theme::accent()
@@ -2376,9 +2411,8 @@ fn disconnected_outline(
 
 /// The header of a disconnected monitor's outline, in `head` up to `right`: as a
 /// tile's, in the muted colour, with an empty number square (the role's colour while
-/// selected) and the role mark before its name. (That square is where a device
-/// Seraphim can switch on, a projector, gets its power button:
-/// docs/proposals/device-control.md.)
+/// selected) and the role mark before its name. A projector linked over PJLink has its
+/// power button in that square.
 fn disconnected_header(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -2393,8 +2427,15 @@ fn disconnected_header(
         .monitors
         .get(&id)
         .and_then(|p| p.nickname.clone());
-    let brand = seraphim_core::vendors::short_name(&d.key.pnp_id)
-        .map_or_else(|| d.key.pnp_id.clone(), str::to_owned);
+    // Epson's maker code is on Samsung's laptop panels too: said of a linked projector.
+    let epson = d.key.pnp_id == seraphim_core::projector::EPSON_PNP
+        && app.projector_address(&d.key).is_some();
+    let brand = if epson {
+        "Epson".to_owned()
+    } else {
+        seraphim_core::vendors::short_name(&d.key.pnp_id)
+            .map_or_else(|| d.key.pnp_id.clone(), str::to_owned)
+    };
     // The profile keeps the name it had when saved: the nickname then, or the model.
     let (title, model) = match nickname {
         Some(n) if n != d.name => (n, Some(d.name.clone())),
@@ -2420,6 +2461,7 @@ fn disconnected_header(
         Stroke::new(1.0, stroke),
         StrokeKind::Inside,
     );
+    super::projector::power_square(ui, app, badge, &d.key, out);
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
     if w < 30.0 {

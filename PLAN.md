@@ -180,7 +180,7 @@ Seraphim writes, implementation notes, and where to start for common changes.
 | SDR brightness | Read with `GET_SDR_WHITE_LEVEL`. Writing has no documented API (see risks): ship it read-only unless the undocumented setter passes the test matrix. |
 | Layout, primary, mode, orientation | Build a target config from the current paths. Check it with `SetDisplayConfig(…, SDC_VALIDATE)`, then apply with `SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES`. Add `SDC_SAVE_TO_DATABASE` only after the user presses **Keep**. Primary = the source at (0,0), so normalise all positions. |
 | Scale | Undocumented `DisplayConfigGetDeviceInfo`/`SetDeviceInfo` types −3 / −4 (relative DPI steps). Isolated in `scale.rs` behind a feature flag and a confirmation. |
-| Display brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input), `0xD6` (power mode: on, standby, suspend, off; asked first while Settings → Safety says so, never the power button's off). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. |
+| Display brightness / contrast / input | `dxva2`: `GetPhysicalMonitorsFromHMONITOR`, `Get/SetVCPFeature` with VCP `0x10` (brightness), `0x12` (contrast), `0x60` (input), `0xD6` (power mode: on, standby, suspend, off; asked first while Settings → Safety says so, never the power button's off). The capabilities string gives the list of inputs. Runs on the DDC worker, with writes debounced to ~10 Hz. The capabilities read goes through a guard (`core/ddc_guard.rs`): on some models it crashes Windows. |
 | Live preview | Windows.Graphics.Capture: `IGraphicsCaptureItemInterop::CreateForMonitor` → `Direct3D11CaptureFramePool::CreateFreeThreaded` (BGRA8 for every screen; Windows converts HDR, and preview colour accuracy isn't a goal). Settings: `IsBorderRequired = false` after `GraphicsCaptureAccess::RequestAccessAsync(Borderless)`; `IsCursorCaptureEnabled` follows the setting; `MinUpdateInterval` sets the frame rate. `DirtyRegionMode = ReportOnly` (24H2) for each frame's changed rectangles. GPU downscale to tile size, then copy only the changed rectangles to a staging texture and upload just those to egui (whole frames when Windows doesn't report regions, and every 2 s) (≈ 640×360 × 3 displays × 30 fps is cheap). Later: zero-copy through a shared texture into wgpu. |
 | Seraphim in its own previews and in screenshots | Overlays (blackout, masks, patterns, clock, Identify, Find My Mouse's ring) are always `WDA_EXCLUDEFROMCAPTURE`. The main window, widget and Show panel are hidden from capture by default (`WDA_EXCLUDEFROMCAPTURE`; capturable by default from v0.2.0 until v0.4.14); Settings → Window & Tray → Hide from Screen Captures off lets screenshots and recordings include them. The tile covers the window's rect (`DWMWA_EXTENDED_FRAME_BOUNDS`) with a solid marker + ꙮ when it's capturable, or outlines it when it isn't. |
 | Identify | One temporary topmost, click-through, no-activate window per display, drawn with a large number for ~2 s |
@@ -206,8 +206,10 @@ Seraphim writes, implementation notes, and where to start for common changes.
 4. Show the countdown bar (length set in Settings → Safety). **Keep** → save to the
    database and push the snapshot to history. **Revert** or timeout → reapply the snapshot.
 5. If Seraphim crashes mid-countdown, Windows has not saved to its database, so the next
-   reboot or display re-detection restores the previous config. The snapshot is also written
-   to disk and offered for restore on next launch.
+   reboot or display re-detection restores the previous layout and modes (HDR and scale
+   Windows remembers at once). The earlier setup is also in `seraphim.history.toml`
+   (`unconfirmed`) from before Apply; if it differs at the next launch, it's staged, ready
+   to apply.
 
 ### Layout maths (`seraphim-core::layout`, fully unit-tested)
 - **The desktop is continuous:** a dropped display snaps so it shares an edge segment with
@@ -261,8 +263,8 @@ the settings keys and `seraphim-cli`'s words keep `profile`.
 ### History and undo
 Each **Keep** pushes `{time, description, before_snapshot}`. Undo reapplies the snapshot
 through the same Apply and countdown flow. The history size is set in Settings → Safety.
-`history.json` is `{schema_version, entries}`; a broken or newer file is renamed
-`history.json.bad` rather than overwritten.
+`seraphim.history.toml` is `{schema_version, unconfirmed, entries}`; a broken or newer file is renamed
+`seraphim.history.toml.bad` rather than overwritten.
 
 ---
 
@@ -364,6 +366,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
 | **No documented API to set SDR white level** | Feature may be read-only | Ship read-only first. Enable writing only on builds where it's verified. |
 | **Borderless capture needs a one-time permission** | First run may show the yellow border | Request on first preview. Fall back to the bordered capture if declined. |
 | **DDC/CI is slow or unreliable** (docks, MST, DisplayLink, some TVs) | Sliders lag or fail | Worker thread, debounced writes, timeouts. Hide the hardware section when unsupported, with a reason in a tooltip. |
+| **Reading some displays' DDC/CI capabilities crashes Windows** (a malformed string, a Windows bug) | The PC goes down, again at each start | Known models never opened; a note round each read turns the model off after a crash, until the person turns it on again |
 | **Admin (elevated) windows can't be moved or focused** (Windows security) | Interactive fails on those windows | Detect and show "Requires administrator" in the tooltip. No auto-elevation. |
 | **Protected content** (DRM video, some games) captures black | Preview looks broken | Expected behaviour. Show a subtle "protected content" label when the frame is all black and the window is known. |
 | **Other always-on-top apps** fight Seraphim or the overlays | Overlay could cover Seraphim | Re-assert z-order on activation and on overlay changes. Overlays are click-through, so the user is never locked out. |
@@ -383,6 +386,11 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    The remote control ([docs/proposals/remote-control.md](docs/proposals/remote-control.md)) listens on the local
    network only while switched on (off at every start), behind a PIN; its server is
    hand-written on `std::net`, so the no-network-crates rule stands.
+   `seraphim-cli projector` (owner's decision, 2026-12-15) opens a TCP connection to a
+   projector's PJLink port when it's run, only to a private or link-local address
+   (`core/pjlink.rs`, `std::net`; [docs/proposals/projector-power.md](docs/proposals/projector-power.md)).
+   So does the app (owner's decision, 2026-12-23), to an address typed in the PJLink tab: on
+   Connect, On, Standby, a loaded setup, and while that display's Inspector is open.
 2. **Licence: GNU GPL v3 only** (`LICENSE`, SPDX `GPL-3.0-only`). Bundled third-party assets keep their own licences
    (IBM Carbon icons: Apache-2.0; Inter font: OFL).
 3. **Distribution: portable zip only.** One `seraphim.exe` (icon, manifest and version info

@@ -7,7 +7,8 @@ decisions are in [`PLAN.md`](../PLAN.md); what's done is in [`status.md`](status
 
 ```
 seraphim-cli  (binary "seraphim-cli": JSON for scripts and agents; reads; control
-               commands ask the running app to act, over its local pipe)
+               commands ask the running app to act, over its local pipe; `projector`
+               talks PJLink to a projector on the local network)
    ├──▶ seraphim-win (Windows only)  └──▶ seraphim-core
 
 seraphim-app  (binary "seraphim": egui UI, AppState, startup)
@@ -23,7 +24,7 @@ seraphim-app  (binary "seraphim": egui UI, AppState, startup)
 | `seraphim-core` | Domain types (`model.rs`), EDID, layout maths, staging diffs, profiles, history, settings and their files, paths, demo data | Call Windows APIs, depend on `windows`, egui or the other crates. Builds and tests on any OS. |
 | `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check and download, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
 | `seraphim-remote` | The remote: HTTP/1.1 and Server-Sent Events over `std::net`, sessions, the page (`web/`, embedded). TLS and random numbers are handed to it (`Secure`, `Config::random`) | Reach the show itself: it passes on `control::Request`s and is given a `State`. Load anything from another host. Builds and tests on any OS. |
-| `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 2`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`), which `Source::start` starts in the tray when it isn't running | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
+| `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 2`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`), which `Source::start` starts in the tray when it isn't running; `projector` (PJLink over `std::net`, local addresses only, its transcript in the reply) | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
 | `seraphim-app` | `AppState` (`app/`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
 
 `unsafe` exists only in `seraphim-win`. Rules that cross crates are checked by `cargo deny`
@@ -45,14 +46,21 @@ crates/
 │  ├─ duplicate.rs  why a duplicate may not work (other card, USB, rate, HDR, shape)
 │  ├─ join.rs       two monitors joined into one screen: can_join, span (slices, overlap),
 │  │                work area, crop
-│  ├─ history.rs    undo entries; history.json
+│  ├─ history.rs    undo entries, a change not kept yet; seraphim.history.toml
 │  ├─ profiles.rs   ProfileStore (profiles\*.json), matching, import/export bundles
 │  ├─ settings.rs   Settings, seraphim.conf (TOML) read/validate/write; write_atomic
 │  ├─ paths.rs      DataDirs (%APPDATA% or portable data\)
 │  ├─ shortcut.rs   global-shortcut and keystroke strings   ddc.rs  MCCS capabilities parser
+│  ├─ ddc_guard.rs  models whose DDC/CI read takes Windows down: known ones, a note round
+│  │                each capabilities read, seraphim.ddc.toml
+│  ├─ ddc_read.rs   what to read from a monitor, try again and keep, over a Reader trait
 │  ├─ show.rs       each screen's layers (clock/countdown, mask, media, pattern, blackout),
 │  │                audience marks, composition to pixels, show.json
 │  ├─ control.rs    seraphim-cli → app requests and replies (JSON lines)
+│  ├─ pjlink.rs     PJLink projector protocol: greeting, MD5 digest, requests, replies,
+│  │                Session over Read + Write with a transcript (digest left out)
+│  ├─ projector.rs  a display's projector: a thread per address (connect, on, standby,
+│  │                outlasting its silence), Vault for passwords, addresses, Epson's EDID
 │  ├─ winactions.rs window menu keystrokes and per-app preferred action
 │  ├─ placement.rs  where the floating Show panel goes (the main window's monitor)
 │  ├─ rate.rs       adaptive preview frame rate
@@ -66,22 +74,25 @@ crates/
 │  ├─ virtuals.rs   virtual screens (V1…): ids, keys, sizes, where the canvas has them
 │  ├─ remote/       the remote: PIN and attempts, devices file, state sent to a device,
 │  │                which requests one may send (mod.rs), its stills
-│  │                (picture.rs), QR code
+│  │                (picture.rs), the videos devices play (videos.rs), the live
+│  │                picture's colors and MP4 (live.rs), QR code
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ charuco.rs    the ChArUco board: OpenCV's DICT_4X4_1000 (charuco/dict.rs), a block of ids per screen
 │  ├─ pointer.rs    the user's pointer's fill and edge colours, read from its picture
 │  ├─ update/       release JSON parsing, version comparison; the updater's checks
 │  │                (attest.rs: Sigstore bundle; unzip.rs; install.rs: swap, undo, rollback)
+│  ├─ focus.rs      the Show panel's section with the focus: pointer and CLI
 │  ├─ findmouse.rs  Find My Mouse trigger detector (Ctrl twice, shake) and ring timing
 │  ├─ usage.rs      own CPU % / RAM % from process samples
 │  ├─ published.rs  worker → UI state, copied only when its revision moved
 │  └─ demo.rs       made-up monitors for --demo
 ├─ seraphim-win/src/
 │  ├─ display.rs    CCD enumerate, names, EDID from registry, DXGI colour, DPI
-│  ├─ watcher.rs    display-change window, debounced re-enumeration
+│  ├─ watcher.rs    display-change window, debounced re-enumeration; displays on or off
 │  ├─ capture.rs    WGC sessions on one D3D11 device, GPU downscale, readback
 │  ├─ apply.rs      snapshot, SDC_VALIDATE, apply, restore, HDR (app's `apply` feature)
-│  ├─ ddc.rs        DDC/CI worker (read-only)   audio.rs  COM audio worker, IPolicyConfig
+│  ├─ credentials.rs  projectors' passwords in Credential Manager (core's Vault)
+│  ├─ ddc.rs        DDC/CI worker, guarded reads and writes   audio.rs  COM audio worker, IPolicyConfig
 │  ├─ overlay.rs    Identify and blackout windows (also mask bars; fades)
 │  ├─ pattern.rs    each screen's output window (pattern, or clock over media; message
 │  │                text), on-screen arrow
@@ -98,11 +109,16 @@ crates/
 │  ├─ pointer.rs    the system arrow's picture → its colours (kept while Find My Mouse hides it)
 │  ├─ volume_keys.rs  volume keys while focused (low-level keyboard hook)
 │  ├─ usage.rs      sampling thread: GetProcessTimes, K32GetProcessMemoryInfo
+│  ├─ live.rs       a display's live picture for devices: capture.rs, then Windows'
+│  │                H.264 encoder
 │  ├─ tls.rs        the remote's TLS 1.2 (Schannel) and its certificate; the PC's addresses
 │  └─ instance.rs   single instance: named mutex + message-only window
 ├─ seraphim-remote/
-│  ├─ src/          lib (listener, connections, devices), http, serve (routes), words
-│  ├─ web/          the page: app.js, face.js (the timer's face, as core's), draw.js
+│  ├─ src/          lib (listener, connections, devices), http, serve (routes), video (files, in
+│  │                parts), live (a display's picture, handed on), words
+│  ├─ web/          the page: app.js, face.js (the timer's face, as core's), draw.js,
+│  │                video.js (a video behind the drawing, in step with the PC's),
+│  │                live.js (the desktop behind it, through Media Source Extensions)
 │  └─ examples/demo.rs  a made-up show, to try the page without Windows
 └─ seraphim-app/src/
    ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start
@@ -111,7 +127,8 @@ crates/
    │                masks, restack, media, screen_media (each screen's own
    │                media, Sync Settings), downloads, audio, joins, profile, apply,
    │                windows, keys, mouse, show, control (seraphim-cli and
-   │                devices), remote (starts and feeds the server), virtuals, marks
+   │                devices), remote (starts and feeds the server), virtuals, marks, ddc
+   │                (what the DDC/CI worker reads and is kept from)
    ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
    │                pattern_window/ (the Show panel: header, timer, media, masks,
    │                patterns), layers (screen layers on tiles), find_mouse (the
@@ -149,6 +166,8 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    │              and waits up to 2 s for its answer
    ├─ remote      while Devices is on: a listener and a thread per connection; a request
    │              waits for the UI thread's answer, as the control pipe's
+   ├─ live-display  while a device watches an audience display whose desktop shows: one
+   │              per display, 30 pictures a second, with a capture thread of its own
    └─ single-instance  message-only window; a second launch posts "come forward"
 ```
 
@@ -168,7 +187,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
 | --- | --- | --- | --- |
 | `seraphim.conf` | `core/settings.rs` | TOML, `schema_version` | Not TOML or not UTF-8 → renamed `.bad`. Newer → read what's understood, copied to `seraphim.conf.v<N>` first. If the rename/copy fails or the file can't be read, settings aren't saved that session. |
 | `profiles\*.json` | `core/profiles.rs` | JSON, `schema_version` | Newer or broken → not loaded, and `ProfileStore::save` refuses to write over it |
-| `history.json` | `core/history.rs` | JSON `{schema_version, entries}` | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
+| `seraphim.history.toml` | `core/history.rs` | TOML `{schema_version, unconfirmed, entries}`; `unconfirmed` is written before Apply and leaves on Keep or Revert | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
 | `show.json` | `core/show.rs` | JSON `{schema_version, screens, audience}` | Invalid or newer → renamed `.bad`; an empty show |
 | `seraphim.devices.toml` | `core/remote/devices.rs` | TOML: remembered devices, each with a hash of its token | Invalid or newer → renamed `.bad`; one that can't be read is left, and nothing is remembered that session |
 

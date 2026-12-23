@@ -4,8 +4,9 @@
     back as it was: the same checks as seraphim-demo-test.ps1, with -Mode Real.
 
 .DESCRIPTION
-    Uses the real Seraphim (starting it if it isn't running), on the screens least in
-    use (with a single monitor, the one there is), without asking. Every screen it touched is put
+    Uses the real Seraphim (starting it if it isn't running), on secondary and
+    audience displays, never the main one while another is connected (with a single
+    display, that one), without asking. Every screen it touched is put
     back at the end, even after a failure or Ctrl+C. Display settings are never changed.
     The report, logs and the zip to send for review are as in seraphim-demo-test.ps1.
 

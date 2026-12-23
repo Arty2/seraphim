@@ -5,28 +5,124 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.5.6, unreleased: the Table's Inspector, small layout and Add Planned Display row** (core
+and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**; mockup
+`design/mockups/table-inspector.html`). Next: TESTING.md, the Table lines.
+- The Table opens the Inspector, open or closed apart from Layout's (`ui.table_inspector`;
+  use `UiState::inspector_open`, not `ui.inspector`, for the one in view).
+- Over its bottom corners: the small layout (`layout_corner`, sharing `widgets::mini_layout`
+  with Manage Setups; it doesn't drag, on purpose: a point is about 70 px) and the
+  Inspector's toggle.
+- Its last row adds a planned display to the current setup (`add_planned`, queued; Manage
+  Setups' button is gone).
+- The panic button is in the Table's Audio bar, always shown; Stop is above the waiting music.
+
+**v0.5.5, for the pre-release `v0.5.5-beta`: projectors over PJLink in the app** (core, CLI
+and app checks on Linux, clippy for Windows, and `--demo --screenshots` of a debug build under
+Wine; **not run on Windows, and the app hasn't talked to a real projector**). Next:
+TESTING.md, "PJLink in the app".
+- The CLI tool on the owner's EB-PU1008B (2026-12-23): works; what it said is in
+  [projector-power.md](proposals/projector-power.md), "What the real projector does".
+- `core/projector.rs`: a thread per address; ERR3, dropped connections and silence are normal
+  while it switches (180 s limit). Tests replay the real projector's timings, shortened.
+- `win/credentials.rs`: Credential Manager. Its test is `--ignored` and hasn't run.
+- `app/projectors.rs`, `views/projector.rs`: the PJLink tab with its power switch, the button
+  on a disconnected outline, On with Setup (`ProfileDisplay::power_on`).
+- Seiko Epson's EDID code is `SEC`, not `EPS`: the CLI never recognized a real one.
+- A/V mute with blackouts (`app/projectors.rs`, `mute_with_blackouts`), tested against a fake
+  projector only.
+- Canvas ruler (`views/measure.rs`): planning a display works without a current setup (one is
+  saved) or an open Inspector (it opens); an X for the pointer where a click clears;
+  its size is typed over too, capped (`PLANNED_MAX_PX`, `SIZE_MM`).
+- `seraphim-demo-test.ps1` no longer tests on the main display when another is connected. Not
+  run: no PowerShell here.
+
+**v0.5.4, for the pre-release `v0.5.4-beta`: a DDC/CI guard, the freeze and Apply fixes, and
+what two code reviews found** (contains v0.5.3 and the fixes branch; built and tested by CI,
+not run on real displays by a person). Next: TESTING.md, "DDC/CI" (the guard's hand-made file,
+sleep and wake) and "Ended during the countdown"; then parts C and D of
+[monitor-controls.md](proposals/monitor-controls.md).
+- DDC/CI guard (`core/ddc_guard.rs`): a flushed note names the model round each capabilities
+  read; one left from before Windows started turns that model off (`seraphim.ddc.toml`), and
+  `LTM2C02` and `GSM7714` are never opened. A clean exit, Ctrl+C and `WM_ENDSESSION` close it
+  (`win::ddc::leave`). The app and the CLI both use it.
+- DDC/CI reads (`core/ddc_read.rs`): three tries for bus errors, the last values kept for
+  three missed rounds, a range up to 0 left out, unspaced code lists read, nothing asked
+  while Windows has the displays off (`watcher.rs`).
+- From the reviews: a second Apply after a refused Revert keeps the first one's earlier setup
+  (`History::begin`); `projector --wait` goes on when connecting again fails, and `on` without
+  it succeeds once accepted; a video replaced under its name has its length read again when it
+  starts on a virtual screen (`Counted::starts`).
+
+**v0.5.3, for the pre-release `v0.5.3-beta`: v0.5.2-beta, the widget's fix from `main` (PR #47) and the projector tool** (Linux-checked
+only: gates, fmt, core, CLI and remote tests, clippy for Windows). `seraphim-cli projector` since
+worked on the owner's EB-PU1008B (above).
+- `seraphim-cli projector <address> [probe|status|on|standby|send <request>]`, a
+  diagnostic for projector power (docs/proposals/projector-power.md): PJLink over
+  `std::net` to a local address only (`pjlink::is_local`), every line in the reply's
+  `transcript` with its time, the digest shown as `[md5 digest]`, the password never.
+  `probe` lists the connected Epson displays and whether their EDID serial matches
+  `SNUM`. Password: `--password-stdin`, `SERAPHIM_PJLINK_PASSWORD`, or
+  `win/console.rs`'s prompt with echo off. A failure prints its transcript with the
+  error (exit 4).
+- `core/pjlink.rs`: greeting, digest (checked against the specification's example),
+  request and reply parsing, power, error status, lamps; tests with a scripted stream.
+  `cli/tests/projector.rs` runs the command against a fake projector on loopback
+  (password, wrong password, class 1 and 2, `on --wait` through warming up, nothing
+  listening, public address refused).
+- The app is unchanged: no tab, no buttons, no stored password. AGENTS.md and PLAN.md
+  §11.1 record the new outgoing connection (owner's decision).
+- `on` / `standby --wait` keeps to its limit when the projector hangs up over and over
+  (`follow`): each new connection waits its turn and counts towards it.
+
+- v0.5.4, freeze reports: the UI thread is resumed after its stack is read (`Suspended` in
+  `win/freeze.rs`; before, its handle was closed first and it stayed suspended). The test
+  `a_walked_thread_runs_on` failed before the fix and passes after it, under Wine. Its first run on Windows (CI) found
+  another fault: the thread's registers were read into a CONTEXT aligned to 8 bytes, which
+  Windows refuses, so reports had no stack; now aligned to 16.
+- v0.5.4, Apply: saved in Windows' database on Keep only (`win::apply::save`), and the
+  earlier setup waits in `seraphim.history.toml` (`unconfirmed`) until then; a start that
+  finds it stages it (`offer_interrupted`). The file's part is tested; the rest is only
+  type-checked. **Try on Windows** (TESTING.md, "Ended during the countdown"): that Keep
+  doesn't flicker and lasts a restart, and what ending the process mid-countdown leaves.
+
+**v0.5.2, released as the pre-release `v0.5.2-beta`** (0.5.1 was only built for testing).
+Not run on Windows by a person. Next: TESTING.md, "Devices and virtual screens", the live
+desktop first.
+
 **v0.5.0 (beta, 2026-12-22): remote devices, virtual screens, media per screen, polish, ChArUco, pointer colours** (Linux-checked only: gates, fmt,
 core and CLI tests, clippy for Windows with the default and all features; OpenCV 4's
 ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
 [plan-next.md](plan-next.md) 0d (fourth pass), 0e and B:
-- v0.5.2, unreleased (Linux-checked only; not run on Windows or in `--demo`; mockup
-  `design/mockups/table-inspector.html`): the Table opens the Inspector, open or closed apart
-  from Layout's (`ui.table_inspector`, `UiState::inspector_open`); over its bottom corners the
-  small layout (`layout_corner`, sharing `widgets::mini_layout` with Manage Setups) and the
-  Inspector's toggle; its last row adds a planned display to the current setup
-  (`add_planned`, queued; Manage Setups' button is gone); the panic button is in the Audio bar,
-  always shown; Stop is above the waiting music. The small layout doesn't drag, on purpose: a
-  point is about 70 px. Done here from the monitor-controls proposal's part D (on PR #49): the
-  small layout and its shared drawing.
-- v0.5.1, unreleased (Linux-checked only): `seraphim-cli watch show` asks the app for its
+- v0.5.2 (Linux-checked only): `seraphim-cli watch show` asks the app for its
   `state` twice a second and prints it when it changes, digits aside (`watch_show`, tested
   against a stand-in app; not against the real one); `state` has each clock's `ends_at`
   and `paused_at`; the remote's page says when the device list is full.
-- v0.5.2: the widget opens at its own size, not the full window's width: its fit waits for
+- v0.5.3: the widget opens at its own size, not the full window's width: its fit waits for
   the window to take the size asked for (`seraphim_core::resizing`). Checked on a GitHub
   Windows runner: 420 points wide in three `--demo` runs of three (v0.5.0 gave 1600), and
   `cargo test --workspace` passed. Not tried on a real PC, nor from a maximized window.
-- v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
+- v0.5.2, video on devices (Linux-checked: core and server tests; the page in Chromium with
+  WebM and H.264 clips from the demo, in step to a few hundredths of a second, with pause,
+  seek, loop, mute and a clip it can't play; clippy for Windows): the app's part
+  (`remote_videos`, `count_videos`) and the way through Schannel haven't run, and no real
+  phone, tablet or TV has played one. Safari may refuse to stream from Seraphim's own
+  certificate; the page then reads a file of up to 256 MB whole (`web/video.js`), which is
+  untested.
+- v0.5.2, the desktop live on devices, and only audience displays and virtual screens for
+  them (Linux-checked: the MP4 writer and server tests; the page in Chromium with ffmpeg's
+  H.264, 0.1 s behind; clippy for Windows). **Not run:** the capture and Windows' encoder
+  (`seraphim_win::live`; its test runs in Windows CI where the encoder is there), how much
+  of the processor they take, and `app/live.rs`. Cameras and web videos stay stills.
+- v0.5.2, the small ones of plan-gaps.md (Linux-checked: core and CLI tests, the page in
+  Chromium, clippy for Windows; **nothing run on Windows**): Timer Warning
+  (`Show::set_warning` gives it to every clock, so output windows and the page have it);
+  Keep Awake While Live (`os::keep_awake`, `SetThreadExecutionState` from the UI thread;
+  a blackout counts as showing); the Show panel's focus as state (`core/focus.rs`),
+  `seraphim-cli focus`, the word `focused`, `state`'s `show_panel`; the remote's colors
+  (`State::colors`) and Preview / Live keys. Next: the panel model and tabs in a short
+  panel (plan-gaps.md, F).
+- v0.5.2, review fixes (Linux-checked only; try them on Windows): with a section
   in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
   shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,
   `take_off_screen`, `shown_clock_mut`); Esc takes the message off too; `clear all` clears

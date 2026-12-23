@@ -206,7 +206,7 @@ choice!(
 );
 choice!(
     /// Inspector tab.
-    InspectorTab { Settings = "settings", Specs = "specs" } default Settings
+    InspectorTab { Settings = "settings", Specs = "specs", PjLink = "pjlink" } default Settings
 );
 choice!(
     /// How a test-pattern image fills the screen.
@@ -321,6 +321,8 @@ const DROPPED_FPS: &[i64] = &[5, 10];
 pub const ADAPTIVE_FPS: u32 = 30;
 /// Fade times offered (ms): 1 s by default, matching the long press that starts one.
 pub const FADE_MS: &[u32] = &[250, 500, 1000, 2000, 3000];
+/// Minutes before its end a countdown can turn orange; 0 for by its length.
+pub const TIMER_WARNING_MIN: &[u32] = &[0, 1, 2, 3, 4, 5, 7, 10, 15, 20, 30];
 /// Shift+arrow nudge steps offered in Settings → Canvas.
 pub const NUDGE_STEPS: &[u32] = &[5, 10, 20, 50, 100];
 /// Revert countdown: 15 s minimum (PLAN.md §6).
@@ -349,6 +351,7 @@ pub struct Settings {
     pub shortcuts: Keymap,
     pub find_mouse: FindMouseSettings,
     pub mouse_edges: MouseEdges,
+    pub show: ShowSettings,
     /// Show Seraphim's own CPU and memory use on the canvas / Tabular audio bar. On by
     /// default in beta builds.
     pub show_usage: bool,
@@ -436,6 +439,32 @@ pub struct SoundSettings {
     /// The waiting music's piece (button 0), kept until it's shuffled; 0 before the
     /// first.
     pub music_seed: u32,
+}
+
+/// How the show runs, whatever is on the screens (Settings → Show).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShowSettings {
+    /// Minutes before its end a countdown turns orange, one of [`TIMER_WARNING_MIN`]; 0:
+    /// by its length ([`crate::show::WARN_STEPS`]).
+    pub timer_warning_min: u32,
+    /// The PC and its displays don't sleep while a screen shows something.
+    pub keep_awake: bool,
+}
+
+impl ShowSettings {
+    /// The timer's warning, seconds before the end; none for by its length.
+    pub fn warning_secs(&self) -> Option<i64> {
+        (self.timer_warning_min > 0).then(|| i64::from(self.timer_warning_min) * 60)
+    }
+}
+
+impl Default for ShowSettings {
+    fn default() -> Self {
+        Self {
+            timer_warning_min: 0,
+            keep_awake: true,
+        }
+    }
 }
 
 /// The highest seed the waiting music keeps (six digits, read out and typed back).
@@ -784,12 +813,34 @@ pub struct MonitorPrefs {
     /// Identical monitors have shared this (port-less) id's serial: they're told apart
     /// by port from now on, even alone ([`crate::model::remember_shared_serials`]).
     pub shared_serial: bool,
+    /// The address of the projector this display is, once connected over PJLink
+    /// ([`crate::projector`]). Its password isn't kept here.
+    pub projector: Option<String>,
+    /// Its picture is off with a blackout (A/V mute): turned back on by the next run if
+    /// Seraphim ends before it could.
+    pub projector_muted: bool,
 }
 
 impl MonitorPrefs {
+    /// Takes over what a planned display had once this one, which it stood for, is
+    /// connected: only its projector, as the rest is this one's own. Returns the projector
+    /// it had that isn't taken, if any.
+    pub fn take_projector(&mut self, from: Self) -> Option<String> {
+        if self.projector.is_some() {
+            return from.projector;
+        }
+        self.projector = from.projector;
+        self.projector_muted |= from.projector_muted;
+        None
+    }
+
     /// Whether nothing is set (the entry can be dropped).
     pub fn is_empty(&self) -> bool {
-        self.nickname.is_none() && self.size_mm.is_none() && !self.shared_serial
+        self.nickname.is_none()
+            && self.size_mm.is_none()
+            && !self.shared_serial
+            && self.projector.is_none()
+            && !self.projector_muted
     }
 }
 
@@ -1141,6 +1192,7 @@ impl Default for Settings {
             shortcuts: Keymap::default(),
             find_mouse: FindMouseSettings::default(),
             mouse_edges: MouseEdges::default(),
+            show: ShowSettings::default(),
             // On in beta builds, where how much they use is worth seeing.
             show_usage: crate::update::BuildKind::current() == crate::update::BuildKind::PreRelease,
             ui: UiState {
@@ -1266,6 +1318,15 @@ impl Settings {
         v.choice("find_mouse", "on_screen", &mut f.on_screen);
 
         v.choice("mouse", "edges", &mut self.mouse_edges);
+
+        let sh = &mut self.show;
+        v.one_of(
+            "show",
+            "timer_warning_min",
+            &mut sh.timer_warning_min,
+            TIMER_WARNING_MIN,
+        );
+        v.bool("show", "keep_awake", &mut sh.keep_awake);
 
         v.bool("debug", "show_usage", &mut self.show_usage);
 
@@ -1415,6 +1476,7 @@ impl Settings {
                 self.window_actions = d.window_actions;
             }
             SettingsSection::Show => {
+                self.show = d.show;
                 self.test_pattern.fade_ms = d.test_pattern.fade_ms;
                 self.safety.warn_audience_drop = d.safety.warn_audience_drop;
                 self.ui.video_preview = d.ui.video_preview;
@@ -1779,6 +1841,10 @@ fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPre
                 }
                 ("width_mm" | "height_mm", Value::Float(_) | Value::Integer(_)) => {}
                 ("shared_serial", Value::Boolean(b)) => p.shared_serial = *b,
+                ("projector_muted", Value::Boolean(b)) => p.projector_muted = *b,
+                ("projector", Value::String(a)) => {
+                    p.projector = Some(a.trim().to_lowercase()).filter(|a| !a.is_empty());
+                }
                 _ => fixes.push(Fix::new(at(k), "unknown key or wrong type; ignored")),
             }
         }
@@ -1816,6 +1882,12 @@ fn write_monitors(monitors: &BTreeMap<String, MonitorPrefs>) -> Table {
         }
         if p.shared_serial {
             e.insert("shared_serial".into(), Value::Boolean(true));
+        }
+        if let Some(a) = &p.projector {
+            e.insert("projector".into(), Value::String(a.clone()));
+        }
+        if p.projector_muted {
+            e.insert("projector_muted".into(), Value::Boolean(true));
         }
         t.insert(id.clone(), Value::Table(e));
     }
@@ -2279,6 +2351,26 @@ impl Visitor for Writer {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_display_takes_over_a_planned_ones_projector() {
+        let planned = MonitorPrefs {
+            nickname: Some("Hall".into()),
+            projector: Some("10.0.0.4".into()),
+            ..MonitorPrefs::default()
+        };
+        let mut real = MonitorPrefs {
+            nickname: Some("Mine".into()),
+            ..MonitorPrefs::default()
+        };
+        assert_eq!(real.take_projector(planned.clone()), None);
+        assert_eq!(real.nickname.as_deref(), Some("Mine"));
+        assert_eq!(real.projector.as_deref(), Some("10.0.0.4"));
+        // One with its own keeps that, and says which isn't used.
+        real.projector = Some("10.0.0.5".into());
+        assert_eq!(real.take_projector(planned), Some("10.0.0.4".into()));
+        assert_eq!(real.projector.as_deref(), Some("10.0.0.5"));
+    }
+
+    #[test]
     fn buttons_loop_by_number() {
         let mut s = SoundSettings::default();
         assert!(!s.looping(4));
@@ -2518,7 +2610,9 @@ mod tests {
             "shown under Show, so Safety's reset leaves it"
         );
         s.test_pattern.video_player = VideoPlayer::Windows;
+        s.show.timer_warning_min = 3;
         assert!(s.reset_section(SettingsSection::Show));
+        assert_eq!(s.show, ShowSettings::default());
         assert_eq!(s.test_pattern.video_player, VideoPlayer::Auto);
         assert!(!s.reset_section(SettingsSection::Debug));
     }
@@ -2744,6 +2838,10 @@ mod tests {
             on_screen: FindMouseScreen::Never,
         };
         s.mouse_edges = MouseEdges::Wrap;
+        s.show = ShowSettings {
+            timer_warning_min: 3,
+            keep_awake: false,
+        };
         s.show_usage = true;
         s.last_seen_version = "0.1.0".into();
         s.test_pattern = TestPatternSettings {
@@ -2771,6 +2869,8 @@ mod tests {
                 nickname: Some("Left Dell".into()),
                 size_mm: Some((597.0, 336.5)),
                 shared_serial: false,
+                projector: None,
+                projector_muted: false,
             },
         );
         s.monitors.insert(
@@ -2779,6 +2879,16 @@ mod tests {
                 nickname: None,
                 size_mm: Some((600.0, 340.0)),
                 shared_serial: false,
+                projector: None,
+                projector_muted: false,
+            },
+        );
+        s.monitors.insert(
+            "SEC-0A11-00005005".into(),
+            MonitorPrefs {
+                projector: Some("192.168.1.40".into()),
+                projector_muted: true,
+                ..MonitorPrefs::default()
             },
         );
         s.monitors.insert(
@@ -3126,5 +3236,21 @@ mod tests {
                 .shake_distance_px,
             1200
         );
+    }
+
+    #[test]
+    fn each_view_opens_and_closes_its_own_inspector() {
+        let mut ui = Settings::default().ui;
+        ui.view = View::Tabular;
+        ui.toggle_inspector();
+        assert!(ui.inspector_open());
+        ui.view = View::Graphical;
+        assert!(!ui.inspector_open(), "the canvas's stays closed");
+        ui.toggle_inspector();
+        ui.view = View::Tabular;
+        ui.toggle_inspector();
+        assert!(!ui.inspector_open());
+        ui.view = View::Graphical;
+        assert!(ui.inspector_open(), "the canvas's stays open");
     }
 }

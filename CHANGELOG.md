@@ -2,17 +2,63 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.2 · unreleased
+## v0.5.6 · unreleased
 
 ### New
 - Table: the Inspector opens beside it too (Ctrl+J, or its button above Mute); a small layout of the displays (click one for its row, double-click for the canvas); Add Planned Display is its last row, no longer in Manage Setups; the panic button is at the left of the sound controls, and Stop is right above the waiting music
+
+## v0.5.5 · 2026-12-23
+
+### New
+- Switch a projector on and to standby over the network: the Inspector's new PJLink tab connects any display to its projector by address and PJLink password, and shows its model, serial, light-source hours and faults. The password stays in Windows Credential Manager
+- A projector that's off gets a power button in its number square, and its outline says how long it has been warming up. Standby always asks first
+- A blackout also turns a connected projector's picture and sound off (A/V mute, its shutter if it has one) once the screen is black, and back on as the blackout goes; the sound button shows it
+- On with Setup: loading a setup switches its projectors on, with Apply
+- Planning a display from a measured diagonal always works: its display icon saves today's displays as a setup first when there's none
+- Over a measurement, the pointer says what a click does: type its length or its size (`1920x1080`), plan a display, or an X to clear it. Typed ones go up to 7680 pixels or 10 meters a side
+- A duplicate no longer has an eye and a Show square of its own: its source's do both
+- The cut corner on a number (a dock or an adapter) is at the bottom right, and in the Show panel too
+
+### Fixed
+- Epson projectors show their maker's name instead of SEC, and `seraphim-cli projector` recognizes them; it also says more when a projector doesn't answer
+
+## v0.5.4 · 2026-12-23
+
+### New
+- A guard against a Windows bug: reading some displays' settings can crash the PC. Seraphim never reads the two models known for it, and if the PC goes down during such a read, it stops asking that model; the Inspector says so, with Turn On Again
+
+### Fixed
+- When Seraphim stops responding for a few seconds, noting why no longer leaves it stuck for good, and the crash report says where it was stuck
+- A display change you haven't kept yet no longer stays if Seraphim closes unexpectedly: restarting the PC brings the earlier layout back, and Seraphim's next start offers the setup from before it
+- When Windows refuses a Revert, the earlier layout stays in History after another Apply too
+- Brightness and the other display settings no longer disappear from the Inspector when a display misses an answer, and are left alone while the displays sleep
+- Displays that list their inputs without spaces show them
+- `seraphim-cli projector … --wait` keeps trying when the projector refuses a new connection while it warms up or cools down; without `--wait`, `on` and `standby` succeed once the projector has accepted them
+
+## v0.5.3 · 2026-12-23
+
+### New
+- `seraphim-cli projector <address>`: talks PJLink to a projector on the local network (probe, status, on, standby, send) and shows every line exchanged; the password from --password-stdin, SERAPHIM_PJLINK_PASSWORD or a hidden prompt, never printed
+
+### Fixed
+- The widget opens small, instead of nearly as wide as the full window
+
+## v0.5.2 · 2026-12-22
+
+### New
+- Phones, tablets and TVs under Devices play a video on their screen, in step with the PC: silent until its sound button is tapped, small and silent in a Control device's Live picture, on virtual screens too; a device that can't play the file shows its picture and says so
+- Where nothing covers an audience display's desktop, devices show it live, without sound
+- Devices use only displays marked for the audience, and virtual screens; the others are listed but can't be chosen, on a Control device too. With no display marked, mark one first
+- A Control device has the Show panel's colors, and with a keyboard its keys for Preview and Live: Ctrl+Enter, Ctrl+Shift+Enter and Shift+Space
+- Settings → Show → Timer Warning: how many minutes before the end a countdown turns orange and Heads Up rings; Automatic, as before, goes by its length
+- The PC and its displays don't go to sleep while a screen shows something (Settings → Show → Keep Awake While Live)
+- `seraphim-cli focus 2 timer` moves the Show panel's focus, `next` and `back` step through its sections; `live focused` and `clear focused` act on the section that has it; `state` tells it (`show_panel`)
 - `seraphim-cli watch show` prints a line each time the show changes, for scripts and Stream Deck buttons; `state` gives each timer's `ends_at` and `paused_at`
 
 ### Fixed
 - With something waiting in Preview, Esc, the arrow keys and Stop on a screen, and Fade Out at 0:00, no longer change or throw away what waits; Esc takes the timer's message off too
 - `seraphim-cli clear all` no longer takes Live sections off the screens when only what waits in Preview should go
 - An Update and Restart that couldn't start its download no longer restarts Seraphim after a later Download
-- The widget opens small, instead of nearly as wide as the full window
 - A device that can't join because too many are in says so, instead of refusing the PIN
 
 ## v0.5.0 · 2026-12-22

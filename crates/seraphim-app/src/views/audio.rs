@@ -52,7 +52,8 @@ pub fn controls(
             // Right to left: mute, the volume, the output (left to right: the output,
             // the volume, mute). Mute and unmute fade.
             let warn = to_speakerless(app, state);
-            if mute_button(ui, app, state, warn).clicked() {
+            // Off at the projector, it comes back with the blackout, not from here.
+            if mute_button(ui, app, state, warn).clicked() && !app.projector_silences_sound() {
                 out.push(Command::FadeMute(!state.is_silenced()));
             }
             // Narrow canvas: the volume goes first, then the output, so the row never
@@ -74,10 +75,11 @@ pub fn controls(
 }
 
 /// The mute button, showing the sound's state: solid red with the muted speaker when
-/// muted (or at 0 %), the equalizer while something plays, the speaker otherwise.
+/// muted (or at 0 %, or the output is a projector in A/V mute), the equalizer while something plays, the speaker otherwise.
 fn mute_button(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, warn: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(theme::BUTTON_H), Sense::click());
-    let silenced = state.is_silenced();
+    let at_projector = app.projector_silences_sound();
+    let silenced = state.is_silenced() || at_projector;
     let hovered = resp.hovered();
     let radius = CornerRadius::same(theme::BUTTON_RADIUS);
     let p = ui.painter();
@@ -124,7 +126,9 @@ fn mute_button(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, warn: bool) -
             fg,
         );
     }
-    let tip = if silenced {
+    let tip = if at_projector {
+        app.i18n.t("projector-silent-tip")
+    } else if silenced {
         app.i18n.t("unmute-tip")
     } else {
         app.i18n.t("mute-tip")
@@ -134,8 +138,12 @@ fn mute_button(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, warn: bool) -
     } else {
         tip
     };
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(tip)
+    let resp = resp.on_hover_text(tip);
+    if at_projector {
+        resp
+    } else {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
 }
 
 /// "65 %" with a menu of 100 % … 0 % in 10 % steps, opening upwards.
@@ -387,7 +395,7 @@ fn strip_bt(s: &str) -> String {
 /// the tiles; [`link_arrow`] adds the arrowhead on top afterwards. Only a monitor output
 /// gets one: any other device has no cable.
 /// `warn`: the output is a monitor without speakers; the cable is the warning colour.
-pub fn link(ui: &Ui, state: &AudioState, tile: Rect, mute: Rect, selected: bool, warn: bool) {
+pub fn link(ui: &Ui, silenced: bool, tile: Rect, mute: Rect, selected: bool, warn: bool) {
     let p = ui.painter();
     let top = pos2(mute.center().x, mute.top());
     let start = dot_pos(tile);
@@ -399,7 +407,7 @@ pub fn link(ui: &Ui, state: &AudioState, tile: Rect, mute: Rect, selected: bool,
         (false, true) => Stroke::new(2.5, theme::accent()),
         (false, false) => Stroke::new(2.0, LINK_GREY),
     };
-    draw_path(p, s_curve(start, top), stroke, state.is_silenced());
+    draw_path(p, s_curve(start, top), stroke, silenced);
 }
 
 /// The closed arrowhead where the S-curve meets the output monitor's tile, drawn above
@@ -601,7 +609,7 @@ pub fn sound_cell(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, m: &Monito
         .default_output()
         .is_some_and(|o| audio::monitor_for(o, monitors).is_some());
     if is_output {
-        if state.muted {
+        if state.muted || app.projector_silences_sound() {
             Icon::VolumeMute.paint(
                 ui,
                 Rect::from_center_size(r.center(), Vec2::splat(16.0)),

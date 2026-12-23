@@ -31,6 +31,7 @@ pub fn render(command: &Command, v: &Value) -> String {
             ..
         } => settings(v),
         Command::Control { .. } => "Done.\n".to_owned(),
+        Command::Projector(_) => projector(v),
         // A script, printed as it is (its own text, with its lines).
         Command::Completions => v["script"].as_str().unwrap_or_default().to_owned(),
         Command::Help | Command::Version => format!(
@@ -77,6 +78,11 @@ fn show(v: &Value) -> String {
             let _ = writeln!(out, "{}  {}", text(which), on.join(", "));
         }
     }
+    let panel = &v["data"]["show_panel"];
+    if panel["section"].is_string() {
+        let (which, section) = (text(&panel["display"]), text(&panel["section"]));
+        let _ = writeln!(out, "focus  {which} {section}");
+    }
     out.push('\n');
     out
 }
@@ -114,7 +120,94 @@ fn cameras(v: &Value) -> String {
 
 /// An error reply as text.
 pub fn error(v: &Value) -> String {
-    format!("error: {}\n", text(&v["error"]["message"]))
+    // A projector command's error comes with what was said before it went wrong.
+    let before = if v.get("transcript").is_some() {
+        projector(v) + "\n"
+    } else {
+        String::new()
+    };
+    format!("{before}error: {}\n", text(&v["error"]["message"]))
+}
+
+/// `projector`: the conversation, then what it said about itself.
+fn projector(v: &Value) -> String {
+    let mut out = format!(
+        "PJLink conversation with {}:{}\n",
+        text(&v["projector"]["address"]),
+        text(&v["projector"]["port"])
+    );
+    for e in v["transcript"].as_array().into_iter().flatten() {
+        let arrow = match e["direction"].as_str() {
+            Some("sent") => "->",
+            Some("received") => "<-",
+            _ => "  ",
+        };
+        let ms = e["ms"].as_u64().unwrap_or(0);
+        out.push_str(&format!("{ms:>7} ms  {arrow}  {}\n", text(&e["text"])));
+    }
+    let info = v["info"].as_object().filter(|o| !o.is_empty());
+    if let Some(info) = info {
+        out.push_str("\nWhat it said\n");
+        let width = info.keys().map(|k| k.chars().count()).max().unwrap_or(0);
+        for (k, val) in info {
+            let line = format!("  {:<width$}  {}", k.replace('_', " "), flat(val));
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+    }
+    if let Some(states) = v["states"].as_array().filter(|s| !s.is_empty()) {
+        out.push_str("\nPower\n");
+        for s in states {
+            out.push_str(&format!(
+                "{:>5} s  {}\n",
+                text(&s["seconds"]),
+                text(&s["power"])
+            ));
+        }
+    }
+    if let Some(displays) = v["displays"].as_array() {
+        out.push_str("\nConnected displays that could be it\n");
+        if displays.is_empty() {
+            out.push_str("  none (no Epson display connected, none with its serial)\n");
+        } else {
+            let rows: Vec<Vec<String>> = displays
+                .iter()
+                .map(|d| {
+                    vec![
+                        text(&d["number"]),
+                        text(&d["model"]),
+                        text(&d["edid_serial"]),
+                        text(&d["edid_serial_number"]),
+                        if d["matches"] == true { "yes" } else { "no" }.to_owned(),
+                    ]
+                })
+                .collect();
+            out.push_str(&columns(
+                &[
+                    "Display",
+                    "Model",
+                    "EDID serial",
+                    "EDID serial no.",
+                    "Matches",
+                ],
+                &rows,
+            ));
+        }
+    }
+    out
+}
+
+/// A decoded answer on one line: lists joined, objects as `key value` pairs.
+fn flat(v: &Value) -> String {
+    match v {
+        Value::Array(a) => a.iter().map(flat).collect::<Vec<_>>().join(", "),
+        Value::Object(o) => o
+            .iter()
+            .map(|(k, v)| format!("{k} {}", flat(v)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => text(other),
+    }
 }
 
 /// A JSON value as plain text: strings without quotes, null as "—". Control characters

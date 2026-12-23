@@ -229,6 +229,7 @@ fn tiles(
         ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
             .on_hover_text(tip);
         let blacked = app.is_blacked_out(&m.gdi_name);
+        let duplicate = app.is_duplicate(m);
         let level = app.blackout_level(&m.gdi_name);
         if level > 0.0 {
             if level < 1.0 {
@@ -244,12 +245,12 @@ fn tiles(
         // opens the Show panel for it), where the tile is wide enough for the number, the
         // eye and it; then the eye, on hover or always while it's on (mockup 10).
         let mut right = r.right();
-        if r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
+        if !duplicate && r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
             let square = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
             super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
             right = square.left() - SQUARE_GAP;
         }
-        if hovered || blacked {
+        if !duplicate && (hovered || blacked) {
             let eye = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
             crate::widgets::blackout_eye(
                 ui,
@@ -316,13 +317,14 @@ fn gone_tile(
         out.push(Command::Select(m.key.clone()));
     }
     let blacked = app.is_blacked_out(&m.gdi_name);
+    let duplicate = app.is_duplicate(m);
     let mut right = r.right();
-    if r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
+    if !duplicate && r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
         let square = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
         super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
         right = square.left() - SQUARE_GAP;
     }
-    if hovered || blacked {
+    if !duplicate && (hovered || blacked) {
         let eye = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
         crate::widgets::blackout_eye(
             ui,

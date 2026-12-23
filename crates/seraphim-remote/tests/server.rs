@@ -9,9 +9,13 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Reply, Request, Switch};
 use seraphim_core::remote::devices::{Devices, MAX_DEVICES, Role};
+use seraphim_core::remote::live::{Piece, Start};
 use seraphim_core::remote::picture::{Format, Picture};
-use seraphim_core::remote::state::{MediaState, PatternChoice, ScreenState, State, Tell};
-use seraphim_core::show::Screen;
+use seraphim_core::remote::state::{
+    MediaKind, MediaState, PatternChoice, ScreenState, State, Tell,
+};
+use seraphim_core::settings::{ImageFit, MediaFlip};
+use seraphim_core::show::{Media, Screen};
 use seraphim_remote::{Config, Connection, Secure, Server};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -198,10 +202,11 @@ fn show(message: &str) -> State {
             &NoMedia,
         )
     };
+    let open = |s: ScreenState| ScreenState { open: true, ..s };
     State {
         screens: vec![
-            screen("ID-ONE", "1", &s),
-            screen("ID-TWO", "2", &Screen::default()),
+            open(screen("ID-ONE", "1", &s)),
+            open(screen("ID-TWO", "2", &Screen::default())),
         ],
         ..State::default()
     }
@@ -518,4 +523,220 @@ fn a_still_goes_only_to_a_device_that_draws_it() {
     // Gone from the show: gone for devices.
     s.publish(show("Welcome"));
     assert_eq!(get(&s, &path, &cookie).status, 404);
+}
+
+/// Every screen's media is this video.
+struct Plays(&'static str);
+impl Tell for Plays {
+    fn media(&self, _: &Screen, _: bool) -> MediaState {
+        MediaState {
+            kind: MediaKind::Video,
+            picture: None,
+            video: Some(self.0.into()),
+            size: None,
+            fit: ImageFit::Fit,
+            size_pct: 100,
+            offset: (0, 0),
+            rotation_deg: 0,
+            flip: MediaFlip::None,
+            place: None,
+            paused: false,
+            looping: false,
+            muted: false,
+            volume_pct: 100,
+            played: None,
+        }
+    }
+    fn pattern(&self, _: seraphim_core::patterns::Pattern) -> Option<String> {
+        None
+    }
+}
+
+fn plays(id: &'static str) -> State {
+    let s = Screen {
+        media: Some(Media::picked()),
+        ..Screen::default()
+    };
+    let size = (1920, 1080);
+    State {
+        screens: vec![ScreenState {
+            open: true,
+            ..ScreenState::new(
+                "ID-ONE".into(),
+                "1".into(),
+                "Name".into(),
+                size,
+                &s,
+                &Plays(id),
+            )
+        }],
+        ..State::default()
+    }
+}
+
+/// A file for one test, gone after it.
+struct Clip(std::path::PathBuf);
+impl Clip {
+    fn new(name: &str, bytes: &[u8]) -> Self {
+        let path = std::env::temp_dir().join(format!("seraphim-{}-{name}", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Clip {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn get_part(server: &Server, path: &str, cookie: &str, range: &str) -> Answer {
+    send(
+        server,
+        &format!(
+            "GET {path} HTTP/1.1\r\nHost: pc\r\nCookie: {cookie}\r\nRange: {range}\r\n\
+             Connection: close\r\n\r\n"
+        ),
+    )
+}
+
+#[test]
+fn a_video_goes_in_parts_to_a_device_whose_screen_shows_it() {
+    let clip = Clip::new("parts.mp4", b"0123456789");
+    let s = start();
+    s.set_videos(HashMap::from([("abc".to_owned(), clip.0.clone())]));
+    s.publish(plays("abc"));
+    assert_eq!(get(&s, "/video/abc", "").status, 401);
+    let cookie = join(&s);
+    let a = get(&s, "/video/abc", &cookie);
+    assert_eq!((a.status, a.body.as_str()), (200, "0123456789"));
+    assert!(a.head.contains("Content-Type: video/mp4"));
+    assert!(a.head.contains("Accept-Ranges: bytes"));
+    let a = get_part(&s, "/video/abc", &cookie, "bytes=2-4");
+    assert_eq!((a.status, a.body.as_str()), (206, "234"));
+    assert!(a.head.contains("Content-Range: bytes 2-4/10"));
+    assert!(a.head.contains("Content-Length: 3"));
+    let a = get_part(&s, "/video/abc", &cookie, "bytes=10-");
+    assert_eq!(a.status, 416);
+    assert!(a.head.contains("Content-Range: bytes */10"));
+    // Only what's named, and never by a path.
+    for no in ["/video/", "/video/abd", "/video/../abc"] {
+        assert_eq!(get(&s, no, &cookie).status, 404, "{no}");
+    }
+    // Off the screen, for a Control device too: gone, though the server has it.
+    s.set_role(s.devices()[0].id, Role::Control);
+    s.publish(show("Welcome"));
+    assert_eq!(get(&s, "/video/abc", &cookie).status, 404);
+    // Its file deleted meanwhile.
+    s.publish(plays("abc"));
+    drop(clip);
+    assert_eq!(get(&s, "/video/abc", &cookie).status, 404);
+}
+
+#[test]
+fn a_video_taken_off_its_screen_stops_going_out() {
+    // More than the socket's buffers hold, so it's still being sent.
+    const LONG: usize = 64 * 1024 * 1024;
+    let clip = Clip::new("long.webm", &vec![7; LONG]);
+    let s = start();
+    s.set_videos(HashMap::from([("abc".to_owned(), clip.0.clone())]));
+    s.publish(plays("abc"));
+    let cookie = join(&s);
+    let mut c = open(&s);
+    write!(
+        c,
+        "GET /video/abc HTTP/1.1\r\nHost: pc\r\nCookie: {cookie}\r\n\r\n"
+    )
+    .unwrap();
+    let mut some = [0u8; 4096];
+    c.read_exact(&mut some).unwrap();
+    s.publish(show("Welcome"));
+    let mut rest = Vec::new();
+    // Closed, cleanly or not, well before its end.
+    let _ = c.read_to_end(&mut rest);
+    assert!(rest.len() < LONG / 2, "{}", rest.len());
+}
+
+fn piece(bytes: &str, key: bool, start: Option<&str>) -> Piece {
+    Piece {
+        start: start.map(|s| Start {
+            codec: "avc1.42c01f".into(),
+            bytes: s.into(),
+        }),
+        key,
+        bytes: bytes.into(),
+    }
+}
+
+#[test]
+fn a_live_picture_goes_only_where_the_desktop_shows_and_only_while_watched() {
+    let s = start();
+    let desktop = || {
+        let mut d = show("");
+        d.screens[0].desktop = Some("abc".into());
+        d
+    };
+    s.publish(desktop());
+    assert_eq!(get(&s, "/live/abc", "").status, 401);
+    let cookie = join(&s);
+    assert_eq!(get(&s, "/live/abd", &cookie).status, 404);
+    assert!(s.watched_live().is_empty());
+
+    let ask = format!("GET /live/abc HTTP/1.1\r\nHost: pc\r\nCookie: {cookie}\r\n\r\n");
+    let mut c = open(&s);
+    c.write_all(ask.as_bytes()).unwrap();
+    eventually("watched", || s.watched_live() == ["abc"]);
+    let out = s.live("abc");
+    out.send(piece("<one>", true, Some("<head>")));
+    out.send(piece("<two>", false, None));
+    let mut events = Events(c, String::new());
+    let got = events.until("<two>");
+    assert!(got.contains("video/mp4; codecs=\"avc1.42c01f\""), "{got}");
+    assert!(got.contains("<head><one>"), "{got}");
+
+    // Another device joins later: from the last picture that stands on its own.
+    out.send(piece("<three>", true, None));
+    let mut c = open(&s);
+    c.write_all(ask.as_bytes()).unwrap();
+    let mut later = Events(c, String::new());
+    let got = later.until("<three>");
+    assert!(got.contains("<head><three>"), "{got}");
+
+    // A timer covers the desktop: no more of it goes out.
+    s.publish(show("Welcome"));
+    let began = Instant::now();
+    let mut rest = String::new();
+    let mut n = 0;
+    while !s.watched_live().is_empty() {
+        assert!(began.elapsed() < WAIT, "still sent");
+        n += 1;
+        out.send(piece(&format!("<late {n}>"), n % 20 == 0, None));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    events.0.read_to_string(&mut rest).unwrap();
+    assert_eq!(get(&s, "/live/abc", &cookie).status, 404);
+}
+
+#[test]
+fn a_screen_not_for_the_audience_isnt_watched() {
+    let s = start();
+    let mut shut = show("Secret");
+    for x in &mut shut.screens {
+        x.open = false;
+    }
+    s.publish(shut);
+    let cookie = join(&s);
+    s.set_screen(s.devices()[0].id, Some("ID-ONE".into()));
+    let mut e = Events::open(&s, &cookie);
+    let got = e.until("event: state");
+    assert!(
+        got.contains("\"screens\":[]") && !got.contains("Secret"),
+        "{got}"
+    );
+    // Nor run, by a Control device: what's sent past the greyed-out button is refused.
+    s.set_role(s.devices()[0].id, Role::Control);
+    let ask = r#"{"version":1,"command":"clear","target":{"number":1}}"#;
+    let a = post(&s, "/do", &cookie, ask);
+    assert_eq!(a.status, 403);
+    assert!(a.body.contains("isn't open to devices"), "{}", a.body);
+    assert!(s.asks().is_empty());
 }
