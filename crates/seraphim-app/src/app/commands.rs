@@ -680,8 +680,13 @@ impl SeraphimApp {
                     PatternWindowState::opened(self.pattern_window.as_ref(), k, in_widget)
                 });
             }
+            Command::PointerInSection(over) => {
+                self.focus.pointer(over, super::remote::now_ms());
+                ctx.request_repaint();
+            }
             Command::DockPatternWindow(dock) => {
                 if let Some(w) = &mut self.pattern_window {
+                    w.quiet = false;
                     w.docked = dock;
                 }
             }

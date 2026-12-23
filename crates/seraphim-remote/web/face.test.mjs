@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  WHITE, canTakeOff, cuts, face, ground, ink, lay, length, parseAspect, parseTyped, playedAt,
+  WHITE, canTakeOff, chase, cuts, face, ground, ink, lay, length, parseAspect, parseTyped, playedAt,
   preview, running, visible,
 } from "./face.js";
 
@@ -67,5 +67,21 @@ test("where a video is", () => {
   assert.equal(playedAt(played, true, 16000), 5000);
   assert.equal(playedAt(played, true, 0), 50000);
   assert.equal(playedAt({ ...played, since_ms: null }, true, 90000), 50000);
+  assert.equal(playedAt({ ...played, length_ms: null }, true, 90000), 139000);
+  // Counted on past its end (videos::Counted), then paused.
+  assert.equal(playedAt({ length_ms: 60000, at_ms: 130000, since_ms: null }, true, 0), 10000);
   assert.deepEqual([0, 7900, 754000, 3723000].map(length), ["0:00", "0:07", "12:34", "1:02:03"]);
+});
+
+test("catching up with the PC's video", () => {
+  const still = { seek: false, rate: 1 };
+  assert.deepEqual(chase(5000, 5020, 60000, false), still);
+  assert.deepEqual(chase(5000, 5100, 60000, false), { seek: false, rate: 1.05 });
+  assert.deepEqual(chase(5100, 5000, 60000, false), { seek: false, rate: 0.95 });
+  // Never so fast that it's seen.
+  assert.equal(chase(5000, 6400, 60000, false).rate, 1.1);
+  assert.ok(chase(5000, 7000, 60000, false).seek);
+  assert.ok(chase(59990, 10, 60000, false).seek);
+  assert.deepEqual(chase(59990, 10, 60000, true), still);
+  assert.deepEqual(chase(10, 59990, 60000, true), still);
 });

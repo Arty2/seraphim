@@ -145,6 +145,10 @@ impl SeraphimApp {
             return self.control_targets(&Target::Id(source));
         }
         let found: Vec<String> = match target {
+            Target::Focused => match self.focused_screen() {
+                Some(gdi) => vec![gdi],
+                None => return Err(Reply::not_found("the Show panel is closed")),
+            },
             Target::Number(n) => self
                 .monitors()
                 .iter()
@@ -207,6 +211,81 @@ impl SeraphimApp {
             .collect()
     }
 
+    /// The screen the open Show panel works on (its display name).
+    fn focused_screen(&self) -> Option<String> {
+        self.pattern_target().map(|m| m.gdi_name)
+    }
+
+    /// The section a request names, or the one with the focus.
+    fn section_asked(
+        &self,
+        section: Option<seraphim_core::show::Section>,
+        focused: bool,
+    ) -> Result<Option<seraphim_core::show::Section>, seraphim_core::control::Reply> {
+        if !focused {
+            return Ok(section);
+        }
+        self.focus.now().map(|(_, s)| Some(s)).ok_or_else(|| {
+            seraphim_core::control::Reply::not_found("no section of the Show panel has the focus")
+        })
+    }
+
+    /// `focus`: the Show panel's focus moved, the panel opened on that screen if it isn't
+    /// there. No window takes the keyboard, nor comes out of the tray, but with `front`.
+    fn control_focus(
+        &mut self,
+        ctx: &Context,
+        target: Option<seraphim_core::control::Target>,
+        to: seraphim_core::focus::FocusTo,
+        front: bool,
+    ) -> seraphim_core::control::Reply {
+        use seraphim_core::control::{Reply, Target};
+        let gdis = match self.control_targets(&target.unwrap_or(Target::Focused)) {
+            Ok(g) => g,
+            Err(r) => return r,
+        };
+        let [gdi] = gdis.as_slice() else {
+            return Reply::failed("focus: name one display");
+        };
+        if self.focused_screen().as_deref() != Some(gdi) {
+            let virtuals = self.virtual_monitors(&[]);
+            let key = self
+                .monitors()
+                .iter()
+                .chain(virtuals.iter().map(|(_, m)| m))
+                .find(|m| &m.gdi_name == gdi)
+                .map(|m| m.key.clone());
+            let Some(key) = key else {
+                return Reply::not_found("no such screen");
+            };
+            if self.pattern_window.is_some() {
+                self.dispatch(ctx, Command::Select(key));
+            } else {
+                self.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
+                if let Some(w) = &mut self.pattern_window {
+                    w.quiet = !front;
+                }
+            }
+        }
+        self.focus.panel(self.focused_screen().as_deref());
+        self.focus.go(to, super::remote::now_ms());
+        if front {
+            if self.hidden {
+                self.hidden = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            }
+            let window = if self.patterns_docked() {
+                egui::ViewportId::ROOT
+            } else {
+                crate::views::pattern_window::floating_id()
+            };
+            ctx.send_viewport_cmd_to(window, egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd_to(window, egui::ViewportCommand::Focus);
+        }
+        ctx.request_repaint();
+        Reply::ok()
+    }
+
     /// Changes how screen `gdi`'s media plays or lies, as the Show panel's Media section
     /// does for the screen it works on; or why it can't be.
     fn set_media(
@@ -226,7 +305,10 @@ impl SeraphimApp {
             return Ok(());
         }
         if let MediaChange::Seek(ms) = change {
-            return if self.seek_on(gdi, f64::from(ms) / 1000.0) {
+            let counted = self
+                .screen_id(gdi)
+                .is_some_and(|id| self.seek_counted(&id, ms));
+            return if counted || self.seek_on(gdi, f64::from(ms) / 1000.0) {
                 Ok(())
             } else {
                 Err("no video playing on that screen")
@@ -252,6 +334,75 @@ impl SeraphimApp {
         };
         self.dispatch(ctx, command);
         Ok(())
+    }
+
+    /// `control`, for a device: it leaves alone the screens devices may not use. The
+    /// server refuses what names one.
+    pub(super) fn control_from_device(
+        &mut self,
+        ctx: &Context,
+        request: seraphim_core::control::Request,
+    ) -> seraphim_core::control::Reply {
+        use seraphim_core::control::Request;
+        match request {
+            Request::BlackoutOthers { target, state } => {
+                self.control_blackout_others(ctx, target, state, |app, gdi| {
+                    app.screen_id(gdi)
+                        .is_some_and(|id| app.show.is_open_to_devices(&id))
+                })
+            }
+            // Off throws away what waits, on every screen.
+            Request::Preview { state } if !state.wants(self.settings.ui.show_preview) => {
+                let waits = |app: &Self, id: &str| {
+                    let s = app.show.screen(id);
+                    seraphim_core::show::Section::ALL
+                        .into_iter()
+                        .any(|x| s.staged.get(x) && s.has(x))
+                };
+                let shut = self
+                    .monitors()
+                    .iter()
+                    .map(|m| m.key.id())
+                    .any(|id| !self.show.is_open_to_devices(&id) && waits(self, &id));
+                if shut {
+                    return seraphim_core::control::Reply::failed(
+                        "something waits in Preview on a screen that isn't open to devices",
+                    );
+                }
+                self.control(ctx, request)
+            }
+            r => self.control(ctx, r),
+        }
+    }
+
+    fn control_blackout_others(
+        &mut self,
+        ctx: &Context,
+        target: seraphim_core::control::Target,
+        state: seraphim_core::control::Switch,
+        may: impl Fn(&Self, &str) -> bool,
+    ) -> seraphim_core::control::Reply {
+        use seraphim_core::control::{Reply, Switch};
+        let gdis = match self.control_targets(&target) {
+            Ok(g) => g,
+            Err(r) => return r,
+        };
+        let [keep] = gdis.as_slice() else {
+            return Reply::failed("blackout others: name one screen");
+        };
+        let mut others = self.others_than(keep);
+        others.retain(|g| may(self, g));
+        let on = match state {
+            Switch::On => true,
+            Switch::Off => false,
+            Switch::Toggle => others.is_empty() || !others.iter().all(|g| self.is_blacked_out(g)),
+        };
+        for g in others {
+            if self.is_blacked_out(&g) != on {
+                self.fade_blackout(ctx, g);
+            }
+        }
+        Reply::ok()
     }
 
     pub(super) fn control(
@@ -381,7 +532,12 @@ impl SeraphimApp {
                 target,
                 section,
                 state,
+                focused,
             } => {
+                let section = match self.section_asked(section, focused) {
+                    Ok(s) => s,
+                    Err(r) => return r,
+                };
                 // Preview off: everything is Live, nothing can be held in Preview.
                 if !self.settings.ui.show_preview && state != Switch::On {
                     return Reply::failed("Preview is off in the Show panel: everything is Live");
@@ -415,6 +571,7 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
+            Request::Focus { target, to, front } => self.control_focus(ctx, target, to, front),
             Request::Preview { state } => {
                 let on = match state {
                     Switch::On => true,
@@ -515,7 +672,15 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
-            Request::Clear { target, section } => {
+            Request::Clear {
+                target,
+                section,
+                focused,
+            } => {
+                let section = match self.section_asked(section, focused) {
+                    Ok(s) => s,
+                    Err(r) => return r,
+                };
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
                     Err(r) => return r,
@@ -635,23 +800,7 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::BlackoutOthers { target, state } => {
-                let gdis = match targets(self, &target) {
-                    Ok(g) => g,
-                    Err(r) => return r,
-                };
-                let [keep] = gdis.as_slice() else {
-                    return Reply::failed("blackout others: name one screen");
-                };
-                let others = self.others_than(keep);
-                let others_out =
-                    !others.is_empty() && others.iter().all(|g| self.is_blacked_out(g));
-                let on = match state {
-                    Switch::On => true,
-                    Switch::Off => false,
-                    Switch::Toggle => !others_out,
-                };
-                self.dispatch(ctx, Command::BlackoutOthers(keep.clone(), on));
-                Reply::ok()
+                self.control_blackout_others(ctx, target, state, |_, _| true)
             }
             Request::Media {
                 target,
@@ -802,7 +951,7 @@ impl SeraphimApp {
                 self.dispatch(ctx, Command::SelectProfile(name));
                 Reply::ok()
             }
-            Request::State => Reply::with(self.control_state()),
+            Request::State => Reply::with(self.control_state(ctx)),
             Request::Restart => {
                 if self.updater.busy() {
                     return Reply::failed("an update is under way");
@@ -927,7 +1076,7 @@ impl SeraphimApp {
     }
 
     /// `state`: what every screen shows, and the media, as JSON for scripts.
-    pub(super) fn control_state(&self) -> serde_json::Value {
+    pub(super) fn control_state(&self, ctx: &Context) -> serde_json::Value {
         use serde_json::json;
         let now = seraphim_win::os::now();
         // What a screen shows, by its show id and display name.
@@ -1024,6 +1173,30 @@ impl SeraphimApp {
                 "latest": self.update.as_ref().map(|u| u.tag.clone()),
                 "step": step,
             },
+            // The open Show panel: its screen, and the section its keys act on.
+            "show_panel": self.pattern_target().map(|m| {
+                let floating = crate::views::pattern_window::floating_id();
+                let has_keyboard = |id| {
+                    ctx.input_for(id, |i| i.viewport().focused.unwrap_or(false))
+                };
+                let docked = self.patterns_docked();
+                let display = if m.gdi_name.is_empty() || super::virtuals::is_virtual_name(&m.gdi_name) {
+                    json!(m.key.id())
+                } else {
+                    json!(m.number)
+                };
+                json!({
+                    "display": display,
+                    "section": self
+                        .focus
+                        .told(super::remote::now_ms())
+                        .map(seraphim_core::show::Section::name),
+                    "docked": docked,
+                    // Whether keys typed (or sent by a Stream Deck) reach Seraphim.
+                    "keyboard": has_keyboard(egui::ViewportId::ROOT)
+                        || (!docked && has_keyboard(floating)),
+                })
+            }),
             "screens": screens,
             "virtual_screens": virtual_screens,
             "sounds": {

@@ -592,8 +592,8 @@ pub(super) fn section_head(
         let split = r.left() + preview_w;
         let left = Rect::from_min_max(r.min, egui::pos2(split, r.bottom()));
         // Both labels the size the narrower Preview half allows; the lit half outlined
-        // only while the section has the focus (the pointer over it).
-        let focused = super::focused_section(ui.ctx(), &m.gdi_name) == Some(section);
+        // only while the section has the focus.
+        let focused = app.focus.on(&m.gdi_name) == Some(section);
         // The line between the halves, as the border; left out where a lit half's outline
         // takes that edge, or half a pixel of grey would show beside it.
         if !focused {

@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::control::Request;
 use crate::settings::{ImageFit, MediaFlip};
 use crate::show::{Clock, Mask, Screen, Section, Staged};
 
@@ -27,6 +28,10 @@ pub struct MediaState {
     /// The still to draw it with ([`super::picture::Picture::id`]); none for a link or a
     /// camera, or until it's made.
     pub picture: Option<String>,
+    /// The file a device plays it from itself ([`super::videos::id`]), for a video on the
+    /// screen; none for anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
     /// The media's own size, pixels; none until it's known.
     pub size: Option<(u32, u32)>,
     pub fit: ImageFit,
@@ -49,16 +54,21 @@ pub struct MediaState {
 /// Where a video plays, told so that it needn't be told again while it simply plays on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Played {
-    pub length_ms: u64,
+    /// None when only the file itself says ([`super::videos::Counted`]).
+    pub length_ms: Option<u64>,
     pub at_ms: u64,
     /// When it was at `at_ms`, by the PC's clock (ms since 1970); none while it's paused.
     pub since_ms: Option<u64>,
 }
 
 impl Played {
-    /// Whether this is only `before` played on: about where it would be by now (the
-    /// players tell their position up to half a second late).
+    /// Whether this is only `before` played on: about where it would be by now.
+    ///
+    /// The players tell their position up to half a second late, never early: a place
+    /// further on than expected is the better one, and devices play by it.
     fn goes_on(&self, before: &Self, looping: bool) -> bool {
+        /// Further ahead than this, the place told before was a late one.
+        const AHEAD_MS: u64 = 100;
         const NEAR_MS: u64 = 1000;
         let (Some(now), Some(then)) = (self.since_ms, before.since_ms) else {
             return self == before;
@@ -67,12 +77,20 @@ impl Played {
             return false;
         }
         let mut due = before.at_ms.saturating_add(now.saturating_sub(then));
-        if looping {
-            due %= self.length_ms.max(1);
-        }
-        let off = due.abs_diff(self.at_ms);
         // Round the end of a loop, just before and just after are close too.
-        off <= NEAR_MS || looping && self.length_ms.saturating_sub(off) <= NEAR_MS
+        let round = self.length_ms.filter(|l| looping && *l > 0);
+        if let Some(length) = round {
+            due %= length;
+        }
+        let near = |ahead: u64, behind: u64| ahead <= AHEAD_MS || behind <= NEAR_MS;
+        match round {
+            Some(length) => {
+                let ahead = (self.at_ms % length + length - due) % length;
+                near(ahead, length - ahead)
+            }
+            None if self.at_ms >= due => self.at_ms - due <= AHEAD_MS,
+            None => due - self.at_ms <= NEAR_MS,
+        }
     }
 }
 
@@ -153,6 +171,12 @@ pub struct ScreenState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<(u32, u32)>,
     pub audience: bool,
+    /// A device may choose it, or be given it to show ([`crate::show::Show::is_open_to_devices`]).
+    pub open: bool,
+    /// Its live picture ([`State::streams`]), while nothing covers the desktop there; none
+    /// for one devices can't have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<String>,
     /// Black, whatever its layers are.
     pub blackout: bool,
     /// What the screen shows.
@@ -191,6 +215,27 @@ pub struct CueState {
     pub fade_out: bool,
 }
 
+/// Seraphim's colors as Settings has them, `#rrggbb`: what's Live is the same red here
+/// and there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Colors {
+    pub accent: String,
+    /// What waits in Preview.
+    pub next: String,
+    pub live: String,
+}
+
+impl Default for Colors {
+    fn default() -> Self {
+        use crate::settings::Rgb;
+        Self {
+            accent: Rgb::CYAN.to_string(),
+            next: Rgb::PREVIEW_GREEN.to_string(),
+            live: Rgb::LIVE_RED.to_string(),
+        }
+    }
+}
+
 /// The whole show, as a Control device gets it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct State {
@@ -211,6 +256,7 @@ pub struct State {
     pub sounds: Vec<SoundButton>,
     pub music: bool,
     pub volume: Option<Volume>,
+    pub colors: Colors,
 }
 
 impl State {
@@ -235,16 +281,51 @@ impl State {
     }
 
     /// The screen a Watch device shows: the one chosen for it (`id`), if it's there; with
-    /// none chosen, the audience's first, else the first of all.
+    /// none chosen, the audience's first, else the first it may have. Never one that isn't
+    /// open to devices.
     pub fn watched(&self, id: Option<&str>) -> Option<&ScreenState> {
+        let mut open = self.screens.iter().filter(|s| s.open);
         match id {
-            Some(id) => self.screens.iter().find(|s| s.id == id),
-            None => self
-                .screens
-                .iter()
-                .find(|s| s.audience)
-                .or_else(|| self.screens.first()),
+            Some(id) => open.find(|s| s.id == id),
+            None => open.clone().find(|s| s.audience).or_else(|| open.next()),
         }
+    }
+
+    /// Nothing of what a screen shows or holds is told, unless devices may use it: only
+    /// that it's there.
+    pub fn seal(&mut self) {
+        for s in self.screens.iter_mut().filter(|s| !s.open) {
+            s.desktop = None;
+            s.blackout = false;
+            s.staged = Staged::default();
+            s.live = Layers::default();
+            s.own = Layers::default();
+        }
+    }
+
+    /// Whether `r`, from a device, is about a screen devices may not use: the one it
+    /// names, or any that turning Sync Settings on or off, or the panic button with no
+    /// display marked for the audience, would change.
+    pub fn is_shut_to(&self, r: &Request) -> bool {
+        let all = match r {
+            Request::SyncScreens { .. } => true,
+            Request::Panic { .. } => {
+                let display = |s: &ScreenState| !super::is_virtual(&s.key);
+                !self.screens.iter().any(|s| s.audience && display(s))
+            }
+            _ => false,
+        };
+        let named = super::screen_of(r);
+        self.screens
+            .iter()
+            .any(|s| !s.open && (all || named.as_deref() == Some(&*s.key)))
+    }
+
+    /// Whether a device sent this state may have the live picture `id`.
+    pub fn streams(&self, id: &str) -> bool {
+        self.screens
+            .iter()
+            .any(|s| s.desktop.as_deref() == Some(id))
     }
 
     /// What a Watch device is sent: its screen as the audience sees it, and nothing of
@@ -254,7 +335,10 @@ impl State {
         State {
             version: self.version,
             utc_offset_secs: self.utc_offset_secs,
+            // Its video goes silent then, as the PC does.
+            panic: self.panic,
             cues: self.cues,
+            colors: self.colors.clone(),
             screens: self
                 .watched(id)
                 .map(|s| ScreenState {
@@ -271,6 +355,12 @@ impl State {
 }
 
 impl State {
+    /// Whether a device sent this state may play the video `id`: a screen shows it now.
+    pub fn plays(&self, id: &str) -> bool {
+        let video = |s: &ScreenState| s.live.media.as_ref()?.video.clone();
+        self.screens.iter().any(|s| video(s).as_deref() == Some(id))
+    }
+
     /// Whether a device sent this state may have the picture `id`.
     pub fn draws(&self, id: &str) -> bool {
         let is = |p: &Option<String>| p.as_deref() == Some(id);
@@ -304,11 +394,24 @@ impl ScreenState {
             height,
             copy_of: None,
             audience: false,
+            open: false,
+            desktop: None,
             blackout: s.blackout,
             live: Layers::of(&s.live(), tell, true),
             staged: s.staged,
             own: Layers::of(s, tell, false),
         }
+    }
+
+    /// Whether the desktop is what's to be seen on it, but for a mask's bars.
+    pub fn shows_desktop(&self) -> bool {
+        let l = &self.live;
+        let covered = self.blackout
+            || l.clock.is_some()
+            || !l.message.is_empty()
+            || l.media.is_some()
+            || l.pattern.is_some();
+        !covered
     }
 
     /// Whether anything waits in Preview.
@@ -346,6 +449,7 @@ mod tests {
             MediaState {
                 kind: MediaKind::Picture,
                 picture: Some(if on_air { "live" } else { "next" }.into()),
+                video: Some(if on_air { "live" } else { "next" }.into()),
                 size: Some((400, 300)),
                 fit: ImageFit::Fit,
                 size_pct: 100,
@@ -368,29 +472,33 @@ mod tests {
     #[test]
     fn a_video_playing_on_is_no_news() {
         let at = |at_ms, since_ms| Played {
-            length_ms: 60_000,
+            length_ms: Some(60_000),
             at_ms,
             since_ms,
         };
         let told = at(10_000, Some(0));
         for (now, looping, on) in [
             (at(14_400, Some(5_000)), false, true),
+            (at(15_080, Some(5_000)), false, true),
+            // Told late before: this is where it really is.
+            (at(15_400, Some(5_000)), false, false),
+            (at(15_400, Some(5_000)), true, false),
             (at(15_000, Some(5_000)), true, true),
             // A seek, a pause, another video.
             (at(30_000, Some(5_000)), false, false),
             (at(15_000, None), false, false),
             (
                 Played {
-                    length_ms: 61_000,
+                    length_ms: Some(61_000),
                     ..at(15_000, Some(5_000))
                 },
                 false,
                 false,
             ),
             // Round again: at 0:01 after 51 s, or still just before its end.
-            (at(1_000, Some(51_000)), true, true),
+            (at(600, Some(51_000)), true, true),
             (at(59_800, Some(50_300)), true, true),
-            (at(1_000, Some(51_000)), false, false),
+            (at(600, Some(51_000)), false, false),
         ] {
             assert_eq!(now.goes_on(&told, looping), on, "{now:?} {looping}");
         }
@@ -404,7 +512,7 @@ mod tests {
             let mut s = state();
             let mut m = Stills.media(&Screen::default(), true);
             m.played = Some(Played {
-                length_ms: 60_000,
+                length_ms: Some(60_000),
                 at_ms,
                 since_ms: Some(since_ms),
             });
@@ -431,6 +539,7 @@ mod tests {
         s.clock = Some(Clock::new(ClockMode::Clock));
         let mut second = screen("EPS-2-SERIAL", "2", &s);
         second.audience = true;
+        second.open = true;
         State {
             version: VERSION,
             preview_on: true,
@@ -464,7 +573,13 @@ mod tests {
             ..Screen::default()
         };
         let all = State {
-            screens: vec![screen("a", "1", &s), screen("b", "2", &other)],
+            screens: vec![
+                ScreenState {
+                    open: true,
+                    ..screen("a", "1", &s)
+                },
+                screen("b", "2", &other),
+            ],
             places: vec![
                 None,
                 Some(Place {
@@ -480,9 +595,34 @@ mod tests {
         }
         let watch = all.for_watch(Some("a"));
         assert!(watch.draws("live"));
+        // What waits in Next isn't played on any device, a Control one either.
+        assert!(watch.plays("live") && all.plays("live"));
+        assert!(!watch.plays("next") && !all.plays("next") && !all.plays(""));
         for id in ["next", "grid", "place", ""] {
             assert!(!watch.draws(id), "{id}");
         }
+    }
+
+    #[test]
+    fn the_desktop_shows_only_where_nothing_covers_it() {
+        let shows = |s: Screen| screen("a", "1", &s).shows_desktop();
+        assert!(shows(Screen::default()));
+        assert!(shows(Screen {
+            mask: Some(Mask::Aspect { w: 4, h: 3 }),
+            ..Screen::default()
+        }));
+        assert!(!shows(Screen {
+            blackout: true,
+            ..Screen::default()
+        }));
+        assert!(!shows(Screen {
+            message: "Welcome".into(),
+            ..Screen::default()
+        }));
+        let mut s = state();
+        s.screens[1].desktop = Some("abc".into());
+        assert!(s.for_watch(None).streams("abc"));
+        assert!(!s.for_watch(Some("gone")).streams("abc"));
     }
 
     #[test]
@@ -494,10 +634,58 @@ mod tests {
     fn with_no_screen_chosen_it_watches_the_audiences() {
         let mut s = state();
         assert_eq!(s.watched(None).unwrap().key, "2");
+        // Not the first display, which the audience doesn't see: chosen for it or not.
+        s.screens[1].open = false;
         s.screens[1].audience = false;
+        assert_eq!(s.watched(None), None);
+        assert_eq!(s.watched(Some("DEL-1-SERIAL")), None);
+        // A virtual screen is open though the audience doesn't see it.
+        s.screens[0].open = true;
         assert_eq!(s.watched(None).unwrap().key, "1");
         // Its display was unplugged: nothing, rather than another screen's show.
         assert_eq!(s.watched(Some("gone")), None);
         assert!(s.for_watch(Some("gone")).screens.is_empty());
+    }
+
+    #[test]
+    fn a_shut_screen_tells_nothing_and_isnt_set_through_another() {
+        let shown = Screen {
+            message: "Secret".into(),
+            blackout: true,
+            ..Screen::default()
+        };
+        let mut state = State {
+            screens: vec![screen("a", "1", &shown), screen("b", "2", &shown)],
+            ..State::default()
+        };
+        state.screens[1].open = true;
+        state.seal();
+        assert!(!state.screens[0].blackout);
+        assert_eq!(state.screens[0].live, Layers::default());
+        assert_eq!(state.screens[0].own, Layers::default());
+        assert_eq!(state.screens[1].live.message, "Secret");
+
+        let shut = |words: &str| {
+            let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+            state.is_shut_to(&crate::control::parse(&words).unwrap())
+        };
+        assert!(shut("clear 1") && shut("sync settings 2 on"));
+        assert!(shut("panic"), "no display marked: it's for all");
+        state.screens[1].key = "V1".into();
+        state.screens[1].audience = true;
+        let panic = crate::control::parse(&["panic".to_owned()]).unwrap();
+        assert!(state.is_shut_to(&panic), "only a virtual screen marked");
+        state.screens[1].key = "2".into();
+        state.screens[1].audience = false;
+        let shut = |words: &str| {
+            let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+            state.is_shut_to(&crate::control::parse(&words).unwrap())
+        };
+        assert!(!shut("clear 2") && !shut("volume 30") && !shut("blackout others 2"));
+        state.screens[1].audience = true;
+        assert!(!state.is_shut_to(&panic));
+        state.screens[0].open = true;
+        let sync = ["sync", "settings", "2", "on"].map(str::to_owned);
+        assert!(!state.is_shut_to(&crate::control::parse(&sync).unwrap()));
     }
 }

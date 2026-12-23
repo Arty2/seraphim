@@ -2,16 +2,27 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.2 · unreleased
+## v0.5.3 · unreleased
+
+### Fixed
+- The widget opens small, instead of nearly as wide as the full window
+
+## v0.5.2 · 2026-12-22
 
 ### New
+- Phones, tablets and TVs under Devices play a video on their screen, in step with the PC: silent until its sound button is tapped, small and silent in a Control device's Live picture, on virtual screens too; a device that can't play the file shows its picture and says so
+- Where nothing covers an audience display's desktop, devices show it live, without sound
+- Devices use only displays marked for the audience, and virtual screens; the others are listed but can't be chosen, on a Control device too. With no display marked, mark one first
+- A Control device has the Show panel's colors, and with a keyboard its keys for Preview and Live: Ctrl+Enter, Ctrl+Shift+Enter and Shift+Space
+- Settings → Show → Timer Warning: how many minutes before the end a countdown turns orange and Heads Up rings; Automatic, as before, goes by its length
+- The PC and its displays don't go to sleep while a screen shows something (Settings → Show → Keep Awake While Live)
+- `seraphim-cli focus 2 timer` moves the Show panel's focus, `next` and `back` step through its sections; `live focused` and `clear focused` act on the section that has it; `state` tells it (`show_panel`)
 - `seraphim-cli watch show` prints a line each time the show changes, for scripts and Stream Deck buttons; `state` gives each timer's `ends_at` and `paused_at`
 
 ### Fixed
 - With something waiting in Preview, Esc, the arrow keys and Stop on a screen, and Fade Out at 0:00, no longer change or throw away what waits; Esc takes the timer's message off too
 - `seraphim-cli clear all` no longer takes Live sections off the screens when only what waits in Preview should go
 - An Update and Restart that couldn't start its download no longer restarts Seraphim after a later Download
-- The widget opens small, instead of nearly as wide as the full window
 - A device that can't join because too many are in says so, instead of refusing the PIN
 
 ## v0.5.0 · 2026-12-22

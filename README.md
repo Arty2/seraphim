@@ -56,13 +56,15 @@ Each screen has a Show panel with four sections:
 Set things up in <kbd>Preview</kbd> and send them <kbd>Live</kbd> when you're ready, or turn Preview off and
 every change shows at once. Mark the screens the audience sees: the panic button blacks
 them all out in one click (and mutes the sound), and brings them back with another.
-Between acts, Clear All in the Show panel takes everything off one screen at once.
+Between acts, Clear All in the Show panel takes everything off one screen at once. The PC
+and its displays stay awake while a screen shows something.
 
 ### Use phones, tablets and TVs
 
 Switch on **Devices** in the Show panel's title bar and scan its QR code, or type the
 address and the PIN: any browser on the same network then shows one of your screens, full
-size, with its timer to the second. Give a device Control to run every screen's timer,
+size, with its timer to the second and its video playing, or its desktop live. Only displays
+marked for the audience can be shown or run. Give a device Control to run their timer,
 message and blackout, and the soundboard, from it. A **virtual screen** has no display
 behind it: a timer only the speaker sees, or a copy of a display for another room. Nothing
 goes through the internet. Browsers show a security warning the first time, because
@@ -106,8 +108,8 @@ changed, and each action can have up to three. They are saved in their own file,
 ### Script it
 
 `seraphim-cli.exe` lists displays, setups and EDIDs as JSON, and drives
-a running Seraphim (blackouts, timers, media, patterns, sounds, setups) from a script
-or a Stream Deck. `seraphim-cli help` lists the commands.
+a running Seraphim (blackouts, timers, media, patterns, sounds, setups, the Show panel's
+focus) from a script or a Stream Deck. `seraphim-cli help` lists the commands.
 
 ## Limitations
 
@@ -120,8 +122,9 @@ or a Stream Deck. `seraphim-cli help` lists the commands.
   size.
 - Windows may say the program is unknown, as it isn't signed yet: choose <kbd>More info</kbd>, then
   <kbd>Run anyway</kbd>.
-- Phones, tablets and TVs show a video as a still picture; cameras and web videos are only
-  named there.
+- Phones, tablets and TVs play video files their browser can play, and show a still picture
+  of the others. Cameras and web videos are only named there. A display's desktop reaches
+  them at up to 1280 × 720, without sound.
 
 ## Development
 

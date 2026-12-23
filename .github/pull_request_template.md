@@ -1,16 +1,27 @@
-## What
-
-## Why
-
-## Verified
-
 <!--
-Three headings: what changed, why it's that shape, and what you actually
-checked. Say plainly where it ran: on Windows by a person (which machine,
-which screens), in CI, or on Linux only (fmt, core and CLI tests, clippy for
-Windows). Leave the rest for the diff to say.
-
-Open this as a draft while you work, and mark it ready for review when you
-want it merged. Every push runs the checks. Marking it ready builds
-seraphim.exe once; later pushes don't, unless someone adds the build label.
+Title: what changes, in one plain line. Write for a reader who hasn't seen the code:
+short sentences, everyday words, no praise. The diff shows the rest.
+Open this as a draft. Every push runs the checks; marking it ready for review builds
+seraphim.exe once.
 -->
+
+## Summary
+
+<!-- What this does and why, in two or three sentences. -->
+
+## Changes
+
+<!-- One line each, the most important first: what is different in use. -->
+
+## Testing
+
+<!-- What was run, where, and how it went. Write "nothing" rather than leave a line out. -->
+
+- **Windows:**
+- **CI:**
+- **Linux:**
+- **Not tested:**
+
+## Known limits
+
+<!-- What this doesn't do, or may get wrong. Delete the heading if there is nothing. -->

@@ -17,7 +17,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
     $onOff = 'on', 'off', 'toggle'
     $displays = {
         $m = & $exe displays 2>$null | ConvertFrom-Json
-        @($m.displays | ForEach-Object { "$($_.number)" }) + 'all', 'audience'
+        @($m.displays | ForEach-Object { "$($_.number)" }) + 'all', 'audience', 'focused'
     }
     $profiles = {
         $p = & $exe profiles 2>$null | ConvertFrom-Json
@@ -34,7 +34,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         '' {
             'displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'version', 'completions',
             'help', 'panic', 'blackout', 'pattern', 'media', 'mask', 'cameras', 'audience', 'timer',
-            'clear', 'cue', 'volume', 'mute', 'sound', 'sync', 'live', 'preview', 'profile', 'reset', 'state', 'screenshot',
+            'clear', 'cue', 'volume', 'mute', 'sound', 'sync', 'live', 'focus', 'preview', 'profile', 'reset', 'state', 'screenshot',
             'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update',
             '--demo', '--data', '--pretty', '--format', '--start'
         }
@@ -70,12 +70,18 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         }
         'clear' {
             if ($n -eq 1) { & $displays }
-            elseif ($n -eq 2) { 'timer', 'media', 'mask', 'pattern', 'all' }
+            elseif ($n -eq 2) { 'timer', 'media', 'mask', 'pattern', 'all', 'focused' }
+        }
+        'focus' {
+            $to = 'timer', 'media', 'mask', 'pattern', 'next', 'back', 'off'
+            if ($n -eq 1) { @(& $displays | Where-Object { $_ -match '^\d+$' }) + $to }
+            elseif ($n -eq 2 -and $words[1] -notin $to) { $to }
         }
         'cue' { if ($n -eq 1) { 'heads-up', 'times-up', 'fade-out' } elseif ($n -eq 2) { $onOff } }
         'live' {
             if ($n -eq 1) { & $displays }
-            elseif ($n -eq 2) { 'timer', 'media', 'mask', 'pattern', 'all' }
+            elseif ($n -eq 2 -and $words[1] -eq 'focused') { $onOff + 'timer', 'media', 'mask', 'pattern', 'all' }
+            elseif ($n -eq 2) { 'timer', 'media', 'mask', 'pattern', 'all', 'focused' }
             elseif ($n -eq 3) { $onOff }
         }
         'screenshot' { if ($n -eq 1) { & $displays } elseif ($n -eq 3) { '--replace' } }
@@ -93,11 +99,12 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         'setting' {
             if ($n -eq 1) {
                 'hide_from_capture', 'check_updates', 'update_channel', 'start_with_windows',
-                'remember_geometry', 'widget_transparent', 'fade_ms'
+                'remember_geometry', 'widget_transparent', 'fade_ms', 'keep_awake', 'timer_warning_min'
             } elseif ($n -eq 2) {
                 switch ($words[1]) {
                     'update_channel' { 'stable', 'prerelease' }
                     'fade_ms' { '250', '500', '1000', '2000', '3000' }
+                    'timer_warning_min' { '0', '1', '2', '3', '4', '5', '7', '10', '15', '20', '30' }
                     default { 'on', 'off' }
                 }
             }

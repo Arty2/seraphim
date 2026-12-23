@@ -18,6 +18,7 @@ pub mod edid;
 pub mod filetype;
 pub mod filewatch;
 pub mod findmouse;
+pub mod focus;
 pub mod gamut;
 pub mod glyphs;
 pub mod grace;

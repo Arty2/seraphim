@@ -274,6 +274,51 @@ Needs a phone or tablet on the PC's network; two are better.
       With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
       and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
       the PC with the Show panel closed still shows on the device.
+- [ ] **A video on a device**: on an iPhone, an Android phone, a TV and a PC's browser, a
+      Watch device on a screen playing an MP4 (H.264) plays it silently, by itself, within
+      about half a second of the screen; the timer, masks and FTB lie over it. The button
+      at the bottom right turns its sound on there; the PC's Mute and volume act on it too
+      (an iPhone keeps its own volume). Pause, over 30 s too, seek, Loop, another fit, size,
+      turn and flip: it follows. With mpv and with Windows' player. On a Control device the
+      Live picture moves, silently; Next is a still. A WMV or AVI: the still, and the note
+      at the bottom left. Lock the phone and open it again: back in step.
+- [ ] **A video on a virtual screen** with a show of its own: it plays on the devices, though
+      nothing on the PC plays it; Pause and the device's seek bar act on it. Without Loop,
+      Play turns to paused at its end, in the tray too, and Play starts it over.
+- [ ] **Audience displays only**: with no display marked, a new device says to mark one, and a
+      Control device's screens are all greyed out. Mark display 2: Watch shows it, Control
+      can choose it; display 1 stays grey, there and in Devices, whose tooltip says why.
+      Unmark 2: it leaves the devices at once. A virtual screen can always be chosen, unless
+      it follows a display that isn't marked. Holding FTB on the device leaves display 1 as
+      it is; Sync Settings is greyed out there. The panic button silences a device's video.
+- [ ] **The desktop, live**: an audience display with nothing on it: a Watch device shows its
+      desktop, pointer included, within a second or two, moving smoothly and less than half
+      a second late; no yellow border on the display. Its colors match. Seraphim's own output
+      windows aren't in it. Start a timer: the timer alone; clear it: the desktop is back.
+      FTB: black. A mask lies over it. Try an HDR, a portrait and a 4K display, an iPhone, a
+      TV, and a page reloaded twice quickly. Note Seraphim's processor use in Task Manager
+      with one and two displays sent; with the page closed it goes back to what it was.
+      Unplug the display and plug it in again while watched: it moves again. In `--demo`: no
+      desktop is sent.
+- [ ] **The remote's colors and keys**: change Live and Preview Color in Settings: a Control
+      device's follow at once. On one with a keyboard, the section under the pointer is
+      outlined; Ctrl+Shift+Enter puts it in Next, Ctrl+Enter Live, Shift+Space swaps.
+- [ ] **Timer Warning** (Settings → Show): at 3 min, a 15-minute countdown turns orange, and
+      Heads Up rings, at 3:00, on the display and a device; a 2-minute one still at 1:00.
+      Changed while one runs, it takes effect at once, without a late ring.
+- [ ] **Keep Awake While Live**: Windows' screen and sleep timeouts at 1 minute (on mains
+      power), a timer on display 2, hands off for 3 minutes: nothing goes dark, and
+      `powercfg /requests` lists seraphim.exe under DISPLAY and SYSTEM. Clear Everything:
+      it's gone from the list and the screens go dark. The same with only a blackout.
+- [ ] **The Show panel's focus**: with PowerPoint in front, `seraphim-cli focus 2 mask`: the
+      panel opens on display 2, scrolled to Masks and outlined, and typing still goes to
+      PowerPoint (docked and floating). `live focused` swaps its Preview and Live. The
+      pointer lying over the Timer doesn't take it back; moved into Media, it does.
+      `focus next`, `focus off`. With the pointer on the canvas, Ctrl+Enter still applies
+      staged changes. `--front` brings Seraphim forward with the keyboard, from
+      the tray too. `watch show` prints each move once, not the sections passed over.
+- [ ] **A large video (over 2 GB) and the show**: with two devices playing it, the PC's own
+      playback and the timer stay smooth; Task Manager shows no growing memory.
 - [ ] **Stop on the soundboard** (main window, above its volume): stops every sound and the
       music; bright while one plays, dimmed otherwise. `100 %` still fits the narrower volume.
 - [ ] **Volume and seeking from a device**: pick 5 % then 65 % for the PC and for a video: each

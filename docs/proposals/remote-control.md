@@ -44,6 +44,16 @@ directly on the local network, so no discovery, signalling or relay is needed.
   `volume` and `mute` are still at once (`fade` in the request).
 - A video on a screen has a seek bar. The state holds where it was, when, and its length;
   the device moves the bar on, so a video that just plays sends nothing (`Played`).
+- A device plays a screen's video file itself (`/video/<id>`, in parts; the id tells nothing of the file,
+  and only while its screen shows it): virtual-screens.md, "As built".
+- Devices use only displays marked for the audience, and virtual screens
+  (`Show::is_open_to_devices`). A Control device lists the others greyed out, and
+  the server refuses requests for them; no device is told what they show
+  (`State::seal`). What would change them along with others is refused too
+  (`State::is_shut_to`, `control_from_device`): turning Sync Settings on or off, the panic
+  button with no display marked, and Preview off while something waits on one. Black Out
+  All Other Screens leaves them alone. With Sync Settings on at the PC, every display is
+  set as one, so a change from a device reaches them too, as it does for joined displays.
 - The certificate isn't made again when the PC's address changes: a browser remembers it by
   itself, and a new one would bring its warning back. It's renewed in its last month.
 - Remembered devices are in `seraphim.devices.toml`.
@@ -53,8 +63,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
   most) the PC already makes for its own previews, named by their contents, so nothing
   tells the file. A Watch device is given only those its own screen shows.
 - Not built (R7): Seraphim's folders, a link or a camera chosen on a device, X / Y,
-  turn and mirror, Sync's offset, stills of the desktop and of a camera; sound on a device
-  (decision 6). A device without Screen Wake Lock may go to sleep.
+  turn and mirror, Sync's offset, stills of the desktop and of a camera; the sounds and
+  the waiting music on a device (decision 6). A device without Screen Wake Lock may go to sleep.
 - To check on Windows: TLS with real phones, the firewall's prompt, sleep and Wi-Fi drops
   (TESTING.md, "Devices").
 
@@ -107,7 +117,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
    plan-show-panel.md, git history at 41ef908). On the remote its buttons carry no labels, as on the PC.
 10. **No video streaming.** The pictures are drawn on the device from the screen's state:
    the timer to the second, a still for media, patterns and the desktop, and badges for
-   what moves (a video playing, a camera). Streaming can come later.
+   what moves (a camera). A video file is the exception since v0.5.2: the device plays it.
+   So is an audience display's desktop, live (virtual-screens.md, "As built").
 
 ## The screens (show.html)
 

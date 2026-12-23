@@ -77,6 +77,11 @@ fn show(v: &Value) -> String {
             let _ = writeln!(out, "{}  {}", text(which), on.join(", "));
         }
     }
+    let panel = &v["data"]["show_panel"];
+    if panel["section"].is_string() {
+        let (which, section) = (text(&panel["display"]), text(&panel["section"]));
+        let _ = writeln!(out, "focus  {which} {section}");
+    }
     out.push('\n');
     out
 }

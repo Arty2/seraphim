@@ -1,6 +1,6 @@
 # Virtual screens: the show on a browser or as NDI
 
-| Status | Timer, clock, message, masks, patterns, stills and blackout built for v0.5.0, not yet run on Windows; video and NDI not |
+| Status | Timer, clock, message, masks, patterns, stills and blackout built for v0.5.0, video files and the desktop live for v0.5.2, not yet run on Windows; NDI not |
 |---|---|
 | Size | Large: a new kind of screen in core and on the canvas, shown through the remote's Watch role; video with sound after; NDI not scheduled |
 | Depends on | [remote-control.md](remote-control.md) R1–R3 (operations enum, server, state and clock offset): that proposal builds them, this one reuses them |
@@ -88,6 +88,33 @@ panel. The panic button blacks out one with a show of its own only when it's mar
 audience: a speaker's timer stays. For
 the same reason Sync Settings neither changes one nor is set from one.
 
+**Video files** (v0.5.2). The state names a Live video file by an id that tells nothing of it; the server
+sends its parts (`seraphim-remote/src/video.rs`) while a screen the device is told of
+shows it. `web/video.js` plays it behind the drawn screen, laid out by the same `lay` as
+the still, so the timer, masks and black stay on top. Once a second it's compared with the
+PC's place: up to 1.5 s off it plays up to a tenth faster or slower, further off it jumps.
+Watch plays it full size, silent until its button is tapped; Control's Live picture always
+silent. A file the browser can't play leaves the still and a note. On a virtual screen with
+a show of its own nothing on the PC plays the video, so its place is counted from when it
+went Live (`core/remote/videos.rs`, `Counted`), with the devices off too. At its end it's
+noted as paused, so Play starts it over. For that Windows reads the file's length; where it
+can't, the end isn't noted, and turning Loop off after the first round ends it.
+
+**The live picture** (v0.5.2). Where nothing of the show covers an audience display's
+desktop, the state names a live picture of it, by an id that tells nothing. While a device
+watches it, `seraphim-win/src/live.rs` captures the display (Seraphim's output windows
+aren't in captures, so what's sent is what's beneath them) and Windows' own H.264 encoder
+makes 30 pictures a second, at most 1280 × 720 and about 4 Mbit/s a device. `core/remote/live.rs`
+writes them as fragmented MP4, the server hands them on, and `web/live.js` plays them
+through Media Source Extensions (`ManagedMediaSource` on an iPhone) behind the drawn
+screen. When a timer, media, a pattern or black covers the desktop, it stops being sent.
+
+- The encoder is the one on the processor: it's nearly everywhere and simple to drive. The
+  graphics card's would allow 1080p for less; for later, once the cost is measured.
+- No sound.
+- Not a camera or a web video on a screen: they play in output windows that captures don't
+  see. The device shows their icon or still, as before.
+
 ## Decided
 
 1. **For a speaker's timer first, then an overflow room.** A tablet or TV showing a
@@ -98,10 +125,12 @@ the same reason Sync Settings neither changes one nor is set from one.
    by default, or 1080 × 1920 turned. Every device watching it shows the same picture,
    fitted with bars where its shape differs, as Seraphim's own tile does.
 3. **The viewer is the remote's Watch role**, and only the PC chooses which screen a
-   Watch device shows (remote-control.md, decision 5).
-4. **Sound on a Watch device: a switch per device, off by default** (remote-control.md,
-   decision 6). It's there for the overflow room; the page needs a tap before it plays,
-   and the sound trails the PC's by a fraction of a second.
+   Watch device shows (remote-control.md, decision 5): a display marked for the audience,
+   or a virtual screen. A virtual screen that follows a display goes as that one does.
+   The other displays are shown but can't be chosen, on a Control device too.
+4. **A video's sound on a Watch device: off until its button is tapped**, on the device
+   itself, at the bottom right. The PC's Mute and volume act on it too. A switch per
+   device under Devices remains for the sounds and music (remote-control.md, decision 6).
 5. **Own show or a copy, chosen per virtual screen.** When it's made: **Own Show** (its
    own timer and message, as for the lectern) or **Follows Screen N** (a live copy of a
    real screen, as for the overflow room).
@@ -119,10 +148,10 @@ the same reason Sync Settings neither changes one nor is set from one.
    adds the virtual screens to that choice, not a viewer of its own. Drawn from state:
    timer, clock, message, masks, patterns, pictures.
 3. **Video by file, with sound,** on the viewer, with good-enough sync: the overflow
-   room.
-4. **NDI out: decided later.** Kept here with the licence question open until someone
+   room. Built.
+4. **The live picture** ("As built"). Built, but for cameras and web videos.
+5. **NDI out: decided later.** Kept here with the licence question open until someone
    needs it for OBS or vMix (OBS can show a Watch page as a Browser Source meanwhile).
-5. **Streamed pixels** only if someone needs a camera or the desktop on a phone.
 
 A cheap step 0 worth considering: a setting that leaves one output window *capturable*,
 so OBS's own window capture (and its NDI plugin) works today, with no network code.
