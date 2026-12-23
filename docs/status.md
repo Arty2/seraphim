@@ -17,6 +17,18 @@ and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`*
   Setups' button is gone).
 - The panic button is in the Table's Audio bar, always shown; Stop is above the waiting music.
 
+**v0.5.6, unreleased: three DDC/CI fixes found by comparing with PowerToys' Power Display**
+(core tests on Linux, clippy for Windows; **not run on Windows**). Next: TESTING.md,
+"DDC/CI", the two reconnect and layout checks, and the `--ignored` test in `win/ddc.rs`.
+- A loaded setup's brightness and contrast wait up to a minute for a display that hasn't
+  answered (`core/ddc.rs`, `Waiting`); before, they were dropped without a word.
+- A display is opened only while its device path is at its place (`ddc_guard::same_place`,
+  `win/ddc.rs`, `paths_at`); a write that doesn't find it is tried again for a few seconds.
+  If Windows' two lists name a display differently, it reads "Not available": the
+  `--ignored` test checks that.
+- Capabilities strings are read in any case, and with spaces after the names.
+- Left for later: [monitor-controls.md](proposals/monitor-controls.md), part E.
+
 **v0.5.5, for the pre-release `v0.5.5-beta`: projectors over PJLink in the app** (core, CLI
 and app checks on Linux, clippy for Windows, and `--demo --screenshots` of a debug build under
 Wine; **not run on Windows, and the app hasn't talked to a real projector**). Next:

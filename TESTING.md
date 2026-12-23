@@ -1382,6 +1382,10 @@ request #3, in rough order of risk.
       during `seraphim-cli displays --ddc`.
 - [ ] Let the displays sleep and wake them: brightness and the inputs are still there, and
       right within about ten seconds.
+- [ ] Load a setup with its brightness saved, change the brightness, then unplug that
+      display for ten seconds and plug it in: the setup's brightness is back once it answers.
+- [ ] Two displays with different brightness: load a setup that swaps their places and has
+      a brightness for each, and Apply. Each gets its own.
 
 ### Widget mode
 - [ ] Widget button (close slot) → small window of previews, no taskbar button, near where

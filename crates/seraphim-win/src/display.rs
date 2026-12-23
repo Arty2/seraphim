@@ -93,7 +93,7 @@ pub(crate) fn luid_i64(l: LUID) -> i64 {
     (i64::from(l.HighPart) << 32) | i64::from(l.LowPart)
 }
 
-fn wide(s: &[u16]) -> String {
+pub(crate) fn wide(s: &[u16]) -> String {
     let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
     String::from_utf16_lossy(&s[..end])
 }

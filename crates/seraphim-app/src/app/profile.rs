@@ -28,17 +28,18 @@ impl SeraphimApp {
     }
 
     /// Whether the connected monitors' brightness and contrast are what `p` saved (a
-    /// monitor that hasn't answered over DDC/CI counts as matching: nothing to set).
+    /// monitor that doesn't answer over DDC/CI counts as matching, nothing to set, unless
+    /// a loaded setup's value still waits for it).
     pub fn ddc_matches(&self, p: &Profile) -> bool {
         let by = self.settings.profiles.match_by;
+        let now = std::time::Instant::now();
         p.ddc_for(self.monitors(), by)
             .iter()
             .all(|(key, code, pct)| {
-                let now = self.ddc_state.get(&key.id()).and_then(|s| match code {
-                    0x10 => s.brightness,
-                    _ => s.contrast,
-                });
-                now.is_none_or(|v| v.percent() == *pct)
+                match self.ddc_state.get(&key.id()).and_then(|s| s.range(*code)) {
+                    Some(v) => v.percent() == *pct,
+                    None => !self.ddc_waiting.holds(key, *code, now),
+                }
             })
     }
 
@@ -385,13 +386,25 @@ impl SeraphimApp {
             self.staging.changes(monitors).len()
         );
         // Brightness and contrast aren't display settings Apply sets: like joins, they
-        // take effect at once.
+        // take effect at once, or as soon as the display answers (one that just connected
+        // hasn't yet).
         #[cfg(feature = "apply")]
-        for (key, code, pct) in p.ddc_for(monitors, by) {
-            self.set_ddc(&key, code, pct);
-        }
+        {
+            let values = p.ddc_for(monitors, by);
+            self.ddc_waiting.load(values, std::time::Instant::now());
+            self.set_waiting_ddc();
+        };
         self.staged_profile = Some(name.to_owned());
         self.set_joins(joins);
+    }
+
+    /// Sets what the loaded setup saved on the displays that have answered.
+    #[cfg(feature = "apply")]
+    pub(super) fn set_waiting_ddc(&mut self) {
+        let now = std::time::Instant::now();
+        for (key, code, pct) in self.ddc_waiting.ready(&self.ddc_state, now) {
+            self.set_ddc(&key, code, pct);
+        }
     }
 
     /// Sets a monitor's brightness (VCP 0x10) or contrast (0x12), in percent, over
