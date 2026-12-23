@@ -18,7 +18,7 @@ talks, events, classrooms and anywhere a computer drives a projector or a second
 | --- | --- | --- |
 | <a href="./docs/screenshots/06-tabular.png"><img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view, beside the Show panel: one row per display with its resolution, refresh rate, scale, orientation, HDR and brightness"></a> | <a href="./docs/screenshots/09-profiles.png"><img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Setups: saved setups, and the displays each one stores with their settings"></a> | <a href="./docs/screenshots/23-widget.png"><img src="./docs/screenshots/23-widget.png" width="300" alt="The widget: live previews of every display and nothing else, always on top; display 2 is blacked out"></a> |
 
-The pictures are v0.5.0 in demo mode, on Windows. Click one to see it full size.
+The pictures are v0.5 in demo mode, on Windows. Click one to see it full size.
 
 ## Get started
 
