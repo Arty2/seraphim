@@ -32,9 +32,18 @@ pub(super) struct Linked {
     connecting: Vec<Connecting>,
     /// What each projector's picture was last told, by address: off, or back on.
     mutes: HashMap<String, bool>,
-    /// A setup was loaded, its projectors to be switched on with Apply; and how many steps
-    /// Undo had then.
-    waiting: Option<(String, usize)>,
+    /// A setup was loaded, its projectors to be switched on with Apply.
+    waiting: Option<Waiting>,
+}
+
+/// A setup picked, not applied yet.
+#[derive(Debug)]
+struct Waiting {
+    name: String,
+    /// How many steps Undo had, this one included.
+    depth: usize,
+    /// Undone: it counts again only when it's redone.
+    undone: bool,
 }
 
 /// A display being connected: linked once its projector answers.
@@ -113,11 +122,14 @@ impl SeraphimApp {
             .map(|c| c.address.as_str())
     }
 
-    /// Whether the projector showing this display can go to standby: not the main display,
-    /// nor the only one, which would leave nothing to work on.
+    /// Whether the projector showing this display can go to standby: not when it shows the
+    /// main display, nor every one, which would leave nothing to work on.
     pub fn standby_allowed(&self, m: &Monitor) -> bool {
-        let connected = self.monitors().iter().any(|c| c.key == m.key);
-        !connected || (!m.primary && self.monitors().len() > 1)
+        let address = self.projector_address(&m.key);
+        let (off, left): (Vec<&Monitor>, Vec<&Monitor>) = self.monitors().iter().partition(|c| {
+            c.key == m.key || (address.is_some() && self.projector_address(&c.key) == address)
+        });
+        off.is_empty() || (!off.iter().any(|m| m.primary) && !left.is_empty())
     }
 
     /// Whether the current setup switches this display on with it; `None` when it isn't
@@ -207,7 +219,7 @@ impl SeraphimApp {
     /// Links the displays whose projectors took the password.
     fn take_answers(&mut self) {
         let state = &self.linked.state;
-        let (done, still): (Vec<_>, Vec<_>) = std::mem::take(&mut self.linked.connecting)
+        let (mut done, still): (Vec<_>, Vec<_>) = std::mem::take(&mut self.linked.connecting)
             .into_iter()
             .partition(|c| {
                 state
@@ -215,6 +227,8 @@ impl SeraphimApp {
                     .is_some_and(|s| s.answered >= c.ticket)
             });
         self.linked.connecting = still;
+        // The cancelled last: another try may have linked the same projector.
+        done.sort_by_key(|c| c.cancelled);
         for c in done {
             let took = self
                 .projector_status(&c.address)
@@ -255,6 +269,45 @@ impl SeraphimApp {
         }
         if let Some(old) = old.filter(|o| o != address) {
             self.let_go(&old);
+        }
+        self.rekey_in_setup(key);
+    }
+
+    /// The current setup's entry for this display gets its key, by which its projector is
+    /// found once it's off.
+    fn rekey_in_setup(&mut self, key: &MonitorKey) {
+        let Some(old) = self
+            .active_profile()
+            .and_then(|p| Some(p.displays[self.setup_entry(p, key)?].key.clone()))
+            .filter(|old| old != key)
+        else {
+            return;
+        };
+        self.edit_active_profile(|p| {
+            p.rekey(&old, key);
+            true
+        });
+    }
+
+    /// Every projector let go, with its picture back on and its password deleted: before the
+    /// settings that name them go.
+    pub(super) fn forget_projectors(&mut self) {
+        for address in std::mem::take(&mut self.linked.connecting) {
+            self.linked.connecting.push(Connecting {
+                cancelled: true,
+                ..address
+            });
+        }
+        let mut gone = Vec::new();
+        for p in self.settings.monitors.values_mut() {
+            let muted = std::mem::take(&mut p.projector_muted);
+            gone.extend(p.projector.take().map(|a| (a, muted)));
+        }
+        for (address, muted) in gone {
+            if muted {
+                self.mute_projector(&address, false);
+            }
+            self.let_go(&address);
         }
     }
 
@@ -417,6 +470,7 @@ impl SeraphimApp {
             return;
         };
         if self.setup_entry(p, key).is_some() {
+            self.rekey_in_setup(key);
             return;
         }
         let monitors = self.monitors();
@@ -427,7 +481,13 @@ impl SeraphimApp {
         };
         d.x -= dx;
         d.y -= dy;
-        d.mirror_of = None;
+        // Its source as the setup has it.
+        let source = d
+            .mirror_of
+            .as_ref()
+            .and_then(|k| self.setup_entry(p, k))
+            .map(|i| p.displays[i].key.clone());
+        d.mirror_of = source.or(d.mirror_of);
         self.edit_active_profile(|p| {
             p.displays.push(d);
             true
@@ -438,7 +498,11 @@ impl SeraphimApp {
     /// to apply. Not when a setup is only put back as a display connects: a projector
     /// left off on purpose stays off.
     pub(super) fn setup_picked(&mut self, name: &str) {
-        self.linked.waiting = Some((name.to_owned(), self.staging.undo_depth()));
+        self.linked.waiting = Some(Waiting {
+            name: name.to_owned(),
+            depth: self.staging.undo_depth(),
+            undone: false,
+        });
         if self.staging.changes(self.monitors()).is_empty() {
             self.switch_on_waiting();
         }
@@ -449,15 +513,17 @@ impl SeraphimApp {
         self.linked.waiting = None;
     }
 
-    /// After an Undo: it may have been of the setup picked.
+    /// After an Undo or a Redo: it may have been of the setup picked.
     pub(super) fn setup_undone(&mut self) {
         let depth = self.staging.undo_depth();
-        self.linked.waiting.take_if(|(_, picked)| depth < *picked);
+        if let Some(w) = &mut self.linked.waiting {
+            w.undone = depth < w.depth;
+        }
     }
 
     /// Switches on the projectors of the setup that was picked, if it's still waiting.
     pub(super) fn switch_on_waiting(&mut self) {
-        let Some((name, _)) = self.linked.waiting.take() else {
+        let Some(Waiting { name, .. }) = self.linked.waiting.take().filter(|w| !w.undone) else {
             return;
         };
         let keys = self
@@ -490,8 +556,16 @@ impl SeraphimApp {
             self.linked.state = s;
         }
         self.take_answers();
-        // Every change of the setup picked was taken back by hand.
-        if self.linked.waiting.is_some() && self.staging.changes(self.monitors()).is_empty() {
+        // Undone for good by another change, or every change of it taken back by hand.
+        if self
+            .linked
+            .waiting
+            .as_ref()
+            .is_some_and(|w| match w.undone {
+                true => !self.staging.can_redo(),
+                false => self.staging.changes(self.monitors()).is_empty(),
+            })
+        {
             self.setup_dropped();
         }
         self.mute_with_blackouts();

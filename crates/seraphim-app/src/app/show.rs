@@ -148,6 +148,7 @@ impl SeraphimApp {
             remote: self.settings.remote.reset(),
             ..Default::default()
         };
+        self.forget_projectors();
         let had_image = self.any_media_picked();
         self.startup.settings_writable = true;
         self.dispatch(ctx, super::Command::UpdateSettings(Box::new(defaults)));

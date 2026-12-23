@@ -487,3 +487,19 @@ fn a_failed_order_is_still_said_after_a_look() {
         Some(Failure::Rejected(ProjectorError::ProjectorFailure))
     );
 }
+
+#[test]
+fn a_picture_is_brought_back_once_the_password_is_right_again() {
+    let (address, heard) = serve(true, &[Act::Say("1")]);
+    let vault = Memory::default();
+    vault
+        .save(&credential_name(&address), &Secret::new("old".into()))
+        .unwrap();
+    let mut p = projectors(&vault, quick());
+    p.mute(&address, false).unwrap();
+    until(&p, &address, |s| s.failure == Some(Failure::StillMuted));
+    assert_eq!(*heard.lock().unwrap(), ["wrong password"], "asked once");
+    p.connect(&address, Secret::new(PASSWORD.into())).unwrap();
+    let s = until(&p, &address, |s| s.muted == Some(false));
+    assert_eq!(s.failure, None);
+}

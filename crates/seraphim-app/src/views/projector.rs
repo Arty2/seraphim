@@ -60,9 +60,6 @@ fn fields(
     let trying = app.projector_connecting(&m.key);
     // The address that was tried last here, for what came of it.
     let tried_key = key.with("tried");
-    if let Some(a) = trying {
-        ui.data_mut(|d| d.insert_temp(tried_key, a.to_owned()));
-    }
     let tried: Option<String> = ui.data(|d| d.get_temp(tried_key));
     let refused = tried
         .as_deref()
@@ -128,6 +125,9 @@ fn fields(
         // Leaves the fields for good: nothing keeps the password but Credential Manager.
         let password = Secret::new(std::mem::take(&mut typed.password));
         clear_undo(ui, p.id);
+        // Its answer may be there before the next frame.
+        let address = typed.address.trim().to_lowercase();
+        ui.data_mut(|d| d.insert_temp(tried_key, address));
         out.push(Command::ConnectProjector(
             m.key.clone(),
             typed.address.trim().to_owned(),

@@ -2126,6 +2126,10 @@ impl eframe::App for SeraphimApp {
         self.sync_live_video(ctx);
         self.sync_camera_effects();
         self.save_show(Some(ctx));
+        // In the tray, `ui`, which saves them otherwise, doesn't run.
+        if self.hidden {
+            self.persist(Some(ctx));
+        }
         self.sync_update_check(ctx);
         self.poll_update(ctx);
         self.sync_video_player(ctx);

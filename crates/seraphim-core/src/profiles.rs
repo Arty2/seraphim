@@ -582,6 +582,33 @@ impl Profile {
             .map_or(1, |n| n + 1)
     }
 
+    /// The profile's duplicates with no connected monitor: they have no place of their own.
+    pub fn disconnected_duplicates(
+        &self,
+        monitors: &[Monitor],
+        by: MatchBy,
+    ) -> Vec<&ProfileDisplay> {
+        match_monitors(self, monitors, by)
+            .missing
+            .into_iter()
+            .map(|i| &self.displays[i])
+            .filter(|d| d.mirror_of.is_some())
+            .collect()
+    }
+
+    /// Gives the profile's `old` display the key it has now, wherever the profile names it:
+    /// matched by its model or after a change of port, it had another.
+    pub fn rekey(&mut self, old: &MonitorKey, new: &MonitorKey) {
+        let keys = self
+            .displays
+            .iter_mut()
+            .flat_map(|d| std::iter::once(&mut d.key).chain(d.mirror_of.as_mut()))
+            .chain(self.joins.iter_mut().flat_map(|j| [&mut j.a, &mut j.b]));
+        for k in keys.filter(|k| *k == old) {
+            *k = new.clone();
+        }
+    }
+
     /// The profile's displays with no connected monitor, each where the profile has it
     /// beside the ones still connected: its saved place, moved as far as a connected
     /// monitor of the profile has moved since (undocked, the laptop becomes the primary
@@ -1067,6 +1094,25 @@ mod tests {
             edid_raw: None,
             edid: None,
         }
+    }
+
+    #[test]
+    fn a_rekeyed_display_is_renamed_everywhere_and_duplicates_are_found() {
+        let (old, new) = (planned_key(1), planned_key(2));
+        let r = IRect::new(0, 0, 1920, 1080);
+        let mut p = Profile::from_current("Hall", &[]);
+        p.displays
+            .push(ProfileDisplay::planned(old.clone(), "A", r, None));
+        let mut b = ProfileDisplay::planned(planned_key(3), "B", r, None);
+        b.planned = false;
+        b.mirror_of = Some(old.clone());
+        p.displays.push(b);
+        p.rekey(&old, &new);
+        assert_eq!(p.displays[0].key, new);
+        assert_eq!(p.displays[1].mirror_of, Some(new));
+        let duplicates = p.disconnected_duplicates(&[], MatchBy::default());
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].name, "B");
     }
 
     #[test]

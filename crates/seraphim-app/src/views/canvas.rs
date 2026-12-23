@@ -253,8 +253,25 @@ pub(crate) fn disconnected(
         );
         (d, r)
     });
-    p.disconnected(app.monitors(), by)
-        .into_iter()
+    let mut all = p.disconnected(app.monitors(), by);
+    // A duplicate has no place of its own. One that's a projector is shown even so, right of
+    // everything, for its power button.
+    let duplicates = p.disconnected_duplicates(app.monitors(), by);
+    for d in duplicates {
+        if app.projector_address(&d.key).is_none() {
+            continue;
+        }
+        let rects = || {
+            let here = app.monitors().iter().map(|m| m.rect);
+            here.chain(all.iter().map(|(_, r)| *r))
+        };
+        let right = rects().map(|r| r.x + r.w).max().unwrap_or(0);
+        let top = rects().map(|r| r.y).min().unwrap_or(0);
+        let w = i32::try_from(d.mode.width).unwrap_or(i32::MAX);
+        let h = i32::try_from(d.mode.height).unwrap_or(i32::MAX);
+        all.push((d, IRect::new(right, top, w, h)));
+    }
+    all.into_iter()
         .chain(staged)
         // Taken out, or taken over by a monitor now connected: no outline.
         .filter(|(d, _)| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))

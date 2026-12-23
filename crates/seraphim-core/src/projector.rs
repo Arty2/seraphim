@@ -537,6 +537,7 @@ impl Projectors {
             watched: false,
             next: None,
             mute: None,
+            owed: false,
         };
         std::thread::Builder::new()
             .name("projector".into())
@@ -562,6 +563,8 @@ struct Worker {
     next: Option<Msg>,
     /// A/V mute still to be taken by the projector, which may be busy.
     mute: Option<Muting>,
+    /// Its picture is to be brought back, but it refuses the password: once it takes one.
+    owed: bool,
 }
 
 /// An A/V mute being tried.
@@ -569,11 +572,10 @@ struct Worker {
 struct Muting {
     on: bool,
     tries: u32,
-    since: Instant,
 }
 
 /// How often A/V mute is tried on a projector that's busy or silent, before that counts as
-/// failed. Its picture is tried to be brought back for longer ([`Timing::limit`]).
+/// failed. Its picture is tried to be brought back until it is, less often.
 const MUTE_TRIES: u32 = 5;
 
 /// Between looks at whether every projector's picture is back, before the app ends.
@@ -599,10 +601,13 @@ impl Worker {
                 Some(m) => m,
                 None => {
                     self.try_mute();
-                    let wait = if self.mute.is_some() {
-                        Some(self.shared.timing.every)
-                    } else {
-                        (self.watched && poll).then_some(self.shared.timing.poll)
+                    let looks = (self.watched && poll).then_some(self.shared.timing.poll);
+                    let trying = self.mute.is_some_and(|m| m.tries < MUTE_TRIES);
+                    let wait = match self.mute {
+                        Some(_) if trying => Some(self.shared.timing.every),
+                        // Silent for long: tried on, less often.
+                        Some(_) => Some(looks.unwrap_or(self.shared.timing.limit / 6)),
+                        None => looks,
                     };
                     let got = match wait {
                         Some(t) => self.rx.recv_timeout(t),
@@ -614,7 +619,7 @@ impl Worker {
                     match got {
                         Ok(m) => m,
                         Err(RecvTimeoutError::Timeout) => {
-                            if self.mute.is_none() {
+                            if looks.is_some() && !trying {
                                 poll = self.look();
                             }
                             continue;
@@ -758,7 +763,7 @@ impl Worker {
     }
 
     /// Tries a password, storing it once taken; whether to go on asking how it is.
-    fn connect(&self, password: Secret, ticket: u64) -> bool {
+    fn connect(&mut self, password: Secret, ticket: u64) -> bool {
         let name = credential_name(&self.address);
         let typed = !password.is_empty();
         let tried = (|| {
@@ -795,15 +800,15 @@ impl Worker {
                 Err(e) => s.failure = Some(e),
             }
         });
+        if ok && self.owed {
+            self.set_mute(false);
+        }
         ok
     }
 
     fn set_mute(&mut self, on: bool) {
-        self.mute = Some(Muting {
-            on,
-            tries: 0,
-            since: Instant::now(),
-        });
+        self.owed = false;
+        self.mute = Some(Muting { on, tries: 0 });
     }
 
     /// One try at the A/V mute asked for, if any; it stays asked for while the projector is
@@ -845,10 +850,11 @@ impl Worker {
                     self.update(|s| s.failure = Some(Failure::StillMuted));
                 }
                 // Not turned off is only a blackout less dark; not back on, nobody sees a
-                // thing, so that's tried on.
-                if busy && (!failed || !on && muting.since.elapsed() < self.shared.timing.limit) {
+                // thing, so that's tried until it is.
+                if busy && (!failed || !on) {
                     self.mute = Some(muting);
                 }
+                self.owed = !busy && !on;
                 return;
             }
         };

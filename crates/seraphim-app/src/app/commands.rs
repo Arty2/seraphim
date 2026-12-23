@@ -580,9 +580,13 @@ impl SeraphimApp {
                     self.profile_error("profile-delete-failed", &name, &e);
                     return;
                 }
+                let gone = self.profiles.iter().find(|p| p.name == name).cloned();
                 self.profiles.retain(|p| p.name != name);
                 if self.settings.ui.profile == name {
                     self.settings.ui.profile.clear();
+                }
+                for d in gone.into_iter().flat_map(|p| p.displays) {
+                    self.drop_planned(&d.key);
                 }
             }
             Command::UpdateProfileFromCurrent(name) => {
@@ -969,6 +973,7 @@ impl SeraphimApp {
             Command::Redo => {
                 self.undo_into_history = 0;
                 self.staging.redo();
+                self.setup_undone();
             }
             Command::OpenStaged(open) => {
                 self.staged_open = open;
@@ -1131,15 +1136,8 @@ impl SeraphimApp {
                         .map(|d| d.key.clone())
                         .collect();
                     if self.store_profile(p) {
-                        // Nothing of an anticipated monitor is left to keep.
-                        for d in before.iter().filter(|d| d.planned) {
-                            // Another setup's too, copied from this one: still in use.
-                            let mut others = self.profiles.iter().flat_map(|p| &p.displays);
-                            if others.any(|o| o.key == d.key) {
-                                continue;
-                            }
-                            self.forget_projector(&d.key);
-                            self.settings.monitors.remove(&d.key.id());
+                        for key in &gone {
+                            self.drop_planned(key);
                         }
                         if self.selected.as_ref().is_some_and(|k| gone.contains(k)) {
                             self.selected = None;

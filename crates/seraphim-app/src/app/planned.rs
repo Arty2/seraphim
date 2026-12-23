@@ -66,6 +66,19 @@ impl SeraphimApp {
         }
     }
 
+    /// After a planned display was taken out of a setup: what was set for it goes, its
+    /// projector's password included, unless another setup has it too (copied from the
+    /// first).
+    pub(super) fn drop_planned(&mut self, key: &MonitorKey) {
+        let mut kept =
+            (self.profiles.iter().flat_map(|p| &p.displays)).chain(self.staging.planned());
+        if profiles::planned_number(key).is_none() || kept.any(|d| &d.key == key) {
+            return;
+        }
+        self.forget_projector(key);
+        self.settings.monitors.remove(&key.id());
+    }
+
     /// Every planned display's key, in any setup, staged, or only remembered: what's set
     /// for one (a nickname, a projector) is kept by its key, so a new one takes none of
     /// these.

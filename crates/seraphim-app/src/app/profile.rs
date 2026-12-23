@@ -120,6 +120,9 @@ impl SeraphimApp {
         if saved {
             self.settings.ui.profile = name.to_owned();
             self.hand_over_matched(&handed);
+            for key in taken.iter().flat_map(|t| &t.forgotten) {
+                self.drop_planned(key);
+            }
         } else if let Some(t) = taken {
             self.restage(t);
         }
@@ -217,6 +220,9 @@ impl SeraphimApp {
         );
         if self.store_profile(p) {
             self.hand_over_matched(&t.matched);
+            for key in &t.forgotten {
+                self.drop_planned(key);
+            }
         } else {
             self.restage(t);
         }
