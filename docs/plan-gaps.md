@@ -122,6 +122,9 @@ Large.** Needs a proposal and mockups before code (AGENTS.md).
 `seraphim-cli` already covers Stream Deck buttons on the same PC. What's missing is the
 language show tools speak.
 
+Bitfocus Companion has a proposal of its own, [companion.md](proposals/companion.md): it needs
+no OSC, as its module joins as a device.
+
 1. **OSC in** (UDP, off by default): `/seraphim/go`, `/seraphim/timer/1/start 900`,
    `/seraphim/panic`. The same checked `Request`s as the remote's, and no more than a
    Control device may send. QLab on a Mac, TouchDesigner or a lighting desk can then run
