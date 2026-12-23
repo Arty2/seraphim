@@ -2222,7 +2222,7 @@ pub(crate) fn window_drag_ghost(ui: &Ui, map: &[(Rect, IRect)]) {
 /// tile's header, greyed).
 fn before_outline(ui: &Ui, r: Rect, label: &str, dashed: bool, m: &Monitor) {
     let p = ui.painter();
-    outline_word(ui, r, label, !dashed, theme::TEXT3, 0.0);
+    outline_word(ui, r, label, !dashed, theme::TEXT3);
     let word_h = 14.0;
     if r.height() < word_h + 8.0 || r.width() < 70.0 {
         return;
@@ -2267,9 +2267,9 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, dashed: bool, m: &Monitor) {
 /// header as a tile's, without a number: its role mark, its nickname (or model), then
 /// the model (when nicknamed) and brand. A click selects it (the Inspector shows what's
 /// known of it), but its settings can't be changed; it can be dragged by its outline,
-/// header or resolution, to stage moving it in the profile. Outside
-/// its bottom-right corner a button stages taking it out of the profile. Neither while
-/// the Queue is hidden (the Inspector closed). The drag's response, when it can be
+/// header or resolution, to stage moving it in the profile, and its number square takes it
+/// out of the profile. Neither while the Queue is hidden (the Inspector closed). A linked
+/// projector has Power On in the outline's middle. The drag's response, when it can be
 /// dragged.
 fn disconnected_outline(
     ui: &mut Ui,
@@ -2362,9 +2362,6 @@ fn disconnected_outline(
         .projector_address(&d.key)
         .and_then(|a| app.projector_status(a))
         .and_then(|s| super::projector::progress(&app.i18n, s));
-    let word = warming
-        .as_ref()
-        .map_or_else(|| app.i18n.t("canvas-disconnected"), |w| w.to_uppercase());
     // A screen the audience sees: red (tally), dashed all the same; selected, the
     // accent (as a tile's border).
     let color = if warming.is_some() {
@@ -2376,29 +2373,19 @@ fn disconnected_outline(
     } else {
         theme::TEXT3
     };
-    let lead = if editable {
-        theme::ICON + FORGET_GAP
-    } else {
-        0.0
-    };
-    let word_at = outline_word(ui, r, &word, false, color, lead);
-    disconnected_header(ui, app, head, right, d, out);
-    // Left of the word, in its colour.
-    if editable && let Some(w) = word_at {
-        let at = Rect::from_center_size(
-            pos2(w.left() - FORGET_GAP - theme::ICON / 2.0, w.center().y),
-            vec2(BADGE, BADGE),
-        );
-        forget_button(
-            ui,
-            app,
-            at,
-            Id::unique(("forget display", &d.key)),
-            &d.key,
-            color,
-            out,
-        );
+    // In its middle: that; or a projector's Power On; else the word.
+    let power = super::power::PowerButton::disconnected(app, &d.key);
+    match (warming, power) {
+        (Some(w), _) => outline_word(ui, r, &w.to_uppercase(), false, color),
+        (None, Some(power)) => {
+            outline(ui, r, false, color);
+            power.show_centred(ui, r, Id::unique(("canvas power", &d.key)), out);
+        }
+        (None, None) => {
+            outline_word(ui, r, &app.i18n.t("canvas-disconnected"), false, color);
+        }
     }
+    disconnected_header(ui, app, head, right, d, out);
     ui.painter().with_clip_rect(ui.clip_rect()).text(
         spec_at,
         Align2::LEFT_TOP,
@@ -2410,9 +2397,8 @@ fn disconnected_outline(
 }
 
 /// The header of a disconnected monitor's outline, in `head` up to `right`: as a
-/// tile's, in the muted colour, with an empty number square (the role's colour while
-/// selected) and the role mark before its name. A projector linked over PJLink has its
-/// power button in that square.
+/// tile's, in the muted colour, with the Remove from Setup button in its number square
+/// (bordered in the role's colour while selected) and the role mark before its name.
 fn disconnected_header(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -2461,7 +2447,14 @@ fn disconnected_header(
         Stroke::new(1.0, stroke),
         StrokeKind::Inside,
     );
-    super::projector::power_square(ui, app, badge, &d.key, out);
+    // In it, the button that takes it out of the setup.
+    if app.read_only() {
+        let at = Rect::from_center_size(badge.center(), Vec2::splat(theme::ICON));
+        Icon::ScreenOff.paint(ui, at, theme::TEXT2);
+    } else {
+        let id = Id::unique(("forget display", &d.key));
+        forget_button(ui, app, badge, id, &d.key, theme::TEXT2, out);
+    }
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
     if w < 30.0 {
@@ -2511,9 +2504,6 @@ fn disconnected_header(
     p.galley(pos2(text.left(), top + title_h), sg, theme::TEXT3);
 }
 
-/// Between Remove from Setup's icon and the DISCONNECTED word beside it.
-const FORGET_GAP: f32 = 5.0;
-
 /// The Remove from Setup button in `at` (`id` its own in each place), in `color`:
 /// stages taking a disconnected monitor out of the current profile. No background, as
 /// the eye over a tile.
@@ -2538,17 +2528,23 @@ pub(crate) fn forget_button(
     resp.on_hover_text(app.i18n.t("canvas-forget-tip"));
 }
 
-/// A dashed (or `dotted`) outline with `word` in its middle, in `color`, and `lead`
-/// points kept clear before the word (the word and that room centred together).
-/// Returns where the word went, if the outline had room for it.
-pub(crate) fn outline_word(
-    ui: &Ui,
-    r: Rect,
-    word: &str,
-    dotted: bool,
-    color: Color32,
-    lead: f32,
-) -> Option<Rect> {
+/// A dashed (or `dotted`) outline with `word` in its middle, where it has room, in `color`.
+fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {
+    outline(ui, r, dotted, color);
+    if r.width() < 70.0 || r.height() < 24.0 {
+        return;
+    }
+    ui.painter().text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        word,
+        egui::FontId::new(10.5, theme::semibold()),
+        color,
+    );
+}
+
+/// A dashed (or `dotted`) outline.
+fn outline(ui: &Ui, r: Rect, dotted: bool, color: Color32) {
     let p = ui.painter();
     let c = [
         r.left_top(),
@@ -2567,16 +2563,6 @@ pub(crate) fn outline_word(
             4.0,
         ));
     }
-    if r.width() < 70.0 + lead || r.height() < 24.0 {
-        return None;
-    }
-    Some(p.text(
-        r.center() + vec2(lead / 2.0, 0.0),
-        Align2::CENTER_CENTER,
-        word,
-        egui::FontId::new(10.5, theme::semibold()),
-        color,
-    ))
 }
 
 /// Points between a MOVED outline's dots: sparse, against DISCONNECTED's dashes.

@@ -11,6 +11,7 @@ use seraphim_core::settings::InspectorTab;
 
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
+use crate::views::power::PowerButton;
 use crate::widgets::{
     Btn, Kind, caps_heading, dropdown, kv_row, kv_row_native, kv_row_strong, truncated,
     warning_mark,
@@ -157,7 +158,7 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
 /// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`). A monitor
 /// that isn't connected (`gone`) has no number: its square's border, in it the button that
-/// takes it out of the profile, and DISCONNECTED under it.
+/// takes it out of the profile, and DISCONNECTED under it. At the right, Standby / Power On.
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
@@ -179,11 +180,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
             Stroke::new(1.0, stroke),
             egui::StrokeKind::Inside,
         );
-        // In its place a projector's power button; else the disconnected-screen icon, which
-        // takes it out of the setup.
-        if app.projector_address(&m.key).is_some() {
-            crate::views::projector::power_square(ui, app, badge, &m.key, out);
-        } else if app.read_only() {
+        // In its place the disconnected-screen icon, which takes it out of the setup.
+        if app.read_only() {
             let at = Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON));
             Icon::ScreenOff.paint(ui, at, theme::TEXT2);
         } else {
@@ -199,11 +197,18 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
         }
     } else {
         number_square(ui, app, m, badge);
-        crate::views::projector::standby_square(ui, app, badge, m, out);
     }
-    let controls_left = header_controls(ui, app, m, rect, badge, out);
+    let power = if gone {
+        PowerButton::disconnected(app, &m.key)
+    } else {
+        PowerButton::connected(app, m)
+    };
+    let power_left = power.map_or(rect.right(), |p| {
+        let id = Id::unique(("inspector power", &m.key));
+        p.show_right(ui, rect.right(), badge.center().y, id, out)
+    });
     let left = badge.right() + BADGE_GAP;
-    let width = controls_left - 8.0 - left;
+    let width = power_left - 8.0 - left;
     // As the tile's header: the ☐ / ★ just below the badge's top, the title's capitals
     // centred on it, in the same font.
     let title_font = theme::title();
@@ -359,19 +364,6 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
         theme::TEXT3
     };
     let mut conn_left = badge.left();
-    // The power button has the square: the one that takes it out of the setup goes here.
-    if gone && !app.read_only() && app.projector_address(&m.key).is_some() {
-        let side = crate::views::canvas::BADGE;
-        let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
-        let at = Rect::from_center_size(
-            pos2(badge.left() + theme::ICON / 2.0, line_y),
-            vec2(side, side),
-        );
-        let id = Id::unique(("inspector forget", &m.key));
-        // As the DISCONNECTED beside it.
-        crate::views::canvas::forget_button(ui, app, at, id, &m.key, theme::TEXT3, out);
-        conn_left = badge.left() + theme::ICON + 6.0;
-    }
     if matched.is_some() {
         let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
         ui.painter().circle_filled(
@@ -404,8 +396,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     }
 }
 
-/// A connected monitor's header pieces: its number badge (with the link's tip), and the
-/// Show square and blackout eye at the right. Where the eye starts.
+/// A connected monitor's number badge, with the link's tip.
 fn number_square(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
     let link = m.link();
     crate::widgets::number_badge(
@@ -425,57 +416,6 @@ fn number_square(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         )
         .on_hover_text(t);
     }
-}
-
-/// The Show square and the blackout eye at the header's right; where they start.
-fn header_controls(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    m: &Monitor,
-    rect: Rect,
-    badge: Rect,
-    out: &mut Vec<Command>,
-) -> f32 {
-    // A duplicate shows what its source does: that one has both.
-    if app.is_duplicate(m) {
-        return rect.right();
-    }
-    // Test-pattern swatch at the right (mockups 06i, 06j).
-    // Centred on the number square.
-    let swatch = Rect::from_min_size(
-        pos2(
-            rect.right() - crate::views::patterns::SWATCH,
-            badge.center().y - crate::views::patterns::SWATCH / 2.0,
-        ),
-        vec2(
-            crate::views::patterns::SWATCH,
-            crate::views::patterns::SWATCH,
-        ),
-    );
-    crate::views::patterns::swatch(
-        ui,
-        app,
-        m,
-        swatch,
-        crate::views::patterns::SwatchAt::Inspector,
-        out,
-    );
-    // Blackout eye, left of the swatch (mockup 06j).
-    // As big as the swatch beside it.
-    let side = crate::views::patterns::SWATCH;
-    let eye = Rect::from_center_size(
-        pos2(swatch.left() - 6.0 - side / 2.0, swatch.center().y),
-        vec2(side, side),
-    );
-    crate::widgets::blackout_eye(
-        ui,
-        app,
-        &m.gdi_name,
-        eye,
-        Id::unique(("inspector_eye", &m.key)),
-        out,
-    );
-    eye.left()
 }
 
 /// The number square in the Inspector's and the Show panel's headers: as big as a

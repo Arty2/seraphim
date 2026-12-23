@@ -6,6 +6,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - Table: the Inspector opens beside it too (Ctrl+J, or its button above Mute); a small layout of the displays (click one for its row, double-click for the canvas); Add Planned Display is its last row, no longer in Manage Setups; the panic button is at the left of the sound controls, and Stop is right above the waiting music
+- Standby and Power On are a labelled button at the top of the Inspector, for projectors (PJLink) and displays that can do it over DDC/CI, in place of the eye and the Show square. On the canvas, a projector that's off says Power On where DISCONNECTED was, and its number square takes it out of the setup again
 
 ## v0.5.5 · 2026-12-23
 

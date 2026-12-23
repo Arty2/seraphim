@@ -40,6 +40,16 @@ pub fn power_choices(listed: &[u16]) -> Vec<u16> {
         .collect()
 }
 
+/// The power mode one button switches to from `current`: on from any other mode, else the
+/// lightest sleep the display lists (`listed` as in [`power_choices`]), if it lists one.
+pub fn power_toggle(current: u16, listed: &[u16]) -> Option<u16> {
+    // The high byte isn't part of the mode, as in `power_name`.
+    if current & 0xFF != POWER_ON {
+        return Some(POWER_ON);
+    }
+    power_choices(listed).into_iter().find(|&v| v != POWER_ON)
+}
+
 /// A continuous VCP value and its maximum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Vcp {
@@ -259,6 +269,16 @@ mod tests {
         assert_eq!(power_choices(&[4]), vec![1, 4]);
         assert_eq!(power_name(5), Some("power-off"));
         assert_eq!(power_name(9), None);
+    }
+
+    #[test]
+    fn power_toggles_between_on_and_the_lightest_sleep() {
+        assert_eq!(power_toggle(1, &[]), Some(2));
+        assert_eq!(power_toggle(1, &[1, 4, 5]), Some(4));
+        // Only the hard off besides: software couldn't wake it, so no button.
+        assert_eq!(power_toggle(1, &[1, 5]), None);
+        assert_eq!(power_toggle(4, &[1, 4]), Some(1));
+        assert_eq!(power_toggle(0x0101, &[1, 4]), Some(4));
     }
 
     #[test]

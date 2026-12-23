@@ -15,7 +15,7 @@ what `seraphim.exe --demo --screenshots <dir>` saves. Remove a sketch when its f
 | `canvas-dimensions.html` | The canvas ruler's diagonal (built in v0.4.17): its rectangle, its length in inches (″) and its size; the base for [anticipated monitors](../../docs/proposals/anticipated-monitors.md). Self-contained. |
 | `table-inspector.html` | Built (v0.5.6): the Table view with the Inspector, the panic button at the left of the Audio bar, the displays' small layout over the table's bottom left, Stop above the waiting music, and a last row that adds a planned display (out of Manage Setups). Self-contained and clickable. |
 | `projector-power.html` | Projector power over the network: the Inspector's PJLink tab, Standby, Power On on the outline ([docs/proposals/projector-power.md](../../docs/proposals/projector-power.md)). Self-contained. |
-| `power-label.html` | Proposal: Standby / Power On (PJLink and DDC/CI) as a label and icon, in the Inspector's header in place of the eye and the Show square, and for projectors on the canvas in place of DISCONNECTED. Self-contained. |
+| `power-label.html` | Built (v0.5.6): Standby / Power On (PJLink and DDC/CI) as a label and icon, in the Inspector's header in place of the eye and the Show square, and for projectors on the canvas in place of DISCONNECTED. Self-contained. |
 | `monitor-controls.html` | DDC/CI turned off for a display, in the Inspector (built in v0.5.4; [docs/proposals/monitor-controls.md](../../docs/proposals/monitor-controls.md)). Self-contained. |
 | `v030-icons.js` | The app's own icons for `show.html`, built by `node v030-icons.build.js`. |
 | `CARBON-ICONS-LICENSE` | Apache-2.0 licence for the IBM Carbon icons. |

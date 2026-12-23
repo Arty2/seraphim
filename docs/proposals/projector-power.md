@@ -44,8 +44,8 @@ These replace what "Decided" says where they differ:
 - The lock shows only once connected (green, open). The password's name in Credential Manager
   is a hash of the **address**, so two displays can be the same projector.
 - Power is a **switch at the top of the PJLink tab**, not a dropdown under Hardware. While the
-  projector is off, a yellow power button is in its number square, on the canvas and in the
-  Inspector; while it's on, hovering the Inspector's square shows a red one, for standby.
+  projector is off, a yellow **Power On** (label, then icon) is in the middle of its outline and in the
+  Inspector's header; while it's on, the header says **Standby** (`design/mockups/power-label.html`).
   Standby always asks. While it switches, a row says "Warming up… 0:23"; the outline says so
   in place of DISCONNECTED. No bar.
 - **A/V mute follows the blackout** (`AVMT 31` / `30`): once the screen is all black (at the end

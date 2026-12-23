@@ -16,6 +16,10 @@ and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`*
 - Its last row adds a planned display to the current setup (`add_planned`, queued; Manage
   Setups' button is gone).
 - The panic button is in the Table's Audio bar, always shown; Stop is above the waiting music.
+- Standby / Power On (`views/power.rs`, mockup `power-label.html`; **not seen running**): a label
+  and icon in the Inspector's header (no eye or Show square there), over PJLink or DDC/CI
+  (`ddc::power_toggle`), and in the middle of an off projector's outline. The number square of
+  every disconnected display takes it out of the setup. Next: `--demo`, scenes 26 to 29.
 
 **v0.5.5, for the pre-release `v0.5.5-beta`: projectors over PJLink in the app** (core, CLI
 and app checks on Linux, clippy for Windows, and `--demo --screenshots` of a debug build under
