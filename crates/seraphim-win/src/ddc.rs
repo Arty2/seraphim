@@ -30,9 +30,13 @@ use windows::Win32::Devices::Display::{
     GetVCPFeatureAndVCPFeatureReply, PHYSICAL_MONITOR, SetVCPFeature,
 };
 use windows::Win32::Foundation::{GetLastError, HANDLE, POINT};
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+use windows::Win32::Graphics::Gdi::{
+    DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, HMONITOR,
+    MONITOR_DEFAULTTONULL, MONITORINFOEXW, MonitorFromPoint,
+};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
-use windows::core::BOOL;
+use windows::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
+use windows::core::{BOOL, PCWSTR};
 
 /// How often values are re-read.
 const POLL: Duration = Duration::from_secs(8);
@@ -44,6 +48,10 @@ const SETTLE: Duration = Duration::from_millis(500);
 const BETWEEN_TRIES: Duration = Duration::from_millis(100);
 /// How long after the monitors wake they're read: they answer nothing at first.
 const AFTER_WAKE: Duration = Duration::from_secs(2);
+
+/// How long a value waits for its monitor to be where it was listed: while the layout
+/// changes it isn't, until the new list comes.
+const WRITE_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The worker's messages.
 enum Msg {
@@ -70,6 +78,10 @@ pub struct DdcTarget {
     /// Which physical monitor of that `HMONITOR` this is: 0, or a mirror's place in its
     /// clone group (Windows doesn't say which is which; this is a best guess).
     pub index: usize,
+    /// Its device path: it's opened only while it's still the one at `point`.
+    pub path: String,
+    /// The device paths of its clone group, its own included.
+    pub group: Vec<String>,
 }
 
 pub struct Ddc {
@@ -141,6 +153,8 @@ pub fn targets_for(monitors: &[seraphim_core::model::Monitor], off: &Off) -> Vec
                 model: ddc_guard::model(&m.key),
                 point: (m.rect.x + m.rect.w / 2, m.rect.y + m.rect.h / 2),
                 index: group.iter().position(|o| o.key == m.key).unwrap_or(0),
+                path: m.device_path.clone(),
+                group: group.iter().map(|o| o.device_path.clone()).collect(),
             })
         })
         .collect()
@@ -208,8 +222,8 @@ fn run(
     use std::time::Instant;
     let mut targets: Vec<DdcTarget> = Vec::new();
     let mut memory: HashMap<String, Memory> = HashMap::new();
-    // Writes waiting to go out: the newest value per monitor and code.
-    let mut pending: HashMap<(String, u8), u32> = HashMap::new();
+    // Writes waiting to go out: the newest value per monitor and code, and since when.
+    let mut pending: HashMap<(String, u8), (u32, Instant)> = HashMap::new();
     let mut last_write: Option<Instant> = None;
     let mut next_poll = Instant::now();
     // Read again once writes settle, so the shown values follow the monitor.
@@ -239,7 +253,7 @@ fn run(
             match m {
                 Msg::Targets(t) => new_targets = Some(t),
                 Msg::Set { id, code, value } => {
-                    pending.insert((id, code), value);
+                    pending.insert((id, code), (value, Instant::now()));
                 }
                 // Told once at the start too: already on is nothing new.
                 Msg::DisplaysOn(now_on) => {
@@ -260,12 +274,23 @@ fn run(
         // Writes go out at most every WRITE_EVERY, the newest value of each.
         let now = Instant::now();
         if !pending.is_empty() && last_write.is_none_or(|t| now >= t + WRITE_EVERY) {
-            for ((id, code), value) in pending.drain() {
-                if let Some(t) = targets.iter().find(|t| t.id == id)
-                    && write(t, code, value)
-                    && let Some(m) = memory.get_mut(&id)
-                {
-                    m.sent(code, value);
+            for ((id, code), (value, since)) in std::mem::take(&mut pending) {
+                let Some(t) = targets.iter().find(|t| t.id == id) else {
+                    continue;
+                };
+                match write(t, code, value) {
+                    Written::Taken => {
+                        if let Some(m) = memory.get_mut(&id) {
+                            m.sent(code, value);
+                        }
+                    }
+                    Written::NotThere if since.elapsed() < WRITE_PATIENCE => {
+                        pending.insert((id, code), (value, since));
+                    }
+                    Written::NotThere => {
+                        tracing::warn!(code, "DDC/CI: a new value's monitor wasn't found");
+                    }
+                    Written::Refused => {}
                 }
             }
             last_write = Some(Instant::now());
@@ -301,11 +326,47 @@ fn run(
     }
 }
 
+/// The device paths of the monitors showing `hmon`'s part of the desktop now. Asks
+/// Windows only, not the monitors.
+fn paths_at(hmon: HMONITOR) -> Vec<String> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: a MONITORINFOEXW starts with its MONITORINFO, and cbSize says it's the
+    // larger one.
+    if !unsafe { GetMonitorInfoW(hmon, (&raw mut info).cast()) }.as_bool() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for i in 0.. {
+        let mut device = DISPLAY_DEVICEW {
+            cb: size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: szDevice is a nul-terminated name, alive for the call; the
+        // out-pointer's cb is set.
+        let more = unsafe {
+            EnumDisplayDevicesW(
+                PCWSTR(info.szDevice.as_ptr()),
+                i,
+                &mut device,
+                EDD_GET_DEVICE_INTERFACE_NAME,
+            )
+        };
+        if !more.as_bool() {
+            break;
+        }
+        if device.StateFlags.contains(DISPLAY_DEVICE_ACTIVE) {
+            out.push(crate::display::wide(&device.DeviceID));
+        }
+    }
+    out
+}
+
 /// The physical monitors behind an `HMONITOR`, let go when dropped.
 struct Physical(Vec<PHYSICAL_MONITOR>);
 
 impl Physical {
-    /// Those at a target's place, if its own is among them.
+    /// Those at a target's place, if it's still there ([`ddc_guard::same_place`]).
     fn of(t: &DdcTarget) -> Option<Self> {
         let p = POINT {
             x: t.point.0,
@@ -313,7 +374,7 @@ impl Physical {
         };
         // SAFETY: plain Win32 call.
         let hmon = unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) };
-        if hmon.is_invalid() {
+        if hmon.is_invalid() || !ddc_guard::same_place(&paths_at(hmon), &t.path, &t.group) {
             return None;
         }
         let mut n = 0u32;
@@ -408,13 +469,22 @@ fn read(t: &DdcTarget, memory: &mut Memory, guard: &Guard) -> Option<DdcState> {
     Some(memory.round(&mut calls))
 }
 
-/// Sets one VCP value on a monitor; whether it took it.
-fn write(t: &DdcTarget, code: u8, value: u32) -> bool {
+/// What came of a write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Written {
+    Taken,
+    Refused,
+    /// The monitor isn't where it was listed; nothing was sent.
+    NotThere,
+}
+
+/// Sets one VCP value on a monitor.
+fn write(t: &DdcTarget, code: u8, value: u32) -> Written {
     let Some(physical) = Physical::of(t) else {
-        return false;
+        return Written::NotThere;
     };
     let Some(handle) = physical.handle(t.index) else {
-        return false;
+        return Written::NotThere;
     };
     let sent = with_tries(TRIES, |again| {
         if again {
@@ -428,13 +498,40 @@ fn write(t: &DdcTarget, code: u8, value: u32) -> bool {
     });
     if let Err(why) = sent {
         tracing::warn!(code, ?why, "DDC/CI: the monitor didn't take a new value");
+        return Written::Refused;
     }
-    sent.is_ok()
+    Written::Taken
 }
 
 /// Opaque: it holds system handles, threads or large tables.
 impl std::fmt::Debug for Ddc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Ddc").finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Windows' two lists must name the monitors alike, or none would be opened. Asks
+    /// nothing over DDC/CI.
+    #[test]
+    #[ignore = "needs real displays"]
+    fn every_listed_display_is_found_at_its_place() {
+        let monitors = crate::display::enumerate().expect("the displays are listed");
+        for t in targets_for(&monitors, &Off::default()) {
+            let p = POINT {
+                x: t.point.0,
+                y: t.point.1,
+            };
+            // SAFETY: plain Win32 call.
+            let found = paths_at(unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) });
+            assert!(
+                ddc_guard::same_place(&found, &t.path, &t.group),
+                "{found:?} isn't {}",
+                t.path
+            );
+        }
     }
 }

@@ -37,6 +37,16 @@ pub fn model(key: &MonitorKey) -> String {
     format!("{}{:04X}", key.pnp_id, key.product)
 }
 
+/// Whether what Windows has at a place on the desktop now is the monitor meant.
+///
+/// `found` are the device paths of the monitors showing that part of the desktop, `own` is
+/// the monitor's and `group` its own and its mirrors'. Anything else among them says no:
+/// the displays changed since they were listed, and it may be one never to open.
+pub fn same_place(found: &[String], own: &str, group: &[String]) -> bool {
+    let has = |list: &[String], path: &str| list.iter().any(|p| p.eq_ignore_ascii_case(path));
+    has(found, own) && found.iter().all(|p| has(group, p))
+}
+
 /// Why a monitor isn't used over DDC/CI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blocked {
@@ -427,6 +437,21 @@ mod tests {
         assert!(r.off.blocks(&key("DEL", 0xA1D2)).is_some());
         assert_eq!(notes(&d), 1);
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn only_the_monitors_meant_are_opened() {
+        let paths = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let (a, b) = (r"\\?\DISPLAY#DELA1D2#1", r"\\?\DISPLAY#GSM7714#2");
+        // Windows' two lists may differ in case.
+        assert!(same_place(&paths(&[&a.to_lowercase()]), a, &paths(&[a])));
+        assert!(same_place(&paths(&[b, a]), a, &paths(&[a, b])));
+        // A mirror that's off since.
+        assert!(same_place(&paths(&[a]), a, &paths(&[a, b])));
+        // Another monitor there, alone or as a new mirror; or none.
+        assert!(!same_place(&paths(&[b]), a, &paths(&[a])));
+        assert!(!same_place(&paths(&[a, b]), a, &paths(&[a])));
+        assert!(!same_place(&[], a, &paths(&[a])));
     }
 
     #[test]

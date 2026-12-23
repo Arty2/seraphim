@@ -1,7 +1,13 @@
 //! DDC/CI values (PLAN.md §5 "Monitor brightness / contrast / input").
 //!
 //! What a monitor reports for VCP 0x10 (brightness), 0x12 (contrast), 0x60 (input
-//! source) and 0xD6 (power mode), and its capabilities string.
+//! source) and 0xD6 (power mode), and its capabilities string; and a setup's values
+//! waiting for a monitor to answer ([`Waiting`]).
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use crate::model::MonitorKey;
 
 /// VCP code of the brightness.
 pub const BRIGHTNESS_VCP: u8 = 0x10;
@@ -96,12 +102,70 @@ pub struct DdcState {
 }
 
 impl DdcState {
+    /// The brightness or the contrast, by VCP code; `None` for any other.
+    pub fn range(&self, code: u8) -> Option<Vcp> {
+        match code {
+            BRIGHTNESS_VCP => self.brightness,
+            CONTRAST_VCP => self.contrast,
+            _ => None,
+        }
+    }
+
     /// Whether the monitor answered anything at all.
     pub fn responds(&self) -> bool {
         self.brightness.is_some()
             || self.contrast.is_some()
             || self.input.is_some()
             || self.power.is_some()
+    }
+}
+
+/// How long a setup's values wait for a monitor's first answer. One that just connected
+/// can take many seconds to start up; much later, a change would come out of nowhere.
+const WAIT: Duration = Duration::from_secs(60);
+
+/// A loaded setup's brightness and contrast for monitors that haven't answered yet: a
+/// percent can't be sent before the monitor has said what its maximum is.
+#[derive(Debug, Default)]
+pub struct Waiting {
+    values: Vec<(MonitorKey, u8, u8)>,
+    until: Option<Instant>,
+}
+
+impl Waiting {
+    /// Takes a newly loaded setup's `values` (monitor, VCP code, percent), in place of an
+    /// earlier setup's.
+    pub fn load(&mut self, values: Vec<(MonitorKey, u8, u8)>, now: Instant) {
+        self.values = values;
+        self.until = Some(now + WAIT);
+    }
+
+    /// Those that can be set now, by what the monitors answered (`state`, by
+    /// `MonitorKey::id()`): each is given once.
+    pub fn ready(
+        &mut self,
+        state: &HashMap<String, DdcState>,
+        now: Instant,
+    ) -> Vec<(MonitorKey, u8, u8)> {
+        if self.over(now) {
+            self.values.clear();
+        }
+        self.values
+            .extract_if(.., |(key, code, _)| {
+                state
+                    .get(&key.id())
+                    .is_some_and(|s| s.range(*code).is_some())
+            })
+            .collect()
+    }
+
+    /// Whether a value still waits for `key`'s control `code`.
+    pub fn holds(&self, key: &MonitorKey, code: u8, now: Instant) -> bool {
+        !self.over(now) && self.values.iter().any(|(k, c, _)| k == key && *c == code)
+    }
+
+    fn over(&self, now: Instant) -> bool {
+        self.until.is_none_or(|t| now >= t)
     }
 }
 
@@ -178,13 +242,18 @@ fn hex_bytes(run: &str) -> impl Iterator<Item = u8> + '_ {
 }
 
 /// The contents of `name(...)` at the top level of a capabilities string, with nested
-/// parentheses kept.
+/// parentheses kept. `name` in small letters; the string has it in any case, some with a
+/// space after it.
 fn group<'a>(s: &'a str, name: &str) -> Option<&'a str> {
     let bytes = s.as_bytes();
+    // ASCII only: every byte keeps its place.
+    let lower = s.to_ascii_lowercase();
     let mut from = 0;
-    while let Some(pos) = s[from..].find(name) {
+    while let Some(pos) = lower[from..].find(name) {
         let at = from + pos;
-        let open = at + name.len();
+        let end = at + name.len();
+        let spaces = bytes[end..].iter().take_while(|b| b.is_ascii_whitespace());
+        let open = end + spaces.count();
         // A whole word: not "vcpname" matching "name", not "vcp" inside "vcpname(".
         let word_start = at == 0 || !bytes[at - 1].is_ascii_alphanumeric() && bytes[at - 1] != b'_';
         if word_start && bytes.get(open) == Some(&b'(') {
@@ -192,7 +261,7 @@ fn group<'a>(s: &'a str, name: &str) -> Option<&'a str> {
             let close = matching(bytes, open).unwrap_or(s.len());
             return Some(&s[open + 1..close]);
         }
-        from = at + name.len();
+        from = end;
     }
     None
 }
@@ -297,6 +366,70 @@ mod tests {
         assert_eq!(c.vcp, vec![0x02, 0x10, 0x12, 0x60, 0xD6]);
         assert_eq!(c.inputs, vec![0x0F, 0x11, 0x12]);
         assert_eq!(c.power_modes, vec![1, 4]);
+    }
+
+    #[test]
+    fn reads_names_in_capitals_or_with_a_space() {
+        let plain = parse_capabilities("(model(X1)vcp(10 12 60(0F 11))mccs_ver(2.1))");
+        assert_eq!(plain.inputs, vec![0x0F, 0x11]);
+        for s in [
+            "(MODEL(X1)VCP(10 12 60(0F 11))MCCS_VER(2.1))",
+            "(model (X1) vcp (10 12 60 (0F 11)) mccs_ver (2.1))",
+            "(vcpname(F0(Vcp))model(X1)Vcp(10 12 60(0f 11))Mccs_Ver(2.1))",
+        ] {
+            assert_eq!(parse_capabilities(s), plain, "{s}");
+        }
+        assert_eq!(parse_capabilities("é VCP  "), Capabilities::default());
+    }
+
+    #[test]
+    fn a_setups_values_wait_for_the_monitors_answer() {
+        let key = |n| MonitorKey::new("DEL", 0xA1D2, Some(n), None, "");
+        let (a, b) = (key(1), key(2));
+        let now = Instant::now();
+        let mut w = Waiting::default();
+        w.load(
+            vec![
+                (a.clone(), 0x10, 65),
+                (a.clone(), 0x12, 40),
+                (b.clone(), 0x10, 20),
+            ],
+            now,
+        );
+        let mut state = HashMap::new();
+        assert!(w.ready(&state, now).is_empty(), "nothing has answered");
+        assert!(w.holds(&a, 0x10, now));
+        // It answers for its brightness first, for its contrast a round later.
+        let range = Some(Vcp {
+            current: 5,
+            max: 50,
+        });
+        let mut s = DdcState {
+            brightness: range,
+            ..DdcState::default()
+        };
+        state.insert(a.id(), s.clone());
+        assert_eq!(w.ready(&state, now), vec![(a.clone(), 0x10, 65)]);
+        assert!(w.ready(&state, now).is_empty(), "given once");
+        assert!(!w.holds(&a, 0x10, now) && w.holds(&a, 0x12, now));
+        s.contrast = range;
+        state.insert(a.id(), s.clone());
+        assert_eq!(w.ready(&state, now), vec![(a.clone(), 0x12, 40)]);
+        // The other one answers too late.
+        let late = now + WAIT;
+        assert!(!w.holds(&b, 0x10, late));
+        state.insert(b.id(), s);
+        assert!(w.ready(&state, late).is_empty());
+    }
+
+    #[test]
+    fn another_setups_values_replace_those_waiting() {
+        let key = MonitorKey::new("DEL", 0xA1D2, Some(1), None, "");
+        let now = Instant::now();
+        let mut w = Waiting::default();
+        w.load(vec![(key.clone(), 0x10, 65)], now);
+        w.load(Vec::new(), now);
+        assert!(!w.holds(&key, 0x10, now));
     }
 
     #[test]
