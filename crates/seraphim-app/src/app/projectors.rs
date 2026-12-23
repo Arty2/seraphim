@@ -32,18 +32,6 @@ pub(super) struct Linked {
     connecting: Vec<Connecting>,
     /// What each projector's picture was last told, by address: off, or back on.
     mutes: HashMap<String, bool>,
-    /// A setup was loaded, its projectors to be switched on with Apply.
-    waiting: Option<Waiting>,
-}
-
-/// A setup picked, not applied yet.
-#[derive(Debug)]
-struct Waiting {
-    name: String,
-    /// How many steps Undo had, this one included.
-    depth: usize,
-    /// Undone: it counts again only when it's redone.
-    undone: bool,
 }
 
 /// A display being connected: linked once its projector answers.
@@ -70,7 +58,6 @@ impl Linked {
             seen: Revision::default(),
             connecting: Vec::new(),
             mutes: HashMap::new(),
-            waiting: None,
         }
     }
 }
@@ -159,10 +146,8 @@ impl SeraphimApp {
             }
             Command::CancelProjector(key) => self.cancel_connecting(&key),
             Command::ForgetProjector(key) => self.forget_projector(&key),
-            // Asked first, as for a display turned off over DDC/CI (Settings → Safety).
-            Command::PowerProjector(key, Target::Standby)
-                if self.settings.safety.confirm_disable =>
-            {
+            // Always asked first: it takes minutes to undo.
+            Command::PowerProjector(key, Target::Standby) => {
                 self.confirm = Some(Confirm::ProjectorStandby(key));
             }
             Command::PowerProjector(key, target) => self.power_projector(&key, target),
@@ -289,6 +274,34 @@ impl SeraphimApp {
         });
     }
 
+    /// The displays read now: one whose key gained its port, as an identical one arrived,
+    /// is still the projector it was.
+    pub(super) fn follow_projectors(&mut self, now: &[Monitor]) {
+        let moved: Vec<(MonitorKey, MonitorKey)> = self
+            .monitors()
+            .iter()
+            .filter(|was| self.projector_address(&was.key).is_some())
+            .filter_map(|was| {
+                let m = seraphim_core::model::follow(was, now)?;
+                (m.key != was.key).then(|| (was.key.clone(), m.key.clone()))
+            })
+            .collect();
+        for (from, to) in moved {
+            let Some(p) = self.settings.monitors.get_mut(&from.id()) else {
+                continue;
+            };
+            let projector = seraphim_core::settings::MonitorPrefs {
+                projector: p.projector.take(),
+                projector_muted: std::mem::take(&mut p.projector_muted),
+                ..Default::default()
+            };
+            let to = self.settings.monitors.entry(to.id()).or_default();
+            if let Some(unused) = to.take_projector(projector) {
+                self.let_go(&unused);
+            }
+        }
+    }
+
     /// Every projector let go, with its picture back on and its password deleted: before the
     /// settings that name them go.
     pub(super) fn forget_projectors(&mut self) {
@@ -403,14 +416,14 @@ impl SeraphimApp {
             .collect();
         muted.sort();
         muted.dedup();
-        let Some(projectors) = self
-            .linked
-            .projectors
-            .as_mut()
-            .filter(|_| !muted.is_empty())
-        else {
+        let Some(projectors) = self.linked.projectors.as_mut() else {
             return;
         };
+        // Passwords that were to be deleted go now, whatever their projectors are at.
+        projectors.finish_forgetting();
+        if muted.is_empty() {
+            return;
+        }
         if projectors.unmute_all(&muted, UNMUTE_WAIT) {
             for p in self.settings.monitors.values_mut() {
                 p.projector_muted = false;
@@ -424,7 +437,8 @@ impl SeraphimApp {
     pub(super) fn let_go(&mut self, address: &str) {
         let used =
             |p: &seraphim_core::settings::MonitorPrefs| p.projector.as_deref() == Some(address);
-        if self.settings.monitors.values().any(used) {
+        let mut tried = self.linked.connecting.iter().filter(|c| !c.cancelled);
+        if self.settings.monitors.values().any(used) || tried.any(|c| c.address == address) {
             return;
         }
         self.linked.state.remove(address);
@@ -498,32 +512,15 @@ impl SeraphimApp {
     /// to apply. Not when a setup is only put back as a display connects: a projector
     /// left off on purpose stays off.
     pub(super) fn setup_picked(&mut self, name: &str) {
-        self.linked.waiting = Some(Waiting {
-            name: name.to_owned(),
-            depth: self.staging.undo_depth(),
-            undone: false,
-        });
+        self.staging.pick(name);
         if self.staging.changes(self.monitors()).is_empty() {
             self.switch_on_waiting();
         }
     }
 
-    /// The setup picked won't be applied.
-    pub(super) fn setup_dropped(&mut self) {
-        self.linked.waiting = None;
-    }
-
-    /// After an Undo or a Redo: it may have been of the setup picked.
-    pub(super) fn setup_undone(&mut self) {
-        let depth = self.staging.undo_depth();
-        if let Some(w) = &mut self.linked.waiting {
-            w.undone = depth < w.depth;
-        }
-    }
-
     /// Switches on the projectors of the setup that was picked, if it's still waiting.
     pub(super) fn switch_on_waiting(&mut self) {
-        let Some(Waiting { name, .. }) = self.linked.waiting.take().filter(|w| !w.undone) else {
+        let Some(name) = self.staging.take_picked() else {
             return;
         };
         let keys = self
@@ -556,17 +553,9 @@ impl SeraphimApp {
             self.linked.state = s;
         }
         self.take_answers();
-        // Undone for good by another change, or every change of it taken back by hand.
-        if self
-            .linked
-            .waiting
-            .as_ref()
-            .is_some_and(|w| match w.undone {
-                true => !self.staging.can_redo(),
-                false => self.staging.changes(self.monitors()).is_empty(),
-            })
-        {
-            self.setup_dropped();
+        // Every change of the setup picked was taken back by hand.
+        if self.staging.picked().is_some() && self.staging.changes(self.monitors()).is_empty() {
+            self.staging.take_picked();
         }
         self.mute_with_blackouts();
         let shown = self.settings.ui.inspector

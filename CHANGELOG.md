@@ -2,15 +2,16 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.5 · unreleased
+## v0.5.5 · 2026-12-23
 
 ### New
 - Switch a projector on and to standby over the network: the Inspector's new PJLink tab connects any display to its projector by address and PJLink password, and shows its model, serial, light-source hours and faults. The password stays in Windows Credential Manager
-- A projector that's off gets a power button on its outline, which says how long it has been warming up
+- A projector that's off gets a power button in its number square, and its outline says how long it has been warming up. Standby always asks first
 - A blackout also turns a connected projector's picture and sound off (A/V mute, its shutter if it has one) once the screen is black, and back on as the blackout goes; the sound button shows it
 - On with Setup: loading a setup switches its projectors on, with Apply
 - Planning a display from a measured diagonal always works: its display icon saves today's displays as a setup first when there's none
 - Over a measurement, the pointer says what a click does: type its length or its size (`1920x1080`), plan a display, or an X to clear it. Typed ones go up to 7680 pixels or 10 meters a side
+- A duplicate no longer has an eye and a Show square of its own: its source's do both
 - The cut corner on a number (a dock or an adapter) is at the bottom right, and in the Show panel too
 
 ### Fixed

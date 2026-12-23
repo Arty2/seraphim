@@ -1505,7 +1505,12 @@ fn header(
     // a click opens the Show panel), kept in from the edge so it doesn't touch a
     // neighbor's header. The number always shows: on a tile too narrow for all three,
     // the square goes first, then the eye (both are in the Inspector too).
-    let (show_square, show_eye) = header_controls(rect.width());
+    // A duplicate has neither: its source's are its own.
+    let (show_square, show_eye) = if app.is_duplicate(m) {
+        (false, false)
+    } else {
+        header_controls(rect.width())
+    };
     let mut right = rect.right() - EYE_MARGIN;
     if show_square {
         let square = Rect::from_center_size(
@@ -2323,7 +2328,11 @@ fn disconnected_outline(
     let whole = whole.on_hover_text(tip);
     let resp = drags.then(|| whole.on_hover_cursor(egui::CursorIcon::Grab));
     let line_y = head.center().y;
-    let (show_square, show_eye) = header_controls(head.width());
+    let (show_square, show_eye) = if app.is_duplicate(&m) {
+        (false, false)
+    } else {
+        header_controls(head.width())
+    };
     let mut right = head.right() - EYE_MARGIN;
     if show_square {
         let square = Rect::from_center_size(pos2(right - BADGE / 2.0, line_y), vec2(BADGE, BADGE));

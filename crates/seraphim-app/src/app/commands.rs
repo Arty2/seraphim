@@ -561,8 +561,9 @@ impl SeraphimApp {
                     }
                     self.profiles[i] = p;
                     if self.settings.ui.profile == from {
-                        self.settings.ui.profile = to;
+                        self.settings.ui.profile.clone_from(&to);
                     }
+                    self.staging.rename_picked(&from, &to);
                     self.sort_profiles();
                 }
             }
@@ -952,7 +953,7 @@ impl SeraphimApp {
                     _ => &[],
                 };
                 self.staging.discard(monitors);
-                self.setup_dropped();
+                self.staging.take_picked();
                 self.staged_open = false;
                 #[cfg(feature = "apply")]
                 let _ = self.apply_error.take();
@@ -963,7 +964,6 @@ impl SeraphimApp {
                 let into_history = self.undo_into_history > 0 || !self.staging.can_undo();
                 if !into_history {
                     self.staging.undo();
-                    self.setup_undone();
                 } else if self.undo_into_history < self.history.len() {
                     let n = self.undo_into_history;
                     self.dispatch(ctx, Command::UndoHistory(n));
@@ -973,7 +973,6 @@ impl SeraphimApp {
             Command::Redo => {
                 self.undo_into_history = 0;
                 self.staging.redo();
-                self.setup_undone();
             }
             Command::OpenStaged(open) => {
                 self.staged_open = open;
@@ -990,7 +989,7 @@ impl SeraphimApp {
             Command::UndoHistory(n) => {
                 // From the History list: Ctrl+Z starts over (the Undo key sets it after).
                 self.undo_into_history = 0;
-                self.setup_dropped();
+                self.staging.take_picked();
                 if let Some(e) = self.history.iter().nth(n) {
                     let before = e.before.clone();
                     let missing = self.staging.edit(|s| s.stage_setup(&before));

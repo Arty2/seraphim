@@ -358,9 +358,21 @@ struct Shared {
     vault: Box<dyn Vault>,
     wake: Box<dyn Fn() + Send + Sync>,
     timing: Timing,
+    /// The addresses whose passwords are still to be deleted.
+    forgetting: Mutex<Vec<String>>,
 }
 
 impl Shared {
+    /// Deletes a forgotten projector's password.
+    fn forget(&self, address: &str) {
+        // The vault logs what it can't do; the address goes either way.
+        let _ = self.vault.forget(&credential_name(address));
+        self.forgetting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|a| a != address);
+    }
+
     /// Changes one projector's status, and tells the UI if that made a difference.
     fn update(&self, address: &str, change: impl FnOnce(&mut Status)) {
         let mut states = self.states.lock().unwrap_or_else(PoisonError::into_inner);
@@ -401,6 +413,7 @@ impl Projectors {
                 vault: Box::new(vault),
                 wake: Box::new(wake),
                 timing,
+                forgetting: Mutex::default(),
             }),
             threads: HashMap::new(),
             tickets: 0,
@@ -515,7 +528,26 @@ impl Projectors {
         }
         let thread = self.thread(address)?;
         self.shared.update(address, |s| *s = Status::default());
+        self.shared
+            .forgetting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(address.to_owned());
         send(&thread, Msg::Forget)
+    }
+
+    /// Before the app ends: deletes the passwords whose projectors' threads haven't got to
+    /// it (one may be waiting for an answer).
+    pub fn finish_forgetting(&self) {
+        let left = self
+            .shared
+            .forgetting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for address in left {
+            self.shared.forget(&address);
+        }
     }
 
     /// Every projector's status, by address, if any changed since `seen` (which it
@@ -538,6 +570,7 @@ impl Projectors {
             next: None,
             mute: None,
             owed: false,
+            kept: None,
         };
         std::thread::Builder::new()
             .name("projector".into())
@@ -565,6 +598,8 @@ struct Worker {
     mute: Option<Muting>,
     /// Its picture is to be brought back, but it refuses the password: once it takes one.
     owed: bool,
+    /// The password already deleted, for one last order.
+    kept: Option<Option<Secret>>,
 }
 
 /// An A/V mute being tried.
@@ -646,7 +681,9 @@ impl Worker {
                 }
                 Msg::Mute(on) => self.set_mute(on),
                 Msg::Forget => {
-                    // Its picture first: that takes the password.
+                    // At once, whatever the projector does; its picture still takes it.
+                    self.kept = self.stored().ok();
+                    self.shared.forget(&self.address);
                     while self.mute.is_some_and(|m| !m.on && m.tries < MUTE_TRIES) {
                         self.try_mute();
                         if self.mute.is_some() {
@@ -654,8 +691,7 @@ impl Worker {
                         }
                     }
                     self.mute = None;
-                    // The vault logs what it can't do; the address goes either way.
-                    let _ = self.shared.vault.forget(&credential_name(&self.address));
+                    self.kept = None;
                     self.update(|s| *s = Status::default());
                 }
             }
@@ -668,6 +704,9 @@ impl Worker {
 
     /// The stored password.
     fn stored(&self) -> Result<Option<Secret>, Failure> {
+        if let Some(kept) = &self.kept {
+            return Ok(kept.clone());
+        }
         self.shared
             .vault
             .load(&credential_name(&self.address))
@@ -844,7 +883,8 @@ impl Worker {
             Ok((Reply::Error(ProjectorError::Undefined | ProjectorError::OutOfParameter), _))
             | Ok((_, true)) => false,
             other => {
-                let busy = matches!(other, Ok(_) | Err(Failure::NoAnswer));
+                // A name may not be found while the network comes up.
+                let busy = matches!(other, Ok(_) | Err(Failure::NoAnswer | Failure::BadAddress));
                 let failed = !busy || muting.tries >= MUTE_TRIES;
                 if failed && !on {
                     self.update(|s| s.failure = Some(Failure::StillMuted));
@@ -919,9 +959,15 @@ impl Worker {
                     if power == Some(target.power()) {
                         return (None, Waited::Time);
                     }
+                    // On its way already, by its remote or an order before this one.
+                    taken |= matches!(
+                        (target, power),
+                        (Target::On, Some(Power::WarmingUp))
+                            | (Target::Standby, Some(Power::Cooling))
+                    );
                 }
                 // Silent or hung up on the way: connected again.
-                Err(Failure::NoAnswer) if taken || lost < LOST_BEFORE => {
+                Err(Failure::NoAnswer | Failure::BadAddress) if taken || lost < LOST_BEFORE => {
                     session = None;
                     lost += 1;
                 }

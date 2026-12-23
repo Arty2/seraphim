@@ -43,10 +43,11 @@ These replace what "Decided" says where they differ:
   behind a switcher or an adapter may not say what it is.
 - The lock shows only once connected (green, open). The password's name in Credential Manager
   is a hash of the **address**, so two displays can be the same projector.
-- Power is a **button in the PJLink tab, where the other tabs have Copy**, not a dropdown
-  under Hardware: the icon yellow with "On" while the projector is off, red with "Standby"
-  while it's on. It says what a click does. While it switches, the button waits and a
-  row says "Warming up… 0:23"; the outline says so in place of DISCONNECTED. No bar.
+- Power is a **switch at the top of the PJLink tab**, not a dropdown under Hardware. While the
+  projector is off, a yellow power button is in its number square, on the canvas and in the
+  Inspector; while it's on, hovering the Inspector's square shows a red one, for standby.
+  Standby always asks. While it switches, a row says "Warming up… 0:23"; the outline says so
+  in place of DISCONNECTED. No bar.
 - **A/V mute follows the blackout** (`AVMT 31` / `30`): once the screen is all black (at the end
   of a fade, or at once), and off as soon as the blackout starts to go. Taken from the
   blackouts themselves, so any way of setting one counts. It is also turned off before

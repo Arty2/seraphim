@@ -226,7 +226,8 @@ Tick what works; note what doesn't.
       connected, nothing asked. A wrong password says so and isn't kept.
 - [ ] **Credential Manager** (Windows Credentials) lists "Seraphim projector …" with no
       address or serial in it. Forget (two clicks) removes it.
-- [ ] **Standby** (the PJLink tab's red power button): asks first, then "Cooling down…"; the
+- [ ] **Standby** (Power in the PJLink tab, or the red button when hovering the number square
+      in the Inspector): asks first, then "Cooling down…"; the
       display becomes a DISCONNECTED outline with a power button.
 - [ ] **On** from that button: yellow, WARMING UP with the time, for about a minute; then
       the display is back.

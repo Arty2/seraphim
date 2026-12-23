@@ -271,6 +271,19 @@ impl SeraphimApp {
             .collect()
     }
 
+    /// Whether a display shows another's picture: its blackout and what's shown on it are
+    /// that one's. One that isn't connected goes by the setup.
+    pub fn is_duplicate(&self, m: &Monitor) -> bool {
+        let connected = self.monitors().iter().find(|c| c.key == m.key);
+        connected.map_or_else(
+            || {
+                let mut all = self.active_profile().into_iter().flat_map(|p| &p.displays);
+                all.any(|d| d.key == m.key && d.mirror_of.is_some())
+            },
+            |c| c.mirror_of.is_some(),
+        )
+    }
+
     /// The selected monitor when it isn't connected: its stand-in ([`Self::stand_ins`]),
     /// for the Inspector to show what's known of it.
     pub fn selected_stand_in(&self) -> Option<Monitor> {

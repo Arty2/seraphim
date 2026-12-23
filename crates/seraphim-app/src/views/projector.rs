@@ -157,6 +157,7 @@ fn connected(
 ) {
     let t = |id: &str| app.i18n.t(id);
     let status = app.projector_status(address);
+    power_state(ui, app, m, status, out);
     if let Some(r) = status.and_then(|s| s.report.as_ref()) {
         let title = r.title();
         if !title.is_empty() {
@@ -199,7 +200,6 @@ fn connected(
             }
         }
     }
-    power_state(ui, app, m, status, out);
     ui.add_space(12.0);
     let forget_key = key.with("forget");
     let now = ui.input(|i| i.time);
@@ -267,6 +267,16 @@ fn power_state(
     let t = |id: &str| app.i18n.t(id);
     if let Some(text) = status.and_then(|s| progress(&app.i18n, s)) {
         kv_row(ui, &t("k-power"), &text);
+    } else {
+        let turn = turn(app, m, status);
+        edit_row(ui, &t("k-power"), false, |ui| {
+            if toggle(ui, turn.target == Target::Standby, turn.can)
+                .on_hover_text(&turn.tip)
+                .clicked()
+            {
+                out.push(Command::PowerProjector(m.key.clone(), turn.target));
+            }
+        });
     }
     if status.is_some_and(|s| s.muted == Some(true)) {
         kv_row(ui, &t("k-av-mute"), &t("power-on"));
@@ -291,56 +301,79 @@ fn power_state(
     }
 }
 
-/// The tab's button, where the other tabs have Copy: the power icon and what a click
-/// does. Yellow with On while the projector is off; red with Standby while it's on.
-pub(crate) fn power_button(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
-    let t = |id: &str| app.i18n.t(id);
-    let Some(address) = app
-        .projector_address(&m.key)
-        .filter(|_| cfg!(feature = "apply"))
-    else {
+/// What a click on a projector's power does.
+struct Turn {
+    target: Target,
+    /// Not while it's switching, nor to standby when it shows the main display.
+    can: bool,
+    tip: String,
+}
+
+/// What a click does to the projector showing `m`: to standby while it's on, on while it's
+/// off. One not heard from yet is on if Windows sees its display.
+fn turn(app: &SeraphimApp, m: &Monitor, status: Option<&Status>) -> Turn {
+    let on = match status.and_then(Status::switching) {
+        Some((target, _)) => target == Target::On,
+        None => match status.and_then(Status::power_now) {
+            Some(p) => matches!(p, Power::On | Power::WarmingUp),
+            None => app.monitors().iter().any(|c| c.key == m.key),
+        },
+    };
+    let target = if on { Target::Standby } else { Target::On };
+    let allowed = target == Target::On || app.standby_allowed(m);
+    let progress = status.and_then(|s| progress(&app.i18n, s));
+    Turn {
+        target,
+        can: cfg!(feature = "apply") && allowed && progress.is_none(),
+        tip: progress.unwrap_or_else(|| {
+            app.i18n.t(match target {
+                Target::Standby if !allowed => "projector-standby-main-tip",
+                Target::Standby => "projector-standby-tip",
+                Target::On => "projector-power-on-tip",
+            })
+        }),
+    }
+}
+
+/// Over a connected projector's number square: its power button in the number's place, red,
+/// for standby (asked first).
+pub(crate) fn standby_square(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    badge: egui::Rect,
+    m: &Monitor,
+    out: &mut Vec<Command>,
+) {
+    let Some(address) = app.projector_address(&m.key) else {
         return;
     };
-    let status = app.projector_status(address);
-    let switching = status.and_then(Status::switching).map(|(target, _)| target);
-    // Where it is, or is on its way to.
-    let on = switching.map_or_else(
-        || {
-            matches!(
-                status.and_then(Status::power_now),
-                Some(Power::On | Power::WarmingUp)
-            )
-        },
-        |target| target == Target::On,
-    );
-    // A click turns it round; while it's switching, the button waits and says to where.
-    let target = match (on, switching) {
-        (_, Some(target)) => target,
-        (true, None) => Target::Standby,
-        (false, None) => Target::On,
-    };
-    let (label, color) = match target {
-        Target::On => ("power-on", theme::WARNING),
-        Target::Standby => ("power-standby", theme::DANGER),
-    };
-    let allowed = target == Target::On || app.standby_allowed(m);
-    let tip = match status.and_then(|s| progress(&app.i18n, s)) {
-        Some(text) => text,
-        None if !allowed => t("projector-standby-main-tip"),
-        None if target == Target::On => t("projector-power-on-tip"),
-        None => t("projector-standby-tip"),
-    };
-    let clicked = Btn::new(Icon::Power, &t(label))
-        .kind(Kind::Quiet)
-        .flat()
-        .icon_tint(color)
-        .icon_after()
-        .enabled(switching.is_none() && allowed)
-        .tip(&tip)
-        .show(ui)
-        .clicked();
-    if clicked {
-        out.push(Command::PowerProjector(m.key.clone(), target));
+    let turn = turn(app, m, app.projector_status(address));
+    if !turn.can {
+        return;
+    }
+    let id = Id::unique(("projector standby", &m.key));
+    let resp = ui
+        .interact(badge, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(turn.tip);
+    if resp.hovered() {
+        let color = match turn.target {
+            Target::Standby => theme::DANGER,
+            Target::On => theme::WARNING,
+        };
+        ui.painter()
+            .rect_filled(badge, egui::CornerRadius::ZERO, theme::BG3);
+        ui.painter().rect_stroke(
+            badge,
+            egui::CornerRadius::ZERO,
+            egui::Stroke::new(1.0, color),
+            egui::StrokeKind::Inside,
+        );
+        let at = egui::Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON));
+        Icon::Power.paint(ui, at, color);
+    }
+    if resp.clicked() {
+        out.push(Command::PowerProjector(m.key.clone(), turn.target));
     }
 }
 
@@ -404,7 +437,7 @@ fn message(ui: &mut Ui, text: &str, color: Color32) {
 }
 
 /// The power button in a disconnected projector's number square, `badge`: switches it on.
-/// Yellow while it warms up; a warning sign when it didn't work, a click trying again.
+/// Yellow; a warning sign when something didn't work, with what.
 pub(crate) fn power_square(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -418,13 +451,13 @@ pub(crate) fn power_square(
     };
     let empty = Status::default();
     let status = app.projector_status(address).unwrap_or(&empty);
-    let resp = ui.interact(badge, Id::unique(("projector power", key)), Sense::click());
+    let resp = ui.interact(badge, Id::unique(("projector power", ui.id(), key)), Sense::click());
     let busy = progress(&app.i18n, status);
     let (icon, color, tip) = if let Some(text) = busy.clone() {
         (Icon::Power, theme::WARNING, text)
     } else if let Some(f) = &status.failure {
         let why = failure_text(&app.i18n, f);
-        let tip = format!("{why}\n{}", t("projector-try-again"));
+        let tip = format!("{why}\n{}", t("projector-power-on-tip"));
         (Icon::WarningAlt, theme::WARNING, tip)
     } else {
         let tip = if status.power_now() == Some(Power::On) {
@@ -432,7 +465,7 @@ pub(crate) fn power_square(
         } else {
             t("projector-power-on-tip")
         };
-        (Icon::Power, theme::TEXT2, tip)
+        (Icon::Power, theme::WARNING, tip)
     };
     let color = if resp.hovered() && busy.is_none() {
         theme::TEXT

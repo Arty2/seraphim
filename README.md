@@ -107,7 +107,7 @@ most makers support (Epson, Panasonic, Sony, NEC, Sharp and others).
 2. Select its display in Seraphim, and in the Inspector's PJLink tab enter the projector's
    address and PJLink password.
 
-The tab then has its power button and says its model, serial number and light-source hours.
+The tab then has its power switch and says its model, serial number and light-source hours.
 A projector that's off keeps its place on the canvas, with a power button there too. With
 **On with Setup**, loading a setup switches it on. It takes about a minute to warm up.
 

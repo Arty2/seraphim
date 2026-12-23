@@ -1556,6 +1556,7 @@ impl SeraphimApp {
                 if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {
                     return;
                 }
+                self.follow_projectors(&monitors);
                 self.previews.displays_changed();
                 self.remote.displays_changed();
                 tracing::info!(
@@ -2126,8 +2127,8 @@ impl eframe::App for SeraphimApp {
         self.sync_live_video(ctx);
         self.sync_camera_effects();
         self.save_show(Some(ctx));
-        // In the tray, `ui`, which saves them otherwise, doesn't run.
-        if self.hidden {
+        // In the tray or minimized, `ui`, which saves them otherwise, doesn't run.
+        if self.hidden || ctx.input(|i| i.viewport().minimized == Some(true)) {
             self.persist(Some(ctx));
         }
         self.sync_update_check(ctx);

@@ -446,7 +446,11 @@ fn a_picture_is_brought_back_before_other_orders_and_forgetting() {
         assert!(start.elapsed() < Duration::from_secs(5), "still stored");
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert!(heard.lock().unwrap().contains(&"%1AVMT 30".to_owned()));
+    // With the password it had, already deleted.
+    while !heard.lock().unwrap().contains(&"%1AVMT 30".to_owned()) {
+        assert!(start.elapsed() < Duration::from_secs(5), "still off");
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }
 
 #[test]
@@ -502,4 +506,38 @@ fn a_picture_is_brought_back_once_the_password_is_right_again() {
     p.connect(&address, Secret::new(PASSWORD.into())).unwrap();
     let s = until(&p, &address, |s| s.muted == Some(false));
     assert_eq!(s.failure, None);
+}
+
+#[test]
+fn a_forgotten_password_goes_even_if_the_projector_is_silent() {
+    // Answers nothing at all: its thread waits.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let vault = knowing(&address);
+    let mut p = projectors(&vault, quick());
+    p.watch(Some(&address)).unwrap();
+    p.forget(&address).unwrap();
+    p.finish_forgetting();
+    assert!(vault.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn on_while_its_warming_up_already_outlasts_its_silence() {
+    use Act::{Say, Silent};
+    let (address, _) = serve(
+        true,
+        &[
+            Say("ERR3"),
+            Say("3"),
+            Silent,
+            Silent,
+            Silent,
+            Silent,
+            Say("1"),
+        ],
+    );
+    let mut p = projectors(&knowing(&address), quick());
+    p.power(&address, Target::On).unwrap();
+    let s = until(&p, &address, settled);
+    assert_eq!((s.power, s.failure), (Some(Power::On), None));
 }

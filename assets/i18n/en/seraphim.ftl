@@ -271,7 +271,6 @@ projector-power-on-tip = Switch the projector on
 projector-standby-tip = Put the projector in standby
 projector-standby-main-tip = The main display can't go to standby. Make another one the main display first.
 projector-on-unseen = The projector is on, but Windows doesn't see it yet. If it stays so, check its input and its cable.
-projector-try-again = Click to try again.
 projector-bad-address = No projector found by that address or name.
 projector-not-local = That address isn't on the local network. Seraphim only reaches projectors on yours.
 projector-no-answer = No answer. Is the projector on this network, with PJLink on, and the network kept on in standby?

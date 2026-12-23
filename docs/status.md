@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.5.5, unreleased: projectors over PJLink in the app** (branch, not released; core, CLI
+**v0.5.5, for the pre-release `v0.5.5-beta`: projectors over PJLink in the app** (core, CLI
 and app checks on Linux, clippy for Windows, and `--demo --screenshots` of a debug build under
 Wine; **not run on Windows, and the app hasn't talked to a real projector**). Next:
 TESTING.md, "PJLink in the app".
@@ -14,7 +14,7 @@ TESTING.md, "PJLink in the app".
 - `core/projector.rs`: a thread per address; ERR3, dropped connections and silence are normal
   while it switches (180 s limit). Tests replay the real projector's timings, shortened.
 - `win/credentials.rs`: Credential Manager. Its test is `--ignored` and hasn't run.
-- `app/projectors.rs`, `views/projector.rs`: the PJLink tab with its power button, the one
+- `app/projectors.rs`, `views/projector.rs`: the PJLink tab with its power switch, the button
   on a disconnected outline, On with Setup (`ProfileDisplay::power_on`).
 - Seiko Epson's EDID code is `SEC`, not `EPS`: the CLI never recognized a real one.
 - A/V mute with blackouts (`app/projectors.rs`, `mute_with_blackouts`), tested against a fake

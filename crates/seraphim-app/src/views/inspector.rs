@@ -179,8 +179,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
             Stroke::new(1.0, stroke),
             egui::StrokeKind::Inside,
         );
-        // In its place the disconnected-screen icon, which takes it out of the setup.
-        if app.read_only() {
+        // In its place a projector's power button; else the disconnected-screen icon, which
+        // takes it out of the setup.
+        if app.projector_address(&m.key).is_some() {
+            crate::views::projector::power_square(ui, app, badge, &m.key, out);
+        } else if app.read_only() {
             let at = Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON));
             Icon::ScreenOff.paint(ui, at, theme::TEXT2);
         } else {
@@ -196,6 +199,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
         }
     } else {
         number_square(ui, app, m, badge);
+        crate::views::projector::standby_square(ui, app, badge, m, out);
     }
     let controls_left = header_controls(ui, app, m, rect, badge, out);
     let left = badge.right() + BADGE_GAP;
@@ -355,6 +359,19 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
         theme::TEXT3
     };
     let mut conn_left = badge.left();
+    // The power button has the square: the one that takes it out of the setup goes here.
+    if gone && !app.read_only() && app.projector_address(&m.key).is_some() {
+        let side = crate::views::canvas::BADGE;
+        let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
+        let at = Rect::from_center_size(
+            pos2(badge.left() + theme::ICON / 2.0, line_y),
+            vec2(side, side),
+        );
+        let id = Id::unique(("inspector forget", &m.key));
+        // As the DISCONNECTED beside it.
+        crate::views::canvas::forget_button(ui, app, at, id, &m.key, theme::TEXT3, out);
+        conn_left = badge.left() + theme::ICON + 6.0;
+    }
     if matched.is_some() {
         let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
         ui.painter().circle_filled(
@@ -419,6 +436,10 @@ fn header_controls(
     badge: Rect,
     out: &mut Vec<Command>,
 ) -> f32 {
+    // A duplicate shows what its source does: that one has both.
+    if app.is_duplicate(m) {
+        return rect.right();
+    }
     // Test-pattern swatch at the right (mockups 06i, 06j).
     // Centred on the number square.
     let swatch = Rect::from_min_size(
@@ -542,23 +563,8 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     ui.painter()
         .hline(row.x_range(), row.bottom(), Stroke::new(1.0, theme::LINE));
 
-    if app.settings.ui.inspector_tab == InspectorTab::PjLink {
-        // Right of the tabs, its right edge where Copy's is.
-        let r = Rect::from_min_max(
-            pos2(x, row.top() + 4.0),
-            pos2(row.right() - 14.0, row.top() + 36.0),
-        );
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(r)
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            |ui| {
-                // As tall with no button, so what's below starts at the same height.
-                ui.set_min_height(theme::BUTTON_H);
-                crate::views::projector::power_button(ui, app, m, out);
-            },
-        );
-    } else {
+    // Nothing to copy on the PJLink tab.
+    if app.settings.ui.inspector_tab != InspectorTab::PjLink {
         // Copy: the specs, or the settings as they're staged; an icon, as three tabs leave
         // no room for its word.
         let settings = app.settings.ui.inspector_tab == InspectorTab::Settings;
