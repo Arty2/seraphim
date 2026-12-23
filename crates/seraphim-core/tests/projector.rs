@@ -422,6 +422,12 @@ fn before_the_app_ends_every_picture_is_back() {
     assert!(p.unmute_all(std::slice::from_ref(&address), Duration::from_secs(5)));
     // One that's gone doesn't hold it up.
     let gone = "127.0.0.1:9".to_owned();
+    // Windows tries a closed port again for 2 s, where others refuse at once.
+    let timing = Timing {
+        reply: Duration::from_millis(200),
+        ..quick()
+    };
+    let mut p = projectors(&knowing(&gone), timing);
     let start = Instant::now();
     assert!(!p.unmute_all(std::slice::from_ref(&gone), Duration::from_millis(50)));
     assert!(start.elapsed() < Duration::from_secs(2));
