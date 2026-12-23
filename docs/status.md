@@ -20,7 +20,8 @@ TESTING.md, "PJLink in the app".
 - A/V mute with blackouts (`app/projectors.rs`, `mute_with_blackouts`), tested against a fake
   projector only.
 - Canvas ruler (`views/measure.rs`): planning a display works without a current setup (one is
-  saved) or an open Inspector (it opens); an X for the pointer where a click clears.
+  saved) or an open Inspector (it opens); an X for the pointer where a click clears;
+  its size is typed over too, capped (`PLANNED_MAX_PX`, `SIZE_MM`).
 - `seraphim-demo-test.ps1` no longer tests on the main display when another is connected. Not
   run: no PowerShell here.
 

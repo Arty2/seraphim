@@ -367,8 +367,16 @@ fn an_epson_is_told_by_its_registered_maker_code() {
     );
     assert_eq!(projector.brand(), "Epson");
     assert_eq!(projector.manufacturer(), "Seiko Epson (SEC)");
-    // A Samsung laptop panel has the same code.
-    projector.output = seraphim_core::model::OutputTech::Internal;
+    // A Samsung laptop panel has the same code, connected or not.
+    use seraphim_core::model::OutputTech;
+    projector.friendly_name = String::new();
+    for output in [OutputTech::Internal, OutputTech::DisplayPortEmbedded] {
+        projector.output = output;
+        assert!(!may_be_epson(&projector));
+    }
+    projector.output = OutputTech::Other;
+    assert!(may_be_epson(&projector));
+    projector.gdi_name = format!("{}x", seraphim_core::profiles::STAND_IN);
     assert!(!may_be_epson(&projector));
     assert_eq!(projector.brand(), "SEC");
 }
@@ -383,7 +391,8 @@ fn its_picture_goes_off_and_back_trying_again_while_its_busy() {
     let s = until(&p, &address, |s| s.muted == Some(false));
     assert_eq!(s.failure, None);
     let heard = heard.lock().unwrap();
-    assert_eq!(*heard, ["%1AVMT 31", "%1AVMT 31", "%1AVMT 30"]);
+    let mutes: Vec<&String> = heard.iter().filter(|l| l.contains("AVMT")).collect();
+    assert_eq!(mutes, ["%1AVMT 31", "%1AVMT 31", "%1AVMT 30"]);
 }
 
 #[test]
@@ -400,10 +409,8 @@ fn a_blackout_while_it_warms_up_waits_until_its_on() {
     assert_eq!((s.power, s.failure), (Some(Power::On), None));
     let heard = heard.lock().unwrap();
     let first = heard.iter().position(|l| l.contains("AVMT")).unwrap();
-    assert!(
-        heard[first..].iter().all(|l| l.contains("AVMT")),
-        "only once it's on: {heard:?}"
-    );
+    // The order and the five answers of the script.
+    assert!(first >= 6, "only once it's on: {heard:?}");
 }
 
 #[test]
@@ -420,4 +427,63 @@ fn before_the_app_ends_every_picture_is_back() {
     assert!(start.elapsed() < Duration::from_secs(2));
     // And it's said that its picture is still off.
     until(&p, &gone, |s| s.failure == Some(Failure::StillMuted));
+}
+
+#[test]
+fn a_picture_is_brought_back_before_other_orders_and_forgetting() {
+    let (address, heard) = serve(true, &[Act::Say("1")]);
+    let vault = knowing(&address);
+    let mut p = projectors(&vault, quick());
+    p.mute(&address, true).unwrap();
+    until(&p, &address, |s| s.muted == Some(true));
+    // All at once: none of them drops it.
+    p.mute(&address, false).unwrap();
+    let t = p.connect(&address, Secret::new("wrong".into())).unwrap();
+    until(&p, &address, |s| s.answered == t);
+    p.forget(&address).unwrap();
+    let start = Instant::now();
+    while !vault.0.lock().unwrap().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(5), "still stored");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(heard.lock().unwrap().contains(&"%1AVMT 30".to_owned()));
+}
+
+#[test]
+fn a_password_tried_while_it_switches_doesnt_end_that() {
+    use Act::Say;
+    let (address, heard) = serve(
+        true,
+        &[
+            Say("ERR3"),
+            Say("0"),
+            Say("ERR3"),
+            Say("0"),
+            Say("OK"),
+            Say("3"),
+            Say("1"),
+        ],
+    );
+    let mut p = projectors(&knowing(&address), quick());
+    p.power(&address, Target::On).unwrap();
+    let t = p.connect(&address, Secret::new("wrong".into())).unwrap();
+    let s = until(&p, &address, |s| s.answered == t);
+    assert_eq!(s.refused, Some(Failure::Refused));
+    let s = until(&p, &address, settled);
+    assert_eq!((s.power, s.failure), (Some(Power::On), None));
+    assert!(heard.lock().unwrap().contains(&"wrong password".to_owned()));
+}
+
+#[test]
+fn a_failed_order_is_still_said_after_a_look() {
+    let (address, _) = serve(true, &[Act::Say("ERR4"), Act::Say("0")]);
+    let mut p = projectors(&knowing(&address), quick());
+    p.power(&address, Target::On).unwrap();
+    until(&p, &address, settled);
+    p.watch(Some(&address)).unwrap();
+    let s = until(&p, &address, |s| s.report.is_some());
+    assert_eq!(
+        s.failure,
+        Some(Failure::Rejected(ProjectorError::ProjectorFailure))
+    );
 }

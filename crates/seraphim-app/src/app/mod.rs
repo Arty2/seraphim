@@ -253,6 +253,8 @@ pub enum Command {
     /// Tries a projector's address and PJLink password for a display (an empty one: that
     /// stored), and links them once the projector answers.
     ConnectProjector(MonitorKey, String, seraphim_core::projector::Secret),
+    /// Stops trying: the display stays as it was, whatever the projector answers.
+    CancelProjector(MonitorKey),
     /// Forgets which projector a display is, and its password.
     ForgetProjector(MonitorKey),
     /// Switches a display's projector on, or to standby (asked first when Settings →

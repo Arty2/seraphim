@@ -51,6 +51,7 @@ pub struct Btn<'a> {
     /// The icon's and label's colour while enabled, in place of the kind's.
     tint: Option<Color32>,
     icon_tint: Option<Color32>,
+    icon_after: bool,
     /// A plain button's fill and outline turned this far (0 to 1) toward a colour, the
     /// label white from halfway: FTB while the screen fades to black.
     blend: Option<(Color32, f32)>,
@@ -93,6 +94,7 @@ impl<'a> Btn<'a> {
             mirrored: false,
             tint: None,
             icon_tint: None,
+            icon_after: false,
         }
     }
 
@@ -106,6 +108,12 @@ impl<'a> Btn<'a> {
     /// Colours the icon alone, the label staying as it is (a projector's power).
     pub fn icon_tint(mut self, tint: Color32) -> Self {
         self.icon_tint = Some(tint);
+        self
+    }
+
+    /// The icon right of the label: at a right edge, it stays put as the label changes.
+    pub fn icon_after(mut self) -> Self {
+        self.icon_after = true;
         self
     }
 
@@ -437,9 +445,17 @@ impl<'a> Btn<'a> {
         }
         let mut x = rect.left() + theme::BUTTON_PAD_X;
         if let Some(icon) = self.icon {
-            let r = Rect::from_min_size(pos2(x, cy - theme::ICON / 2.0), Vec2::splat(theme::ICON));
+            let left = if self.icon_after {
+                rect.right() - theme::BUTTON_PAD_X - theme::ICON
+            } else {
+                x
+            };
+            let at = pos2(left, cy - theme::ICON / 2.0);
+            let r = Rect::from_min_size(at, Vec2::splat(theme::ICON));
             icon.paint_mirrored(ui, r, fg, self.mirrored);
-            x = r.right() + theme::BUTTON_GAP;
+            if !self.icon_after {
+                x = r.right() + theme::BUTTON_GAP;
+            }
         }
         if let Some(g) = galley {
             let w = g.size().x;

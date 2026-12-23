@@ -238,7 +238,9 @@ Tick what works; note what doesn't.
       again: it switches on (with Apply when there are changes to apply).
 - [ ] **Hours in standby**: after a night in standby, the power button still works.
 - [ ] **Measure**: right-click two grid dots diagonally. Over the length the pointer is a text
-      cursor, over the display icon a hand, elsewhere on the lines an X that clears it. The
+      cursor, over the display icon a hand, elsewhere on the lines an X that clears it. So is
+      the size under it: type `1920x1080` or `3840 X 2160`; `99999x5000` becomes 7680 × 5000.
+      The
       icon plans a display, with no setup saved and with the Inspector closed too.
 - [ ] **The scripts' screens**: with a second display connected, `seraphim-real-test.ps1`
       shows its patterns there, never on the main one.

@@ -304,6 +304,11 @@ impl Staging {
         !self.undo.is_empty()
     }
 
+    /// How many edits Undo can go back.
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
     /// Whether there's an undone edit to redo.
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()

@@ -221,13 +221,14 @@ pub fn title(m: &Monitor) -> String {
 }
 
 /// What the monitor is, under its name in a header: `brand · size`; with a nickname,
-/// the model first. The tile and the Inspector share it.
-pub fn identity(m: &Monitor) -> String {
+/// the model first. The tile and the Inspector share it. `brand` as
+/// [`crate::app::SeraphimApp::brand`] has it.
+pub fn identity(m: &Monitor, brand: String) -> String {
     let mut parts = Vec::new();
     if m.nickname.is_some() {
         parts.push(m.model());
     }
-    parts.push(m.brand());
+    parts.push(brand);
     parts.extend(inches(m));
     // An anticipated monitor has no make.
     parts.retain(|p| !p.is_empty());
@@ -237,7 +238,7 @@ pub fn identity(m: &Monitor) -> String {
 /// Header subtitle: `brand · size · port · graphics card`; with a nickname, the model
 /// comes first.
 pub fn subtitle(i18n: &I18n, m: &Monitor) -> String {
-    let mut parts = vec![identity(m)];
+    let mut parts = vec![identity(m, m.brand())];
     parts.push(output_label(i18n, m.output));
     parts.extend(m.adapter_name.as_deref().map(short_adapter));
     parts.join(" · ")

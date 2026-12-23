@@ -10,7 +10,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - A blackout also turns a connected projector's picture and sound off (A/V mute, its shutter if it has one) once the screen is black, and back on as the blackout goes; the sound button shows it
 - On with Setup: loading a setup switches its projectors on, with Apply
 - Planning a display from a measured diagonal always works: its display icon saves today's displays as a setup first when there's none
-- Over a measurement, the pointer says what a click does: type a length, plan a display, or an X to clear it
+- Over a measurement, the pointer says what a click does: type its length or its size (`1920x1080`), plan a display, or an X to clear it. Typed ones go up to 7680 pixels or 10 meters a side
 - The cut corner on a number (a dock or an adapter) is at the bottom right, and in the Show panel too
 
 ### Fixed

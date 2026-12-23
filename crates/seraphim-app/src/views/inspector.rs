@@ -156,8 +156,8 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 }
 
 /// Number badge · marker + title · subtitle + spec-search link (mockup `.ph`). A monitor
-/// that isn't connected (`gone`) has no number, only its square's border, and reads
-/// DISCONNECTED under it, after the button that takes it out of the profile.
+/// that isn't connected (`gone`) has no number: its square's border, in it the button that
+/// takes it out of the profile, and DISCONNECTED under it.
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
@@ -179,6 +179,21 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
             Stroke::new(1.0, stroke),
             egui::StrokeKind::Inside,
         );
+        // In its place the disconnected-screen icon, which takes it out of the setup.
+        if app.read_only() {
+            let at = Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON));
+            Icon::ScreenOff.paint(ui, at, theme::TEXT2);
+        } else {
+            crate::views::canvas::forget_button(
+                ui,
+                app,
+                badge,
+                Id::unique(("inspector forget", &m.key)),
+                &m.key,
+                theme::TEXT2,
+                out,
+            );
+        }
     } else {
         number_square(ui, app, m, badge);
     }
@@ -285,7 +300,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     }
 
     // What it is, as under the tile's name; the port and card are on line two.
-    let sub = specs::identity(m);
+    let sub = specs::identity(m, app.brand(m));
     let sg = truncated(ui, &sub, sub_font(), theme::TEXT3, width - 20.0);
     // Ends level with the badge's bottom, never below it.
     let sub_rect = Rect::from_min_size(pos2(left, badge.bottom() - sg.size().y), sg.size());
@@ -339,27 +354,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     } else {
         theme::TEXT3
     };
-    // Gone: the Remove from Setup button first, its icon's left on the badge's.
     let mut conn_left = badge.left();
-    if gone && !app.read_only() {
-        let side = crate::views::canvas::BADGE;
-        let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
-        let at = Rect::from_center_size(
-            pos2(badge.left() + theme::ICON / 2.0, line_y),
-            vec2(side, side),
-        );
-        crate::views::canvas::forget_button(
-            ui,
-            app,
-            at,
-            Id::unique(("inspector forget", &m.key)),
-            &m.key,
-            // As the DISCONNECTED beside it.
-            theme::TEXT3,
-            out,
-        );
-        conn_left = badge.left() + theme::ICON + 6.0;
-    }
     if matched.is_some() {
         let line_y = badge.bottom() + 8.0 + sub_font().size * 0.65;
         ui.painter().circle_filled(
@@ -559,7 +554,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
             |ui| {
                 // As tall with no button, so what's below starts at the same height.
-                ui.set_min_height(r.height());
+                ui.set_min_height(theme::BUTTON_H);
                 crate::views::projector::power_button(ui, app, m, out);
             },
         );

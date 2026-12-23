@@ -21,10 +21,12 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::model::Monitor;
 use crate::pjlink::{
     self, Greeting, Health, Power, ProjectorError, Reply, Request, Session, parse_error_status,
     parse_lamps,
 };
+use crate::profiles::stand_in_id;
 use crate::published::{Published, Revision};
 
 /// Why an address can't be used.
@@ -88,10 +90,14 @@ pub fn serial_matches(projector: &str, edid_str: Option<&str>, edid_num: Option<
 /// Seiko Epson's maker code in EDID (the UEFI Forum's PNP ID registry).
 pub const EPSON_PNP: &str = "SEC";
 
-/// Whether a display may be an Epson projector, by its EDID's maker code. Laptop panels
-/// are left out: Samsung's carry the same code.
-pub fn may_be_epson(m: &crate::model::Monitor) -> bool {
-    m.key.pnp_id == EPSON_PNP && m.output != crate::model::OutputTech::Internal
+/// Whether a display is an Epson by its EDID, so likely a projector.
+///
+/// Samsung's laptop panels carry the same maker code: one built in never counts, nor one
+/// that isn't connected, unless it's named as Epson's are.
+pub fn may_be_epson(m: &Monitor) -> bool {
+    m.key.pnp_id == EPSON_PNP
+        && !m.output.is_internal()
+        && (stand_in_id(&m.gdi_name).is_none() || m.friendly_name.to_lowercase().contains("epson"))
 }
 
 /// The name a projector's password is stored under: a hash of its address, so the list of
@@ -290,6 +296,8 @@ pub struct Status {
     pub muted: Option<bool>,
     /// The last [`Projectors::connect`] that's been answered, by its number.
     pub answered: u64,
+    /// Why that one failed, if it did.
+    pub refused: Option<Failure>,
 }
 
 impl Status {
@@ -435,6 +443,8 @@ impl Projectors {
                 since: Instant::now(),
             };
             s.failure = None;
+            // Switching ends it.
+            s.muted = None;
         });
         send(&thread, Msg::Power(target))
     }
@@ -550,11 +560,20 @@ struct Worker {
     watched: bool,
     /// An order that came while switching, to carry out next.
     next: Option<Msg>,
-    /// A/V mute asked for while switching, for when it's on.
-    mute: Option<bool>,
+    /// A/V mute still to be taken by the projector, which may be busy.
+    mute: Option<Muting>,
 }
 
-/// How often A/V mute is tried on a projector that's busy or silent.
+/// An A/V mute being tried.
+#[derive(Clone, Copy)]
+struct Muting {
+    on: bool,
+    tries: u32,
+    since: Instant,
+}
+
+/// How often A/V mute is tried on a projector that's busy or silent, before that counts as
+/// failed. Its picture is tried to be brought back for longer ([`Timing::limit`]).
 const MUTE_TRIES: u32 = 5;
 
 /// Between looks at whether every projector's picture is back, before the app ends.
@@ -578,20 +597,31 @@ impl Worker {
         loop {
             let msg = match self.next.take() {
                 Some(m) => m,
-                None if self.watched && poll => {
-                    match self.rx.recv_timeout(self.shared.timing.poll) {
+                None => {
+                    self.try_mute();
+                    let wait = if self.mute.is_some() {
+                        Some(self.shared.timing.every)
+                    } else {
+                        (self.watched && poll).then_some(self.shared.timing.poll)
+                    };
+                    let got = match wait {
+                        Some(t) => self.rx.recv_timeout(t),
+                        None => self
+                            .rx
+                            .recv()
+                            .map_err(|_gone| RecvTimeoutError::Disconnected),
+                    };
+                    match got {
                         Ok(m) => m,
                         Err(RecvTimeoutError::Timeout) => {
-                            poll = self.look();
+                            if self.mute.is_none() {
+                                poll = self.look();
+                            }
                             continue;
                         }
                         Err(RecvTimeoutError::Disconnected) => return,
                     }
                 }
-                None => match self.rx.recv() {
-                    Ok(m) => m,
-                    Err(_) => return,
-                },
             };
             match msg {
                 Msg::Watch(on) => {
@@ -599,25 +629,26 @@ impl Worker {
                     poll = !on || self.look();
                 }
                 Msg::Connect { password, ticket } => {
-                    poll = self.connect(password, ticket);
+                    // One typed wrong says nothing of the one stored.
+                    let typed = !password.is_empty();
+                    poll = self.connect(password, ticket) || typed;
                 }
                 Msg::Power(target) => {
                     if matches!(self.switch(target), Waited::Ended) {
                         return;
                     }
                     poll = true;
-                    if let Some(on) = self.mute.take()
-                        && self.next.is_none()
-                    {
-                        self.next = Some(Msg::Mute(on));
-                    }
                 }
-                Msg::Mute(on) => {
-                    if matches!(self.set_mute(on), Waited::Ended) {
-                        return;
-                    }
-                }
+                Msg::Mute(on) => self.set_mute(on),
                 Msg::Forget => {
+                    // Its picture first: that takes the password.
+                    while self.mute.is_some_and(|m| !m.on && m.tries < MUTE_TRIES) {
+                        self.try_mute();
+                        if self.mute.is_some() {
+                            std::thread::sleep(self.shared.timing.every);
+                        }
+                    }
+                    self.mute = None;
                     // The vault logs what it can't do; the address goes either way.
                     let _ = self.shared.vault.forget(&credential_name(&self.address));
                     self.update(|s| *s = Status::default());
@@ -714,7 +745,12 @@ impl Worker {
             Ok((power, report)) => {
                 Self::heard(s, power);
                 s.report = Some(report);
-                s.failure = None;
+                // An answer doesn't make up for an order that failed.
+                s.failure = s.failure.take().filter(|f| match f {
+                    Failure::Rejected(_) | Failure::StillMuted => true,
+                    Failure::TookTooLong(t) => power != Some(t.power()),
+                    _ => false,
+                });
             }
             Err(e) => s.failure = Some(e),
         });
@@ -744,8 +780,12 @@ impl Worker {
         })();
         let ok = tried.is_ok();
         self.update(|s| {
-            s.phase = Phase::Idle;
+            // Tried while it's switching, which goes on.
+            if s.switching().is_none() {
+                s.phase = Phase::Idle;
+            }
             s.answered = ticket;
+            s.refused = tried.as_ref().err().cloned();
             match tried {
                 Ok((power, report)) => {
                     Self::heard(s, power);
@@ -758,46 +798,66 @@ impl Worker {
         ok
     }
 
-    /// Turns its picture and sound off or back, trying again while it's busy or silent.
-    fn set_mute(&mut self, on: bool) -> Waited {
+    fn set_mute(&mut self, on: bool) {
+        self.mute = Some(Muting {
+            on,
+            tries: 0,
+            since: Instant::now(),
+        });
+    }
+
+    /// One try at the A/V mute asked for, if any; it stays asked for while the projector is
+    /// busy or silent, for as long as that may help.
+    fn try_mute(&mut self) {
+        let Some(mut muting) = self.mute.take() else {
+            return;
+        };
+        let on = muting.on;
+        muting.tries += 1;
         // Both, as Epson's projectors take no `11` (the picture alone).
         let request = Request {
             class: 1,
             command: "AVMT".into(),
             param: if on { "31" } else { "30" }.into(),
         };
-        for left in (0..MUTE_TRIES).rev() {
-            let reply = self
-                .stored()
-                .and_then(|p| self.open(p.as_ref()))
-                .and_then(|mut s| Ok(s.ask(&request)?));
-            match reply {
-                Ok(Reply::Ok | Reply::Value(_)) => {
-                    self.update(|s| {
-                        s.muted = Some(on);
-                        if s.failure == Some(Failure::StillMuted) {
-                            s.failure = None;
-                        }
-                    });
-                    return Waited::Time;
+        let reply = self
+            .stored()
+            .and_then(|p| self.open(p.as_ref()))
+            .and_then(|mut s| {
+                let reply = s.ask(&request)?;
+                // Refused in standby too, where there's no picture to bring back.
+                let off = matches!(reply, Reply::Error(ProjectorError::UnavailableTime))
+                    && matches!(
+                        Self::ask_power(&mut s)?,
+                        Some(Power::Standby | Power::Cooling)
+                    );
+                Ok((reply, off))
+            });
+        let muted = match reply {
+            Ok((Reply::Ok | Reply::Value(_), _)) => on,
+            // Its picture is as it was: it has no A/V mute, or is off.
+            Ok((Reply::Error(ProjectorError::Undefined | ProjectorError::OutOfParameter), _))
+            | Ok((_, true)) => false,
+            other => {
+                let busy = matches!(other, Ok(_) | Err(Failure::NoAnswer));
+                let failed = !busy || muting.tries >= MUTE_TRIES;
+                if failed && !on {
+                    self.update(|s| s.failure = Some(Failure::StillMuted));
                 }
-                // It has no A/V mute.
-                Ok(Reply::Error(ProjectorError::Undefined | ProjectorError::OutOfParameter)) => {
-                    return Waited::Time;
+                // Not turned off is only a blackout less dark; not back on, nobody sees a
+                // thing, so that's tried on.
+                if busy && (!failed || !on && muting.since.elapsed() < self.shared.timing.limit) {
+                    self.mute = Some(muting);
                 }
-                Ok(Reply::Error(_)) | Err(Failure::NoAnswer) if left > 0 => {}
-                Ok(Reply::Error(_)) | Err(_) => break,
+                return;
             }
-            match self.wait() {
-                Waited::Time => {}
-                other => return other,
+        };
+        self.update(|s| {
+            s.muted = Some(muted);
+            if s.failure == Some(Failure::StillMuted) {
+                s.failure = None;
             }
-        }
-        // Not turned off is only a blackout less dark; not back on, nobody sees a thing.
-        if !on {
-            self.update(|s| s.failure = Some(Failure::StillMuted));
-        }
-        Waited::Time
+        });
     }
 
     /// Switches the projector and follows it there.
@@ -828,10 +888,6 @@ impl Worker {
             s.phase = Phase::Switching { target, since };
             s.failure = None;
         });
-        let password = match self.stored() {
-            Ok(p) => p,
-            Err(e) => return (Some(e), Waited::Time),
-        };
         let mut session: Option<Session<TcpStream>> = None;
         let mut taken = false;
         let mut lost = 0;
@@ -839,7 +895,7 @@ impl Worker {
             let step = (|| {
                 let s = match &mut session {
                     Some(s) => s,
-                    None => session.insert(self.open(password.as_ref())?),
+                    None => session.insert(self.open(self.stored()?.as_ref())?),
                 };
                 if !taken {
                     match s.ask(&target.request())? {
@@ -870,13 +926,21 @@ impl Worker {
             }
             match self.wait() {
                 Waited::Time => {}
-                // The picture's turn comes once it has got there.
-                Waited::Order if matches!(self.next, Some(Msg::Mute(_))) => {
-                    if let Some(Msg::Mute(on)) = self.next.take() {
-                        self.mute = Some(on);
+                Waited::Order => match self.next.take() {
+                    // The picture's turn comes once it has got there.
+                    Some(Msg::Mute(on)) => self.set_mute(on),
+                    // Maybe a new password, which the next connection uses.
+                    Some(Msg::Connect { password, ticket }) => {
+                        // Closed first: a projector may take one connection at a time.
+                        session = None;
+                        self.connect(password, ticket);
                     }
-                }
-                other => return (None, other),
+                    other => {
+                        self.next = other;
+                        return (None, Waited::Order);
+                    }
+                },
+                Waited::Ended => return (None, Waited::Ended),
             }
         }
     }

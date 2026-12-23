@@ -822,6 +822,18 @@ pub struct MonitorPrefs {
 }
 
 impl MonitorPrefs {
+    /// Takes over what a planned display had once this one, which it stood for, is
+    /// connected: only its projector, as the rest is this one's own. Returns the projector
+    /// it had that isn't taken, if any.
+    pub fn take_projector(&mut self, from: Self) -> Option<String> {
+        if self.projector.is_some() {
+            return from.projector;
+        }
+        self.projector = from.projector;
+        self.projector_muted |= from.projector_muted;
+        None
+    }
+
     /// Whether nothing is set (the entry can be dropped).
     pub fn is_empty(&self) -> bool {
         self.nickname.is_none()
@@ -1809,7 +1821,7 @@ fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPre
                 ("shared_serial", Value::Boolean(b)) => p.shared_serial = *b,
                 ("projector_muted", Value::Boolean(b)) => p.projector_muted = *b,
                 ("projector", Value::String(a)) => {
-                    p.projector = Some(a.trim().to_owned()).filter(|a| !a.is_empty());
+                    p.projector = Some(a.trim().to_lowercase()).filter(|a| !a.is_empty());
                 }
                 _ => fixes.push(Fix::new(at(k), "unknown key or wrong type; ignored")),
             }
@@ -2316,6 +2328,26 @@ impl Visitor for Writer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_display_takes_over_a_planned_ones_projector() {
+        let planned = MonitorPrefs {
+            nickname: Some("Hall".into()),
+            projector: Some("10.0.0.4".into()),
+            ..MonitorPrefs::default()
+        };
+        let mut real = MonitorPrefs {
+            nickname: Some("Mine".into()),
+            ..MonitorPrefs::default()
+        };
+        assert_eq!(real.take_projector(planned.clone()), None);
+        assert_eq!(real.nickname.as_deref(), Some("Mine"));
+        assert_eq!(real.projector.as_deref(), Some("10.0.0.4"));
+        // One with its own keeps that, and says which isn't used.
+        real.projector = Some("10.0.0.5".into());
+        assert_eq!(real.take_projector(planned), Some("10.0.0.4".into()));
+        assert_eq!(real.projector.as_deref(), Some("10.0.0.5"));
+    }
+
     #[test]
     fn buttons_loop_by_number() {
         let mut s = SoundSettings::default();

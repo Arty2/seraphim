@@ -64,13 +64,16 @@ fn fields(
         ui.data_mut(|d| d.insert_temp(tried_key, a.to_owned()));
     }
     let tried: Option<String> = ui.data(|d| d.get_temp(tried_key));
-    let failure = tried
+    let refused = tried
         .as_deref()
-        .filter(|a| trying.is_none() && *a == typed.address.trim())
+        .filter(|_| trying.is_none())
         .and_then(|a| app.projector_status(a))
-        .and_then(|s| s.failure.as_ref());
+        .and_then(|s| s.refused.as_ref());
+    // Said while the address is the one that was tried.
+    let same = tried.as_deref() == Some(typed.address.trim().to_lowercase().as_str());
+    let failure = refused.filter(|_| same);
     // Connected with the new address or password: back to what the projector says.
-    if typed.changing && tried.is_some() && trying.is_none() && failure.is_none() {
+    if typed.changing && tried.is_some() && trying.is_none() && refused.is_none() {
         ui.data_mut(|d| {
             d.remove::<Typed>(key);
             d.remove::<String>(tried_key);
@@ -92,28 +95,8 @@ fn fields(
             .char_limit(ADDRESS_MAX),
     );
     label(ui, t("k-pjlink-password"));
-    let p = ui
-        .horizontal(|ui| {
-            // Shown while the eye is held (as of the last frame).
-            let eye_key = key.with("eye");
-            let seen = ui.data(|d| d.get_temp(eye_key)).unwrap_or(false);
-            let w = size.x - theme::BUTTON_H - ui.spacing().item_spacing.x;
-            let p = ui.add_sized(
-                vec2(w, theme::BUTTON_H),
-                field(&mut typed.password)
-                    .password(!seen)
-                    .char_limit(PASSWORD_MAX),
-            );
-            let held = Btn::icon(Icon::View)
-                .kind(Kind::Quiet)
-                .flat()
-                .tip(&t("projector-show-password"))
-                .show(ui)
-                .is_pointer_button_down_on();
-            ui.data_mut(|d| d.insert_temp(eye_key, held));
-            p
-        })
-        .inner;
+    // In plain sight: only the operator sees Seraphim's window.
+    let p = ui.add_sized(size, field(&mut typed.password).char_limit(PASSWORD_MAX));
     let enter = (a.lost_focus() || p.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
     ui.add_space(10.0);
     let ready = trying.is_none() && !typed.address.trim().is_empty();
@@ -133,6 +116,7 @@ fn fields(
         })
         .inner;
     if cancelled {
+        out.push(Command::CancelProjector(m.key.clone()));
         ui.data_mut(|d| {
             d.remove::<Typed>(key);
             d.remove::<String>(tried_key);
@@ -177,6 +161,10 @@ fn connected(
         let title = r.title();
         if !title.is_empty() {
             kv_row(ui, &t("k-projector"), &title);
+        }
+        // Set in the projector itself; the nickname is Seraphim's.
+        if !r.name.is_empty() {
+            kv_row(ui, &t("k-projector-name"), &r.name);
         }
         if !r.serial.is_empty() {
             let edid = m.edid.as_ref();
@@ -346,6 +334,7 @@ pub(crate) fn power_button(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mu
         .kind(Kind::Quiet)
         .flat()
         .icon_tint(color)
+        .icon_after()
         .enabled(switching.is_none() && allowed)
         .tip(&tip)
         .show(ui)

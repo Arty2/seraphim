@@ -88,6 +88,7 @@ impl SeraphimApp {
         let mut handed = Vec::new();
         // What was taken off the staging, put back if the save fails.
         let mut taken = None;
+        let mut carried = None;
         if let Some(prev) = self.active_profile().filter(|a| a.name == name) {
             let mut prev = prev.clone();
             let monitors = self.monitors().to_vec();
@@ -97,9 +98,14 @@ impl SeraphimApp {
             p = p.keeping_disconnected(&prev, &monitors, by);
             handed.clone_from(&t.matched);
             taken = Some(t);
+            carried = Some(prev);
         }
         // Which projectors it switches on is kept too, whichever setup is current.
-        if let Some(prev) = self.profiles.iter().find(|a| a.name == name) {
+        // One just taken over from a planned display included.
+        let prev = carried
+            .as_ref()
+            .or_else(|| self.profiles.iter().find(|a| a.name == name));
+        if let Some(prev) = prev {
             p = p.keeping_power_on(prev, self.monitors(), by);
         }
         // DDC/CI values the monitors answered with.

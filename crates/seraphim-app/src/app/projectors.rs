@@ -29,10 +29,23 @@ pub(super) struct Linked {
     /// By address.
     state: HashMap<String, Status>,
     seen: Revision,
-    /// A display being connected: linked once its projector answers (by its number).
-    connecting: Option<(MonitorKey, String, u64)>,
-    /// A setup was loaded, its projectors to be switched on with Apply.
-    waiting: Option<String>,
+    connecting: Vec<Connecting>,
+    /// What each projector's picture was last told, by address: off, or back on.
+    mutes: HashMap<String, bool>,
+    /// A setup was loaded, its projectors to be switched on with Apply; and how many steps
+    /// Undo had then.
+    waiting: Option<(String, usize)>,
+}
+
+/// A display being connected: linked once its projector answers.
+#[derive(Debug)]
+struct Connecting {
+    key: MonitorKey,
+    address: String,
+    /// The try's number.
+    ticket: u64,
+    /// Not to be linked any more, whatever the answer.
+    cancelled: bool,
 }
 
 impl Linked {
@@ -46,7 +59,8 @@ impl Linked {
             }),
             state: HashMap::new(),
             seen: Revision::default(),
-            connecting: None,
+            connecting: Vec::new(),
+            mutes: HashMap::new(),
             waiting: None,
         }
     }
@@ -63,6 +77,14 @@ impl SeraphimApp {
     /// The address of the projector this display is, if it's linked to one.
     pub fn projector_address(&self, key: &MonitorKey) -> Option<&str> {
         self.settings.monitors.get(&key.id())?.projector.as_deref()
+    }
+
+    /// A display's short brand name. Epson's maker code is on Samsung's laptop panels too,
+    /// so on one that isn't connected it's said once it's linked to a projector.
+    pub fn brand(&self, m: &Monitor) -> String {
+        let epson = m.key.pnp_id == seraphim_core::projector::EPSON_PNP
+            && self.projector_address(&m.key).is_some();
+        if epson { "Epson".into() } else { m.brand() }
     }
 
     /// What the projector at an address last said, or how trying it went.
@@ -86,9 +108,9 @@ impl SeraphimApp {
     pub fn projector_connecting(&self, key: &MonitorKey) -> Option<&str> {
         self.linked
             .connecting
-            .as_ref()
-            .filter(|(k, ..)| k == key)
-            .map(|(_, address, _)| address.as_str())
+            .iter()
+            .find(|c| &c.key == key && !c.cancelled)
+            .map(|c| c.address.as_str())
     }
 
     /// Whether the projector showing this display can go to standby: not the main display,
@@ -120,8 +142,10 @@ impl SeraphimApp {
     pub(super) fn projector_command(&mut self, command: Command) {
         match command {
             Command::ConnectProjector(key, address, password) => {
-                self.connect_projector(key, address.trim(), password);
+                // One spelling of a name, whichever way it's typed.
+                self.connect_projector(key, &address.trim().to_lowercase(), password);
             }
+            Command::CancelProjector(key) => self.cancel_connecting(&key),
             Command::ForgetProjector(key) => self.forget_projector(&key),
             // Asked first, as for a display turned off over DDC/CI (Settings → Safety).
             Command::PowerProjector(key, Target::Standby)
@@ -153,6 +177,7 @@ impl SeraphimApp {
         if address.is_empty() {
             return;
         }
+        self.cancel_connecting(&key);
         let Some(projectors) = &mut self.linked.projectors else {
             // The demo's projector takes any address and password.
             self.link_projector(&key, address);
@@ -162,9 +187,50 @@ impl SeraphimApp {
         };
         match projectors.connect(address, password) {
             Ok(ticket) => {
-                self.linked.connecting = Some((key, address.to_owned(), ticket));
+                self.linked.connecting.push(Connecting {
+                    key,
+                    address: address.to_owned(),
+                    ticket,
+                    cancelled: false,
+                });
             }
             Err(e) => log(Err(e)),
+        }
+    }
+
+    fn cancel_connecting(&mut self, key: &MonitorKey) {
+        for c in &mut self.linked.connecting {
+            c.cancelled |= &c.key == key;
+        }
+    }
+
+    /// Links the displays whose projectors took the password.
+    fn take_answers(&mut self) {
+        let state = &self.linked.state;
+        let (done, still): (Vec<_>, Vec<_>) = std::mem::take(&mut self.linked.connecting)
+            .into_iter()
+            .partition(|c| {
+                state
+                    .get(&c.address)
+                    .is_some_and(|s| s.answered >= c.ticket)
+            });
+        self.linked.connecting = still;
+        for c in done {
+            let took = self
+                .projector_status(&c.address)
+                .is_some_and(|s| s.refused.is_none());
+            if took && !c.cancelled {
+                self.link_projector(&c.key, &c.address);
+            } else if took
+                && !self
+                    .linked
+                    .connecting
+                    .iter()
+                    .any(|o| o.address == c.address)
+            {
+                // Its password was stored all the same.
+                self.let_go(&c.address);
+            }
         }
     }
 
@@ -184,19 +250,22 @@ impl SeraphimApp {
         }
         let prefs = self.settings.monitors.entry(key.id()).or_default();
         let old = prefs.projector.replace(address.to_owned());
+        if old.as_deref() != Some(address) {
+            prefs.projector_muted = false;
+        }
         if let Some(old) = old.filter(|o| o != address) {
             self.let_go(&old);
         }
     }
 
-    fn forget_projector(&mut self, key: &MonitorKey) {
+    pub(super) fn forget_projector(&mut self, key: &MonitorKey) {
+        self.cancel_connecting(key);
         self.unmute_before_unlinking(key);
-        if let Some(old) = self
-            .settings
-            .monitors
-            .get_mut(&key.id())
-            .and_then(|p| p.projector.take())
-        {
+        let old = self.settings.monitors.get_mut(&key.id()).and_then(|p| {
+            p.projector_muted = false;
+            p.projector.take()
+        });
+        if let Some(old) = old {
             self.let_go(&old);
         }
         self.settings.monitors.retain(|_, p| !p.is_empty());
@@ -209,8 +278,21 @@ impl SeraphimApp {
         if !cfg!(feature = "apply") {
             return;
         }
-        // By address: dark when every connected display it shows is.
+        // By address: dark when every connected display it shows is. One turned off that
+        // shows no display any more is turned back on: it may show something else.
         let mut dark: HashMap<String, bool> = HashMap::new();
+        let mut flagged: Vec<String> = Vec::new();
+        for p in self.settings.monitors.values_mut() {
+            let Some(a) = p.projector.as_deref().filter(|_| p.projector_muted) else {
+                continue;
+            };
+            let back = self.linked.state.get(a).and_then(|s| s.muted) == Some(false);
+            if back && self.linked.mutes.get(a) == Some(&false) {
+                p.projector_muted = false;
+            } else {
+                flagged.push(a.to_owned());
+            }
+        }
         for m in self.monitors() {
             if let Some(a) = self.projector_address(&m.key) {
                 let black = !self.task_manager
@@ -220,8 +302,13 @@ impl SeraphimApp {
                 *all = *all && black;
             }
         }
+        for a in &flagged {
+            dark.entry(a.clone()).or_insert(false);
+        }
+        self.linked.mutes.retain(|a, _| dark.contains_key(a));
         for (address, on) in dark {
-            if self.muted_with_blackout(&address) != on {
+            let told = self.linked.mutes.get(&address) == Some(&on);
+            if !told && (on || flagged.contains(&address)) {
                 self.mute_projector(&address, on);
             }
         }
@@ -237,9 +324,11 @@ impl SeraphimApp {
 
     fn mute_projector(&mut self, address: &str, on: bool) {
         tracing::info!(on, "A/V mute, with the blackout");
-        for p in self.settings.monitors.values_mut() {
+        self.linked.mutes.insert(address.to_owned(), on);
+        // Until the projector says it's back on, this one still has to be.
+        for p in self.settings.monitors.values_mut().filter(|_| on) {
             if p.projector.as_deref() == Some(address) {
-                p.projector_muted = on;
+                p.projector_muted = true;
             }
         }
         if let Some(p) = &mut self.linked.projectors {
@@ -279,13 +368,14 @@ impl SeraphimApp {
     }
 
     /// Deletes an address's password, unless another display still is that projector.
-    fn let_go(&mut self, address: &str) {
+    pub(super) fn let_go(&mut self, address: &str) {
         let used =
             |p: &seraphim_core::settings::MonitorPrefs| p.projector.as_deref() == Some(address);
         if self.settings.monitors.values().any(used) {
             return;
         }
         self.linked.state.remove(address);
+        self.linked.mutes.remove(address);
         if let Some(p) = &mut self.linked.projectors {
             log(p.forget(address));
         }
@@ -300,6 +390,11 @@ impl SeraphimApp {
             return;
         };
         tracing::info!(?target, "switching a projector");
+        if target == Target::Standby {
+            self.keep_in_setup(key);
+        }
+        // Switching ends A/V mute: told again if the blackout is still there.
+        self.linked.mutes.remove(&address);
         if let Some(p) = &mut self.linked.projectors {
             log(p.power(&address, target));
         } else {
@@ -309,14 +404,41 @@ impl SeraphimApp {
                 since: std::time::Instant::now(),
             };
             status.failure = None;
+            status.muted = None;
         }
+    }
+
+    /// Windows drops a projector in standby: in the current setup, it keeps its place on
+    /// the canvas, with the button that switches it back on. With no setup, today's
+    /// displays are saved as one.
+    fn keep_in_setup(&mut self, key: &MonitorKey) {
+        self.save_setup_if_none();
+        let Some(p) = self.active_profile() else {
+            return;
+        };
+        if self.setup_entry(p, key).is_some() {
+            return;
+        }
+        let monitors = self.monitors();
+        let (dx, dy) = p.offset(monitors, self.settings.profiles.match_by);
+        let today = seraphim_core::profiles::Profile::from_current(&p.name, monitors);
+        let Some(mut d) = today.displays.into_iter().find(|d| &d.key == key) else {
+            return;
+        };
+        d.x -= dx;
+        d.y -= dy;
+        d.mirror_of = None;
+        self.edit_active_profile(|p| {
+            p.displays.push(d);
+            true
+        });
     }
 
     /// A setup was picked: its projectors go on with Apply, or now when there's nothing
     /// to apply. Not when a setup is only put back as a display connects: a projector
     /// left off on purpose stays off.
     pub(super) fn setup_picked(&mut self, name: &str) {
-        self.linked.waiting = Some(name.to_owned());
+        self.linked.waiting = Some((name.to_owned(), self.staging.undo_depth()));
         if self.staging.changes(self.monitors()).is_empty() {
             self.switch_on_waiting();
         }
@@ -327,9 +449,15 @@ impl SeraphimApp {
         self.linked.waiting = None;
     }
 
+    /// After an Undo: it may have been of the setup picked.
+    pub(super) fn setup_undone(&mut self) {
+        let depth = self.staging.undo_depth();
+        self.linked.waiting.take_if(|(_, picked)| depth < *picked);
+    }
+
     /// Switches on the projectors of the setup that was picked, if it's still waiting.
     pub(super) fn switch_on_waiting(&mut self) {
-        let Some(name) = self.linked.waiting.take() else {
+        let Some((name, _)) = self.linked.waiting.take() else {
             return;
         };
         let keys = self
@@ -361,20 +489,15 @@ impl SeraphimApp {
         if let Some(s) = self.linked.projectors.as_ref().and_then(|p| p.newer(seen)) {
             self.linked.state = s;
         }
-        // Answered: linked to the display when the projector took the password.
-        if let Some((key, address, ticket)) = self.linked.connecting.take() {
-            match self.linked.state.get(&address) {
-                Some(s) if s.answered >= ticket => {
-                    if s.failure.is_none() {
-                        self.link_projector(&key, &address);
-                    }
-                }
-                _ => self.linked.connecting = Some((key, address, ticket)),
-            }
+        self.take_answers();
+        // Every change of the setup picked was taken back by hand.
+        if self.linked.waiting.is_some() && self.staging.changes(self.monitors()).is_empty() {
+            self.setup_dropped();
         }
         self.mute_with_blackouts();
         let shown = self.settings.ui.inspector
             && self.widget.is_none()
+            && !self.hidden
             && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         let address = self
             .selected

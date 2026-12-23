@@ -50,11 +50,13 @@ These replace what "Decided" says where they differ:
 - **A/V mute follows the blackout** (`AVMT 31` / `30`): once the screen is all black (at the end
   of a fade, or at once), and off as soon as the blackout starts to go. Taken from the
   blackouts themselves, so any way of setting one counts. It is also turned off before
-  Seraphim quits, by the next run after a crash (`projector_muted`), and before Forget; if the
+  Seraphim quits, by the next run after a crash (`projector_muted`, set until the projector
+  says its picture is back), and before Forget; if the
   projector won't, the tab says so. While it's on and the projector is the sound output,
   the sound button shows muted. Not tried on the real projector.
 - Standby's dialog is its title and buttons only. The setup hints and the note on Credential
-  Manager are in the README, not the tab. The projector's own name isn't shown.
+  Manager are in the README, not the tab. The password is typed in plain sight: only the
+  operator sees the window. **Projector Name** is the one set in the projector itself.
 - "Switch on with this setup" (**On with Setup**) is saved in the setup at once. It acts when a
   person or `profile load` picks the setup, not when a setup is put back by itself as a
   display connects.

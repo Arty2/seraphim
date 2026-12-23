@@ -664,6 +664,7 @@ impl SeraphimApp {
             Command::SetDdcChoice(..) => {}
             Command::TurnOnDdc(key) => self.turn_on_ddc(&key),
             Command::ConnectProjector(..)
+            | Command::CancelProjector(_)
             | Command::ForgetProjector(_)
             | Command::PowerProjector(..)
             | Command::SwitchOnWithSetup(..) => self.projector_command(cmd),
@@ -958,6 +959,7 @@ impl SeraphimApp {
                 let into_history = self.undo_into_history > 0 || !self.staging.can_undo();
                 if !into_history {
                     self.staging.undo();
+                    self.setup_undone();
                 } else if self.undo_into_history < self.history.len() {
                     let n = self.undo_into_history;
                     self.dispatch(ctx, Command::UndoHistory(n));
@@ -983,6 +985,7 @@ impl SeraphimApp {
             Command::UndoHistory(n) => {
                 // From the History list: Ctrl+Z starts over (the Undo key sets it after).
                 self.undo_into_history = 0;
+                self.setup_dropped();
                 if let Some(e) = self.history.iter().nth(n) {
                     let before = e.before.clone();
                     let missing = self.staging.edit(|s| s.stage_setup(&before));
@@ -1112,7 +1115,7 @@ impl SeraphimApp {
                         format!("{:.0}", seraphim_core::profiles::PLANNED_DIAGONAL_IN).into(),
                     )],
                 );
-                p.add_planned(&label, size);
+                p.add_planned(&label, size, &self.planned_keys());
                 self.store_profile(p);
             }
             Command::RemoveNotConnected(name) => {
@@ -1130,6 +1133,12 @@ impl SeraphimApp {
                     if self.store_profile(p) {
                         // Nothing of an anticipated monitor is left to keep.
                         for d in before.iter().filter(|d| d.planned) {
+                            // Another setup's too, copied from this one: still in use.
+                            let mut others = self.profiles.iter().flat_map(|p| &p.displays);
+                            if others.any(|o| o.key == d.key) {
+                                continue;
+                            }
+                            self.forget_projector(&d.key);
                             self.settings.monitors.remove(&d.key.id());
                         }
                         if self.selected.as_ref().is_some_and(|k| gone.contains(k)) {

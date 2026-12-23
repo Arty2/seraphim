@@ -102,6 +102,9 @@ const PLANNED_REFRESH_MHZ: u32 = 60_000;
 /// matched (turned for a portrait one).
 pub const PLANNED_PHYSICAL_MODE: (u32, u32) = (1920, 1080);
 
+/// The most pixels a planned display has on a side: 8K's width.
+pub const PLANNED_MAX_PX: u32 = 7680;
+
 /// The diagonal, inches, of a planned display added in Manage Setups.
 pub const PLANNED_DIAGONAL_IN: f64 = 24.0;
 
@@ -520,9 +523,14 @@ impl Profile {
     }
 
     /// Adds an anticipated monitor called `name` at Full HD, `size_mm` big, to the right
-    /// of the displays already here. Returns its key.
-    pub fn add_planned(&mut self, name: &str, size_mm: (f64, f64)) -> MonitorKey {
-        let key = planned_key(self.next_planned(&[]));
+    /// of the displays already here. Returns its key, none of `taken`.
+    pub fn add_planned(
+        &mut self,
+        name: &str,
+        size_mm: (f64, f64),
+        taken: &[MonitorKey],
+    ) -> MonitorKey {
+        let key = planned_key(self.next_planned(taken));
         let (right, top) = self.bounds().map_or((0, 0), |(_, y0, x1, _)| (x1, y0));
         let (w, h) = PLANNED_PHYSICAL_MODE;
         let rect = IRect::new(
@@ -1071,7 +1079,7 @@ mod tests {
     fn removing_not_connected_keeps_what_is_connected() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
         let mut p = Profile::from_current("Desk", &ms);
-        p.add_planned("27″ Display", (597.0, 336.0));
+        p.add_planned("27″ Display", (597.0, 336.0), &[]);
         assert_eq!(p.displays[2].x, 2 * 3840, "beside the others");
         assert_eq!(p.remove_not_connected(&ms[..1], MatchBy::ModelAndSerial), 2);
         assert_eq!(p.displays.len(), 1);
