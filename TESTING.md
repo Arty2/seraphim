@@ -1010,7 +1010,9 @@ where in the rest of the checklist its details are.
 - [ ] **Frame rate**: "30 fps adaptive" by default; a still screen's preview drops (Debug's
       FPS line falls), and picks up at once when something moves.
 - [ ] **Widget**: buttons never cover previews; the FPS menu; the resize grip; Esc twice
-      switches widget ↔ full window; the widget's own outline on its previews.
+      switches widget ↔ full window; the widget's own outline on its previews. It opens
+      small (about 420 points wide), from a maximized window too, and at the size it was
+      left the next time.
 - [ ] **Settings**: About first, with the changelog and Check for Updates; the version
       number opens it. Large section titles with a line; the nav's top border.
 - [ ] **Identify**: nickname and model beside the number, and a border round each screen.

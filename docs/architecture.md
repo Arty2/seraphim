@@ -56,6 +56,7 @@ crates/
 │  ├─ winactions.rs window menu keystrokes and per-app preferred action
 │  ├─ placement.rs  where the floating Show panel goes (the main window's monitor)
 │  ├─ rate.rs       adaptive preview frame rate
+│  ├─ resizing.rs   waiting for a window to take the size asked for
 │  ├─ audio.rs      audio state, output↔monitor matching
 │  ├─ output_wake.rs when the soundboard keeps the sound output awake, and how long a
 │  │                sound waits for a quiet one to wake
