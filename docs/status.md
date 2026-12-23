@@ -5,6 +5,10 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**Planned, v0.5.4 (docs only, nothing built):** [monitor-controls.md](proposals/monitor-controls.md),
+from a study of PowerToys' Power Display. Its part A comes first: reading some displays'
+DDC/CI capabilities can blue-screen Windows, and Seraphim has no guard yet.
+
 **v0.5.3, for the pre-release `v0.5.3-beta`: v0.5.2-beta, the widget's fix from `main` (PR #47) and the projector tool** (Linux-checked
 only: gates, fmt, core, CLI and remote tests, clippy for Windows). `seraphim-cli projector` has
 only talked to a fake projector in tests, never a real one. Next: the owner runs TESTING.md's

@@ -14,6 +14,9 @@ sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef
    what covers it (0e, built).
 3. **Remote control** (section 2). The waiting music is built and has no open questions.
 
+**Next version, v0.5.4:** [monitor-controls.md](proposals/monitor-controls.md) (planned
+2026-12-23, nothing built), safety first; it also has the order to merge the open branches in.
+
 After these: [plan-gaps.md](plan-gaps.md), a draft of what to improve and build next, from a
 comparison with QLab, OBS, vMix, TouchDesigner and PowerToys.
 
