@@ -3,7 +3,6 @@
 //! unplugged) or a drag of its edge.
 
 use egui::{Context, Vec2, ViewportCommand, vec2};
-use seraphim_core::settings::View;
 
 use super::SeraphimApp;
 use crate::theme;
@@ -23,7 +22,7 @@ const SCREEN_MARGIN: f32 = 64.0;
 pub(super) struct Panels {
     /// The Show panel docked in the window.
     pub show_docked: bool,
-    /// The Inspector (the Graphical view only).
+    /// The Inspector (each view has its own).
     pub inspector: bool,
 }
 
@@ -56,7 +55,7 @@ impl SeraphimApp {
         }
         let panels = Panels {
             show_docked: self.patterns_docked(),
-            inspector: self.settings.ui.view == View::Graphical && self.settings.ui.inspector,
+            inspector: self.settings.ui.inspector_open(),
         };
         let (monitor, inner) = ctx.input(|i| (i.viewport().monitor_size, i.viewport().inner_rect));
         let min = min_size(panels, monitor);

@@ -5,6 +5,18 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.5.6, unreleased: the Table's Inspector, small layout and Add Planned Display row** (core
+and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**; mockup
+`design/mockups/table-inspector.html`). Next: TESTING.md, the Table lines.
+- The Table opens the Inspector, open or closed apart from Layout's (`ui.table_inspector`;
+  use `UiState::inspector_open`, not `ui.inspector`, for the one in view).
+- Over its bottom corners: the small layout (`layout_corner`, sharing `widgets::mini_layout`
+  with Manage Setups; it doesn't drag, on purpose: a point is about 70 px) and the
+  Inspector's toggle.
+- Its last row adds a planned display to the current setup (`add_planned`, queued; Manage
+  Setups' button is gone).
+- The panic button is in the Table's Audio bar, always shown; Stop is above the waiting music.
+
 **v0.5.6, unreleased: three DDC/CI fixes found by comparing with PowerToys' Power Display**
 (core tests on Linux, clippy for Windows; **not run on Windows**). Next: TESTING.md,
 "DDC/CI", the two reconnect and layout checks, and the `--ignored` test in `win/ddc.rs`.
@@ -189,7 +201,7 @@ Windows with the default and all features; not seen in `--demo` or on Windows). 
   square's dot and an Inspector note until saved), several through a dialog. Apply /
   Save hands the placeholder's show, role and nickname over (`Show::hand_over`). Save
   over the current setup now keeps its disconnected monitors (`keeping_disconnected`).
-  From main's version: Manage Setups → Add Planned Display (`Profile::add_planned`, 24″
+  From main's version: Add Planned Display (now the Table's last row; 24″
   Full HD beside the others), the Inspector's Match With for a planned display
   (`Command::MatchPlanned`), Physical Size for disconnected displays, and the
   remove-not-connected button (`Profile::remove_not_connected`, planned ones too). The

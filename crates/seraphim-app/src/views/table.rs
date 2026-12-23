@@ -1,5 +1,8 @@
 //! The Tabular view (mockups 03, 13e, 13h): one row per monitor, one column per spec,
-//! with the Audio bar above the bottom bar. The current profile's monitors that aren't
+//! with the Audio bar above the bottom bar. The last row adds a planned display. Over the
+//! table's bottom corners: how the displays are laid out (a click selects one and brings its
+//! row into view, a double-click goes to the canvas) and the Inspector's toggle. The current
+//! profile's monitors that aren't
 //! connected follow, dimmed, with what's known of them: a dashed square with the button
 //! that takes them out of the profile where the number goes, and their screen's eye and
 //! Show square, set up for when they're back. Rows show the staged setup; resolution,
@@ -9,10 +12,10 @@
 
 use egui::{
     Align, Align2, CentralPanel, Color32, CornerRadius, Frame, Layout, Rect, Sense, Stroke,
-    StrokeKind, Ui, vec2,
+    StrokeKind, Ui, pos2, vec2,
 };
 use egui_extras::{Column, TableBuilder, TableRow};
-use seraphim_core::model::{Monitor, format_hz};
+use seraphim_core::model::{Monitor, MonitorKey, format_hz};
 
 use crate::app::{Command, Displays, SeraphimApp};
 use crate::icons::Icon;
@@ -21,6 +24,8 @@ use crate::{specs, theme, views};
 /// Row and header heights: compact rows, room for a thumbnail and a dropdown.
 const ROW_H: f32 = 44.0;
 const HEADER_H: f32 = 34.0;
+/// The number column.
+const NUMBER_COL: f32 = 40.0;
 /// The thumbnail column, and the largest thumbnail in it.
 const THUMB_COL: f32 = 72.0;
 const THUMB_MAX: egui::Vec2 = egui::vec2(52.0, 30.0);
@@ -40,12 +45,11 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .audio_state
         .as_ref()
         .filter(|s| s.default_output().is_some());
-    if let Some(state) = audio {
-        views::audio::bar(ui, app, state, out);
-    }
+    views::audio::bar(ui, app, audio, out);
     CentralPanel::no_frame()
         .frame(Frame::new().fill(theme::BG))
         .show(ui, |ui| {
+            let area = ui.max_rect();
             let message = match &app.displays {
                 Displays::Reading => Some(app.i18n.t("canvas-reading")),
                 Displays::Failed(e) => Some(
@@ -63,6 +67,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     theme::body(),
                     theme::TEXT3,
                 );
+                inspector_corner(ui, app, area, out);
                 return;
             }
             // Sideways scrolling when the columns don't fit (the table doesn't scroll by
@@ -70,8 +75,180 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::ScrollArea::both()
                 .id_salt("table_sideways")
                 .auto_shrink([false, false])
-                .show(ui, |ui| table(ui, app, out));
+                .show(ui, |ui| {
+                    table(ui, app, out);
+                    add_row(ui, app, out);
+                    // Scrolled to the end, no row stays under the corners.
+                    ui.add_space(LAYOUT.y + 2.0 * CORNER_BOTTOM);
+                });
+            layout_corner(ui, app, area, out);
+            inspector_corner(ui, app, area, out);
         });
+}
+
+/// The small layout's box over the table's bottom left, points: room for three screens side
+/// by side with their numbers, and beside it for the Inspector's toggle in the narrowest
+/// table (`CANVAS_MIN` in `app/min_size.rs`).
+const LAYOUT: egui::Vec2 = egui::vec2(188.0, 94.0);
+/// Its padding round the screens.
+const LAYOUT_PAD: f32 = 9.0;
+/// The smallest screen in it that gets its number, points: the number's own size.
+const LAYOUT_NUMBER_MIN: egui::Vec2 = egui::vec2(12.0, 12.0);
+/// How far what floats over the table's bottom corners sits above the Audio bar.
+const CORNER_BOTTOM: f32 = views::canvas::CORNER;
+
+/// Egui memory key of the display whose row is to be scrolled into view ([`reveal`]).
+const REVEAL_KEY: &str = "table_reveal";
+
+/// Scrolls the table to `key`'s row when it's next drawn.
+pub fn reveal(ctx: &egui::Context, key: &MonitorKey) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(REVEAL_KEY), key.clone()));
+    ctx.request_repaint();
+}
+
+/// The Inspector's toggle over the table's bottom right, above the Audio bar's Mute.
+fn inspector_corner(ui: &mut Ui, app: &SeraphimApp, area: Rect, out: &mut Vec<Command>) {
+    let at = Rect::from_min_size(
+        area.right_bottom()
+            - vec2(
+                f32::from(views::audio::BAR_MARGIN) + theme::BUTTON_H,
+                CORNER_BOTTOM + theme::BUTTON_H,
+            ),
+        egui::Vec2::splat(theme::BUTTON_H),
+    );
+    // Solid under it: a lit button is see-through, and rows pass below.
+    ui.painter()
+        .rect_filled(at, CornerRadius::same(theme::BUTTON_RADIUS), theme::BG);
+    views::canvas::inspector_button(ui, app, at, out);
+}
+
+/// How the displays are laid out, over the table's bottom left: the selected one in the
+/// accent, those not connected dashed. A click selects a display and brings its row into
+/// view; a double-click goes to the canvas, where they can be moved.
+fn layout_corner(ui: &mut Ui, app: &SeraphimApp, area: Rect, out: &mut Vec<Command>) {
+    let displays = app.staged_rects();
+    if displays.is_empty() {
+        return;
+    }
+    let at = Rect::from_min_size(
+        pos2(
+            area.left() + f32::from(views::audio::BAR_MARGIN),
+            area.bottom() - CORNER_BOTTOM - LAYOUT.y,
+        ),
+        LAYOUT,
+    );
+    let radius = CornerRadius::same(theme::BUTTON_RADIUS);
+    ui.painter().rect_filled(at, radius, theme::BG);
+    ui.painter().rect_stroke(
+        at,
+        radius,
+        Stroke::new(1.0, theme::LINE),
+        StrokeKind::Inside,
+    );
+    // The whole box takes clicks, so none reach the rows under it.
+    let id = egui::Id::unique("table_layout");
+    let whole = ui
+        .interact(at, id, Sense::click())
+        .on_hover_text(app.i18n.t("table-layout-tip"));
+    let mut to_canvas = whole.double_clicked();
+    let screens: Vec<crate::widgets::MiniScreen> = displays
+        .iter()
+        .map(|(key, rect, connected)| crate::widgets::MiniScreen {
+            rect: *rect,
+            lit: app.selected.as_ref() == Some(key),
+            missing: !connected,
+        })
+        .collect();
+    let drawn = crate::widgets::mini_layout(ui, &screens, at.shrink(LAYOUT_PAD));
+    for ((key, _, _), (r, screen)) in displays.iter().zip(drawn.into_iter().zip(&screens)) {
+        let resp = ui
+            .interact(r, id.with(key), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if screen.lit {
+            ui.painter().rect_filled(
+                r,
+                CornerRadius::same(2),
+                theme::accent().gamma_multiply(0.2),
+            );
+        } else if resp.hovered() {
+            ui.painter().rect_filled(
+                r,
+                CornerRadius::same(2),
+                Color32::from_white_alpha(HOVER_ALPHA),
+            );
+        }
+        let monitor = app.monitors().iter().find(|m| &m.key == key);
+        if let Some(m) = monitor
+            && r.width() >= LAYOUT_NUMBER_MIN.x
+            && r.height() >= LAYOUT_NUMBER_MIN.y
+        {
+            ui.painter().text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                m.number,
+                egui::FontId::new(11.0, theme::semibold()),
+                if screen.lit {
+                    theme::accent()
+                } else {
+                    theme::TEXT2
+                },
+            );
+        }
+        let name = match monitor {
+            Some(m) => format!("{} · {}", m.number, specs::title(m)),
+            None => app.disconnected_title(key).unwrap_or_default(),
+        };
+        let resp = resp.on_hover_text(format!("{name}\n{}", app.i18n.t("table-layout-tip")));
+        if resp.clicked() {
+            out.push(Command::Select(key.clone()));
+            reveal(ui.ctx(), key);
+        }
+        to_canvas |= resp.double_clicked();
+    }
+    if to_canvas {
+        out.push(Command::ToggleView);
+    }
+}
+
+/// How much a display in the small layout lightens under the pointer (of 255).
+const HOVER_ALPHA: u8 = 16;
+
+/// The table's last row: + where the numbers are, adding a planned display to the current
+/// setup (with none, today's displays are saved as one first).
+fn add_row(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    // As wide as the rows above, at least what's in view.
+    let w = ui.min_rect().width().max(ui.clip_rect().width());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
+    let hot = resp.hovered();
+    if hot {
+        ui.painter()
+            .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x24, 0x24, 0x24));
+    }
+    let color = if hot { theme::TEXT } else { theme::TEXT2 };
+    let badge = Rect::from_center_size(
+        pos2(r.left() + NUMBER_COL / 2.0, r.center().y),
+        egui::Vec2::splat(26.0),
+    );
+    views::canvas::dashed_rect(ui, badge, theme::TEXT3);
+    Icon::Add.paint(
+        ui,
+        Rect::from_center_size(badge.center(), egui::Vec2::splat(16.0)),
+        color,
+    );
+    ui.painter().text(
+        pos2(r.left() + NUMBER_COL + 7.0, r.center().y),
+        Align2::LEFT_CENTER,
+        app.i18n.t("add-planned"),
+        theme::body(),
+        color,
+    );
+    if resp
+        .on_hover_text(app.i18n.t("add-planned-tip"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        out.push(Command::AddPlanned);
+    }
 }
 
 fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -108,6 +285,27 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             if ascending { o } else { o.reverse() }
         });
     }
+    // A display picked in the small layout, or just added: its row into view, above the
+    // corners. Worked out from its place: a row out of view isn't drawn, so can't ask.
+    let reveal_id = egui::Id::unique(REVEAL_KEY);
+    if let Some(key) = ui.data(|d| d.get_temp::<MonitorKey>(reveal_id)) {
+        ui.data_mut(|d| d.remove::<MonitorKey>(reveal_id));
+        let row = order
+            .iter()
+            .position(|&i| monitors[i].key == key)
+            .or_else(|| {
+                let i = gone.iter().position(|m| m.key == key)?;
+                Some(monitors.len() + i)
+            });
+        if let Some(row) = row {
+            let step = ROW_H + ui.spacing().item_spacing.y;
+            let top = ui.cursor().top() + HEADER_H + row as f32 * step;
+            // Only down or up: the columns stay where they are.
+            let x = ui.clip_rect().x_range();
+            let bottom = top + ROW_H + LAYOUT.y + 2.0 * CORNER_BOTTOM;
+            ui.scroll_to_rect(Rect::from_x_y_ranges(x, top..=bottom), None);
+        }
+    }
     let mut clicked_sort = None;
 
     let headers = [
@@ -140,7 +338,7 @@ fn table(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .striped(false)
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::exact(40.0))
+        .column(Column::exact(NUMBER_COL))
         .column(Column::exact(30.0))
         .column(Column::exact(THUMB_COL))
         .column(Column::exact(34.0))

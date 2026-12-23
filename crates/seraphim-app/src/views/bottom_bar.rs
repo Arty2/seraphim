@@ -33,9 +33,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             // Queue · Discard · Apply over the Inspector, as wide as it and level with its
             // edges (as drawn last frame); History · Undo · Redo just left of it; Identify
             // under the soundboard, centred on its column.
-            let over = app.settings.ui.inspector
-                && app.settings.ui.view == seraphim_core::settings::View::Graphical
-                && !app.read_only();
+            let over = app.settings.ui.inspector_open();
             let inspector = over
                 .then(|| crate::views::inspector::last_rect(ui.ctx()))
                 .flatten()

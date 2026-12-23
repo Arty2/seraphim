@@ -4,6 +4,9 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ## v0.5.6 · unreleased
 
+### New
+- Table: the Inspector opens beside it too (Ctrl+J, or its button above Mute); a small layout of the displays (click one for its row, double-click for the canvas); Add Planned Display is its last row, no longer in Manage Setups; the panic button is at the left of the sound controls, and Stop is right above the waiting music
+
 ### Fixed
 - A setup's brightness and contrast are set again when one of its displays reconnects, as soon as the display answers
 - While the layout changes, a new brightness, contrast, input or power mode can't reach another display than the one it's for

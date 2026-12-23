@@ -11,9 +11,8 @@
 //! A sound or playlist file dropped on a slot loads it.
 //! The playing one shows an equalizer. Hovering the music or one of your own sounds, or
 //! right-clicking it, opens its popup ([`super::sound_popup`]): its tracks, transport,
-//! Loop and Replace; the others show a tip. The Show panel's toggle sits at the top (the
-//! Tabular view, which has no canvas corner for it, adds the panic button under it), with
-//! an em dash under them; Stop and the volume at the bottom, the volume level with the
+//! Loop and Replace; the others show a tip. The Show panel's toggle sits at the top, an em
+//! dash under it, then Stop, right above the music; the volume at the bottom, level with the
 //! canvas's audio row; the buttons scroll between them when the window is short.
 
 use egui::{Align2, Frame, Id, Margin, Panel, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -28,6 +27,8 @@ use crate::widgets::popup_frame;
 /// The bar's width, and its buttons' side.
 pub const WIDTH: f32 = 52.0;
 const BUTTON: f32 = 38.0;
+/// Between two buttons, points.
+const GAP: f32 = 6.0;
 
 /// Egui memory key where the bar leaves each slot's rectangle, for a dropped file.
 pub const SLOT_RECTS_KEY: &str = "soundboard_slot_rects";
@@ -59,7 +60,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             // The volume keeps the bottom; the buttons scroll above it when the window is
             // too short for all of them.
             let full = ui.max_rect();
-            let top = top_buttons(ui, app, full, out);
+            let top = top_button(ui, app, full, out);
             // Level with the canvas's audio row: centred as its buttons are, up from the
             // bottom both share.
             let bottom = full.bottom() + f32::from(MARGIN_Y);
@@ -71,11 +72,13 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 vec2(VOLUME_W, VOLUME_H),
             );
             let stop = Rect::from_center_size(
-                pos2(full.center().x, at.top() - BUTTON / 2.0),
+                pos2(full.center().x, top + BUTTON / 2.0),
                 vec2(BUTTON, BUTTON),
             );
-            let buttons =
-                Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), stop.top() - 6.0));
+            let buttons = Rect::from_min_max(
+                pos2(full.left(), stop.bottom() + GAP),
+                pos2(full.right(), at.top() - GAP),
+            );
             ui.scope_builder(egui::UiBuilder::new().max_rect(buttons), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("soundboard_scroll")
@@ -95,24 +98,16 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     super::sound_popup::show(ui.ctx(), app, out);
 }
 
-/// The Show panel's toggle, centred at the top of the bar (in the Tabular view, which has
-/// no canvas, the panic button under it), and an em dash under them. Where the buttons
-/// below may start.
-fn top_buttons(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
-    let mut at = Rect::from_center_size(
+/// The Show panel's toggle, centred at the top of the bar, and an em dash under it. Where
+/// the buttons below may start.
+fn top_button(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
+    let at = Rect::from_center_size(
         pos2(full.center().x, full.top() + theme::BUTTON_H / 2.0),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
     ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
         super::canvas::show_button(ui, app, out);
     });
-    if app.settings.ui.view == seraphim_core::settings::View::Tabular && !app.monitors().is_empty()
-    {
-        at = at.translate(vec2(0.0, theme::BUTTON_H + 6.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            super::canvas::panic_button(ui, app, out);
-        });
-    }
     // An em dash, semibold in the line's colour: a short mark, a little heavier than
     // a hairline.
     // Centred where the line was, so the buttons below don't move (a dash sits about
@@ -128,7 +123,7 @@ fn top_buttons(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command
     y + TOGGLE_DASH_GAP
 }
 
-/// The em dash under the top buttons: its size, points (an em dash is about as
+/// The em dash under the top button: its size, points (an em dash is about as
 /// wide as its size: the short rule's length), and the space above and below its middle.
 const TOGGLE_DASH_SIZE: f32 = 18.0;
 const TOGGLE_DASH_GAP: f32 = 6.0;
@@ -248,7 +243,7 @@ fn slots_column(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Command::ChooseSound(i)
             });
         }
-        ui.add_space(6.0);
+        ui.add_space(GAP);
     }
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(SLOT_RECTS_KEY), rects));
@@ -300,7 +295,7 @@ fn music_button(ui: &mut Ui, app: &SeraphimApp, time: f64, ctrl: bool, out: &mut
     } else if held == Held::No && resp.clicked() {
         out.push(Command::ToggleMusic);
     }
-    ui.add_space(6.0);
+    ui.add_space(GAP);
 }
 
 /// Stops every sound, the waiting music too; dimmed while none plays.

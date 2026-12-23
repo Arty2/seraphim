@@ -566,22 +566,39 @@ pub fn to_speakerless(app: &SeraphimApp, state: &AudioState) -> bool {
         .is_some_and(seraphim_core::audio::takes_no_audio)
 }
 
-/// The Tabular view's Audio bar, above the bottom bar.
-pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Command>) {
+/// The Tabular view's Audio bar, above the bottom bar: the panic button at its left (none
+/// while there's no monitor), at its right the sound's controls when Windows has an output.
+pub fn bar(ui: &mut Ui, app: &SeraphimApp, state: Option<&AudioState>, out: &mut Vec<Command>) {
     Panel::bottom("audio_bar")
         .exact_size(52.0)
         .resizable(false)
         .frame(
             Frame::new()
                 .fill(theme::BG2)
-                .inner_margin(Margin::symmetric(12, 0)),
+                .inner_margin(Margin::symmetric(BAR_MARGIN, 0)),
         )
         .show(ui, |ui| {
-            let rect = ui.max_rect();
-            let placed = controls(ui, app, state, rect, out);
-            label(ui, app, placed.left, rect.left(), rect.center().y);
+            let mut rect = ui.max_rect();
+            if !app.monitors().is_empty() {
+                let at = Rect::from_min_size(
+                    pos2(rect.left(), rect.center().y - theme::BUTTON_H / 2.0),
+                    Vec2::splat(theme::BUTTON_H),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+                    super::canvas::panic_button(ui, app, out);
+                });
+                rect.min.x = at.right() + theme::BUTTON_GAP;
+            }
+            if let Some(state) = state {
+                let placed = controls(ui, app, state, rect, out);
+                label(ui, app, placed.left, rect.left(), rect.center().y);
+            }
         });
 }
+
+/// The Audio bar's padding at each end, points: what floats over the table's bottom corners
+/// lines up with its first and last buttons.
+pub const BAR_MARGIN: i8 = 12;
 
 /// The Sound cell for one monitor in the Table view.
 pub fn sound_cell(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, m: &Monitor, time: f64) {

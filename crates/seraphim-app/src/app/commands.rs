@@ -37,9 +37,7 @@ impl SeraphimApp {
                 ui.fps_adaptive = adaptive;
             }
             Command::ToggleInspector => {
-                if ui.view == View::Graphical {
-                    ui.inspector = !ui.inspector;
-                }
+                ui.toggle_inspector();
             }
             Command::SetInspectorTab(tab) => ui.inspector_tab = tab,
             Command::ToggleUnits => {
@@ -1103,25 +1101,7 @@ impl SeraphimApp {
                     });
                 }
             }
-            Command::AddPlanned(name) => {
-                let Some(mut p) = self.profiles.iter().find(|p| p.name == name).cloned() else {
-                    return;
-                };
-                let (w, h) = seraphim_core::profiles::PLANNED_PHYSICAL_MODE;
-                let size = seraphim_core::profiles::size_from_diagonal(
-                    seraphim_core::profiles::PLANNED_DIAGONAL_IN,
-                    f64::from(w) / f64::from(h),
-                );
-                let label = self.i18n.t_args(
-                    "planned-name",
-                    &[(
-                        "n",
-                        format!("{:.0}", seraphim_core::profiles::PLANNED_DIAGONAL_IN).into(),
-                    )],
-                );
-                p.add_planned(&label, size, &self.planned_keys());
-                self.store_profile(p);
-            }
+            Command::AddPlanned => self.add_planned(ctx),
             Command::RemoveNotConnected(name) => {
                 let Some(mut p) = self.profiles.iter().find(|p| p.name == name).cloned() else {
                     return;
