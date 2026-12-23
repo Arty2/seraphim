@@ -30,6 +30,8 @@ pub(super) struct Linked {
     state: HashMap<String, Status>,
     seen: Revision,
     connecting: Vec<Connecting>,
+    /// Addresses no display has any more, kept while another one tries them.
+    leaving: Vec<String>,
     /// What each projector's picture was last told, by address: off, or back on.
     mutes: HashMap<String, bool>,
 }
@@ -57,6 +59,7 @@ impl Linked {
             state: HashMap::new(),
             seen: Revision::default(),
             connecting: Vec::new(),
+            leaving: Vec::new(),
             mutes: HashMap::new(),
         }
     }
@@ -229,6 +232,8 @@ impl SeraphimApp {
             {
                 // Its password was stored all the same.
                 self.let_go(&c.address);
+            } else if self.linked.leaving.contains(&c.address) {
+                self.let_go(&c.address);
             }
         }
     }
@@ -283,10 +288,21 @@ impl SeraphimApp {
             .filter(|was| self.projector_address(&was.key).is_some())
             .filter_map(|was| {
                 let m = seraphim_core::model::follow(was, now)?;
-                (m.key != was.key).then(|| (was.key.clone(), m.key.clone()))
+                // Not another one with the same serial that was there already.
+                let new = !self.monitors().iter().any(|o| o.key == m.key);
+                new.then(|| (was.key.clone(), m.key.clone()))
             })
             .collect();
         for (from, to) in moved {
+            // The setups too: once it's off, it's found by the key they have.
+            let has = |p: &&seraphim_core::profiles::Profile| {
+                p.displays.iter().any(|d| d.key == from) && !p.displays.iter().any(|d| d.key == to)
+            };
+            let setups: Vec<_> = self.profiles.iter().filter(has).cloned().collect();
+            for mut p in setups {
+                p.rekey(&from, &to);
+                self.store_profile(p);
+            }
             let Some(p) = self.settings.monitors.get_mut(&from.id()) else {
                 continue;
             };
@@ -419,8 +435,7 @@ impl SeraphimApp {
         let Some(projectors) = self.linked.projectors.as_mut() else {
             return;
         };
-        // Passwords that were to be deleted go now, whatever their projectors are at.
-        projectors.finish_forgetting();
+        projectors.finish_forgetting(UNMUTE_WAIT);
         if muted.is_empty() {
             return;
         }
@@ -437,8 +452,13 @@ impl SeraphimApp {
     pub(super) fn let_go(&mut self, address: &str) {
         let used =
             |p: &seraphim_core::settings::MonitorPrefs| p.projector.as_deref() == Some(address);
+        self.linked.leaving.retain(|a| a != address);
+        if self.settings.monitors.values().any(used) {
+            return;
+        }
         let mut tried = self.linked.connecting.iter().filter(|c| !c.cancelled);
-        if self.settings.monitors.values().any(used) || tried.any(|c| c.address == address) {
+        if tried.any(|c| c.address == address) {
+            self.linked.leaving.push(address.to_owned());
             return;
         }
         self.linked.state.remove(address);

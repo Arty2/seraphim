@@ -517,7 +517,7 @@ fn a_forgotten_password_goes_even_if_the_projector_is_silent() {
     let mut p = projectors(&vault, quick());
     p.watch(Some(&address)).unwrap();
     p.forget(&address).unwrap();
-    p.finish_forgetting();
+    p.finish_forgetting(Duration::from_millis(50));
     assert!(vault.0.lock().unwrap().is_empty());
 }
 

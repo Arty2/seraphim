@@ -358,7 +358,8 @@ struct Shared {
     vault: Box<dyn Vault>,
     wake: Box<dyn Fn() + Send + Sync>,
     timing: Timing,
-    /// The addresses whose passwords are still to be deleted.
+    /// The addresses still being forgotten: their pictures brought back, their passwords
+    /// deleted.
     forgetting: Mutex<Vec<String>>,
 }
 
@@ -367,6 +368,10 @@ impl Shared {
     fn forget(&self, address: &str) {
         // The vault logs what it can't do; the address goes either way.
         let _ = self.vault.forget(&credential_name(address));
+    }
+
+    /// A projector is forgotten, and its picture back as far as it goes.
+    fn forgotten(&self, address: &str) {
         self.forgetting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -536,16 +541,21 @@ impl Projectors {
         send(&thread, Msg::Forget)
     }
 
-    /// Before the app ends: deletes the passwords whose projectors' threads haven't got to
-    /// it (one may be waiting for an answer).
-    pub fn finish_forgetting(&self) {
-        let left = self
-            .shared
-            .forgetting
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        for address in left {
+    /// Before the app ends: waits `limit` at most for the projectors being forgotten, whose
+    /// pictures may have to come back, then deletes the passwords still there.
+    pub fn finish_forgetting(&self, limit: Duration) {
+        let left = || {
+            self.shared
+                .forgetting
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        };
+        let until = Instant::now() + limit;
+        while !left().is_empty() && Instant::now() < until {
+            std::thread::sleep(UNMUTE_LOOK);
+        }
+        for address in left() {
             self.shared.forget(&address);
         }
     }
@@ -692,6 +702,7 @@ impl Worker {
                     }
                     self.mute = None;
                     self.kept = None;
+                    self.shared.forgotten(&self.address);
                     self.update(|s| *s = Status::default());
                 }
             }

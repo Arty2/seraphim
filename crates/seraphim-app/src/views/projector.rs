@@ -451,7 +451,11 @@ pub(crate) fn power_square(
     };
     let empty = Status::default();
     let status = app.projector_status(address).unwrap_or(&empty);
-    let resp = ui.interact(badge, Id::unique(("projector power", ui.id(), key)), Sense::click());
+    let resp = ui.interact(
+        badge,
+        Id::unique(("projector power", ui.scope_id(), key)),
+        Sense::click(),
+    );
     let busy = progress(&app.i18n, status);
     let (icon, color, tip) = if let Some(text) = busy.clone() {
         (Icon::Power, theme::WARNING, text)
