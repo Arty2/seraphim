@@ -399,6 +399,7 @@ mod windows {
                 ApplyError::Invalid(_)
                 | ApplyError::Query(_)
                 | ApplyError::Failed(_)
+                | ApplyError::NotSaved(_)
                 | ApplyError::Missing => ValidateError::Failed(e.to_string()),
             })
         }

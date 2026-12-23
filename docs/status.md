@@ -32,6 +32,16 @@ only talked to a fake projector in tests, never a real one. Next: the owner runs
 - `on` / `standby --wait` keeps to its limit when the projector hangs up over and over
   (`follow`): each new connection waits its turn and counts towards it.
 
+- v0.5.4, freeze reports: the UI thread is resumed after its stack is read (`Suspended` in
+  `win/freeze.rs`; before, its handle was closed first and it stayed suspended). The test
+  `a_walked_thread_runs_on` failed before the fix and passes after it, under Wine; not run
+  on Windows.
+- v0.5.4, Apply: saved in Windows' database on Keep only (`win::apply::save`), and the
+  earlier setup waits in `seraphim.history.toml` (`unconfirmed`) until then; a start that
+  finds it stages it (`offer_interrupted`). The file's part is tested; the rest is only
+  type-checked. **Try on Windows** (TESTING.md, "Ended during the countdown"): that Keep
+  doesn't flicker and lasts a restart, and what ending the process mid-countdown leaves.
+
 **v0.5.2, released as the pre-release `v0.5.2-beta`** (0.5.1 was only built for testing).
 Not run on Windows by a person. Next: TESTING.md, "Devices and virtual screens", the live
 desktop first.

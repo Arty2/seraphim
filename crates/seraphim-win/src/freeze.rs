@@ -185,7 +185,7 @@ const UNWIND_TIMEOUT_MS: u32 = 500;
 
 /// A stack walk handed to the unwinder thread.
 struct Job {
-    /// The suspended thread (owned by the job: the unwinder closes it).
+    /// The suspended thread, to read its registers (the unwinder closes it).
     thread: isize,
     frames: Vec<usize>,
     /// A walk is under way, or one that timed out hasn't finished yet.
@@ -241,11 +241,15 @@ impl Unwinder {
                     unsafe { unwind(thread, limits, &mut frames) };
                     j.frames = frames;
                     j.busy = false;
-                    // SAFETY: the job's handle, closed once.
-                    let _ = unsafe { CloseHandle(thread) };
+                    // SAFETY: the job's own handle, closed once (the watch resumes the
+                    // thread through another), and an event this watch owns.
+                    unsafe {
+                        let _ = CloseHandle(thread);
+                        // Before the job is let go: set later, it could end the next
+                        // walk's wait before that walk began.
+                        let _ = SetEvent(done);
+                    };
                     drop(j);
-                    // SAFETY: an event this watch owns.
-                    let _ = unsafe { SetEvent(done) };
                 }
             })
             .ok()?;
@@ -261,36 +265,67 @@ impl Unwinder {
         if j.busy {
             return Vec::new();
         }
-        // SAFETY: the handle goes to the job, which closes it; the thread is resumed
-        // whatever the walk does.
-        unsafe {
+        // SAFETY: plain calls on this watch's events and a thread handle that goes to the
+        // job, which closes it. `suspended` resumes the thread whatever the walk does.
+        let finished = unsafe {
             let Ok(h) = OpenThread(
-                THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
+                THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
                 false,
                 thread_id,
             ) else {
                 return Vec::new();
             };
+            let Some(suspended) = Suspended::new(thread_id) else {
+                let _ = CloseHandle(h);
+                return Vec::new();
+            };
             j.thread = h.0 as isize;
             j.busy = true;
-            drop(j);
             let _ = ResetEvent(self.done);
-            if SuspendThread(h) == u32::MAX {
-                // Hand the handle over anyway: the unwinder closes it (its walk fails).
-                let _ = SetEvent(self.wake);
-                return Vec::new();
-            }
+            drop(j);
             let _ = SetEvent(self.wake);
             let finished = WaitForSingleObject(self.done, UNWIND_TIMEOUT_MS) == WAIT_OBJECT_0;
-            ResumeThread(h);
-            if !finished {
-                return Vec::new();
-            }
+            drop(suspended);
+            finished
+        };
+        if !finished {
+            return Vec::new();
         }
         self.job
             .lock()
             .map(|j| j.frames.clone())
             .unwrap_or_default()
+    }
+}
+
+/// A thread held suspended, through a handle of its own; dropping it lets the thread run.
+struct Suspended(HANDLE);
+
+impl Suspended {
+    /// `None` when the thread is gone or Windows refuses.
+    fn new(thread_id: u32) -> Option<Self> {
+        // SAFETY: plain calls; the handle is closed here or on drop, once.
+        unsafe {
+            let h = OpenThread(THREAD_SUSPEND_RESUME, false, thread_id).ok()?;
+            if SuspendThread(h) == u32::MAX {
+                let _ = CloseHandle(h);
+                return None;
+            }
+            Some(Self(h))
+        }
+    }
+}
+
+impl Drop for Suspended {
+    fn drop(&mut self) {
+        // SAFETY: the handle `new` opened to resume with, closed once, after its last use.
+        unsafe {
+            if ResumeThread(self.0) == u32::MAX {
+                let error = windows::core::Error::from_thread();
+                tracing::error!(%error, "couldn't resume the UI thread after reading its stack");
+            }
+            let _ = CloseHandle(self.0);
+        }
     }
 }
 
@@ -370,4 +405,56 @@ unsafe fn unwind(
     _limits: StackLimits,
     _frames: &mut Vec<usize>,
 ) {
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicU64;
+    use std::sync::mpsc::channel;
+
+    use super::*;
+
+    /// How long the walked thread gets to show it runs again: far more than it needs.
+    const RUNS_AGAIN_WITHIN: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_walked_thread_runs_on() {
+        let (tell, told) = channel();
+        let ticks = Arc::new(AtomicU64::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (ticking, stopping) = (Arc::clone(&ticks), Arc::clone(&stop));
+        let thread = std::thread::spawn(move || {
+            let mut stack = StackLimits { low: 0, high: 0 };
+            // SAFETY: two writable usizes and a plain query, on the thread they describe.
+            let id = unsafe {
+                GetCurrentThreadStackLimits(&mut stack.low, &mut stack.high);
+                GetCurrentThreadId()
+            };
+            tell.send((id, stack)).unwrap();
+            while !stopping.load(Ordering::SeqCst) {
+                ticking.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let (id, limits) = told.recv().unwrap();
+        let unwinder = Unwinder::start(limits).unwrap();
+        // More than once: a walk also has to leave the next one a clean start.
+        for walk in 1..=3 {
+            let stack = unwinder.stack(id);
+            #[cfg(target_arch = "x86_64")]
+            assert!(!stack.is_empty(), "walk {walk} found no stack");
+            #[cfg(not(target_arch = "x86_64"))]
+            assert!(stack.is_empty());
+            let (before, since) = (ticks.load(Ordering::SeqCst), Instant::now());
+            while ticks.load(Ordering::SeqCst) == before {
+                assert!(
+                    since.elapsed() < RUNS_AGAIN_WITHIN,
+                    "still suspended after walk {walk}"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        stop.store(true, Ordering::SeqCst);
+        thread.join().unwrap();
+    }
 }

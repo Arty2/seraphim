@@ -2,6 +2,12 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.5.4 · unreleased
+
+### Fixed
+- When Seraphim stops responding for a few seconds, noting why no longer leaves it stuck for good
+- A display change you haven't kept yet no longer stays if Seraphim closes unexpectedly: restarting the PC brings the earlier layout back, and Seraphim's next start offers the setup from before it
+
 ## v0.5.3 · 2026-12-23
 
 ### New
