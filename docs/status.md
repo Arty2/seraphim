@@ -17,6 +17,10 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   the window to take the size asked for (`seraphim_core::resizing`). Checked on a GitHub
   Windows runner: 420 points wide in three `--demo` runs of three (v0.5.0 gave 1600), and
   `cargo test --workspace` passed. Not tried on a real PC, nor from a maximized window.
+- v0.5.2, freeze reports: the UI thread is resumed after its stack is read (`Suspended` in
+  `win/freeze.rs`; before, its handle was closed first and it stayed suspended). The test
+  `a_walked_thread_runs_on` failed before the fix and passes after it, under Wine; not run
+  on Windows.
 - v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
   in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
   shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,
