@@ -5,6 +5,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ## v0.5.2 · unreleased
 
 ### New
+- Table: the Inspector opens beside it too (Ctrl+J, or its button above Mute); a small layout of the displays (click one for its row, double-click for the canvas); Add Planned Display is its last row, no longer in Manage Setups; the panic button is at the left of the sound controls, and Stop is right above the waiting music
 - `seraphim-cli watch show` prints a line each time the show changes, for scripts and Stream Deck buttons; `state` gives each timer's `ends_at` and `paused_at`
 
 ### Fixed

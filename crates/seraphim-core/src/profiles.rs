@@ -97,8 +97,24 @@ const PLANNED_REFRESH_MHZ: u32 = 60_000;
 /// matched (turned for a portrait one).
 pub const PLANNED_PHYSICAL_MODE: (u32, u32) = (1920, 1080);
 
-/// The diagonal, inches, of a planned display added in Manage Setups.
+/// The diagonal, inches, of a planned display added in the Table view.
 pub const PLANNED_DIAGONAL_IN: f64 = 24.0;
+
+/// Where a planned display added without a place goes: Full HD, to the right of `others`,
+/// its top level with the rightmost one's.
+pub fn planned_beside(others: &[IRect]) -> IRect {
+    let (w, h) = PLANNED_PHYSICAL_MODE;
+    let (x, y) = others
+        .iter()
+        .max_by_key(|r| r.x + r.w)
+        .map_or((0, 0), |r| (r.x + r.w, r.y));
+    IRect::new(
+        x,
+        y,
+        i32::try_from(w).unwrap_or(i32::MAX),
+        i32::try_from(h).unwrap_or(i32::MAX),
+    )
+}
 
 /// A screen's width and height in millimetres from its diagonal (inches) and its shape
 /// (width over height).
@@ -477,27 +493,6 @@ impl Profile {
             let d = &self.displays[pi];
             (monitors[mi].rect.x - d.x, monitors[mi].rect.y - d.y)
         })
-    }
-
-    /// Adds an anticipated monitor called `name` at Full HD, `size_mm` big, to the right
-    /// of the displays already here. Returns its key.
-    pub fn add_planned(&mut self, name: &str, size_mm: (f64, f64)) -> MonitorKey {
-        let key = planned_key(self.next_planned(&[]));
-        let (right, top) = self.bounds().map_or((0, 0), |(_, y0, x1, _)| (x1, y0));
-        let (w, h) = PLANNED_PHYSICAL_MODE;
-        let rect = IRect::new(
-            right,
-            top,
-            i32::try_from(w).unwrap_or(i32::MAX),
-            i32::try_from(h).unwrap_or(i32::MAX),
-        );
-        self.displays.push(ProfileDisplay::planned(
-            key.clone(),
-            name,
-            rect,
-            Some(size_mm),
-        ));
-        key
     }
 
     /// Takes out the displays no connected monitor matches, anticipated ones too. Returns
@@ -1028,11 +1023,30 @@ mod tests {
     }
 
     #[test]
+    fn a_planned_display_goes_beside_the_rightmost_one() {
+        // The rightmost isn't the last, nor level with the others.
+        let others = [
+            IRect::new(3840, 360, 3440, 1440),
+            IRect::new(0, 0, 3840, 2160),
+        ];
+        let at = planned_beside(&others);
+        assert!(others.iter().any(|o| crate::layout::touches(o, &at)));
+        assert_eq!((at.x, at.y), (others[0].right(), others[0].y));
+        assert_eq!(planned_beside(&[]).x, 0, "alone, at the origin");
+    }
+
+    #[test]
     fn removing_not_connected_keeps_what_is_connected() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
         let mut p = Profile::from_current("Desk", &ms);
-        p.add_planned("27″ Display", (597.0, 336.0));
-        assert_eq!(p.displays[2].x, 2 * 3840, "beside the others");
+        let at = planned_beside(&[ms[0].rect, ms[1].rect]);
+        let key = planned_key(p.next_planned(&[]));
+        p.displays.push(ProfileDisplay::planned(
+            key,
+            "24″ Display",
+            at,
+            Some((531.0, 299.0)),
+        ));
         assert_eq!(p.remove_not_connected(&ms[..1], MatchBy::ModelAndSerial), 2);
         assert_eq!(p.displays.len(), 1);
         assert_eq!(p.displays[0].key, ms[0].key);

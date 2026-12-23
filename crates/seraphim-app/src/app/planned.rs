@@ -57,6 +57,43 @@ impl SeraphimApp {
         self.selected = Some(key);
     }
 
+    /// Queues a planned display (24″ Full HD) at the right of the others, selects it and
+    /// brings its row into view (the Table view's last row).
+    pub(super) fn add_planned(&mut self, ctx: &egui::Context) {
+        let (w, h) = profiles::PLANNED_PHYSICAL_MODE;
+        let size = profiles::size_from_diagonal(
+            profiles::PLANNED_DIAGONAL_IN,
+            f64::from(w) / f64::from(h),
+        );
+        let others: Vec<IRect> = self.staged_rects().into_iter().map(|(_, r, _)| r).collect();
+        let before = self.staging.planned().len();
+        self.plan_monitor(profiles::planned_beside(&others), Some(size));
+        if self.staging.planned().len() > before
+            && let Some(k) = &self.selected
+        {
+            crate::views::table::reveal(ctx, k);
+        }
+    }
+
+    /// Every display with a place of its own on the staged desktop, where it is there, and
+    /// whether it's connected: the connected ones (duplicates have no place), then the
+    /// current setup's others, planned ones too.
+    pub fn staged_rects(&self) -> Vec<(MonitorKey, IRect, bool)> {
+        let monitors = self.monitors();
+        self.staging
+            .overlay(monitors)
+            .into_iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| (m.key, m.rect, true))
+            .chain(
+                crate::views::canvas::disconnected(self, self.staging.shift(monitors))
+                    .into_iter()
+                    .filter(|(d, _)| d.mirror_of.is_none())
+                    .map(|(d, r)| (d.key.clone(), r, false)),
+            )
+            .collect()
+    }
+
     /// Queues `real` taking over the anticipated `placeholder`, and moving where it is.
     pub(super) fn match_planned(&mut self, placeholder: &MonitorKey, real: &MonitorKey) {
         let shift = self.staging.shift(self.monitors());

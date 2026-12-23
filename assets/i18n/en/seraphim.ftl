@@ -214,6 +214,7 @@ col-brightness = Brightness
 col-contrast = Contrast
 col-port = Port
 col-graphics-card = Graphics Card
+table-layout-tip = Click a display to go to its row. Double-click for the canvas, to move displays
 
 ## Inspector: Settings tab
 

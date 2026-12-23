@@ -1087,6 +1087,8 @@ const SCENES: &[Scene] = &[
         if frame == 0 {
             app.mouse_ring = None;
             app.settings.ui.view = View::Tabular;
+            // The Inspector beside the table too.
+            app.settings.ui.table_inspector = true;
         }
     }),
     ("13-find-mouse-settings", |app, ctx, frame| {

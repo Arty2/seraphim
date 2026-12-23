@@ -79,7 +79,6 @@ const CORNER_TOP: f32 = CORNER;
 
 /// The Inspector's toggle, top right of the canvas (by the Inspector).
 fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
-    let on = app.settings.ui.inspector;
     let at = Rect::from_min_size(
         pos2(
             rect.right() - CORNER - theme::BUTTON_H,
@@ -87,6 +86,13 @@ fn inspector_toggle(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Co
         ),
         vec2(theme::BUTTON_H, theme::BUTTON_H),
     );
+    inspector_button(ui, app, at, out);
+}
+
+/// The Inspector's toggle at `at`, lit while it's open (the canvas's top right, the
+/// table's bottom right).
+pub(super) fn inspector_button(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
+    let on = app.settings.ui.inspector_open();
     let tip = crate::dialogs::settings::tip_with_keys(
         app,
         &app.i18n.t("inspector-tip"),
@@ -142,7 +148,7 @@ pub(crate) fn show_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>
 }
 
 /// The panic button where `ui` places it (the canvas's bottom-left corner, the Show
-/// panel's top row, the soundboard's top in the Tabular view): the warning hexagon, solid red while on. A click fades the audience screens
+/// panel's top row, the Tabular view's Audio bar): the warning hexagon, solid red while on. A click fades the audience screens
 /// (or every screen) to black and mutes the sound; a double-click switches at once; with
 /// Shift, the screens only.
 pub(crate) fn panic_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {

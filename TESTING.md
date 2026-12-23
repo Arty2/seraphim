@@ -274,7 +274,8 @@ Needs a phone or tablet on the PC's network; two are better.
       With Media in Next, a tap waits there. The drawn picture lies as on the screen, turned
       and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
       the PC with the Show panel closed still shows on the device.
-- [ ] **Stop on the soundboard** (main window, above its volume): stops every sound and the
+- [ ] **Stop on the soundboard** (main window, right above the waiting music; it stays put when
+      the sounds scroll): stops every sound and the
       music; bright while one plays, dimmed otherwise. `100 %` still fits the narrower volume.
 - [ ] **Volume and seeking from a device**: pick 5 % then 65 % for the PC and for a video: each
       fades over the Fade Time, up and down, and the list keeps its width and doesn't jump
@@ -1064,7 +1065,16 @@ request #3, in rough order of risk.
 - [ ] Resize from every edge and corner.
 - [ ] Layout ↔ Table (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+J); Show panel (Ctrl+B).
-- [ ] In Table, Interactive, fps and the inspector toggle are hidden; the gear follows Preview.
+- [ ] In Table, Interactive and fps are hidden; the gear follows Preview.
+- [ ] Table's Inspector: its button above Mute, or Ctrl+J, opens it for the selected row; Queue,
+      Discard and Apply line up with it. Closed at first, and remembered apart from Layout's:
+      closing it in Table leaves Layout's open, and the other way round, after a restart too.
+- [ ] Table's small layout (bottom left): the selected display in the accent, disconnected and
+      planned ones dashed, queued moves shown. A click selects a display and scrolls to its row
+      (make the window short), clear of the box; a double-click goes to Layout; clicks on the
+      box never reach the row under it. Scrolled to the end, + Add Planned Display is in the clear.
+- [ ] Table's last row, + Add Planned Display: queues a 24″ Full HD display right of the others and
+      selects it; Undo takes it out, Apply saves it. With no setup it's dim and its tip says why.
 - [ ] The Inspector's toggle sits at the top of the soundboard column, centred, with a
       short line under it; the sound buttons start below the line and scroll under it.
       The toolbar has the window buttons alone at its right end.
@@ -1155,7 +1165,8 @@ request #3, in rough order of risk.
       accent when that display is selected. With another device: a round badge above mute,
       bars move while something plays, flat dots when silent.
 - [ ] Laptop: the built-in speakers are under Other Devices, not the built-in screen.
-- [ ] Table: Audio bar above the bottom bar; Sound column marks the output display and
+- [ ] Table: Audio bar above the bottom bar, the panic button at its left (there without a sound
+      output too, and in the narrowest window with both panels open); Sound column marks the output display and
       displays that have speakers.
 - [ ] Bluetooth headphones show with the Bluetooth icon (if you have them).
 
@@ -1183,7 +1194,7 @@ request #3, in rough order of risk.
 - [ ] Two identical displays: each keeps its own nickname and profile position, also after
       swapping their cables.
 - [ ] Planned displays: right-click two grid dots on a diagonal, then its display button; or
-      Manage Setups → Add Planned Display (24″ Full HD beside the others). Its Inspector has
+      Table → + Add Planned Display (24″ Full HD beside the others). Its Inspector has
       Physical Size and Match With; Match With lists only connected displays the setup
       doesn't have, and picking one queues it taking the planned one's place ("Matched"
       under its header until Apply or Save).
