@@ -578,7 +578,7 @@ impl SeraphimApp {
             self.staging.take_picked();
         }
         self.mute_with_blackouts();
-        let shown = self.settings.ui.inspector
+        let shown = self.settings.ui.inspector_open()
             && self.widget.is_none()
             && !self.hidden
             && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));

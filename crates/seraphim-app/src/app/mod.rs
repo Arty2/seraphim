@@ -228,8 +228,8 @@ pub enum Command {
     SetNickname(MonitorKey, String),
     /// Physical size override in mm (native orientation); `None` goes back to EDID.
     SetPhysicalSize(MonitorKey, Option<(f64, f64)>),
-    /// Adds a planned display (Full HD, 24″) to the named setup.
-    AddPlanned(String),
+    /// Queues a planned display (Full HD, 24″) right of the others, in the current setup.
+    AddPlanned,
     /// Takes the displays that aren't connected out of the named setup.
     RemoveNotConnected(String),
     /// Shows a test pattern on a monitor, or closes it with `None`.
@@ -2444,6 +2444,9 @@ impl eframe::App for SeraphimApp {
                 views::canvas::show(ui, self, &mut cmds);
             }
             View::Tabular => {
+                if self.settings.ui.inspector_open() {
+                    views::inspector::show(ui, self, &mut cmds);
+                }
                 views::pattern_window::docked(ui, self, &mut cmds);
                 views::table::show(ui, self, &mut cmds);
             }

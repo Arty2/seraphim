@@ -16,9 +16,12 @@ impl SeraphimApp {
     /// Queues an anticipated monitor at `rect` of the staged desktop, `size_mm` big if
     /// known: where nothing else is (touching the nearest monitor, as a drop), named by
     /// its diagonal. With no setup current, today's displays are saved as one first, to
-    /// hold it; the Inspector opens, as it's where the new display is set up.
+    /// hold it; the canvas's Inspector opens, as it's where the new display is set up (and
+    /// closed, the canvas is read-only). The table's stays as it is: its row is there.
     pub(super) fn plan_monitor(&mut self, rect: IRect, size_mm: Option<(f64, f64)>) {
-        self.settings.ui.inspector = true;
+        if self.settings.ui.view == seraphim_core::settings::View::Graphical {
+            self.settings.ui.inspector = true;
+        }
         let size_mm = size_mm.map(seraphim_core::settings::fit_size_mm);
         self.save_setup_if_none();
         let Some(p) = self.active_profile() else {
@@ -55,6 +58,43 @@ impl SeraphimApp {
         let d = ProfileDisplay::planned(key.clone(), &name, in_profile, size_mm);
         self.staging.edit(|s| s.plan(d));
         self.selected = Some(key);
+    }
+
+    /// Queues a planned display (24″ Full HD) at the right of the others, selects it and
+    /// brings its row into view (the Table view's last row).
+    pub(super) fn add_planned(&mut self, ctx: &egui::Context) {
+        let (w, h) = profiles::PLANNED_PHYSICAL_MODE;
+        let size = profiles::size_from_diagonal(
+            profiles::PLANNED_DIAGONAL_IN,
+            f64::from(w) / f64::from(h),
+        );
+        let others: Vec<IRect> = self.staged_rects().into_iter().map(|(_, r, _)| r).collect();
+        let before = self.staging.planned().len();
+        self.plan_monitor(profiles::planned_beside(&others), Some(size));
+        if self.staging.planned().len() > before
+            && let Some(k) = &self.selected
+        {
+            crate::views::table::reveal(ctx, k);
+        }
+    }
+
+    /// Every display with a place of its own on the staged desktop, where it is there, and
+    /// whether it's connected: the connected ones (duplicates have no place), then the
+    /// current setup's others, planned ones too.
+    pub fn staged_rects(&self) -> Vec<(MonitorKey, IRect, bool)> {
+        let monitors = self.monitors();
+        self.staging
+            .overlay(monitors)
+            .into_iter()
+            .filter(|m| m.mirror_of.is_none())
+            .map(|m| (m.key, m.rect, true))
+            .chain(
+                crate::views::canvas::disconnected(self, self.staging.shift(monitors))
+                    .into_iter()
+                    .filter(|(d, _)| d.mirror_of.is_none())
+                    .map(|(d, r)| (d.key.clone(), r, false)),
+            )
+            .collect()
     }
 
     /// Saves today's displays as a setup when none is current.

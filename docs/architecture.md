@@ -244,7 +244,7 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 - **Audio** (design: git history, `design/audio.md` at 7dfb656): `seraphim-win/audio.rs` (COM MTA thread woken by change
   callbacks, `IPolicyConfig` for the default output, isolated in a `policy` submodule);
   `seraphim-core/audio.rs` (state, output↔monitor matching by PnP container id, then name);
-  `views/audio.rs` (controls, S-curve or external badge with equalizer, Tabular Audio bar,
+  `views/audio.rs` (controls, S-curve or external badge with equalizer, Tabular Audio bar with the panic button,
   Sound cells). Monitors' container ids come from `CM_Get_DevNode_PropertyW`.
 - **Mirroring:** CCD paths sharing a source form a clone group
   (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror

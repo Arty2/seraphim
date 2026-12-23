@@ -226,7 +226,7 @@ fn icon_of(app: &SeraphimApp, cmd: &Command) -> Option<Icon> {
         Command::TogglePreview => Icon::Image,
         Command::ToggleInteractive => Icon::Cursor1,
         // As its button: open, the icon that closes it.
-        Command::ToggleInspector if app.settings.ui.inspector => Icon::RightPanelClose,
+        Command::ToggleInspector if app.settings.ui.inspector_open() => Icon::RightPanelClose,
         Command::ToggleInspector => Icon::RightPanelOpen,
         Command::OpenPatternWindow(_) => Icon::FitToScreen,
         Command::Panic => Icon::CubeView,

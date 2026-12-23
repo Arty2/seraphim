@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Seraphim: the Table view with the Inspector</title>
+<!-- Built (v0.5.6). The Table view: the Inspector opens beside it, the panic button at
+     the left of the Audio bar, the displays' small layout over the table's bottom left, Stop above the waiting music, a
+     last row that adds a planned display. Self-contained and clickable; states by address:
+     #insp=0|1 &show=0|1 &sel=1..5|p1 &plan=0|1 &w=<window width> &bare=1 (window only).
+     Sizes and colours as theme.rs, views/table.rs, views/soundboard.rs, views/audio.rs. -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--hov:#333;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#8c8c8c;--acc:#33b1ff;--red:#da1e28}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:#101318;padding:24px}
+h1{font-size:18px;font-weight:600;color:#fff}h2{font-size:14px;font-weight:600;color:#fff;margin:28px 0 10px}
+.lead{color:#b8c0cc;line-height:1.55;max-width:1100px;margin:4px 0 14px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{fill:currentColor;flex:none;display:block}
+.states{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center}
+.states button{height:30px;padding:0 12px;border:1px solid #3a4250;border-radius:6px;color:#d5dbe5}.states button.on{border-color:var(--acc);color:var(--acc)}
+.scroll{overflow-x:auto}
+.win{width:1600px;height:900px;background:var(--bg);display:flex;flex-direction:column;overflow:hidden;position:relative;border:1px solid #3a3a3a;border-radius:8px}
+.bare{padding:0}.bare .out{display:none}.bare .win{border:0;border-radius:0}
+.tb,.bb{height:50px;background:var(--bg2);display:flex;align-items:center;gap:8px;flex:none;position:relative}
+.tb{border-bottom:1px solid var(--ln);padding:0 14px}.bb{border-top:1px solid var(--ln);padding-right:14px}
+.logo{letter-spacing:3px;font-size:16px}.ver{font:600 11px monospace;color:var(--tx3);margin:0 16px 0 6px}
+.btn{height:34px;padding:0 12px;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:9px;background:var(--bg3);border:1px solid var(--ln);white-space:nowrap;flex:none}
+.btn:hover{background:var(--hov)}.btn.i{width:34px;padding:0}.btn.on{color:var(--acc);border-color:var(--acc);background:#33b1ff14}
+.btn.off{opacity:.35}.btn.red{background:var(--red);border-color:var(--red);color:#fff}.btn.pri{border-color:var(--acc)}
+.cnt{background:var(--acc);color:#fff;border-radius:10px;min-width:20px;height:20px;line-height:20px;font-size:12px;text-align:center;padding:0 5px}
+.mid{flex:1;display:flex;min-height:0}
+.sb{width:52px;background:var(--bg2);border-right:1px solid var(--ln);flex:none;display:flex;flex-direction:column;align-items:center;padding:14px 0;position:relative}
+.sb .r{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin-bottom:6px;flex:none}.sb .r:hover{background:var(--hov)}
+.sb .dash{height:12px;width:18px;position:relative;flex:none}.sb .dash:after{content:"";position:absolute;left:0;right:0;top:5px;height:2px;background:var(--ln2)}
+.sb .vol{position:absolute;bottom:18px;font-size:11.5px}
+.eq{display:flex;gap:2px;align-items:center;color:var(--acc)}.eq i{width:2.5px;background:currentColor;border-radius:1px}
+.show{width:364px;background:var(--bg2);border-right:1px solid var(--ln);flex:none;padding:14px;overflow:hidden}
+.show .g{display:grid;gap:8px;margin-bottom:8px}.show .btn{padding:0 6px;overflow:hidden}.x{height:125px;border:1px solid #777;background:linear-gradient(to top right,transparent 49.7%,#777 49.7%,#777 50.3%,transparent 50.3%),linear-gradient(to bottom right,transparent 49.7%,#777 49.7%,#777 50.3%,transparent 50.3%)}
+.caps{font-size:12px;font-weight:600;letter-spacing:.8px;color:var(--tx3);margin:18px 0 10px}
+.in{height:34px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);display:flex;align-items:center;padding:0 10px;color:var(--tx3)}
+.tabv{flex:1;min-width:0;display:flex;flex-direction:column}
+.twrap{flex:1;position:relative;min-height:0}
+.tscroll{position:absolute;inset:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#555 transparent}
+table{margin-bottom:122px;border-collapse:collapse;white-space:nowrap;font-size:12.5px}
+th{height:34px;font-weight:400;color:var(--tx3);text-align:left;padding:0 7px}
+td{height:50px;padding:0 7px}td.c,th.c{padding:0}td.c>*{margin:auto}td.id{min-width:40px}
+.id .nb,.id .plus{margin:0 7px}tr.row{cursor:default}tr.row:hover{background:#242424}tr.sel{background:#222831!important}
+.dim{color:var(--tx3)}.st{color:var(--acc)}
+.dd{display:flex;align-items:center;justify-content:space-between;gap:10px}.dd svg{color:var(--tx3)}
+.nb{width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-weight:600;background:#3a3a3a;border:1px solid #4a4a4a}
+.sel .nb{background:var(--acc);border-color:var(--acc);color:#fff}
+.nm{font-size:14px;font-weight:600;display:flex;align-items:center;gap:7px}.nm svg{color:var(--tx3)}
+.th{width:52px;height:30px;border:1px solid var(--ln2);position:relative;overflow:hidden}.th i{position:absolute;background:#eef1f4}.th i+i{background:#262b33}
+.th.gone{border:1px dashed var(--tx3);background:none}
+.sq{width:15px;height:15px;background:linear-gradient(var(--tx2),var(--tx2)) right top/6px 1.3px no-repeat,linear-gradient(var(--tx2),var(--tx2)) right top/1.3px 6px no-repeat,linear-gradient(var(--tx2),var(--tx2)) left bottom/6px 1.3px no-repeat,linear-gradient(var(--tx2),var(--tx2)) left bottom/1.3px 6px no-repeat}
+.add{cursor:pointer;color:var(--tx2)}.add:hover{background:#242424;color:var(--tx)}
+.add .plus{width:26px;height:26px;border:1px dashed #6a6a6a;display:flex;align-items:center;justify-content:center}.add:hover .plus{border-color:var(--tx2)}
+.pin{position:absolute;right:12px;bottom:14px}.pin .btn:not(.on){background:var(--bg3)}.pin .btn.on{background:#1c2a33}
+.ab{height:52px;background:var(--bg2);border-top:1px solid var(--ln);display:flex;align-items:center;gap:8px;padding:0 12px;flex:none}
+.mini{position:absolute;left:12px;bottom:14px;width:188px;height:94px;background:var(--bg);border:1px solid var(--ln);border-radius:6px}.mini button{position:absolute;background:#333;border:1px solid #666;border-radius:2px;font-size:11px;font-weight:600;color:var(--tx2);overflow:hidden}.mini button.s{color:var(--acc);border-color:var(--acc);background:#33b1ff33}.mini button.g{background:none;border-style:dashed}
+.insp{width:310px;background:var(--bg2);border-left:1px solid var(--ln);flex:none;display:flex;flex-direction:column}
+.ih{padding:14px 14px 0;height:88px}.ih .a{display:flex;gap:10px;align-items:flex-start}.ih .nb{width:34px;height:34px;font-size:16px;background:var(--acc);border-color:var(--acc)}.ih .nb.e{background:none}
+.ih .sub{font-size:11px;color:var(--tx3);margin-top:3px}.ih .con{font-size:11px;color:var(--tx3);margin-top:9px;display:flex;gap:6px;align-items:center}
+.tabs{height:40px;border-bottom:1px solid var(--ln);display:flex;padding:0 4px;align-items:center;flex:none}.tabs span{padding:0 10px;height:40px;line-height:40px}.tabs .on{border-bottom:2px solid var(--acc)}
+.ib{padding:4px 14px 14px;overflow:hidden;flex:1}.kv{height:38px;display:flex;align-items:center;justify-content:space-between;color:var(--tx2)}
+.sf{width:170px;height:28px;border:1px solid var(--ln);background:var(--bg3);border-radius:5px;color:var(--tx);display:flex;align-items:center;justify-content:space-between;padding:0 9px;font-weight:600;font-size:12.5px}
+.tg{width:34px;height:18px;border-radius:9px;background:#555;position:relative;margin-left:8px}.tg:after{content:"";position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:50%;background:#ddd}.tg.y{background:var(--acc)}.tg.y:after{left:19px}
+.n{position:absolute;z-index:9;width:20px;height:20px;border-radius:50%;background:#fde68a;color:#3a2a00;font:700 11.5px/20px "Segoe UI",sans-serif;text-align:center;pointer-events:none;box-shadow:0 1px 5px #000a}
+.nonum .n{display:none}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 26px;max-width:1600px;margin-top:18px;line-height:1.55;color:#c8d0dc}.notes b{color:#fff}.notes i{font:700 11.5px/20px "Segoe UI";background:#fde68a;color:#3a2a00;border-radius:50%;width:20px;height:20px;display:inline-block;text-align:center;margin-right:7px}
+.ms{display:flex;gap:26px;flex-wrap:wrap}.ms>div{background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:14px;width:560px}.ms p{color:var(--tx3);margin-bottom:10px}.ms .g{display:flex;gap:8px}
+</style></head><body>
+<svg style="display:none"><symbol id="add" viewBox="0 0 32 32"><path d="M17 15 17 8 15 8 15 15 8 15 8 17 15 17 15 24 17 24 17 17 24 17 24 15z"/></symbol>
+<symbol id="add--alt" viewBox="0 0 32 32"><path d="M16,4c6.6,0,12,5.4,12,12s-5.4,12-12,12S4,22.6,4,16S9.4,4,16,4 M16,2C8.3,2,2,8.3,2,16s6.3,14,14,14s14-6.3,14-14 S23.7,2,16,2z"/><path d="M24 15 17 15 17 8 15 8 15 15 8 15 8 17 15 17 15 24 17 24 17 17 24 17z"/></symbol>
+<symbol id="bullhorn" viewBox="0 0 32 32"><path d="M26,6V8.17L5.64,11.87a2,2,0,0,0-1.64,2v4.34a2,2,0,0,0,1.64,2L8,20.56V24a2,2,0,0,0,2,2h8a2,2,0,0,0,2-2V22.74l6,1.09V26h2V6ZM18,24H10V20.93l8,1.45ZM6,18.17V13.83L26,10.2V21.8Z"/></symbol>
+<symbol id="checkmark" viewBox="0 0 32 32"><path d="M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z"/></symbol>
+<symbol id="chevron--down" viewBox="0 0 32 32"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></symbol>
+<symbol id="contrast" viewBox="0 0 32 32"><path d="M29.37,11.84a13.6,13.6,0,0,0-1.06-2.51A14.17,14.17,0,0,0,25.9,6.1a14,14,0,1,0,0,19.8,14.17,14.17,0,0,0,2.41-3.23,13.6,13.6,0,0,0,1.06-2.51,14,14,0,0,0,0-8.32ZM4,16A12,12,0,0,1,16,4V28A12,12,0,0,1,4,16Z"/></symbol>
+<symbol id="copy" viewBox="0 0 32 32"><path d="M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2Z"/><path d="M4,18H2V4A2,2,0,0,1,4,2H18V4H4Z"/></symbol>
+<symbol id="cube-view" viewBox="0 0 32 32"><circle cx="16" cy="16" r="2"/><path d="M23.7769,15.4785A8.64,8.64,0,0,0,16,10a8.64,8.64,0,0,0-7.7769,5.4785L8,16l.2231.5215A8.64,8.64,0,0,0,16,22a8.64,8.64,0,0,0,7.7769-5.4785L24,16ZM16,20a4,4,0,1,1,4-4A4.0045,4.0045,0,0,1,16,20Z"/><path d="M28.5039,8.1362l-12-7a1,1,0,0,0-1.0078,0l-12,7A1,1,0,0,0,3,9V23a1,1,0,0,0,.4961.8638l12,7a1,1,0,0,0,1.0078,0l12-7A1,1,0,0,0,29,23V9A1,1,0,0,0,28.5039,8.1362ZM27,22.4258,16,28.8423,5,22.4258V9.5742L16,3.1577,27,9.5742Z"/></symbol>
+<symbol id="data--reference" viewBox="0 0 32 32"><path d="M25 12 25 3 23 3 23 5 20 5 20 7 23 7 23 12 20 12 20 14 28 14 28 12 25 12z"/><path d="m8.5,5c1.9299,0,3.5,1.5701,3.5,3.5s-1.5701,3.5-3.5,3.5-3.5-1.5701-3.5-3.5,1.5701-3.5,3.5-3.5m0-2c-3.0376,0-5.5,2.4624-5.5,5.5s2.4624,5.5,5.5,5.5,5.5-2.4624,5.5-5.5-2.4624-5.5-5.5-5.5h0Z"/><path d="m23.5,20c1.9299,0,3.5,1.5701,3.5,3.5s-1.5701,3.5-3.5,3.5-3.5-1.5701-3.5-3.5,1.5701-3.5,3.5-3.5m0-2c-3.0376,0-5.5,2.4624-5.5,5.5s2.4624,5.5,5.5,5.5,5.5-2.4624,5.5-5.5-2.4624-5.5-5.5-5.5h0Z"/><path d="M6 19 6 21 9.5859 21 4 26.5859 5.4141 28 11 22.4141 11 26 13 26 13 19 6 19z"/></symbol>
+<symbol id="events" viewBox="0 0 32 32"><path d="M26,14H24v2h2a3.0033,3.0033,0,0,1,3,3v4h2V19A5.0058,5.0058,0,0,0,26,14Z"/><path d="M24,4a3,3,0,1,1-3,3,3,3,0,0,1,3-3m0-2a5,5,0,1,0,5,5A5,5,0,0,0,24,2Z"/><path d="M23,30H21V28a3.0033,3.0033,0,0,0-3-3H14a3.0033,3.0033,0,0,0-3,3v2H9V28a5.0059,5.0059,0,0,1,5-5h4a5.0059,5.0059,0,0,1,5,5Z"/><path d="M16,13a3,3,0,1,1-3,3,3,3,0,0,1,3-3m0-2a5,5,0,1,0,5,5A5,5,0,0,0,16,11Z"/><path d="M8,14H6a5.0059,5.0059,0,0,0-5,5v4H3V19a3.0033,3.0033,0,0,1,3-3H8Z"/><path d="M8,4A3,3,0,1,1,5,7,3,3,0,0,1,8,4M8,2a5,5,0,1,0,5,5A5,5,0,0,0,8,2Z"/></symbol>
+<symbol id="fit-to-screen" viewBox="0 0 32 32"><path d="M22 16 24 16 24 8 16 8 16 10 22 10 22 16z"/><path d="M8 24 16 24 16 22 10 22 10 16 8 16 8 24z"/><path d="M26,28H6a2.0023,2.0023,0,0,1-2-2V6A2.0023,2.0023,0,0,1,6,4H26a2.0023,2.0023,0,0,1,2,2V26A2.0023,2.0023,0,0,1,26,28ZM6,6V26H26.0012L26,6Z"/></symbol>
+<symbol id="image" viewBox="0 0 32 32"><path d="M19,14a3,3,0,1,0-3-3A3,3,0,0,0,19,14Zm0-4a1,1,0,1,1-1,1A1,1,0,0,1,19,10Z"/><path d="M26,4H6A2,2,0,0,0,4,6V26a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V6A2,2,0,0,0,26,4Zm0,22H6V20l5-5,5.59,5.59a2,2,0,0,0,2.82,0L21,19l5,5Zm0-4.83-3.59-3.59a2,2,0,0,0-2.82,0L18,19.17l-5.59-5.59a2,2,0,0,0-2.82,0L6,17.17V6H26Z"/></symbol>
+<symbol id="launch" viewBox="0 0 32 32"><path d="M26,28H6a2.0027,2.0027,0,0,1-2-2V6A2.0027,2.0027,0,0,1,6,4H16V6H6V26H26V16h2V26A2.0027,2.0027,0,0,1,26,28Z"/><path d="M20 2 20 4 26.586 4 18 12.586 19.414 14 28 5.414 28 12 30 12 30 2 20 2z"/></symbol>
+<symbol id="light" viewBox="0 0 32 32"><path d="M15 2H17V7H15z"/><path d="M21.668 6.854H26.625999999999998V8.854H21.668z" transform="rotate(-45 24.147 7.853)"/><path d="M25 15H30V17H25z"/><path d="M23.147 21.668H25.147V26.625999999999998H23.147z" transform="rotate(-45 24.147 24.146)"/><path d="M15 25H17V30H15z"/><path d="M5.375 23.147H10.333V25.147H5.375z" transform="rotate(-45 7.853 24.146)"/><path d="M2 15H7V17H2z"/><path d="M6.854 5.375H8.854V10.333H6.854z" transform="rotate(-45 7.854 7.853)"/><path d="M16,12a4,4,0,1,1-4,4,4.0045,4.0045,0,0,1,4-4m0-2a6,6,0,1,0,6,6,6,6,0,0,0-6-6Z"/></symbol>
+<symbol id="list--checked" viewBox="0 0 32 32"><path d="M16 22H30V24H16z"/><path d="M14 19.4 12.6 18 6 24.6 3.4 22 2 23.4 6 27.4z"/><path d="M16 8H30V10H16z"/><path d="M14 5.4 12.6 4 6 10.6 3.4 8 2 9.4 6 13.4z"/></symbol>
+<symbol id="notification" viewBox="0 0 32 32"><path d="M28.7071,19.293,26,16.5859V13a10.0136,10.0136,0,0,0-9-9.9492V1H15V3.0508A10.0136,10.0136,0,0,0,6,13v3.5859L3.2929,19.293A1,1,0,0,0,3,20v3a1,1,0,0,0,1,1h7v.7768a5.152,5.152,0,0,0,4.5,5.1987A5.0057,5.0057,0,0,0,21,25V24h7a1,1,0,0,0,1-1V20A1,1,0,0,0,28.7071,19.293ZM19,25a3,3,0,0,1-6,0V24h6Zm8-3H5V20.4141L7.707,17.707A1,1,0,0,0,8,17V13a8,8,0,0,1,16,0v4a1,1,0,0,0,.293.707L27,20.4141Z"/></symbol>
+<symbol id="notification--new" viewBox="0 0 32 32"><path d="M26,16.5859V14H24v3a1,1,0,0,0,.293.707L27,20.4141V22H5V20.4141L7.707,17.707A1,1,0,0,0,8,17V13A7.9854,7.9854,0,0,1,20,6.0825V3.8467a9.896,9.896,0,0,0-3-.7959V1H15V3.0508A10.0136,10.0136,0,0,0,6,13v3.5859L3.293,19.293A1,1,0,0,0,3,20v3a1,1,0,0,0,1,1h7v1a5,5,0,0,0,10,0V24h7a1,1,0,0,0,1-1V20a1,1,0,0,0-.293-.707ZM19,25a3,3,0,0,1-6,0V24h6Z"/><circle cx="26" cy="8" r="4"/></symbol>
+<symbol id="partition--auto" viewBox="0 0 32 32"><path d="m26,19c-2.2056,0-4,1.7944-4,4,0,.6836.1882,1.3174.4917,1.8809-1.8762,1.3726-4.146,2.1191-6.4917,2.1191-6.0654,0-11-4.9346-11-11h-2c0,7.168,5.8318,13,13,13,2.8455,0,5.5923-.936,7.8433-2.6416.6235.4019,1.3613.6416,2.1567.6416,2.2056,0,4-1.7944,4-4s-1.7944-4-4-4Zm0,6c-1.1028,0-2-.8975-2-2s.8972-2,2-2,2,.8975,2,2-.8972,2-2,2Z"/> <path d="m16,3c-2.8455,0-5.5923.936-7.8433,2.6416-.6235-.4019-1.3613-.6416-2.1567-.6416-2.2056,0-4,1.7944-4,4s1.7944,4,4,4,4-1.7944,4-4c0-.6836-.1882-1.3174-.4917-1.8809,1.8762-1.3726,4.146-2.1191,6.4917-2.1191,6.0654,0,11,4.9346,11,11h2c0-7.168-5.8318-13-13-13ZM6,11c-1.1028,0-2-.8975-2-2s.8972-2,2-2,2,.8975,2,2-.8972,2-2,2Z"/></symbol>
+<symbol id="pop-in" viewBox="0 0 32 32"><path d="M26,28H6c-1.1025,0-2-.8975-2-2V6c0-1.1025.8975-2,2-2h8v2H6v20h20v-8.0267h2v8.0267c0,1.1025-.8975,2-2,2ZM28,14v-2l-6.586-.0266L30,3.3875l-1.4142-1.4142-8.5861,8.586.0003-6.5593h-2v10l9.9999-.0269v.0269Z"/></symbol>
+<symbol id="radio-button" viewBox="0 0 32 32"><path d="M16,2A14,14,0,1,0,30,16,14,14,0,0,0,16,2Zm0,26A12,12,0,1,1,28,16,12,12,0,0,1,16,28Z"/></symbol>
+<symbol id="recently-viewed" viewBox="0 0 32 32"><path d="M20.59 22 15 16.41 15 7 17 7 17 15.58 22 20.59 20.59 22z"/><path d="M16,2A13.94,13.94,0,0,0,6,6.23V2H4v8h8V8H7.08A12,12,0,1,1,4,16H2A14,14,0,1,0,16,2Z"/></symbol>
+<symbol id="redo" viewBox="0 0 32 32"><path d="M12,10H24.1851L20.5977,6.4141,22,5,28,11,22,17l-1.4023-1.4146L24.1821,12H12a6,6,0,0,0,0,12h8v2H12a8,8,0,0,1,0-16Z"/></symbol>
+<symbol id="right-panel--close" viewBox="0 0 32 32"><path stroke-width="0" d="m2,6v20c0,1.1045.8955,2,2,2h24c1.1045,0,2-.8955,2-2V6c0-1.1045-.8955-2-2-2H4c-1.1045,0-2,.8955-2,2Zm20,0h6v20h-6V6Zm-18,0h16v20H4v-9h10.1699s-3.5801,3.5898-3.5801,3.5898l1.4102,1.4102,6-6-6-6-1.4102,1.4102,3.5801,3.5898H4V6Z"/></symbol>
+<symbol id="right-panel--open" viewBox="0 0 32 32"><path stroke-width="0" d="m2,6v20c0,1.1045.8955,2,2,2h24c1.1045,0,2-.8955,2-2V6c0-1.1045-.8955-2-2-2H4c-1.1045,0-2,.8955-2,2Zm20,0h6v20h-6V6Zm-18,0h16v9h-10.1699s3.5798-3.5898,3.5798-3.5898l-1.4099-1.4102-6,6,6,6,1.4099-1.4102-3.5798-3.5898h10.1699v9H4V6Z"/></symbol>
+<symbol id="row--delete" viewBox="0 0 32 32"><path d="M24,30H4a2.0021,2.0021,0,0,1-2-2V22a2.0021,2.0021,0,0,1,2-2H24a2.0021,2.0021,0,0,1,2,2v6A2.0021,2.0021,0,0,1,24,30ZM4,22H3.9985L4,28H24V22Z"/><path d="M30 3.41 28.59 2 25 5.59 21.41 2 20 3.41 23.59 7 20 10.59 21.41 12 25 8.41 28.59 12 30 10.59 26.41 7 30 3.41z"/><path d="M4,14V8H18V6H4A2.0023,2.0023,0,0,0,2,8v6a2.0023,2.0023,0,0,0,2,2H26V14Z"/></symbol>
+<symbol id="save" viewBox="0 0 32 32"><path d="M27.71,9.29l-5-5A1,1,0,0,0,22,4H6A2,2,0,0,0,4,6V26a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V10A1,1,0,0,0,27.71,9.29ZM12,6h8v4H12Zm8,20H12V18h8Zm2,0V18a2,2,0,0,0-2-2H12a2,2,0,0,0-2,2v8H6V6h4v4a2,2,0,0,0,2,2h8a2,2,0,0,0,2-2V6.41l4,4V26Z"/></symbol>
+<symbol id="screen" viewBox="0 0 32 32"><path d="M28,4H4A2,2,0,0,0,2,6V22a2,2,0,0,0,2,2h8v4H8v2H24V28H20V24h8a2,2,0,0,0,2-2V6A2,2,0,0,0,28,4ZM18,28H14V24h4Zm10-6H4V6H28Z"/></symbol>
+<symbol id="settings--warning" viewBox="0 0 32 32"><path d="M12.3989,20.8A6,6,0,1,1,22,16H20a4,4,0,1,0-6.4,3.2Z"/><path d="M29.3047,11.0439,26.9441,6.9561a1.9977,1.9977,0,0,0-2.3728-.8946l-2.4341.8233a11.0419,11.0419,0,0,0-1.312-.7583l-.5037-2.5186A2,2,0,0,0,18.36,2H13.64a2,2,0,0,0-1.9611,1.6079l-.5037,2.5186A10.9666,10.9666,0,0,0,9.8481,6.88L7.4287,6.0615a1.9977,1.9977,0,0,0-2.3728.8946L2.6953,11.0439a2.0006,2.0006,0,0,0,.4119,2.5025l1.9309,1.6968C5.021,15.4946,5,15.7446,5,16c0,.2578.01.5127.0278.7656l-1.9206,1.688a2.0006,2.0006,0,0,0-.4119,2.5025l2.3606,4.0878a1.9977,1.9977,0,0,0,2.3728.8946l2.4341-.8233a10.9736,10.9736,0,0,0,1.312.7583l.5037,2.5186A2,2,0,0,0,13.64,30H15V28H13.64l-.71-3.5508a9.0953,9.0953,0,0,1-2.6948-1.5713l-3.4468,1.166-2.36-4.0878L7.1528,17.561a8.9263,8.9263,0,0,1-.007-3.1279L4.4275,12.0439,6.7886,7.9561l3.4267,1.1591a9.0305,9.0305,0,0,1,2.7141-1.5644L13.64,4H18.36l.71,3.5508a9.0978,9.0978,0,0,1,2.6948,1.5713l3.4468-1.166,2.36,4.0878-2.7978,2.4522L26.0923,16l2.8-2.4536A2.0006,2.0006,0,0,0,29.3047,11.0439Z"/><path fill-rule="evenodd" d="M23 16.4 31.6 31H14.4ZM22 21.2h2v5h-2Zm0 6.2h2v2h-2Z"/></symbol>
+<symbol id="star--filled" viewBox="0 0 32 32"><path d="M16,2l-4.55,9.22L1.28,12.69l7.36,7.18L6.9,30,16,25.22,25.1,30,23.36,19.87l7.36-7.17L20.55,11.22Z"/></symbol>
+<symbol id="stop" viewBox="0 0 32 32"><path d="M24,8V24H8V8H24m0-2H8A2,2,0,0,0,6,8V24a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V8a2,2,0,0,0-2-2Z"/></symbol>
+<symbol id="stop--outline" viewBox="0 0 32 32"><path d="M16,4A12,12,0,1,1,4,16,12,12,0,0,1,16,4m0-2A14,14,0,1,0,30,16,14,14,0,0,0,16,2Z"/><path d="M20,12v8H12V12h8m0-2H12a2,2,0,0,0-2,2v8a2,2,0,0,0,2,2h8a2,2,0,0,0,2-2V12a2,2,0,0,0-2-2Z"/></symbol>
+<symbol id="subtract" viewBox="0 0 32 32"><path d="M8 15H24V17H8z"/></symbol>
+<symbol id="table--split" viewBox="0 0 32 32"><path d="M27,3H5A2,2,0,0,0,3,5V27a2,2,0,0,0,2,2H27a2,2,0,0,0,2-2V5A2,2,0,0,0,27,3Zm0,2V9H5V5ZM17,11H27v7H17Zm-2,7H5V11H15ZM5,20H15v7H5Zm12,7V20H27v7Z"/></symbol>
+<symbol id="template" viewBox="0 0 32 32"><path d="M26,6v4H6V6H26m0-2H6A2,2,0,0,0,4,6v4a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V6a2,2,0,0,0-2-2Z"/><path d="M10,16V26H6V16h4m0-2H6a2,2,0,0,0-2,2V26a2,2,0,0,0,2,2h4a2,2,0,0,0,2-2V16a2,2,0,0,0-2-2Z"/><path d="M26,16V26H16V16H26m0-2H16a2,2,0,0,0-2,2V26a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V16a2,2,0,0,0-2-2Z"/></symbol>
+<symbol id="text--wrap" viewBox="0 0 32 32"><path d="M4 23H12V25H4z"/><path d="M24.5232,14H4v2H24.5a3.5,3.5,0,0,1,0,7H18.8281l2.586-2.5859L20,19l-5,5,5,5,1.4141-1.4141L18.8281,25H24.533a5.5,5.5,0,0,0-.01-11Z"/><path d="M4 5H28V7H4z"/></symbol>
+<symbol id="trash-can" viewBox="0 0 32 32"><path d="M12 12H14V24H12z"/><path d="M18 12H20V24H18z"/><path d="M4,6V8H6V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V8h2V6ZM8,28V8H24V28Z"/><path d="M12 2H20V4H12z"/></symbol>
+<symbol id="undo" viewBox="0 0 32 32"><path d="M20,10H7.8149l3.5874-3.5859L10,5,4,11,10,17l1.4023-1.4146L7.8179,12H20a6,6,0,0,1,0,12H12v2h8a8,8,0,0,0,0-16Z"/></symbol>
+<symbol id="view" viewBox="0 0 32 32"><path d="M30.94,15.66A16.69,16.69,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A16.69,16.69,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM16,25c-5.3,0-10.9-3.93-12.93-9C5.1,10.93,10.7,7,16,7s10.9,3.93,12.93,9C26.9,21.07,21.3,25,16,25Z"/><path d="M16,10a6,6,0,1,0,6,6A6,6,0,0,0,16,10Zm0,10a4,4,0,1,1,4-4A4,4,0,0,1,16,20Z"/></symbol>
+<symbol id="volume--up" viewBox="0 0 32 32"><path d="M27.16,8.08,25.63,9.37a10,10,0,0,1-.29,13.23L26.81,24a12,12,0,0,0,.35-15.88Z"/><path d="M21.58,12a6,6,0,0,1-.18,7.94l1.47,1.36a8,8,0,0,0,.23-10.59Z"/><path d="M18,30a1,1,0,0,1-.71-.3L9.67,22H3a1,1,0,0,1-1-1H2V11a1,1,0,0,1,1-1H9.67l7.62-7.7a1,1,0,0,1,1.41,0A1,1,0,0,1,19,3V29A1,1,0,0,1,18,30ZM4,20h6.08a1,1,0,0,1,.71.3L17,26.57V5.43L10.79,11.7a1,1,0,0,1-.71.3H4Z"/></symbol>
+<symbol id="square" viewBox="0 0 32 32"><path d="M4 4H28V28H4zM6 6V26H26V6z"/></symbol>
+<symbol id="logo" viewBox="0 0 32 32"><circle cx="16.0" cy="16.0" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="25.5" cy="16.0" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20.8" cy="24.2" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11.2" cy="24.2" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6.5" cy="16.0" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11.2" cy="7.8" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20.8" cy="7.8" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/></symbol></svg>
+<div class="out"><h1>The Table view with the Inspector</h1>
+<p class="lead">Built (v0.5.6). Drawn to match v0.5; not a screenshot. Click the Inspector’s toggle, the rows, the + row, the small layout, Stop, the music and the panic button; Ctrl+J opens and closes the Inspector.</p>
+<div class="states" id="states"></div></div>
+<div class="scroll"><div class="win" id="win"></div></div>
+<div class="out"><div class="notes">
+<div><i>1</i><b>The Inspector’s toggle.</b> Over the table’s bottom right, right above Mute, and Ctrl+J. It stays put while the table scrolls. The Table remembers open or closed by itself, closed at first; closing it never locks the canvas in Layout.</div>
+<div><i>2</i><b>The Inspector.</b> The same panel, 310 wide, for the selected row; a planned or disconnected row shows its own settings. Queue · Discard · Apply line up with it, as in Layout.</div>
+<div><i>3</i><b>Panic button.</b> First in the Audio bar, where the canvas has its own: bottom left. It leaves the soundboard.</div>
+<div><i>4</i><b>The small layout.</b> Over the table’s bottom left, big enough for the numbers (188 × 94). The selected display is in the accent, planned and disconnected ones dashed; a click selects. The table ends with room below its last row, so scrolled to the end nothing hides under it.</div>
+<div><i>5</i><b>Stop.</b> Right above the waiting music, under the dash. It doesn’t scroll away with the sounds; the volume stays at the bottom.</div>
+<div><i>6</i><b>Add Planned Display.</b> The last row, + in the number column. It queues a 24″ Full HD display at the right of the others and selects it, so its settings are there if the Inspector is open. Apply saves it in the setup.</div>
+</div>
+<h2>Manage Setups: the button goes</h2>
+<div class="ms"><div><p>Today</p><div class="g" id="ms0"></div></div><div><p>Proposed</p><div class="g" id="ms1"></div></div></div></div>
+<script>
+const q=new URLSearchParams(location.hash.slice(1)),S={insp:q.get('insp')!=='0',show:q.get('show')==='1',sel:q.get('sel')||'3',plan:+(q.get('plan')||0),w:+(q.get('w')||1600),nums:q.get('nums')!=='0',panic:false,music:false};
+if(q.get('bare'))document.body.classList.add('bare');
+const I=(n,s=18,c='')=>`<svg width="${s}" height="${s}" viewBox="0 0 32 32" ${c?`style="color:${c}"`:''}><use href="#${n}"/></svg>`;
+const B=(ic,l,c='',a='')=>`<button class="btn ${l?'':'i'} ${c}" ${a}>${ic?I(ic):''}${l||''}</button>`;
+const N=(n,st)=>`<span class="n" style="${st}">${n}</span>`;
+const D=[
+ {k:'1',nm:'U27 4K',br:'Dell',sz:'27″',res:'3840 × 2160',hz:'60 Hz *',sc:'150 %',hdr:'On',bit:'10-bit',b:65,c:75,port:'DisplayPort',bg:'#1d4f86',pr:1,r:[0,0,3840,2160]},
+ {k:'2',nm:'WIDE 34',br:'LG',sz:'34.1″',res:'3440 × 1440',hz:'120 Hz *',hq:1,sc:'100 %',hdr:'Off',bit:'8-bit',b:80,c:70,port:'HDMI',bg:'#2f6b62',snd:1,r:[3840,360,3440,1440]},
+ {k:'3',nm:'PD27',br:'BenQ',sz:'27″',res:'2560 × 1440',hz:'74.97 Hz *',sc:'100 %',oq:1,hdr:'—',bit:'8-bit',b:40,c:50,port:'USB-C DisplayPort',bg:'#4a3a6e',r:[-2560,300,2560,1440]},
+ {k:'4',nm:'1515',br:'Sharp',sz:'13.5″',res:'2256 × 1504',hz:'60 Hz *',sc:'150 %',hdr:'—',bit:'8-bit',b:'—',c:'—',port:'Integrated',bg:'#7a4a33',r:[800,2160,2256,1504]},
+ {k:'5',nm:'EPSON PROJ',br:'EPS',sz:'—',res:'3840 × 2160',hz:'60 Hz',sc:'150 %',hdr:'—',bit:'8-bit',b:'—',c:'—',port:'USB-C DisplayPort',bg:'#1d4f86',dup:1}];
+const P=()=>Array.from({length:S.plan},(_,i)=>({k:'p'+(i+1),nm:'24″ Display',br:'—',sz:'24″',res:'1920 × 1080',hz:'60 Hz',sc:'—',hdr:'—',bit:'—',b:'—',c:'—',port:'DISCONNECTED',gone:1,r:[7280+1920*i,360,1920,1080]}));
+const dd=(t,c='')=>`<div class="dd ${c}"><span>${t}</span>${I('chevron--down',12)}</div>`;
+function row(d){const s=S.sel===d.k,g=d.gone,e=(t,c)=>g?`<span class="${c||''}">${t}</span>`:dd(t,c);
+ return `<tr class="row ${s?'sel':''}" data-sel="${d.k}"><td class="c id">${g?`<button class="nb" style="background:none;border:0;color:${s?'var(--acc)':'var(--tx2)'}" data-forget="1" title="Remove from Setup">${I('row--delete',16)}</button>`:`<div class="nb">${d.k}</div>`}</td>
+ <td class="c" style="width:30px">${I(d.pr?'star--filled':'radio-button',14,d.pr?'var(--tx)':'var(--tx3)')}</td>
+ <td class="c"><div style="width:72px"><div class="th ${g?'gone':''}" style="margin:auto;${g?'':'background:'+d.bg}">${g?'':'<i style="left:5px;top:5px;width:24px;height:17px"></i><i style="left:27px;top:9px;width:19px;height:15px"></i>'}</div></div></td>
+ <td class="c"><div style="width:34px;display:flex;justify-content:center">${I('view',18,'var(--tx3)')}</div></td><td class="c"><div style="width:38px"><div class="sq" style="margin:auto"></div></div></td>
+ <td style="min-width:150px"><div class="nm">${d.nm}${I('text--wrap',14)}</div></td><td>${g?'<span class="dim">—</span>':dd(d.dup||'—')}</td>
+ <td class="dim">${g?'—':`<span style="display:flex;gap:5px;align-items:center">${d.nm}${I('launch',12)}</span>`}</td><td class="dim">${d.br}</td><td class="dim">${d.sz}</td>
+ <td style="${g?'':'font-weight:600'}">${e(d.res)}</td><td>${e(d.hz,d.hq?'st':'')}</td><td>${e(d.sc)}</td><td>${e('Landscape',d.oq?'st':'')}</td><td>${d.hdr==='—'?'<span class="dim">—</span>':dd(d.hdr)}</td>
+ <td>${d.bit}</td><td>${d.b}</td><td>${d.c}</td><td class="dim">${d.port}</td><td class="dim">${g?'—':'Graphics Card'}</td><td><div style="width:104px">${d.snd?I('volume--up',16,'var(--acc)'):''}</div></td></tr>`}
+function mini(){const a=[...D.filter(d=>d.r),...P()],x0=Math.min(...a.map(d=>d.r[0])),y0=Math.min(...a.map(d=>d.r[1])),x1=Math.max(...a.map(d=>d.r[0]+d.r[2])),y1=Math.max(...a.map(d=>d.r[1]+d.r[3])),s=Math.min(170/(x1-x0),76/(y1-y0)),ox=(186-(x1-x0)*s)/2,oy=(92-(y1-y0)*s)/2;
+ const f=v=>v.toFixed(1);
+ return `<div class="mini" title="How the displays are laid out">${a.map(d=>`<button class="${S.sel===d.k?'s':''} ${d.gone?'g':''}" data-sel="${d.k}" title="${d.gone?'':d.k+' · '}${d.nm}" style="left:${f(ox+(d.r[0]-x0)*s)}px;top:${f(oy+(d.r[1]-y0)*s)}px;width:${f(d.r[2]*s-1)}px;height:${f(d.r[3]*s-1)}px">${d.gone?'':d.k}</button>`).join('')}</div>`}
+function insp(){const d=[...D,...P()].find(d=>d.k===S.sel)||D[2],g=d.gone,k=(l,v)=>`<div class="kv"><span>${l}</span>${v}</div>`,f=(l,v)=>k(l,`<div class="sf"><span>${v}</span>${I('chevron--down',12,'var(--tx3)')}</div>`),t=(l,on)=>k(l,`<span style="display:flex;align-items:center">${on?'On':'Off'}<span class="tg ${on?'y':''}"></span></span>`),c=s=>`<div class="caps">${s}</div>`;
+ const res=c('SCALE &amp; LAYOUT')+f('Resolution',d.res)+f('Refresh Rate',d.hz)+f('Orientation','Landscape')+f('Scale',g?'100 %':d.sc),mode=c('MODE')+f('Duplicate',d.dup||'None')+(g?'':f('Join With','None')),role=c('ROLE')+t('Main Display (Operator)',d.pr)+t('Audience',0);
+ return `<div class="insp"><div class="ih"><div class="a"><div class="nb ${g?'e':''}">${g?'':d.k}</div><div style="flex:1"><div class="nm">${I(d.pr?'star--filled':'radio-button',14)}${d.nm}${I('text--wrap',14)}</div><div class="sub">${g?'24″':d.br+' · '+d.sz}</div></div><div style="display:flex;gap:16px;align-items:center;height:34px">${I('view',18,'var(--tx2)')}<div class="sq"></div></div></div><div class="con">${g?I('row--delete',13)+'DISCONNECTED':d.port+' · Graphics Card'}</div></div>
+ <div class="tabs"><span class="on">Settings</span><span class="dim">Specs</span></div><div class="ib">${g?'<div class="dim" style="margin-top:10px;line-height:1.45">Applied when it connects, at the nearest mode it offers.</div>'+res+mode+role:mode+role+res}</div></div>`}
+function draw(){const sc=document.querySelector('.tscroll')?.scrollLeft||0,cnt=2+S.plan,ic=(i,t)=>`<th class="c" title="${t}"><div style="display:flex;justify-content:center;min-width:36px">${I(i,16)}</div></th>`,narrow=S.w-52-(S.show?364:0)-(S.insp?310:0)<450;
+ win.style.width=S.w+'px';win.classList.toggle('nonum',!S.nums);
+ const q3=`${B('list--checked',`Queue <span class="cnt">${cnt}</span>`,S.insp?'grow':'')}${S.insp?B('','','').replace('></button>',` title="Discard">${I('row--delete')}</button>`):B('row--delete','Discard')}${B('checkmark','Apply','pri '+(S.insp?'grow':''))}`;
+ win.innerHTML=`<div class="tb">${I('logo',26)}<span class="logo">SERAPHIM</span><span class="ver">v0.5</span>${B('table--split','Table')}${B('image','Preview','on')}${B('settings--warning','','','style="color:#f1c21b"')}<span style="flex:1"></span><span style="display:flex;gap:26px;color:var(--tx2)">${I('subtract',16)}${I('square',14)}${I('pop-in',16)}</span></div>
+ <div class="mid"><div class="sb">${B('fit-to-screen','',S.show?'on':'','data-t="show" title="Show panel"')}<div class="dash" style="margin-top:0"></div>
+ <button class="r" data-stop="1" title="Stop every sound (Ctrl+Shift+0)" style="color:${S.music?'var(--tx)':'var(--tx3)'}">${I('stop--outline')}</button>
+ <button class="r" data-t="music" title="Waiting music (Ctrl+0)">${S.music?'<span class="eq"><i style="height:8px"></i><i style="height:15px"></i><i style="height:11px"></i><i style="height:17px"></i><i style="height:7px"></i></span>':I('partition--auto')}</button>
+ ${['notification','notification--new','bullhorn'].map(i=>`<span class="r">${I(i)}</span>`).join('')}<span class="r" style="color:var(--tx3)">${I('add--alt')}</span><span class="vol">80 %</span>${N(5,'left:3px;top:52px')}</div>
+ ${S.show?`<div class="show"><div class="a" style="display:flex;gap:10px;margin-bottom:14px"><div class="nb" style="width:34px;height:34px;font-size:16px">3</div><div><div class="nm">${I('radio-button',14)}PD27</div><div class="dim" style="font-size:11px">BenQ · 27″</div></div></div><div class="g" style="grid-template-columns:34px 122px 1fr">${B('cube-view','')}${B('view','FTB')}${B('','Clear Everything','off')}</div><div class="g" style="grid-template-columns:1fr 1fr"><div class="x"></div><div class="x" style="border-color:#ff6b70"></div></div><div class="g" style="grid-template-columns:1fr 1fr">${B('','NEXT','off')}${B('','LIVE','','style="border-color:#ff6b70;color:#ff8389"')}</div><div class="caps">TIMER</div><div class="g" style="grid-template-columns:1fr 80px"><div class="in">15, 7m30 or 18:30</div>${B('','Set','off')}</div><div class="g" style="grid-template-columns:1fr 1fr 1fr">${B('','Reset','off')}${B('','Timer')}${B('','Start')}</div><div class="in">Public Message</div><div class="caps">MEDIA</div><div class="x" style="height:190px"></div></div>`:''}
+ <div class="tabv"><div class="twrap"><div class="tscroll"><table><thead><tr><th style="padding-left:11px">ID</th>${ic('events','Audience screens')}${ic('image','Preview')}<th></th><th></th>${['Name','Duplicate','Model','Brand','Size','Resolution','Refresh','Scale','Orientation','HDR','Bit Depth'].map(h=>`<th>${h}</th>`).join('')}${ic('light','Brightness')}${ic('contrast','Contrast')}<th>Port</th><th>Graphics Card</th><th><span style="display:flex;gap:10px;align-items:center">Sound ${I('copy',16)}</span></th></tr></thead><tbody>${[...D,...P()].map(row).join('')}
+ <tr class="add" data-add="1" title="Add a display you expect, to plan the layout before it’s here: 24″ Full HD at first."><td class="c id"><div class="plus">${I('add',16)}</div></td><td colspan="20" style="font-size:13px">Add Planned Display</td></tr></tbody></table></div>
+ <div class="pin">${B(S.insp?'right-panel--close':'right-panel--open','',S.insp?'on':'','data-t="insp" title="Inspector (Ctrl+J)"')}</div>${N(1,'right:4px;bottom:40px')}${mini()}${N(4,'left:192px;bottom:98px')}${N(6,`left:184px;top:${34+50*(5+S.plan)+15}px`)}</div>
+ <div class="ab" style="position:relative">${B('cube-view','',S.panic?'red':'','data-t="panic" title="Panic: fade every screen to black and mute the sound"')}<span style="flex:1"></span>${narrow?'':'<span class="dim" style="font-size:11px;font-weight:600">AUDIO</span>'}${B('screen','<span style="flex:1;text-align:left">2 · WIDE 34</span>'+I('chevron--down',14),'','style="width:190px"')}${B('','65 %','','style="width:70px"')}<span class="dim">${I('chevron--down',14)}</span>${B('volume--up','',S.panic?'red':'')}${N(3,'left:36px;top:2px')}</div></div>
+ ${S.insp?insp()+N(2,'right:286px;top:54px'):''}</div>
+ <div class="bb"><span style="width:52px;display:flex;justify-content:center;margin-right:4px">${B('data--reference','')}</span>${B('template','<span style="width:104px;text-align:left">Desk — Docked</span>'+I('chevron--down',14))}${B('save','Save')}<span style="flex:1"></span>${B('recently-viewed','','off')}${B('undo','')}${B('redo','','off')}<span class="q3" style="display:flex;gap:8px;${S.insp?'width:282px;margin-left:14px':''}">${q3}</span></div>`;
+ win.querySelectorAll('.grow').forEach(e=>e.style.flex='1');
+ document.querySelector('.tscroll').scrollLeft=sc;
+ states.innerHTML=[['insp','Inspector'],['show','Show panel'],['nums','Numbers']].map(([k,l])=>`<button data-t="${k}" class="${S[k]?'on':''}">${l}</button>`).join('')+[1600,1280,1126].map(w=>`<button data-w="${w}" class="${S.w===w?'on':''}">${w} wide</button>`).join('');}
+document.addEventListener('click',e=>{const g=a=>e.target.closest(`[data-${a}]`);let x;
+ if(g('forget')){S.plan--;if(S.sel[0]==='p')S.sel='3'}else if(x=g('t'))S[x.dataset.t]=!S[x.dataset.t];else if(x=g('w'))S.w=+x.dataset.w;else if(g('stop'))S.music=false;else if(g('add')){S.plan++;S.sel='p'+S.plan}else if(x=g('sel'))S.sel=x.dataset.sel;else return;draw()});
+document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key.toLowerCase()==='j'){e.preventDefault();S.insp=!S.insp;draw()}});
+const win=document.getElementById('win'),states=document.getElementById('states');
+ms0.innerHTML=B('save','Save')+B('copy','Duplicate')+B('add','Add Planned Display')+B('trash-can','Delete');ms1.innerHTML=B('save','Save')+B('copy','Duplicate')+B('trash-can','Delete');
+draw();
+</script></body></html>

@@ -1059,7 +1059,10 @@ pub struct UiState {
     pub preview: bool,
     pub interactive: bool,
     pub fps: u32,
+    /// The Inspector beside the canvas; closed, the canvas is read-only.
     pub inspector: bool,
+    /// The Inspector beside the table, open or closed on its own.
+    pub table_inspector: bool,
     pub inspector_tab: InspectorTab,
     pub settings_section: SettingsSection,
     /// Name of the profile picked in the bottom bar; empty when none.
@@ -1087,6 +1090,23 @@ pub struct UiState {
 pub const RECENT_ACTIONS: usize = 3;
 
 impl UiState {
+    /// Whether the Inspector is open in the view shown: each view has its own.
+    pub fn inspector_open(&self) -> bool {
+        match self.view {
+            View::Graphical => self.inspector,
+            View::Tabular => self.table_inspector,
+        }
+    }
+
+    /// Opens or closes the Inspector in the view shown; the other view keeps its own.
+    pub fn toggle_inspector(&mut self) {
+        let open = match self.view {
+            View::Graphical => &mut self.inspector,
+            View::Tabular => &mut self.table_inspector,
+        };
+        *open = !*open;
+    }
+
     /// The actions last run from the action search, newest first.
     pub fn recent_actions(&self) -> Vec<&str> {
         self.recent_actions
@@ -1181,6 +1201,7 @@ impl Default for Settings {
                 interactive: false,
                 fps: 30,
                 inspector: false,
+                table_inspector: false,
                 inspector_tab: InspectorTab::default(),
                 settings_section: SettingsSection::default(),
                 profile: String::new(),
@@ -1319,6 +1340,7 @@ impl Settings {
         v.bool("ui", "sync_screens", &mut u.sync_screens);
         v.bool("ui", "video_preview", &mut u.video_preview);
         v.bool("ui", "inspector", &mut u.inspector);
+        v.bool("ui", "table_inspector", &mut u.table_inspector);
         v.choice("ui", "inspector_tab", &mut u.inspector_tab);
         v.choice("ui", "settings_section", &mut u.settings_section);
         v.string("ui", "profile", &mut u.profile);
@@ -2765,6 +2787,7 @@ mod tests {
         s.preview.widget_fps = 15;
         s.preview.widget_fps_adaptive = false;
         s.ui.show_preview = true;
+        s.ui.table_inspector = true;
         s.ui.sync_screens = true;
         s.ui.video_preview = false;
         s.ui.recent_actions = "Identify Displays\nBlack Out [ 2 ] WIDE 34".into();
@@ -3213,5 +3236,21 @@ mod tests {
                 .shake_distance_px,
             1200
         );
+    }
+
+    #[test]
+    fn each_view_opens_and_closes_its_own_inspector() {
+        let mut ui = Settings::default().ui;
+        ui.view = View::Tabular;
+        ui.toggle_inspector();
+        assert!(ui.inspector_open());
+        ui.view = View::Graphical;
+        assert!(!ui.inspector_open(), "the canvas's stays closed");
+        ui.toggle_inspector();
+        ui.view = View::Tabular;
+        ui.toggle_inspector();
+        assert!(!ui.inspector_open());
+        ui.view = View::Graphical;
+        assert!(ui.inspector_open(), "the canvas's stays open");
     }
 }

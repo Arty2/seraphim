@@ -1311,6 +1311,76 @@ const EYE_ICON: f32 = 20.0;
 
 pub use seraphim_core::clicks::Clicks;
 
+/// One screen in a [`mini_layout`]: where it is on the desktop, whether it's outlined in
+/// the accent, and whether it's missing (not connected: dashed, no fill).
+#[derive(Debug, Clone, Copy)]
+pub struct MiniScreen {
+    pub rect: seraphim_core::model::IRect,
+    pub lit: bool,
+    pub missing: bool,
+}
+
+/// A missing screen's dashes in the small layout, points: short enough that a laptop
+/// panel's few points of edge still show a break.
+const MINI_DASH: f32 = 3.0;
+const MINI_GAP: f32 = 2.0;
+
+/// Screens laid out as on the desktop, scaled to fit `rect` and centred in it (Manage
+/// Setups' list, the Tabular view's corner). Returns where each was drawn, in order.
+pub fn mini_layout(ui: &Ui, screens: &[MiniScreen], rect: Rect) -> Vec<Rect> {
+    let Some(all) = screens
+        .iter()
+        .map(|s| {
+            Rect::from_min_size(
+                pos2(s.rect.x as f32, s.rect.y as f32),
+                vec2(s.rect.w as f32, s.rect.h as f32),
+            )
+        })
+        .reduce(Rect::union)
+    else {
+        return Vec::new();
+    };
+    let s = (rect.width() / all.width().max(1.0)).min(rect.height() / all.height().max(1.0));
+    let off = rect.center() - all.size() * s / 2.0;
+    let radius = CornerRadius::same(2);
+    screens
+        .iter()
+        .map(|d| {
+            let r = Rect::from_min_size(
+                off + (pos2(d.rect.x as f32, d.rect.y as f32) - all.min) * s,
+                vec2(d.rect.w as f32, d.rect.h as f32) * s,
+            )
+            .shrink(0.5);
+            let stroke = Stroke::new(
+                1.0,
+                if d.lit {
+                    theme::accent()
+                } else {
+                    Color32::from_rgb(0x66, 0x66, 0x66)
+                },
+            );
+            if d.missing {
+                let corners = [
+                    r.left_top(),
+                    r.right_top(),
+                    r.right_bottom(),
+                    r.left_bottom(),
+                    r.left_top(),
+                ];
+                ui.painter().extend(egui::Shape::dashed_line(
+                    &corners, stroke, MINI_DASH, MINI_GAP,
+                ));
+            } else {
+                ui.painter()
+                    .rect_filled(r, radius, Color32::from_rgb(0x33, 0x33, 0x33));
+                ui.painter()
+                    .rect_stroke(r, radius, stroke, StrokeKind::Inside);
+            }
+            r
+        })
+        .collect()
+}
+
 /// `resp`'s click or double-click, never both: a single click is reported once the
 /// double-click time has passed without a second, so a double-click doesn't also run the
 /// single click's action first ([`seraphim_core::clicks::ClickTimer`]).

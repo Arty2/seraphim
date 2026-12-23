@@ -118,8 +118,9 @@ against today's code, not merged. Each part is checked against what was built si
 - Widget: each display's ★ or audience mark and nickname (shortened) after its number; the
   number lit on the display the pointer is on, red for the audience's; neighbours'
   borders side by side.
-- Table: the displays' layout in small at the left of the Audio bar, sharing one drawing
-  with Manage Setups (`mini_layout` in `dialogs/profiles.rs` moves to `widgets.rs`).
+- Table: the displays' layout in small, sharing one drawing with Manage Setups
+  (`widgets::mini_layout`). Built in v0.5.6, over the table's bottom left
+  ([mockup](../../design/mockups/table-inspector.html)).
 - Show panel: its number lit while its display is selected.
 - Number squares: the dock's cut corner at the bottom right (built in v0.5.5, the Show panel's
   number too).
