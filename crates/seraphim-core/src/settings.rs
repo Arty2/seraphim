@@ -816,6 +816,9 @@ pub struct MonitorPrefs {
     /// The address of the projector this display is, once connected over PJLink
     /// ([`crate::projector`]). Its password isn't kept here.
     pub projector: Option<String>,
+    /// Its picture is off with a blackout (A/V mute): turned back on by the next run if
+    /// Seraphim ends before it could.
+    pub projector_muted: bool,
 }
 
 impl MonitorPrefs {
@@ -825,6 +828,7 @@ impl MonitorPrefs {
             && self.size_mm.is_none()
             && !self.shared_serial
             && self.projector.is_none()
+            && !self.projector_muted
     }
 }
 
@@ -1803,6 +1807,7 @@ fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPre
                 }
                 ("width_mm" | "height_mm", Value::Float(_) | Value::Integer(_)) => {}
                 ("shared_serial", Value::Boolean(b)) => p.shared_serial = *b,
+                ("projector_muted", Value::Boolean(b)) => p.projector_muted = *b,
                 ("projector", Value::String(a)) => {
                     p.projector = Some(a.trim().to_owned()).filter(|a| !a.is_empty());
                 }
@@ -1846,6 +1851,9 @@ fn write_monitors(monitors: &BTreeMap<String, MonitorPrefs>) -> Table {
         }
         if let Some(a) = &p.projector {
             e.insert("projector".into(), Value::String(a.clone()));
+        }
+        if p.projector_muted {
+            e.insert("projector_muted".into(), Value::Boolean(true));
         }
         t.insert(id.clone(), Value::Table(e));
     }
@@ -2807,6 +2815,7 @@ mod tests {
                 size_mm: Some((597.0, 336.5)),
                 shared_serial: false,
                 projector: None,
+                projector_muted: false,
             },
         );
         s.monitors.insert(
@@ -2816,12 +2825,14 @@ mod tests {
                 size_mm: Some((600.0, 340.0)),
                 shared_serial: false,
                 projector: None,
+                projector_muted: false,
             },
         );
         s.monitors.insert(
             "SEC-0A11-00005005".into(),
             MonitorPrefs {
                 projector: Some("192.168.1.40".into()),
+                projector_muted: true,
                 ..MonitorPrefs::default()
             },
         );

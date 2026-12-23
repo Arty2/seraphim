@@ -1,6 +1,6 @@
 //! The Inspector's PJLink tab: connecting a display to the projector showing it, by its
-//! address and password, then what the projector says about itself; and its Power row,
-//! which the Settings tab has too (design/mockups/projector-power.html).
+//! address and password, then what the projector says about itself; and its power button
+//! (design/mockups/projector-power.html).
 
 use egui::{Color32, Id, RichText, Sense, Ui, pos2, vec2};
 use seraphim_core::model::Monitor;
@@ -11,7 +11,7 @@ use crate::app::{Command, SeraphimApp};
 use crate::i18n::I18n;
 use crate::icons::Icon;
 use crate::theme;
-use crate::views::inspector::{choice_row, edit_row};
+use crate::views::inspector::edit_row;
 use crate::widgets::{Btn, Kind, caps_heading, field, kv_row, toggle};
 
 /// The most an address field takes: the longest DNS name.
@@ -33,15 +33,15 @@ struct Typed {
     changing: bool,
 }
 
-/// The tab for `m`; `gone` when it isn't connected.
-pub fn show(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
+/// The tab for `m`, connected or not.
+pub fn show(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     caps_heading(ui, &t("sec-projector"));
     let key = Id::unique(("projector fields", &m.key));
     let typed: Option<Typed> = ui.data(|d| d.get_temp(key));
     let linked = app.projector_address(&m.key);
     match linked.filter(|_| !typed.as_ref().is_some_and(|t| t.changing)) {
-        Some(address) => connected(ui, app, m, gone, address, key, out),
+        Some(address) => connected(ui, app, m, address, key, out),
         None => fields(ui, app, m, linked, typed.unwrap_or_default(), key, out),
     }
 }
@@ -154,10 +154,6 @@ fn fields(
         ui.add_space(8.0);
         message(ui, &failure_text(&app.i18n, f), theme::WARNING);
     }
-    ui.add_space(10.0);
-    note(ui, &t("projector-setup-hint"));
-    ui.add_space(6.0);
-    note(ui, &t("projector-password-note"));
     ui.data_mut(|d| d.insert_temp(key, typed));
 }
 
@@ -171,7 +167,6 @@ fn connected(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
-    gone: bool,
     address: &str,
     key: Id,
     out: &mut Vec<Command>,
@@ -179,13 +174,9 @@ fn connected(
     let t = |id: &str| app.i18n.t(id);
     let status = app.projector_status(address);
     if let Some(r) = status.and_then(|s| s.report.as_ref()) {
-        for (k, v) in [
-            ("k-projector", r.title()),
-            ("k-projector-name", r.name.clone()),
-        ] {
-            if !v.is_empty() {
-                kv_row(ui, &t(k), &v);
-            }
+        let title = r.title();
+        if !title.is_empty() {
+            kv_row(ui, &t("k-projector"), &title);
         }
         if !r.serial.is_empty() {
             let edid = m.edid.as_ref();
@@ -220,14 +211,7 @@ fn connected(
             }
         }
     }
-    ui.add_space(8.0);
-    // A connected one has these in its Settings tab too.
-    caps_heading(ui, &t("k-power"));
-    power_rows(ui, app, m, out);
-    if gone && status.is_some_and(|s| s.power_now() == Some(Power::On)) {
-        ui.add_space(4.0);
-        note(ui, &t("projector-on-unseen"));
-    }
+    power_state(ui, app, m, status, out);
     ui.add_space(12.0);
     let forget_key = key.with("forget");
     let now = ui.input(|i| i.time);
@@ -273,7 +257,7 @@ fn connected(
 }
 
 /// The light source's hours, when the projector said.
-pub(crate) fn hours_row(ui: &mut Ui, app: &SeraphimApp, hours: Option<u32>) {
+fn hours_row(ui: &mut Ui, app: &SeraphimApp, hours: Option<u32>) {
     if let Some(h) = hours {
         kv_row(
             ui,
@@ -284,54 +268,20 @@ pub(crate) fn hours_row(ui: &mut Ui, app: &SeraphimApp, hours: Option<u32>) {
     }
 }
 
-/// The linked projector's Power dropdown (or where it's going, and for how long), what
-/// went wrong, and Switch On with This Setup.
-pub(crate) fn power_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+/// Where a projector that's switching is going, what went wrong, and On with Setup.
+fn power_state(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    status: Option<&Status>,
+    out: &mut Vec<Command>,
+) {
     let t = |id: &str| app.i18n.t(id);
-    let Some(address) = app.projector_address(&m.key) else {
-        return;
-    };
-    let empty = Status::default();
-    let status = app.projector_status(address).unwrap_or(&empty);
-    let now = status.power_now();
-    let label = t("k-power");
-    if let Some(text) = progress(&app.i18n, status) {
-        kv_row(ui, &label, &text);
-    } else if !cfg!(feature = "apply") {
-        kv_row(ui, &label, &now.map_or("—".to_owned(), |p| t(power_id(p))));
-    } else if now == Some(Power::On) && !app.standby_allowed(m) {
-        kv_row(ui, &label, &t("power-on")).on_hover_text(t("projector-standby-main-tip"));
-    } else {
-        /// The dropdown's values: DDC/CI's have no meaning here.
-        const ON: u16 = 1;
-        const STANDBY: u16 = 0;
-        const UNKNOWN: u16 = 2;
-        let mut options = vec![(ON, t("power-on")), (STANDBY, t("power-standby"))];
-        if !app.standby_allowed(m) {
-            options.pop();
-        }
-        let current = match now {
-            Some(Power::On | Power::WarmingUp) => ON,
-            Some(Power::Standby | Power::Cooling) => STANDBY,
-            None => UNKNOWN,
-        };
-        if !options.iter().any(|(v, _)| *v == current) {
-            options.insert(0, (current, now.map_or("—".to_owned(), |p| t(power_id(p)))));
-        }
-        match choice_row(ui, &label, current, &options, &t("projector-power-tip")) {
-            Some(ON) => out.push(Command::PowerProjector(m.key.clone(), Target::On)),
-            Some(STANDBY) => out.push(Command::PowerProjector(m.key.clone(), Target::Standby)),
-            _ => {}
-        }
+    if let Some(text) = status.and_then(|s| progress(&app.i18n, s)) {
+        kv_row(ui, &t("k-power"), &text);
     }
-    if let Some(f) = status
-        .failure
-        .as_ref()
-        .filter(|_| status.phase == Phase::Idle)
-    {
-        ui.add_space(4.0);
-        message(ui, &failure_text(&app.i18n, f), theme::WARNING);
-        ui.add_space(4.0);
+    if status.is_some_and(|s| s.muted == Some(true)) {
+        kv_row(ui, &t("k-av-mute"), &t("power-on"));
     }
     if let Some(on) = app.switched_on_with_setup(&m.key) {
         let can = !app.read_only();
@@ -344,6 +294,65 @@ pub(crate) fn power_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut 
             }
         });
     }
+    if let Some(f) = status
+        .filter(|s| s.phase == Phase::Idle)
+        .and_then(|s| s.failure.as_ref())
+    {
+        ui.add_space(4.0);
+        message(ui, &failure_text(&app.i18n, f), theme::WARNING);
+    }
+}
+
+/// The tab's button, where the other tabs have Copy: the power icon and what a click
+/// does. Yellow with On while the projector is off; red with Standby while it's on.
+pub(crate) fn power_button(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let Some(address) = app
+        .projector_address(&m.key)
+        .filter(|_| cfg!(feature = "apply"))
+    else {
+        return;
+    };
+    let status = app.projector_status(address);
+    let switching = status.and_then(Status::switching).map(|(target, _)| target);
+    // Where it is, or is on its way to.
+    let on = switching.map_or_else(
+        || {
+            matches!(
+                status.and_then(Status::power_now),
+                Some(Power::On | Power::WarmingUp)
+            )
+        },
+        |target| target == Target::On,
+    );
+    // A click turns it round; while it's switching, the button waits and says to where.
+    let target = match (on, switching) {
+        (_, Some(target)) => target,
+        (true, None) => Target::Standby,
+        (false, None) => Target::On,
+    };
+    let (label, color) = match target {
+        Target::On => ("power-on", theme::WARNING),
+        Target::Standby => ("power-standby", theme::DANGER),
+    };
+    let allowed = target == Target::On || app.standby_allowed(m);
+    let tip = match status.and_then(|s| progress(&app.i18n, s)) {
+        Some(text) => text,
+        None if !allowed => t("projector-standby-main-tip"),
+        None if target == Target::On => t("projector-power-on-tip"),
+        None => t("projector-standby-tip"),
+    };
+    let clicked = Btn::new(Icon::Power, &t(label))
+        .kind(Kind::Quiet)
+        .flat()
+        .icon_tint(color)
+        .enabled(switching.is_none() && allowed)
+        .tip(&tip)
+        .show(ui)
+        .clicked();
+    if clicked {
+        out.push(Command::PowerProjector(m.key.clone(), target));
+    }
 }
 
 /// "Warming up… 0:23" while a projector is on its way.
@@ -355,13 +364,6 @@ pub(crate) fn progress(i18n: &I18n, status: &Status) -> Option<String> {
         Target::Standby => "projector-cooling",
     };
     Some(i18n.t_args(id, &[("time", format!("{}:{:02}", s / 60, s % 60).into())]))
-}
-
-fn power_id(p: Power) -> &'static str {
-    match p {
-        Power::On | Power::WarmingUp => "power-on",
-        Power::Standby | Power::Cooling => "power-standby",
-    }
 }
 
 fn part_id(part: &str) -> &'static str {
@@ -395,14 +397,10 @@ pub(crate) fn failure_text(i18n: &I18n, f: &Failure) -> String {
         Failure::BadPassword => "projector-bad-password",
         Failure::Vault => "projector-vault",
         Failure::Rejected(_) => "projector-rejected",
+        Failure::StillMuted => "projector-still-muted",
         Failure::TookTooLong(Target::On) => "projector-slow-on",
         Failure::TookTooLong(Target::Standby) => "projector-slow-standby",
     })
-}
-
-/// A small muted paragraph.
-fn note(ui: &mut Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).font(theme::small()).color(theme::TEXT3)).wrap());
 }
 
 /// A warning sign and a small paragraph beside it.

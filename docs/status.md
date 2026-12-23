@@ -14,9 +14,13 @@ TESTING.md, "PJLink in the app".
 - `core/projector.rs`: a thread per address; ERR3, dropped connections and silence are normal
   while it switches (180 s limit). Tests replay the real projector's timings, shortened.
 - `win/credentials.rs`: Credential Manager. Its test is `--ignored` and hasn't run.
-- `app/projectors.rs`, `views/projector.rs`: the PJLink tab, the Power row, the power button
+- `app/projectors.rs`, `views/projector.rs`: the PJLink tab with its power button, the one
   on a disconnected outline, On with Setup (`ProfileDisplay::power_on`).
 - Seiko Epson's EDID code is `SEC`, not `EPS`: the CLI never recognized a real one.
+- A/V mute with blackouts (`app/projectors.rs`, `mute_with_blackouts`), tested against a fake
+  projector only.
+- Canvas ruler (`views/measure.rs`): planning a display works without a current setup (one is
+  saved) or an open Inspector (it opens); an X for the pointer where a click clears.
 - `seraphim-demo-test.ps1` no longer tests on the main display when another is connected. Not
   run: no PowerShell here.
 

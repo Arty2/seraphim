@@ -121,7 +121,8 @@ against today's code, not merged. Each part is checked against what was built si
 - Table: the displays' layout in small at the left of the Audio bar, sharing one drawing
   with Manage Setups (`mini_layout` in `dialogs/profiles.rs` moves to `widgets.rs`).
 - Show panel: its number lit while its display is selected.
-- Number squares: the dock's cut corner at the bottom right (top right today).
+- Number squares: the dock's cut corner at the bottom right (built in v0.5.5, the Show panel's
+  number too).
 
 ## Phases
 

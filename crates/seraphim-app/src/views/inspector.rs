@@ -82,7 +82,7 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             })
             .show(ui, |ui| {
                 if app.settings.ui.inspector_tab == InspectorTab::PjLink {
-                    crate::views::projector::show(ui, app, m, gone, out);
+                    crate::views::projector::show(ui, app, m, out);
                     return;
                 }
                 if gone && app.settings.ui.inspector_tab == InspectorTab::Settings {
@@ -483,7 +483,7 @@ pub(crate) fn sub_font() -> egui::FontId {
 const HEADER_H: f32 = 80.0;
 
 /// Settings · Specs · PJLink (with an open lock once it's linked to a projector), and Copy
-/// on the first two.
+/// on the first two, the projector's power button on the third.
 fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
     // The first tab's label starts level with the header's number badge (its padding
@@ -547,9 +547,25 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     ui.painter()
         .hline(row.x_range(), row.bottom(), Stroke::new(1.0, theme::LINE));
 
-    // Copy: the specs, or the settings as they're staged; an icon, as three tabs leave
-    // no room for its word. Nothing on the PJLink tab is copied.
-    if app.settings.ui.inspector_tab != InspectorTab::PjLink {
+    if app.settings.ui.inspector_tab == InspectorTab::PjLink {
+        // Right of the tabs, its right edge where Copy's is.
+        let r = Rect::from_min_max(
+            pos2(x, row.top() + 4.0),
+            pos2(row.right() - 14.0, row.top() + 36.0),
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(r)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            |ui| {
+                // As tall with no button, so what's below starts at the same height.
+                ui.set_min_height(r.height());
+                crate::views::projector::power_button(ui, app, m, out);
+            },
+        );
+    } else {
+        // Copy: the specs, or the settings as they're staged; an icon, as three tabs leave
+        // no room for its word.
         let settings = app.settings.ui.inspector_tab == InspectorTab::Settings;
         let copy = app.i18n.t("copy");
         let tip = if settings {
@@ -1208,16 +1224,6 @@ fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut V
 fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let i18n = &app.i18n;
     caps_heading(ui, &i18n.t("sec-monitor-hw"));
-    // A projector: its power over PJLink, in place of DDC/CI's.
-    let projector = app.projector_address(&m.key);
-    if let Some(address) = projector {
-        crate::views::projector::power_rows(ui, app, m, out);
-        let hours = app
-            .projector_status(address)
-            .and_then(|s| s.report.as_ref())
-            .and_then(|r| r.hours);
-        crate::views::projector::hours_row(ui, app, hours);
-    }
     if let Some(why) = app.ddc_blocked(m) {
         ddc_off(ui, app, m, why, out);
         ui.add_space(8.0);
@@ -1291,7 +1297,7 @@ fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<C
         }
     }
     // The power mode: On, Standby, Suspend, Off (those the monitor lists).
-    if let Some(current) = d.power.filter(|_| projector.is_none()) {
+    if let Some(current) = d.power.filter(|_| app.projector_address(&m.key).is_none()) {
         let label = |v: u16| {
             seraphim_core::ddc::power_name(v).map_or_else(|| format!("0x{v:02X}"), |id| i18n.t(id))
         };
@@ -1356,7 +1362,7 @@ fn ddc_off(
 
 /// A row with a label and a dropdown of `options` at its right, as the display editor's;
 /// returns the value newly picked.
-pub(crate) fn choice_row(
+fn choice_row(
     ui: &mut Ui,
     key: &str,
     current: u16,

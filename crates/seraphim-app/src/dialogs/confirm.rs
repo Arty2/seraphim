@@ -38,7 +38,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         ),
         Confirm::ProjectorStandby(_) => (
             t("confirm-projector-title"),
-            t("confirm-projector-body"),
+            // The title says it all.
+            String::new(),
             t("power-standby"),
         ),
         #[cfg(feature = "apply")]
@@ -67,8 +68,10 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Icon::Events.paint(ui, r, theme::DANGER);
                 ui.label(RichText::new(title).font(egui::FontId::new(14.5, theme::semibold())));
             });
-            ui.add_space(8.0);
-            ui.label(RichText::new(body).color(theme::TEXT2));
+            if !body.is_empty() {
+                ui.add_space(8.0);
+                ui.label(RichText::new(body).color(theme::TEXT2));
+            }
             ui.add_space(14.0);
             let b = crate::widgets::dialog_buttons(
                 ui,

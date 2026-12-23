@@ -226,13 +226,20 @@ Tick what works; note what doesn't.
       connected, nothing asked. A wrong password says so and isn't kept.
 - [ ] **Credential Manager** (Windows Credentials) lists "Seraphim projector …" with no
       address or serial in it. Forget (two clicks) removes it.
-- [ ] **Standby** (Settings tab, Hardware → Power): asks first, then "Cooling down…"; the
+- [ ] **Standby** (the PJLink tab's red power button): asks first, then "Cooling down…"; the
       display becomes a DISCONNECTED outline with a power button.
 - [ ] **On** from that button: yellow, WARMING UP with the time, for about a minute; then
       the display is back.
+- [ ] **Blackout**: hold the projector's eye to fade: the shutter closes once it's black, and
+      opens as the fade back starts. Double-click: at once, both ways. Quit Seraphim during a
+      blackout: the shutter opens. With the projector as the sound output, the sound button
+      is red meanwhile. End it in Task Manager during one, start it again: opens.
 - [ ] **On with Setup**: switch it on for the projector, put it in standby, pick the setup
       again: it switches on (with Apply when there are changes to apply).
 - [ ] **Hours in standby**: after a night in standby, the power button still works.
+- [ ] **Measure**: right-click two grid dots diagonally. Over the length the pointer is a text
+      cursor, over the display icon a hand, elsewhere on the lines an X that clears it. The
+      icon plans a display, with no setup saved and with the Inspector closed too.
 - [ ] **The scripts' screens**: with a second display connected, `seraphim-real-test.ps1`
       shows its patterns there, never on the main one.
 - [ ] `.\seraphim-cli --format table projector <address>` now lists the Epson display and

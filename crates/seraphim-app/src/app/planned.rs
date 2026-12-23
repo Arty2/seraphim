@@ -13,8 +13,15 @@ const MM_PER_INCH: f64 = 25.4;
 impl SeraphimApp {
     /// Queues an anticipated monitor at `rect` of the staged desktop, `size_mm` big if
     /// known: where nothing else is (touching the nearest monitor, as a drop), named by
-    /// its diagonal.
+    /// its diagonal. With no setup current, today's displays are saved as one first, to
+    /// hold it; the Inspector opens, as it's where the new display is set up.
     pub(super) fn plan_monitor(&mut self, rect: IRect, size_mm: Option<(f64, f64)>) {
+        self.settings.ui.inspector = true;
+        if self.active_profile().is_none() {
+            let existing: Vec<&str> = self.profiles.iter().map(|p| p.name.as_str()).collect();
+            let name = profiles::unique_name(&self.i18n.t("profile-placeholder"), &existing);
+            self.save_profile(&name);
+        }
         let Some(p) = self.active_profile() else {
             return;
         };

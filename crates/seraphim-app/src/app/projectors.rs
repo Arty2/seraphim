@@ -18,6 +18,9 @@ use super::{Command, Confirm, SeraphimApp};
 /// How long the demo's made-up projector takes to switch.
 const DEMO_SWITCH: std::time::Duration = std::time::Duration::from_secs(6);
 
+/// How long quitting waits for the projectors' pictures to be back.
+const UNMUTE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// The projectors, and what they last said.
 #[derive(Debug)]
 pub(super) struct Linked {
@@ -65,6 +68,18 @@ impl SeraphimApp {
     /// What the projector at an address last said, or how trying it went.
     pub fn projector_status(&self, address: &str) -> Option<&Status> {
         self.linked.state.get(address)
+    }
+
+    /// Whether the sound output is a projector whose sound is off with its picture (A/V
+    /// mute): silent whatever Windows' own mute says.
+    pub fn projector_silences_sound(&self) -> bool {
+        self.audio_state
+            .as_ref()
+            .and_then(|s| s.default_output())
+            .and_then(|o| seraphim_core::audio::monitor_for(o, self.monitors()))
+            .and_then(|m| self.projector_address(&m.key))
+            .and_then(|a| self.projector_status(a))
+            .is_some_and(|s| s.muted == Some(true))
     }
 
     /// The address being tried for this display.
@@ -153,8 +168,20 @@ impl SeraphimApp {
         }
     }
 
+    /// A projector no longer this display's has nothing to turn its picture back on.
+    fn unmute_before_unlinking(&mut self, key: &MonitorKey) {
+        if let Some(address) = self.projector_address(key).map(str::to_owned)
+            && self.muted_with_blackout(&address)
+        {
+            self.mute_projector(&address, false);
+        }
+    }
+
     /// Remembers that this display is the projector at `address`.
     pub(crate) fn link_projector(&mut self, key: &MonitorKey, address: &str) {
+        if self.projector_address(key).is_some_and(|a| a != address) {
+            self.unmute_before_unlinking(key);
+        }
         let prefs = self.settings.monitors.entry(key.id()).or_default();
         let old = prefs.projector.replace(address.to_owned());
         if let Some(old) = old.filter(|o| o != address) {
@@ -163,6 +190,7 @@ impl SeraphimApp {
     }
 
     fn forget_projector(&mut self, key: &MonitorKey) {
+        self.unmute_before_unlinking(key);
         if let Some(old) = self
             .settings
             .monitors
@@ -172,6 +200,82 @@ impl SeraphimApp {
             self.let_go(&old);
         }
         self.settings.monitors.retain(|_, p| !p.is_empty());
+    }
+
+    /// A projector's picture goes off once its screen is all black (a fade at its end), and
+    /// back on as soon as the blackout starts to go. Follows the blackouts themselves, so
+    /// whatever sets one does it: the eye, FTB, panic, a phone, `seraphim-cli`.
+    fn mute_with_blackouts(&mut self) {
+        if !cfg!(feature = "apply") {
+            return;
+        }
+        // By address: dark when every connected display it shows is.
+        let mut dark: HashMap<String, bool> = HashMap::new();
+        for m in self.monitors() {
+            if let Some(a) = self.projector_address(&m.key) {
+                let black = !self.task_manager
+                    && self.is_blacked_out(&m.gdi_name)
+                    && self.blackout_level(&m.gdi_name) >= 1.0;
+                let all = dark.entry(a.to_owned()).or_insert(true);
+                *all = *all && black;
+            }
+        }
+        for (address, on) in dark {
+            if self.muted_with_blackout(&address) != on {
+                self.mute_projector(&address, on);
+            }
+        }
+    }
+
+    /// Whether Seraphim turned this projector's picture off with a blackout.
+    fn muted_with_blackout(&self, address: &str) -> bool {
+        self.settings
+            .monitors
+            .values()
+            .any(|p| p.projector_muted && p.projector.as_deref() == Some(address))
+    }
+
+    fn mute_projector(&mut self, address: &str, on: bool) {
+        tracing::info!(on, "A/V mute, with the blackout");
+        for p in self.settings.monitors.values_mut() {
+            if p.projector.as_deref() == Some(address) {
+                p.projector_muted = on;
+            }
+        }
+        if let Some(p) = &mut self.linked.projectors {
+            log(p.mute(address, on));
+        } else if let Some(s) = self.linked.state.get_mut(address) {
+            s.muted = Some(on);
+        }
+    }
+
+    /// Before Seraphim ends, and its blackouts with it: the pictures back on. One that
+    /// doesn't answer in time is tried again by the next run.
+    pub(super) fn unmute_projectors(&mut self) {
+        let mut muted: Vec<String> = self
+            .settings
+            .monitors
+            .values()
+            .filter(|p| p.projector_muted)
+            .filter_map(|p| p.projector.clone())
+            .collect();
+        muted.sort();
+        muted.dedup();
+        let Some(projectors) = self
+            .linked
+            .projectors
+            .as_mut()
+            .filter(|_| !muted.is_empty())
+        else {
+            return;
+        };
+        if projectors.unmute_all(&muted, UNMUTE_WAIT) {
+            for p in self.settings.monitors.values_mut() {
+                p.projector_muted = false;
+            }
+        } else {
+            tracing::warn!("a projector's picture may still be off (A/V mute)");
+        }
     }
 
     /// Deletes an address's password, unless another display still is that projector.
@@ -268,6 +372,7 @@ impl SeraphimApp {
                 _ => self.linked.connecting = Some((key, address, ticket)),
             }
         }
+        self.mute_with_blackouts();
         let shown = self.settings.ui.inspector
             && self.widget.is_none()
             && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));

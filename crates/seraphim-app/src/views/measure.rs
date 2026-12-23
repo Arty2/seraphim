@@ -2,8 +2,9 @@
 //! the distance. A straight line reads in Settings → Canvas → Measure In (centimetres or
 //! inches) in Physical, in desktop pixels in Pixels. A diagonal also draws the rectangle it
 //! spans: its length reads in inches (″) in both, and the rectangle's size sits under its
-//! bottom-left corner (the resolution in Pixels, the Measure In size in Physical). Click a
-//! line to remove it; a left click on the grid or Esc drops a line half drawn.
+//! bottom-left corner (the resolution in Pixels, the Measure In size in Physical). Click its
+//! display icon to plan a display there, its length to type one, anywhere else on it (the
+//! pointer is an X) to remove it; a left click on the grid or Esc drops a line half drawn.
 //!
 //! The lines are kept in egui's memory, in the canvas's world units (desktop pixels or
 //! millimetres), so they stay with the monitors as the window resizes. They're never saved
@@ -21,6 +22,8 @@ use crate::theme;
 const END_R: f32 = 2.5;
 /// How near, in points, the pointer must be to a line to pick it.
 const PICK: f32 = 5.0;
+/// The side of the X shown as the pointer where a click clears a line.
+const CLEAR_X: f32 = 11.0;
 /// Room around a length's text, cleared of the line behind it.
 const LABEL_PAD: egui::Vec2 = egui::Vec2::new(4.0, 1.0);
 /// A diagonal's rectangle: dash and gap, and how far its size sits below it.
@@ -71,8 +74,6 @@ pub(crate) struct Space<'a> {
     /// Each monitor's world rectangle and its rectangle on the staged desktop: where an
     /// anticipated monitor drawn in Physical goes in pixels.
     pub desktop: &'a [(RectF, IRect)],
-    /// There's a current setup to put an anticipated monitor in, and it can be changed.
-    pub can_plan: bool,
 }
 
 impl Space<'_> {
@@ -262,26 +263,15 @@ pub(crate) fn show(
         {
             let resp = ui
                 .interact(button, Id::unique(("canvas ruler plan", i)), Sense::click())
-                .on_hover_text(app.i18n.t(if space.can_plan {
-                    "measure-plan-tip"
-                } else {
-                    "measure-plan-no-setup"
-                }));
-            let resp = if space.can_plan {
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-            } else {
-                resp
-            };
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(app.i18n.t("measure-plan-tip"));
             if resp.clicked()
-                && space.can_plan
                 && let Some((rect, size_mm)) = space.planned_rect(a, b)
             {
                 out.push(Command::PlanMonitor { rect, size_mm });
                 remove = Some(i);
             }
-            let hover = if !space.can_plan {
-                theme::TEXT3
-            } else if resp.hovered() {
+            let hover = if resp.hovered() {
                 theme::TEXT
             } else {
                 theme::TEXT2
@@ -297,15 +287,17 @@ pub(crate) fn show(
             let hit = Rect::from_center_size(p, vec2(2.0 * PICK, 2.0 * PICK));
             let resp = ui
                 .interact(hit, Id::unique(("canvas ruler", i)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::None);
             hot = resp.hovered();
+            if hot {
+                clear_cursor(ui, p);
+            }
             if resp.clicked() {
                 remove = Some(i);
             }
         }
         let color = if hot { theme::TEXT } else { theme::TEXT2 };
-        let plan = (!space.can_plan).then_some(theme::TEXT3);
-        shape.paint(ui, color, true, plan);
+        shape.paint(ui, color, true, None);
     }
     if done_editing {
         r.editing = None;
@@ -516,10 +508,14 @@ impl Drawn {
         }
     }
 
-    /// Whether `p` is on the line or its size (its length is typed over).
+    /// Whether `p` is on the line, its dashed rectangle's edges or its size (its length is
+    /// typed over).
     fn picks(&self, p: Pos2) -> bool {
         distance_to_segment(p, self.a, self.b) <= PICK
-            || self.rect.as_ref().is_some_and(|(_, _, at)| at.contains(p))
+            || self
+                .rect
+                .as_ref()
+                .is_some_and(|(r, _, at)| at.contains(p) || on_edge(*r, p))
     }
 
     /// Draws it in `color` (its monitor button in `plan_color` if given); its length's
@@ -572,6 +568,26 @@ impl Drawn {
     }
 }
 
+/// Whether `p` is on one of `r`'s edges, near enough to pick.
+fn on_edge(r: Rect, p: Pos2) -> bool {
+    r.expand(PICK).contains(p) && !r.shrink(PICK).contains(p)
+}
+
+/// An X in place of the pointer (Windows has no such cursor): a click clears the line.
+fn clear_cursor(ui: &Ui, at: Pos2) {
+    let p = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Tooltip,
+        Id::unique("canvas ruler clear"),
+    ));
+    let arm = CLEAR_X / 2.0;
+    // Dark under light, to show on any picture.
+    for (w, color) in [(4.0, Color32::BLACK), (2.0, Color32::WHITE)] {
+        for d in [vec2(arm, arm), vec2(arm, -arm)] {
+            p.line_segment([at - d, at + d], Stroke::new(w, color));
+        }
+    }
+}
+
 /// How far `p` is from the segment `a`–`b`.
 fn distance_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     let ab = b - a;
@@ -607,6 +623,15 @@ mod tests {
         assert!(diagonal((0.0, 0.0), (10.0, 5.0)));
         assert!(!diagonal((0.0, 0.0), (10.0, 0.0)));
         assert!(!diagonal((3.0, 0.0), (3.0, 8.0)));
+    }
+
+    #[test]
+    fn a_rectangle_is_picked_by_its_edges_only() {
+        let r = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 60.0));
+        assert!(on_edge(r, pos2(50.0, 2.0)));
+        assert!(on_edge(r, pos2(103.0, 30.0)));
+        assert!(!on_edge(r, pos2(50.0, 30.0)));
+        assert!(!on_edge(r, pos2(110.0, 30.0)));
     }
 
     #[test]

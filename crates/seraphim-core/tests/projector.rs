@@ -42,7 +42,7 @@ enum Act {
     Silent,
 }
 
-/// What a fake was sent (`POWR` lines only), in order.
+/// What a fake was sent (`POWR` and `AVMT` lines only), in order.
 type Heard = Arc<Mutex<Vec<String>>>;
 
 /// A projector that answers each `POWR` line with the next of `script`, the last one over
@@ -93,6 +93,13 @@ fn serve(password: bool, script: &[Act]) -> (String, Heard) {
                             Act::Say(s) => s,
                             Act::Silent => break,
                         }
+                    }
+                    // A/V mute: refused while busy the first time, as Epson's are.
+                    "%1AVMT" => {
+                        let mut log = log.lock().unwrap();
+                        log.push(line.clone());
+                        let tries = log.iter().filter(|l| l.contains("AVMT")).count();
+                        if tries == 1 { "ERR3" } else { "OK" }
                     }
                     "%1CLSS" => "2",
                     "%1INF1" => "EPSON",
@@ -364,4 +371,53 @@ fn an_epson_is_told_by_its_registered_maker_code() {
     projector.output = seraphim_core::model::OutputTech::Internal;
     assert!(!may_be_epson(&projector));
     assert_eq!(projector.brand(), "SEC");
+}
+
+#[test]
+fn its_picture_goes_off_and_back_trying_again_while_its_busy() {
+    let (address, heard) = serve(true, &[Act::Say("1")]);
+    let mut p = projectors(&knowing(&address), quick());
+    p.mute(&address, true).unwrap();
+    until(&p, &address, |s| s.muted == Some(true));
+    p.mute(&address, false).unwrap();
+    let s = until(&p, &address, |s| s.muted == Some(false));
+    assert_eq!(s.failure, None);
+    let heard = heard.lock().unwrap();
+    assert_eq!(*heard, ["%1AVMT 31", "%1AVMT 31", "%1AVMT 30"]);
+}
+
+#[test]
+fn a_blackout_while_it_warms_up_waits_until_its_on() {
+    use Act::Say;
+    let (address, heard) = serve(
+        true,
+        &[Say("OK"), Say("3"), Say("3"), Say("3"), Say("3"), Say("1")],
+    );
+    let mut p = projectors(&knowing(&address), quick());
+    p.power(&address, Target::On).unwrap();
+    p.mute(&address, true).unwrap();
+    let s = until(&p, &address, |s| s.muted == Some(true));
+    assert_eq!((s.power, s.failure), (Some(Power::On), None));
+    let heard = heard.lock().unwrap();
+    let first = heard.iter().position(|l| l.contains("AVMT")).unwrap();
+    assert!(
+        heard[first..].iter().all(|l| l.contains("AVMT")),
+        "only once it's on: {heard:?}"
+    );
+}
+
+#[test]
+fn before_the_app_ends_every_picture_is_back() {
+    let (address, _) = serve(true, &[Act::Say("1")]);
+    let mut p = projectors(&knowing(&address), quick());
+    p.mute(&address, true).unwrap();
+    // At once, the first order perhaps still on its way.
+    assert!(p.unmute_all(std::slice::from_ref(&address), Duration::from_secs(5)));
+    // One that's gone doesn't hold it up.
+    let gone = "127.0.0.1:9".to_owned();
+    let start = Instant::now();
+    assert!(!p.unmute_all(std::slice::from_ref(&gone), Duration::from_millis(50)));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    // And it's said that its picture is still off.
+    until(&p, &gone, |s| s.failure == Some(Failure::StillMuted));
 }

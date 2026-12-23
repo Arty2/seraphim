@@ -2494,7 +2494,8 @@ impl eframe::App for SeraphimApp {
             std::mem::take(&mut self.camera_effects),
             std::time::Duration::from_secs(2),
         );
-        // Overlays never outlive Seraphim.
+        // Overlays never outlive Seraphim, nor do the projectors' closed shutters.
+        self.unmute_projectors();
         self.blackouts.clear();
         // Saved before the new copy started, which may have written the files since.
         if self.handed_over {

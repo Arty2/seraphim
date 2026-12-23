@@ -1260,7 +1260,7 @@ const SCENES: &[Scene] = &[
             }
         }
     }),
-    // The PJLink tab: the fields, what went wrong, then linked, and its Power row.
+    // The PJLink tab: the fields, what went wrong, then linked, with its power button.
     ("25-pjlink-connect", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::OpenPatternWindow(None));
@@ -1278,10 +1278,7 @@ const SCENES: &[Scene] = &[
             app.set_projector_status(PROJECTOR_AT, projector(seraphim_core::pjlink::Power::On));
         }
     }),
-    ("27-projector-power", |app, _, _| {
-        app.settings.ui.inspector_tab = InspectorTab::Settings;
-    }),
-    ("28-projector-standby", |app, ctx, frame| {
+    ("27-projector-standby", |app, ctx, frame| {
         if frame == 0
             && let Some(key) = projector_key(app)
         {
@@ -1292,7 +1289,7 @@ const SCENES: &[Scene] = &[
         }
     }),
     // A setup's projector that's off: its power button, then warming up.
-    ("29-projector-off", |app, ctx, frame| {
+    ("28-projector-off", |app, ctx, frame| {
         if frame != 0 {
             return;
         }
@@ -1322,7 +1319,7 @@ const SCENES: &[Scene] = &[
         app.settings.ui.inspector_tab = InspectorTab::PjLink;
         app.dispatch(ctx, Command::Select(key));
     }),
-    ("30-projector-warming", |app, ctx, frame| {
+    ("29-projector-warming", |app, ctx, frame| {
         if frame == 0
             && let Some(key) = app.selected.clone()
         {

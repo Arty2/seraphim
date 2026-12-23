@@ -104,7 +104,7 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
 </svg>
 
 <h1>Projector power over the network
-<small>Sketch for <code>docs/proposals/projector-power.md</code>. The Inspector gets a third tab, <b>PJLink</b>, on every display. Once the projector has answered with the password, its features appear: PR #37's Power row in the Settings tab, Power On in the outline's dashed number square when it's off. Dashed yellow marks what's new.</small></h1>
+<small>Sketch for <code>docs/proposals/projector-power.md</code>. The Inspector gets a third tab, <b>PJLink</b>, on every display. Once the projector has answered with the password, its features appear: a power button in that tab, Power On in the outline's dashed number square when it's off. Dashed yellow marks what's new.</small></h1>
 
 <!-- 1. Tabs -->
 <div>
@@ -150,11 +150,9 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
           <div class="lbl">PJLink password</div>
           <div class="field"><span class="grow">••••••••</span><svg class="ic s eye"><use href="#i-view"/></svg></div>
           <div class="btns"><div class="btn pri grow">Connect</div></div>
-          <div class="hint"><b>On the projector first:</b> Network → Network Settings → Network Projection: PJLink on, with a password; Operation → Standby Mode: <b>Communication On</b>, or it can't be switched on from here.</div>
-          <div class="msg"><svg class="ic s"><use href="#i-locked"/></svg>The password stays in Windows Credential Manager, on this PC only. It is never saved in a profile or file.</div>
         </div>
       </div>
-      <div class="note"><b>a · Empty.</b> Address and password, Connect. Enter in either field connects. The eye shows the password while held. The hint names Epson's menus, as the projector found by EDID is an Epson.</div>
+      <div class="note"><b>a · Empty.</b> Address and password, Connect. Enter in either field connects. The eye shows the password while held. How to set the projector up is in the README.</div>
     </div>
 
     <div class="item">
@@ -182,13 +180,11 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
           <div class="h">PROJECTOR</div>
           <div class="msg ok" style="margin:2px 0 6px"><svg class="ic s"><use href="#i-check"/></svg><span style="color:var(--tx)">Authenticated</span></div>
           <div class="kv"><span>Projector</span><span>EPSON EB-PU1008B</span></div>
-          <div class="kv"><span>Its name</span><span>HALL-LEFT</span></div>
           <div class="kv"><span>Serial</span><span class="okc"><svg class="ic s"><use href="#i-checkmark"/></svg>Matches this display</span></div>
           <div class="kv"><span>Address</span><span>192.168.1.40</span></div>
           <div class="kv"><span>Protocol</span><span>PJLink class 2</span></div>
           <div class="kv"><span>Password</span><span class="dim">In Credential Manager</span></div>
           <div class="btns"><div class="btn grow"><svg class="ic s"><use href="#i-renew"/></svg>Change…</div><div class="btn grow"><svg class="ic s"><use href="#i-trash"/></svg>Forget</div></div>
-          <div class="msg"><svg class="ic s"><use href="#i-info"/></svg>Standby is in the Settings tab; Power On on the canvas while it's off.</div>
         </div>
       </div>
       <div class="note"><b>c · Authenticated.</b> What the projector said about itself. <b>Change…</b> goes back to the fields (address filled, password empty). <b>Forget</b> is two-click (red "Forget the password?" for 3 s), and removes the address and the stored password.</div>
@@ -198,40 +194,38 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
 
 <!-- 3. Inspector: the Power row of PR #37 -->
 <div>
-  <div class="cap">3 · Power in the Inspector <small>— the Power row PR #37 added under Monitor, fed by PJLink once authenticated (decided)</small></div>
+  <div class="cap">3 · Power in the PJLink tab <small>— a button where the other tabs have Copy</small></div>
   <div class="row">
     <div class="item">
       <div class="insp">
-        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div></div>
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div><div style="margin-left:auto;align-self:center;padding-right:12px;display:flex;gap:6px"><svg class="ic s" style="color:#da1e28"><use href="#i-power"/></svg>Standby</div></div>
         <div class="body">
-          <div class="h">MONITOR</div>
-          <div class="prow mark"><span class="k">Power</span><div class="dd"><span>On</span><span style="color:var(--tx3)">▾</span></div></div>
+          <div class="h">PROJECTOR</div>
           <div class="kv"><span>Light source</span><span>1,284 h</span></div>
         </div>
       </div>
-      <div class="note"><b>a · On.</b> The same row and dropdown as a DDC/CI monitor's (On, Standby). For a projector the choices come from PJLink, not DDC/CI; lamp hours follow in a plain row.</div>
+      <div class="note"><b>a · On.</b> The button says what a click does: red with Standby while the projector is on, yellow with On while it's off.</div>
     </div>
     <div class="item">
       <div class="insp" style="overflow:visible">
-        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div></div>
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div><div style="margin-left:auto;align-self:center;padding-right:12px;display:flex;gap:6px"><svg class="ic s" style="color:#da1e28"><use href="#i-power"/></svg>Standby</div></div>
         <div class="body" style="height:210px">
-          <div class="h">MONITOR</div>
-          <div class="prow"><span class="k">Power</span><div class="dd"><span>Standby</span><span style="color:var(--tx3)">▾</span></div></div>
+          <div class="h">PROJECTOR</div>
         </div>
-        <div class="dlg"><b>Put the projector in standby?</b><p>Its picture goes off. Seraphim can switch it on again if it keeps its network on in standby; it takes about a minute.</p><div class="btns"><div class="btn danger grow">Standby</div><div class="btn grow">Cancel</div></div></div>
+        <div class="dlg"><b>Put the projector in standby?</b><div class="btns"><div class="btn danger grow">Standby</div><div class="btn grow">Cancel</div></div></div>
       </div>
-      <div class="note"><b>b · Standby asks first,</b> with #37's dialog and its setting (Settings → Safety → Confirm Before Turning a Monitor Off), as for monitors. No two-click button.</div>
+      <div class="note"><b>b · Standby asks first,</b> with a title and two buttons (Settings → Safety turns it off).</div>
     </div>
     <div class="item">
       <div class="insp">
-        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div></div>
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div><div style="margin-left:auto;align-self:center;padding-right:12px;display:flex;gap:6px"><svg class="ic s" style="color:#da1e28"><use href="#i-power"/></svg>Standby</div></div>
         <div class="body">
-          <div class="h">MONITOR</div>
+          <div class="h">PROJECTOR</div>
           <div class="prow mark"><span class="k">Power</span><span class="st" style="margin-left:auto">Cooling down… 0:04</span></div>
           <div class="kv"><span>Light source</span><span>1,284 h</span></div>
         </div>
       </div>
-      <div class="note"><b>c · Changing.</b> "Cooling down…" or "Warming up…" takes the dropdown's place, with the time since the click, until the projector gets there.</div>
+      <div class="note"><b>c · Changing.</b> The button waits; a row says "Cooling down…" or "Warming up…" with the time since the click.</div>
     </div>
   </div>
 </div>

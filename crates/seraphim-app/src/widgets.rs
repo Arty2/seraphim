@@ -50,6 +50,7 @@ pub struct Btn<'a> {
     mirrored: bool,
     /// The icon's and label's colour while enabled, in place of the kind's.
     tint: Option<Color32>,
+    icon_tint: Option<Color32>,
     /// A plain button's fill and outline turned this far (0 to 1) toward a colour, the
     /// label white from halfway: FTB while the screen fades to black.
     blend: Option<(Color32, f32)>,
@@ -91,6 +92,7 @@ impl<'a> Btn<'a> {
             looks: (false, false),
             mirrored: false,
             tint: None,
+            icon_tint: None,
         }
     }
 
@@ -98,6 +100,12 @@ impl<'a> Btn<'a> {
     /// the Preview colour while there's something to clear).
     pub fn tint(mut self, tint: Option<Color32>) -> Self {
         self.tint = tint;
+        self
+    }
+
+    /// Colours the icon alone, the label staying as it is (a projector's power).
+    pub fn icon_tint(mut self, tint: Color32) -> Self {
+        self.icon_tint = Some(tint);
         self
     }
 
@@ -376,6 +384,10 @@ impl<'a> Btn<'a> {
             );
             chevron_color = chevron_color.gamma_multiply(a);
             label_color = label_color.gamma_multiply(a);
+        }
+
+        if let Some(t) = self.icon_tint {
+            fg = t;
         }
 
         let p = ui.painter();
@@ -1690,7 +1702,7 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
 const BADGE_NOTCH: f32 = 0.3;
 
 /// A monitor's number in a square box (`.num`); 0, a disconnected monitor's, shows its icon. `through` (surely a dock or adapter in
-/// between, `Link::is_dock_or_adapter`) cuts the box's top-right corner, like a plug.
+/// between, `Link::is_dock_or_adapter`) cuts the box's bottom-right corner, like a plug.
 pub fn number_badge(
     ui: &Ui,
     rect: Rect,
@@ -1705,12 +1717,12 @@ pub fn number_badge(
         let cut = (rect.width() * BADGE_NOTCH).round();
         // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
         let r = rect.shrink(0.5);
-        // The top right corner cut off.
+        // The bottom right corner cut off.
         let points = vec![
             r.left_top(),
-            pos2(r.right() - cut, r.top()),
-            pos2(r.right(), r.top() + cut),
-            r.right_bottom(),
+            r.right_top(),
+            pos2(r.right(), r.bottom() - cut),
+            pos2(r.right() - cut, r.bottom()),
             r.left_bottom(),
         ];
         p.add(egui::Shape::convex_polygon(

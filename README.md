@@ -97,6 +97,26 @@ number whichever port it's on. Two displays or projectors can be joined into one
 with an overlap for projectors that blend their edges. Displays that answer DDC/CI
 can be put in standby, woken, or switched to another input from the Inspector.
 
+### Switch projectors on and off
+
+Seraphim switches projectors on and to standby over the network, with PJLink, a standard
+most makers support (Epson, Panasonic, Sony, NEC, Sharp and others).
+
+1. In the projector's own menu, switch PJLink on and set its password, and keep the network
+   on in standby (Epson: Standby Mode, Communication On). A fixed address helps.
+2. Select its display in Seraphim, and in the Inspector's PJLink tab enter the projector's
+   address and PJLink password.
+
+The tab then has its power button and says its model, serial number and light-source hours.
+A projector that's off keeps its place on the canvas, with a power button there too. With
+**On with Setup**, loading a setup switches it on. It takes about a minute to warm up.
+
+A blackout also closes its shutter (A/V mute, its picture and sound) once the screen has faded
+to black, and opens it again as the blackout goes.
+
+The password is kept in Windows Credential Manager on that PC, never in a setup or a file.
+Seraphim only connects to addresses on the local network.
+
 ### Stay out of the way
 
 The widget is a small window of live previews that stays on top.

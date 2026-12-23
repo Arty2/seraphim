@@ -43,9 +43,18 @@ These replace what "Decided" says where they differ:
   behind a switcher or an adapter may not say what it is.
 - The lock shows only once connected (green, open). The password's name in Credential Manager
   is a hash of the **address**, so two displays can be the same projector.
-- The state ("Warming up… 0:23") takes the dropdown's place in the Power row, and
-  DISCONNECTED's on the outline; there's no bar. Standby has a text of its own in the dialog.
-- The PJLink tab has the Power row too: a disconnected display has no Hardware section.
+- Power is a **button in the PJLink tab, where the other tabs have Copy**, not a dropdown
+  under Hardware: the icon yellow with "On" while the projector is off, red with "Standby"
+  while it's on. It says what a click does. While it switches, the button waits and a
+  row says "Warming up… 0:23"; the outline says so in place of DISCONNECTED. No bar.
+- **A/V mute follows the blackout** (`AVMT 31` / `30`): once the screen is all black (at the end
+  of a fade, or at once), and off as soon as the blackout starts to go. Taken from the
+  blackouts themselves, so any way of setting one counts. It is also turned off before
+  Seraphim quits, by the next run after a crash (`projector_muted`), and before Forget; if the
+  projector won't, the tab says so. While it's on and the projector is the sound output,
+  the sound button shows muted. Not tried on the real projector.
+- Standby's dialog is its title and buttons only. The setup hints and the note on Credential
+  Manager are in the README, not the tab. The projector's own name isn't shown.
 - "Switch on with this setup" (**On with Setup**) is saved in the setup at once. It acts when a
   person or `profile load` picks the setup, not when a setup is put back by itself as a
   display connects.

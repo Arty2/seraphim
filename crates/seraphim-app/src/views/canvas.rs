@@ -677,7 +677,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         output_tile.is_some_and(|(i, _)| app.selected.as_ref() == Some(&monitors[i].key));
     let warn = audio.is_some_and(|s| views::audio::to_speakerless(app, s));
     if let (Some(s), Some((_, r))) = (audio, output_tile) {
-        views::audio::link(ui, s, r, mute, highlight, warn);
+        let silenced = s.is_silenced() || app.projector_silences_sound();
+        views::audio::link(ui, silenced, r, mute, highlight, warn);
     }
 
     // Where each tile's labels go: tiles touch, so above / below / inside by what's free.
@@ -934,7 +935,6 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         physical: !pixels,
         densities: &densities,
         desktop: &desktop,
-        can_plan: app.active_profile().is_some() && !app.read_only(),
     };
     views::measure::show(ui, app, &ruler_bg, GRID, &space, out);
 }

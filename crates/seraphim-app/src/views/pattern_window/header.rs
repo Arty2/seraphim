@@ -72,7 +72,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         if let Some(v) = app.virtual_of(&m.key) {
             crate::widgets::text_badge(ui, badge, &v.id(), font, fill, stroke);
         } else {
-            crate::widgets::number_badge(ui, badge, m.number, font, fill, stroke, false);
+            let through = m.link().is_dock_or_adapter();
+            crate::widgets::number_badge(ui, badge, m.number, font, fill, stroke, through);
         }
         let left = badge.right() + BADGE_GAP;
         // The ☐ / ★ just below the badge's top, the name's capitals centred on it.
