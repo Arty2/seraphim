@@ -2,6 +2,13 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.5.6 · unreleased
+
+### Fixed
+- A setup's brightness and contrast are set again when one of its displays reconnects, as soon as the display answers
+- While the layout changes, a new brightness, contrast, input or power mode can't reach another display than the one it's for
+- Displays that write their list of controls in capitals or with spaces show their inputs
+
 ## v0.5.5 · 2026-12-23
 
 ### New

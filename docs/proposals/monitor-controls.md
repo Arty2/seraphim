@@ -1,6 +1,6 @@
 # Display controls: safer DDC/CI, laptop brightness, speaker volume
 
-| Status | Built in part (v0.5.4: A and B); C and D planned |
+| Status | Built in part (v0.5.4: A and B); C and D planned; E: fixes built in v0.5.6, the rest open |
 |---|---|
 | Size | Medium: a guard and better errors in the DDC/CI worker, a WMI path for laptop screens, one more slider, CLI words; plus the widget and Table work redone from an old branch |
 | Depends on | PR #48 (v0.5.3), then `claude/adoring-mayer-rrb2jw` (freeze and Apply fixes), both in `main` first |
@@ -99,6 +99,9 @@ a slider's value is sent (Seraphim's ten a second follows the hand), theme switc
   worker. WMI is asked first and keeps every display it lists; the rest go to DDC/CI. The
   connector isn't used to decide: some laptops report their own screen as external
   (PowerToys issue 48587). Setups then save and restore the laptop's brightness too.
+  - WMI's entries are matched by the full device instance (`InstanceName` without its last
+    `_0`), not by model: two built-in screens can share one. An entry with no active
+    display is skipped (WMI can keep one), and the block list goes first.
 - **C2 Speaker volume** (VCP `0x62`), a third slider, only on displays that list it. Named
   Speaker Volume, so it isn't taken for the PC's. Saved in setups as `volume`, with its
   writer, reader and round-trip test. `set_ddc` treats any code but brightness as contrast
@@ -123,6 +126,26 @@ against today's code, not merged. Each part is checked against what was built si
 - Show panel: its number lit while its display is selected.
 - Number squares: the dock's cut corner at the bottom right (built in v0.5.5, the Show panel's
   number too).
+
+### E. From a second look at Power Display (2026-12-23)
+
+Built in v0.5.6, by the owner's choice:
+
+- **E1** A setup's brightness and contrast wait for a display that hasn't answered yet.
+- **E2** A display is opened only while it's still where it was listed.
+- **E3** Capabilities strings in capitals, or with a space after a name.
+
+Not decided:
+
+- **E4 Send between reads.** One thread reads every display in turn, and a capabilities
+  read can take seconds: a slider on another display waits for it. Sending what's waiting
+  between two displays shortens that, and the guard still knows which one is being read.
+- **E5 Remember capabilities by model,** in a file of their own: no such read at every
+  start, so less of the risk A is about, and the inputs are there when a read fails after
+  waking (the three tries aren't given back then).
+
+Not copied: brightness that follows the room's light (an audience display mustn't change
+during a show).
 
 ## Phases
 

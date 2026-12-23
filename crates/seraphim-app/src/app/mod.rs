@@ -863,6 +863,8 @@ pub struct SeraphimApp {
     ddc_off: seraphim_core::ddc_guard::Off,
     /// Latest DDC/CI values, by `MonitorKey::id()`.
     pub ddc_state: std::collections::HashMap<String, seraphim_core::ddc::DdcState>,
+    /// The loaded setup's brightness and contrast for displays that haven't answered yet.
+    ddc_waiting: seraphim_core::ddc::Waiting,
     /// Latest audio state from Windows; `None` when there's no output or no audio thread.
     pub audio_state: Option<seraphim_core::audio::AudioState>,
     /// Seraphim's own CPU and memory use, sampled every few seconds.
@@ -1191,6 +1193,7 @@ impl SeraphimApp {
             ddc,
             ddc_off,
             ddc_state: std::collections::HashMap::new(),
+            ddc_waiting: seraphim_core::ddc::Waiting::default(),
             linked: projectors::Linked::new(ctx, demo),
             profiles: loaded_profiles,
             profile_store,
@@ -2226,6 +2229,8 @@ impl eframe::App for SeraphimApp {
         // Copied only when the workers publish something new.
         if let Some(s) = self.ddc.as_ref().and_then(|d| d.newer(&mut self.ddc_seen)) {
             self.ddc_state = s;
+            #[cfg(feature = "apply")]
+            self.set_waiting_ddc();
         }
         if let Some(s) = self
             .audio
