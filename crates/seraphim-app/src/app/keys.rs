@@ -2,6 +2,7 @@
 
 use egui::{Context, ViewportCommand};
 use seraphim_core::keymap::Action;
+use seraphim_core::resizing::Resizing;
 use seraphim_core::settings::{CanvasUnits, View};
 use seraphim_core::shortcut::Shortcut;
 
@@ -300,6 +301,7 @@ impl SeraphimApp {
             ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
         }
         let size = self.widget_size;
+        self.widget_resizing = Some(Resizing::to(size.x));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(WIDGET_MIN));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
         let at = self.widget_pos.unwrap_or(outer.max - size);
@@ -322,7 +324,10 @@ impl SeraphimApp {
             seraphim_win::shell::set_frame_shown(h, true);
         }
         self.widget_framed = None;
-        if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
+        // Left before it took its size: what it reports is still the full window's.
+        if self.widget_resizing.take().is_none()
+            && let Some(r) = ctx.input(|i| i.viewport().inner_rect)
+        {
             self.widget_size = r.size();
         }
         if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {

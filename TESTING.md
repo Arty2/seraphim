@@ -56,8 +56,8 @@ laptop panel and a projector mirroring the 4K), drawn desktops instead of live p
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
-each main view there and quits (`--scene 15-show-preview` saves only that one). The README's pictures are the ones this saves on a real PC during the
-demo test (`views\` in its results), copied unrenamed into `docs/screenshots/`
+each main view there and quits (`--scene 15-show-preview` saves only that one). The README's pictures are the ones this saves on Windows, on a real PC during the
+demo test (`views\` in its results) or on a GitHub Windows runner, copied unrenamed into `docs/screenshots/`
 (`15-show-preview`, `06-tabular`, `09-profiles`, `23-widget`):
 the Show panel in Preview and Live and with each timer, its media (a picture), masks and
 Black menu, and the panel floating (drawn inside the main window).
@@ -1010,7 +1010,9 @@ where in the rest of the checklist its details are.
 - [ ] **Frame rate**: "30 fps adaptive" by default; a still screen's preview drops (Debug's
       FPS line falls), and picks up at once when something moves.
 - [ ] **Widget**: buttons never cover previews; the FPS menu; the resize grip; Esc twice
-      switches widget ↔ full window; the widget's own outline on its previews.
+      switches widget ↔ full window; the widget's own outline on its previews. It opens
+      small (about 420 points wide), from a maximized window too, and at the size it was
+      left the next time.
 - [ ] **Settings**: About first, with the changelog and Check for Updates; the version
       number opens it. Large section titles with a line; the nav's top border.
 - [ ] **Identify**: nickname and model beside the number, and a border round each screen.

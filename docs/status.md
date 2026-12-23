@@ -13,6 +13,10 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   `state` twice a second and prints it when it changes, digits aside (`watch_show`, tested
   against a stand-in app; not against the real one); `state` has each clock's `ends_at`
   and `paused_at`; the remote's page says when the device list is full.
+- v0.5.2: the widget opens at its own size, not the full window's width: its fit waits for
+  the window to take the size asked for (`seraphim_core::resizing`). Checked on a GitHub
+  Windows runner: 420 points wide in three `--demo` runs of three (v0.5.0 gave 1600), and
+  `cargo test --workspace` passed. Not tried on a real PC, nor from a maximized window.
 - v0.5.1, review fixes (Linux-checked only; try them on Windows): with a section
   in Preview, Esc, ← → and Stop on a screen, and Fade Out at 0:00, change what the screen
   shows and not what waits (`Screen::window_closed`, `set_shown_pattern`,

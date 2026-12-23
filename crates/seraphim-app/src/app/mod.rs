@@ -468,6 +468,9 @@ pub struct SeraphimApp {
     pub widget: Option<WidgetRestore>,
     /// The widget's last size (points), for next time in this session.
     widget_size: egui::Vec2,
+    /// The widget's window until it takes the size asked for on entering it: before that
+    /// it reports the full window's.
+    widget_resizing: Option<seraphim_core::resizing::Resizing>,
     /// Where the widget's window was when it was left (its top-left corner, outer), so
     /// it comes back there; none before the first time.
     widget_pos: Option<egui::Pos2>,
@@ -1079,6 +1082,7 @@ impl SeraphimApp {
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
+            widget_resizing: None,
             widget_pos: None,
             planned_seen: Vec::new(),
             prepared_seen: Vec::new(),
@@ -2343,10 +2347,18 @@ impl eframe::App for SeraphimApp {
             // No Maximize button in the widget: Windows' hit test is its own again.
             seraphim_win::snap::set_maximize_rect(None);
             // Tight round the monitors: resizing keeps their shape, and a size from
-            // before (or a display change) is put right once the mouse is up.
+            // before (or a display change) is put right once the mouse is up. Not while
+            // the window still has the full window's size: the widget would be as wide.
             seraphim_win::snap::set_aspect(views::widget::aspect(self, ctx.pixels_per_point()));
-            if !ctx.input(|i| i.pointer.any_down())
-                && let Some(inner) = ctx.input(|i| i.viewport().inner_rect)
+            let inner = ctx.input(|i| i.viewport().inner_rect);
+            if let (Some(r), Some(inner)) = (&mut self.widget_resizing, inner)
+                && r.done(inner.width())
+            {
+                self.widget_resizing = None;
+            }
+            if self.widget_resizing.is_none()
+                && !ctx.input(|i| i.pointer.any_down())
+                && let Some(inner) = inner
                 && let Some(want) =
                     views::widget::tight(self, inner.width()).map(|w| w.max(keys::WIDGET_MIN))
                 && (want - inner.size()).length() > 1.0

@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.1 · unreleased
+## v0.5.2 · unreleased
 
 ### New
 - `seraphim-cli watch show` prints a line each time the show changes, for scripts and Stream Deck buttons; `state` gives each timer's `ends_at` and `paused_at`
@@ -11,6 +11,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - With something waiting in Preview, Esc, the arrow keys and Stop on a screen, and Fade Out at 0:00, no longer change or throw away what waits; Esc takes the timer's message off too
 - `seraphim-cli clear all` no longer takes Live sections off the screens when only what waits in Preview should go
 - An Update and Restart that couldn't start its download no longer restarts Seraphim after a later Download
+- The widget opens small, instead of nearly as wide as the full window
 - A device that can't join because too many are in says so, instead of refusing the PIN
 
 ## v0.5.0 · 2026-12-22
