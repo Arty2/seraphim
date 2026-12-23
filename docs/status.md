@@ -5,6 +5,29 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.5.3, for the pre-release `v0.5.3-beta`: v0.5.2-beta, the widget's fix from `main` (PR #47) and the projector tool** (Linux-checked
+only: gates, fmt, core, CLI and remote tests, clippy for Windows). `seraphim-cli projector` has
+only talked to a fake projector in tests, never a real one. Next: the owner runs TESTING.md's
+"the projector tool" on the EB-PU1008B; its output settles the proposal's open questions
+([projector-power.md](proposals/projector-power.md)) before the app's Authentication tab.
+- `seraphim-cli projector <address> [probe|status|on|standby|send <request>]`, a
+  diagnostic for projector power (docs/proposals/projector-power.md): PJLink over
+  `std::net` to a local address only (`pjlink::is_local`), every line in the reply's
+  `transcript` with its time, the digest shown as `[md5 digest]`, the password never.
+  `probe` lists the connected Epson displays and whether their EDID serial matches
+  `SNUM`. Password: `--password-stdin`, `SERAPHIM_PJLINK_PASSWORD`, or
+  `win/console.rs`'s prompt with echo off. A failure prints its transcript with the
+  error (exit 4).
+- `core/pjlink.rs`: greeting, digest (checked against the specification's example),
+  request and reply parsing, power, error status, lamps; tests with a scripted stream.
+  `cli/tests/projector.rs` runs the command against a fake projector on loopback
+  (password, wrong password, class 1 and 2, `on --wait` through warming up, nothing
+  listening, public address refused).
+- The app is unchanged: no tab, no buttons, no stored password. AGENTS.md and PLAN.md
+  §11.1 record the new outgoing connection (owner's decision).
+- `on` / `standby --wait` keeps to its limit when the projector hangs up over and over
+  (`follow`): each new connection waits its turn and counts towards it.
+
 **v0.5.2, released as the pre-release `v0.5.2-beta`** (0.5.1 was only built for testing).
 Not run on Windows by a person. Next: TESTING.md, "Devices and virtual screens", the live
 desktop first.

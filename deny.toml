@@ -1,8 +1,9 @@
 # cargo-deny configuration. Run: cargo deny check advisories bans licenses
 #
 # Seraphim's only network requests are the update check and the updater's download (a
-# release zip and its attestation from GitHub), made with Windows' own WinHTTP (PLAN.md
-# §11.1): no HTTP, TLS or socket-client crate may enter the dependency tree.
+# release zip and its attestation from GitHub), made with Windows' own WinHTTP, and
+# `seraphim-cli projector`'s PJLink on the local network, on `std::net` (PLAN.md §11.1):
+# no HTTP, TLS or socket-client crate may enter the dependency tree.
 
 [graph]
 targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]

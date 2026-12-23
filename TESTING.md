@@ -218,6 +218,28 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: v0.5.3, the projector tool (needs the Epson on the network)
+
+Run these in a terminal in the extracted folder; `--format table` reads best. Note what
+each prints, especially the `probe` table: it answers the questions in
+`docs/proposals/projector-power.md` before the app's own buttons are built.
+
+- [ ] **Probe**: `.\seraphim-cli --format table projector <its address>`. With a PJLink
+      password set, it asks `PJLink password:` without showing what's typed. Prints the
+      conversation (`->` sent, `<-` received, the digest as `[md5 digest]`), then maker,
+      model, name, power, errors, lamp hours, inputs and, for class 2, the serial; then
+      the Epson displays connected now and whether their EDID serial matches (copy that
+      table into the report: it decides how the app tells projectors apart).
+- [ ] **Wrong password**: typing a wrong one ends with `refused the password (PJLINK ERRA)`
+      and exit code 4, the conversation printed above it.
+- [ ] **Standby and on**: `... projector <address> standby --wait` lists `cooling` then
+      `standby` with seconds; the display leaves Windows. `... on --wait` lists
+      `warming_up` then `on`; note how many seconds, and whether the display came back.
+- [ ] **In standby**: `... projector <address> status` still answers while it's off. If it
+      says `no PJLink answer`, check Standby Mode → Communication On on the projector.
+- [ ] **One request**: `... projector <address> send "%1INPT ?"` prints that one exchange.
+- [ ] **Not local**: `... projector 8.8.8.8` is refused at once (exit 2), nothing sent.
+
 ### Test now: v0.4.7 fixes (built, not yet tried on Windows)
 - [ ] **Show panel from the widget**: widget mode, hover: Pin, Show, exit at the top right;
       Show opens the panel floating beside the widget, unpinned too; Show again closes it.

@@ -8,6 +8,7 @@ pub mod apply;
 pub mod audio;
 pub mod camera_effects;
 pub mod capture;
+pub mod console;
 pub mod control;
 pub mod crash;
 pub mod ddc;

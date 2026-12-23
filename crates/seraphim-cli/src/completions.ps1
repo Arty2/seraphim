@@ -32,7 +32,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
     $n = $words.Count
     $choices = switch ($first) {
         '' {
-            'displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'version', 'completions',
+            'displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'version', 'completions',
             'help', 'panic', 'blackout', 'pattern', 'media', 'mask', 'cameras', 'audience', 'timer',
             'clear', 'cue', 'volume', 'mute', 'sound', 'sync', 'live', 'focus', 'preview', 'profile', 'reset', 'state', 'screenshot',
             'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update',
@@ -42,6 +42,10 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         'watch' { if ($n -eq 1) { 'show' } }
         'profile' { if ($n -eq 1) { 'load' } elseif ($n -eq 2) { & $profiles } }
         'edid' { if ($n -eq 1) { & $displays | Where-Object { $_ -match '^\d+$' } } }
+        'projector' {
+            if ($n -eq 2) { 'probe', 'status', 'on', 'standby', 'send' }
+            elseif ($n -eq 3 -and $words[2] -in 'on', 'standby') { '--wait' }
+        }
         { $_ -in 'panic', 'preview', 'identify', 'mute' } { if ($n -eq 1) { $onOff } }
         'blackout' {
             if ($n -eq 1) { @(& $displays) + 'others' }

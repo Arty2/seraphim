@@ -21,6 +21,7 @@ use seraphim_core::staging::{Change, MonitorSetup, Staging};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+pub mod projector;
 pub mod table;
 
 /// The JSON contract's version; bumped when a field changes meaning or goes away.
@@ -55,6 +56,21 @@ Commands:
                      `seraphim-cli completions powershell | Out-String | Invoke-Expression`
                      to your $PROFILE
   help               This text
+
+Projector (PJLink, on the local network only; every line sent and received is in
+`transcript`, the password never; --format table reads best at a terminal):
+  projector <address> [probe]         What it says about itself: maker, model, name,
+                                      power, errors, lamp hours, inputs; class 2's
+                                      serial number, checked against the displays' EDID
+  projector <address> status          Power, errors, lamp hours, A/V mute
+  projector <address> on [--wait]     Switch on; --wait follows it until it's on
+  projector <address> standby [--wait]
+                                      To standby; --wait follows it until it's there
+  projector <address> send <request>  One request as typed: \"%1POWR ?\", \"INPT 31\"
+  <address> is 192.168.1.40, 192.168.1.40:4352 or a name. The password, when the
+  projector asks for one: --password-stdin (the first line of input), else the
+  SERAPHIM_PJLINK_PASSWORD environment variable, else asked for at the terminal.
+  --timeout <s> waits longer for an answer (default 5).
 
 Control (the running Seraphim acts; <display> is a number, an id, V1 for a virtual
 screen, all or audience):
@@ -153,8 +169,11 @@ Options:
   --start       A control command that only asks or takes something away starts
                 Seraphim too (in the tray) when it isn't running
   --wait        update: wait (up to 5 minutes) until the new version answers
+  --password-stdin, --timeout <s>
+                projector (above); --wait also follows its on and standby
 
-Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.";
+Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.
+A failed projector command prints its transcript with the error.";
 
 /// Why a command failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -319,6 +338,8 @@ pub enum Command {
         /// `update --wait`: return once the new version answers.
         wait: bool,
     },
+    /// Talk PJLink to a projector (`projector::run`).
+    Projector(projector::Args),
     /// `completions powershell`: the tab-completion script.
     Completions,
 }
@@ -333,7 +354,9 @@ impl Args {
         let mut replace = false;
         let mut front = false;
         let mut start = false;
+        let mut password_stdin = false;
         let mut wait = false;
+        let mut timeout = None;
         let mut words = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -344,7 +367,18 @@ impl Args {
                 "--replace" => replace = true,
                 "--front" => front = true,
                 "--start" => start = true,
+                "--password-stdin" => password_stdin = true,
                 "--wait" => wait = true,
+                "--timeout" => {
+                    let secs = it
+                        .next()
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .filter(|s| (0.1..=600.0).contains(s))
+                        .ok_or_else(|| {
+                            CliError::Usage("--timeout needs seconds, 0.1 to 600".into())
+                        })?;
+                    timeout = Some(std::time::Duration::from_secs_f64(secs));
+                }
                 "--format" => {
                     format = match it.next().as_deref() {
                         Some("json") => Format::Json,
@@ -383,6 +417,12 @@ impl Args {
             Some("queue") => Command::Stage(arg(&words, "profile name")?),
             Some("validate") => Command::Validate(arg(&words, "profile name")?),
             Some("edid") => Command::Edid(arg(&words, "display id or number")?),
+            Some("projector") => Command::Projector(projector::Args::parse(
+                &words[1..],
+                password_stdin,
+                wait,
+                timeout,
+            )?),
             Some("completions") => match arg(&words, "shell (powershell)")?.as_str() {
                 "powershell" | "pwsh" => Command::Completions,
                 other => {
@@ -431,6 +471,11 @@ impl Args {
                 }));
             }
         };
+        if (password_stdin || timeout.is_some()) && !matches!(command, Command::Projector(_)) {
+            return Err(CliError::Usage(
+                "--password-stdin and --timeout go with projector".into(),
+            ));
+        }
         if ddc && !matches!(command, Command::Monitors { .. }) {
             return Err(CliError::Usage("--ddc goes with displays".into()));
         }
@@ -453,8 +498,10 @@ impl Args {
                 ..
             }
         );
-        if wait && !is_update {
-            return Err(CliError::Usage("--wait goes with update".into()));
+        if wait && !is_update && !matches!(command, Command::Projector(_)) {
+            return Err(CliError::Usage(
+                "--wait goes with update, or projector on or standby".into(),
+            ));
         }
         if replace && !is_screenshot {
             return Err(CliError::Usage("--replace goes with screenshot".into()));
@@ -657,6 +704,9 @@ pub fn run(command: &Command, source: &dyn Source, data: Option<&Path>) -> Resul
         }
         Command::Watch | Command::WatchShow => Err(CliError::Usage(
             "watch streams replies: use the watch functions".into(),
+        )),
+        Command::Projector(_) => Err(CliError::Usage(
+            "projector talks to the network: use projector::run".into(),
         )),
         Command::Profiles => {
             let monitors = monitors(source, &settings)?;

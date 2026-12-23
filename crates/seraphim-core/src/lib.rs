@@ -34,6 +34,7 @@ pub mod paths;
 pub mod pattern_files;
 pub mod patterns;
 pub mod pixels;
+pub mod pjlink;
 pub mod placement;
 pub mod playlist;
 pub mod pointer;

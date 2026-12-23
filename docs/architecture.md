@@ -7,7 +7,8 @@ decisions are in [`PLAN.md`](../PLAN.md); what's done is in [`status.md`](status
 
 ```
 seraphim-cli  (binary "seraphim-cli": JSON for scripts and agents; reads; control
-               commands ask the running app to act, over its local pipe)
+               commands ask the running app to act, over its local pipe; `projector`
+               talks PJLink to a projector on the local network)
    ├──▶ seraphim-win (Windows only)  └──▶ seraphim-core
 
 seraphim-app  (binary "seraphim": egui UI, AppState, startup)
@@ -23,7 +24,7 @@ seraphim-app  (binary "seraphim": egui UI, AppState, startup)
 | `seraphim-core` | Domain types (`model.rs`), EDID, layout maths, staging diffs, profiles, history, settings and their files, paths, demo data | Call Windows APIs, depend on `windows`, egui or the other crates. Builds and tests on any OS. |
 | `seraphim-win` | All FFI: CCD, DXGI, WGC capture, DDC/CI, audio (COM), overlays, shell, WinHTTP update check and download, window list | Hold UI state or egui types. `compile_error!` on non-Windows. |
 | `seraphim-remote` | The remote: HTTP/1.1 and Server-Sent Events over `std::net`, sessions, the page (`web/`, embedded). TLS and random numbers are handed to it (`Secure`, `Config::random`) | Reach the show itself: it passes on `control::Request`s and is given a `State`. Load anything from another host. Builds and tests on any OS. |
-| `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 2`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`), which `Source::start` starts in the tray when it isn't running | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
+| `seraphim-cli` | Commands, arguments, the JSON contract (DTOs, `"version": 2`, exit codes); `Source` trait with `Demo` and the Windows system; control requests sent to the running app (`Source::control`), which `Source::start` starts in the tray when it isn't running; `projector` (PJLink over `std::net`, local addresses only, its transcript in the reply) | Change displays or write files itself (control commands only ask the app, which applies its usual rules). Logic beyond translating: staging and matching stay in core. Builds on any OS (`--demo`). |
 | `seraphim-app` | `AppState` (`app/`), views, dialogs, theme, i18n, tray, hotkeys | Call `windows` directly. User data (settings, history, profiles, exports) goes through core's `write_atomic` |
 
 `unsafe` exists only in `seraphim-win`. Rules that cross crates are checked by `cargo deny`
@@ -53,6 +54,8 @@ crates/
 │  ├─ show.rs       each screen's layers (clock/countdown, mask, media, pattern, blackout),
 │  │                audience marks, composition to pixels, show.json
 │  ├─ control.rs    seraphim-cli → app requests and replies (JSON lines)
+│  ├─ pjlink.rs     PJLink projector protocol: greeting, MD5 digest, requests, replies,
+│  │                Session over Read + Write with a transcript (digest left out)
 │  ├─ winactions.rs window menu keystrokes and per-app preferred action
 │  ├─ placement.rs  where the floating Show panel goes (the main window's monitor)
 │  ├─ rate.rs       adaptive preview frame rate

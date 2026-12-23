@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sketch: projector power over the network (Authentication tab, Standby, Power On)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--cv:#181818;--dot:#2c2c2c;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#8c8c8c;--acc:#4589ff;--ok:#2ecc71;--danger:#da1e28;--warn:#f1c21b}
+body{font:13px "Segoe UI",Inter,system-ui,sans-serif;color:var(--tx);background:linear-gradient(135deg,#3b4a5c,#6b5a7a 60%,#2d3b4a);padding:28px;display:flex;flex-direction:column;gap:38px;width:1520px}
+h1{color:#fff;font-size:20px;font-weight:600}
+h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top:4px;max-width:900px;line-height:1.5}
+.cap{color:#fff;font-weight:600;font-size:15px;margin-bottom:10px}.cap small{font-weight:400;color:#d8d8e8}
+.row{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}
+.item{display:flex;flex-direction:column;gap:10px}
+.note{color:#e8e8f0;font-size:12px;line-height:1.5;width:310px;background:rgba(0,0,0,.25);border-radius:8px;padding:10px 12px}
+.note b{color:#fff} code{font-size:11px}
+.ic{fill:currentColor;flex:none;width:18px;height:18px}.ic.s{width:14px;height:14px}
+
+/* Inspector (theme::INSPECTOR_W = 310, BG2) */
+.insp{width:310px;background:var(--bg2);border:1px solid var(--ln);border-radius:4px;overflow:hidden;position:relative}
+.ph{height:80px;padding:14px 14px 0;display:flex;gap:10px}
+.badge{width:26px;height:26px;border-radius:5px;background:#3a3a3a;border:1px solid #4a4a4a;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;flex:none}
+.ph .t b{font-weight:600;font-size:14px}.ph .t small{display:block;color:var(--tx3);font-size:11px;margin-top:3px;line-height:1.45}
+.tabs{height:40px;border-bottom:1px solid var(--ln);display:flex;align-items:stretch;padding-left:4px;position:relative}
+.tab{padding:0 10px;display:flex;align-items:center;gap:6px;color:var(--tx3);position:relative}
+.tab.on{color:var(--tx)}.tab.on:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--acc)}
+.tab .dot{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.copy{position:absolute;right:14px;top:4px;height:32px;display:flex;align-items:center;gap:7px;color:var(--tx2);padding:0 9px;border-radius:6px;font-size:12.5px}
+.body{padding:4px 14px 14px}
+.h{font:600 11px "Segoe UI";letter-spacing:.8px;color:var(--tx3);margin:6px 0 6px;display:flex;align-items:center;gap:6px}
+.kv{height:28px;display:flex;align-items:center;justify-content:space-between;color:var(--tx2)}
+.kv span:last-child{color:var(--tx);display:flex;align-items:center;gap:6px}
+.kv .dim{color:var(--tx3)!important}
+.kv .okc{color:var(--ok)!important}
+.lbl{color:var(--tx2);margin:6px 0 5px;font-size:12.5px}
+.field{height:32px;border:1px solid var(--ln2);border-radius:6px;background:var(--bg);display:flex;align-items:center;padding:0 10px;color:var(--tx);font-size:12.5px;gap:8px}
+.field .ph2{color:var(--tx3)}.field .grow{flex:1}.field .eye{color:var(--tx3)}
+.field.focus{border-color:var(--acc)}
+.field.bad{border-color:var(--danger)}
+.btns{display:flex;gap:8px;margin-top:12px}
+.btn{height:34px;border:1px solid var(--ln2);background:var(--bg3);border-radius:6px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--tx);font-size:12.5px;padding:0 12px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.q{background:none;border-color:transparent;color:var(--tx2)}
+.btn.dis{opacity:.35}
+.btn.grow{flex:1}
+.msg{margin-top:10px;font-size:12px;line-height:1.45;color:var(--tx2);display:flex;gap:8px;align-items:flex-start}
+.msg .ic{margin-top:1px}
+.msg.err{color:#ffb3b8}.msg.err .ic{color:var(--danger)}
+.msg.warn .ic{color:var(--warn)}
+.msg.ok .ic{color:var(--ok)}
+.hint{margin-top:12px;padding:9px 10px;border:1px solid var(--ln);border-radius:6px;font-size:11.5px;line-height:1.5;color:var(--tx3)}
+.hint b{color:var(--tx2);font-weight:600}
+.chk{height:28px;display:flex;align-items:center;gap:8px;color:var(--tx2)}
+.chk .box{width:16px;height:16px;border:1px solid var(--ln2);border-radius:3px;background:var(--bg);display:flex;align-items:center;justify-content:center}
+.chk .box.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.staged{color:var(--acc)!important}
+.powrow{height:34px;display:flex;align-items:center;gap:8px;margin:2px 0}
+.powrow .k{color:var(--tx2);flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;color:var(--tx)}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+.pill.warm i{background:var(--warn)}.pill.off i{background:#666}
+.tip{position:absolute;width:236px;line-height:1.4;background:#2a2a2a;border:1px solid var(--ln2);border-radius:6px;padding:6px 9px;font-size:11.5px;color:var(--tx);box-shadow:0 6px 18px rgba(0,0,0,.45);z-index:2}
+.mark{outline:2px dashed #f1c40f;outline-offset:3px;border-radius:6px}
+.fade{opacity:.45}
+
+/* Canvas */
+.cv{width:456px;height:280px;background:var(--cv);background-image:radial-gradient(var(--dot) 1.2px,transparent 1.2px);background-size:18px 18px;border:1px solid var(--ln);border-radius:4px;position:relative;overflow:hidden}
+.tile{position:absolute;border:1.5px solid #555;background:#262626;border-radius:2px}
+.tile .n{position:absolute;left:8px;top:6px;color:var(--tx2);font-size:12px}
+.ghost{position:absolute;border:1.5px dashed var(--tx3);border-radius:2px}
+.ghost .n{position:absolute;left:8px;top:6px;color:var(--tx3);font-size:12px}
+.ghost .mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:9px}
+.ghost .w{font:600 10.5px "Segoe UI";letter-spacing:.6px;color:var(--tx3)}
+.ghost .w.warm{color:var(--warn)}
+.forget{position:absolute;width:26px;height:26px;display:flex;align-items:center;justify-content:center;color:var(--tx2)}
+.pwr{height:30px;padding:0 12px;border:1px solid var(--ln2);background:var(--bg3);border-radius:6px;display:flex;align-items:center;gap:7px;color:var(--tx);font-size:12px}
+.pwr.busy{color:var(--tx3)}
+.spin{width:14px;height:14px;border:2px solid #555;border-top-color:var(--warn);border-radius:50%}
+.bar{width:120px;height:3px;background:#333;border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:38%;background:var(--warn)}
+
+.dd{height:32px;border:1px solid var(--ln2);border-radius:6px;background:var(--bg);display:flex;align-items:center;justify-content:space-between;padding:0 9px;color:var(--tx);font-size:12.5px}
+.prow{height:32px;display:flex;align-items:center;gap:8px;margin:2px 0}
+.prow .k{color:var(--tx2);width:102px;flex:none}
+.prow .st{color:var(--warn);font-size:12px;flex:none}
+.prow .dd{flex:1}
+.dlg{position:absolute;left:18px;right:18px;top:70px;background:#2a2a2a;border:1px solid var(--ln2);border-radius:8px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:3}
+.dlg b{display:block;font-size:13.5px;margin-bottom:6px}.dlg p{color:var(--tx2);font-size:12px;line-height:1.45}
+.sq{position:absolute;width:30px;height:30px;border:1.5px dashed var(--tx3);border-radius:5px;display:flex;align-items:center;justify-content:center;color:var(--tx2)}
+.sq.warm{border-color:var(--warn);color:var(--warn)}
+.hd{position:absolute;color:var(--tx3);font-size:13px;line-height:1.2}.hd small{display:block;font-size:11px}
+.eye{position:absolute;color:var(--tx3)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute">
+<symbol id="i-power" viewBox="0 0 32 32"><path d="M22.5,5.74l-1,1.73a11,11,0,1,1-11,0l-1-1.73a13,13,0,1,0,13,0Z"/><path d="M15 2H17V16H15z"/></symbol>
+<symbol id="i-locked" viewBox="0 0 32 32"><path d="M24,14H22V8A6,6,0,0,0,10,8v6H8a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V16A2,2,0,0,0,24,14ZM12,8a4,4,0,0,1,8,0v6H12ZM24,28H8V16H24Z"/></symbol>
+<symbol id="i-unlocked" viewBox="0 0 32 32"><path d="M24,14H12V8a4,4,0,0,1,8,0h2A6,6,0,0,0,10,8v6H8a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V16A2,2,0,0,0,24,14Zm0,14H8V16H24Z"/></symbol>
+<symbol id="i-copy" viewBox="0 0 32 32"><path d="M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2Z"/><path d="M4,18H2V4A2,2,0,0,1,4,2H18V4H4Z"/></symbol>
+<symbol id="i-screenoff" viewBox="0 0 32 32"><path d="M28,22H11.41L30,3.41,28.59,2l-2,2H4A2,2,0,0,0,2,6V22H4V6H24.59L2,28.59,3.41,30l6-6H12v4H8v2H24V28H20V24h8a2,2,0,0,0,2-2V9H28ZM18,28H14V24h4Z"/></symbol>
+<symbol id="i-info" viewBox="0 0 32 32"><path d="M17 22 17 14 13 14 13 16 15 16 15 22 12 22 12 24 20 24 20 22 17 22z"/><path d="M16,8a1.5,1.5,0,1,0,1.5,1.5A1.5,1.5,0,0,0,16,8Z"/><path d="M16,30A14,14,0,1,1,30,16,14,14,0,0,1,16,30ZM16,4A12,12,0,1,0,28,16,12,12,0,0,0,16,4Z"/></symbol>
+<symbol id="i-view" viewBox="0 0 32 32"><path d="M30.94,15.66A16.69,16.69,0,0,0,16,5,16.69,16.69,0,0,0,1.06,15.66a1,1,0,0,0,0,.68A16.69,16.69,0,0,0,16,27,16.69,16.69,0,0,0,30.94,16.34,1,1,0,0,0,30.94,15.66ZM16,25c-5.3,0-10.9-3.93-12.93-9C5.1,10.93,10.7,7,16,7s10.9,3.93,12.93,9C26.9,21.07,21.3,25,16,25Z"/><path d="M16,10a6,6,0,1,0,6,6A6,6,0,0,0,16,10Zm0,10a4,4,0,1,1,4-4A4,4,0,0,1,16,20Z"/></symbol>
+<symbol id="i-check" viewBox="0 0 32 32"><path d="M16,2A14,14,0,1,0,30,16,14,14,0,0,0,16,2ZM14,21.5908l-5-5L10.5906,15,14,18.4092,21.41,11l1.5957,1.5859Z"/></symbol>
+<symbol id="i-checkmark" viewBox="0 0 32 32"><path d="M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z"/></symbol>
+<symbol id="i-warn" viewBox="0 0 32 32"><path d="M16,23a1.5,1.5,0,1,0,1.5,1.5A1.5,1.5,0,0,0,16,23Z"/><path d="M15 12H17V21H15z"/><path d="M29,30H3a1,1,0,0,1-.8872-1.4614l13-25a1,1,0,0,1,1.7744,0l13,25A1,1,0,0,1,29,30ZM4.6507,28H27.3493l.002-.0033L16.002,6.1714h-.004L4.6487,27.9967Z"/></symbol>
+<symbol id="i-renew" viewBox="0 0 32 32"><path d="M12,10H6.78A11,11,0,0,1,27,16h2A13,13,0,0,0,6,7.68V4H4v8h8Z"/><path d="M20,22h5.22A11,11,0,0,1,5,16H3a13,13,0,0,0,23,8.32V28h2V20H20Z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 32 32"><path d="M12 12H14V24H12z"/><path d="M18 12H20V24H18z"/><path d="M4,6V8H6V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V8h2V6ZM8,28V8H24V28Z"/><path d="M12 2H20V4H12z"/></symbol>
+</svg>
+
+<h1>Projector power over the network
+<small>Sketch for <code>docs/proposals/projector-power.md</code>. The Inspector gets a third tab, <b>Authentication</b>, only for a projector Seraphim can drive (an Epson by its EDID, first). Once the projector has answered with the password, its features appear: PR #37's Power row in the Settings tab, Power On in the outline's dashed number square when it's off. Dashed yellow marks what's new.</small></h1>
+
+<!-- 1. Tabs -->
+<div>
+  <div class="cap">1 · The tab row <small>— a third tab only on a projector that can be driven; Copy turns icon-only to make room</small></div>
+  <div class="row">
+    <div class="item">
+      <div class="insp">
+        <div class="ph"><div class="badge">2</div><div class="t"><b>WIDE 34</b><small>LG · DisplayPort 1<br>3440 × 1440 · 120 Hz</small></div></div>
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div>
+          <div class="copy"><svg class="ic"><use href="#i-copy"/></svg>Copy</div></div>
+      </div>
+      <div class="note">A monitor: the tab row as it is today.</div>
+    </div>
+    <div class="item">
+      <div class="insp">
+        <div class="ph"><div class="badge">5</div><div class="t"><b>EPSON PROJ</b><small>Epson EB-PU1008B · HDMI<br>3840 × 2160 · 60 Hz</small></div></div>
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab mark"><svg class="ic s"><use href="#i-locked"/></svg>Authentication</div>
+          <div class="copy" style="padding:0 8px"><svg class="ic"><use href="#i-copy"/></svg></div></div>
+      </div>
+      <div class="note"><b>Not set up:</b> a lock before the label. Copy keeps its place as an icon (tooltip "Copy the settings"), since three tabs and the labelled button don't fit in 310 px. On the Authentication tab Copy is hidden: nothing there is copied, the password least of all.</div>
+    </div>
+    <div class="item">
+      <div class="insp">
+        <div class="ph"><div class="badge">5</div><div class="t"><b>EPSON PROJ</b><small>Epson EB-PU1008B · HDMI<br>3840 × 2160 · 60 Hz</small></div></div>
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on mark"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+      </div>
+      <div class="note"><b>Authenticated:</b> the lock opens and turns green. The tab you pick is remembered for the whole Inspector (as today); a monitor without this tab shows Settings in its place.</div>
+    </div>
+  </div>
+</div>
+
+<!-- 2. Authentication tab states -->
+<div>
+  <div class="cap">2 · The Authentication tab <small>— set up while the projector is connected and selected</small></div>
+  <div class="row">
+    <div class="item">
+      <div class="insp">
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s"><use href="#i-locked"/></svg>Authentication</div></div>
+        <div class="body">
+          <div class="h">NETWORK CONTROL</div>
+          <div class="lbl">Address</div>
+          <div class="field focus"><span class="grow">192.168.1.40</span></div>
+          <div class="lbl">PJLink password</div>
+          <div class="field"><span class="grow">••••••••</span><svg class="ic s eye"><use href="#i-view"/></svg></div>
+          <div class="btns"><div class="btn pri grow">Connect</div></div>
+          <div class="hint"><b>On the projector first:</b> Network → Network Settings → Network Projection: PJLink on, with a password; Operation → Standby Mode: <b>Communication On</b>, or it can't be switched on from here.</div>
+          <div class="msg"><svg class="ic s"><use href="#i-locked"/></svg>The password stays in Windows Credential Manager, on this PC only. It is never saved in a profile or file.</div>
+        </div>
+      </div>
+      <div class="note"><b>a · Empty.</b> Address and password, Connect. Enter in either field connects. The eye shows the password while held. The hint names Epson's menus, as the projector found by EDID is an Epson.</div>
+    </div>
+
+    <div class="item">
+      <div class="insp">
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s"><use href="#i-locked"/></svg>Authentication</div></div>
+        <div class="body">
+          <div class="h">NETWORK CONTROL</div>
+          <div class="lbl">Address</div>
+          <div class="field"><span class="grow">192.168.1.40</span></div>
+          <div class="lbl">PJLink password</div>
+          <div class="field bad"><span class="grow">••••••••</span><svg class="ic s eye"><use href="#i-view"/></svg></div>
+          <div class="btns"><div class="btn pri grow">Connect</div></div>
+          <div class="msg err"><svg class="ic s"><use href="#i-warn"/></svg>The projector refused the password.</div>
+          <div style="height:14px"></div>
+          <div class="msg warn"><svg class="ic s"><use href="#i-warn"/></svg><span>Other answers, in the same place:<br>· No answer from 192.168.1.40 (is it on this network?)<br>· It answered, but isn't this display (its serial differs)<br>· It answered, but isn't a projector Seraphim can drive</span></div>
+        </div>
+      </div>
+      <div class="note"><b>b · Refused.</b> The field at fault turns red, the reason is said under the button in a line. Connecting shows a spinner on the button and takes at most a few seconds (a timeout, not a hang: it runs off the UI thread).</div>
+    </div>
+
+    <div class="item">
+      <div class="insp">
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="body">
+          <div class="h">NETWORK CONTROL</div>
+          <div class="msg ok" style="margin:2px 0 6px"><svg class="ic s"><use href="#i-check"/></svg><span style="color:var(--tx)">Authenticated</span></div>
+          <div class="kv"><span>Projector</span><span>EPSON EB-PU1008B</span></div>
+          <div class="kv"><span>Its name</span><span>HALL-LEFT</span></div>
+          <div class="kv"><span>Serial</span><span class="okc"><svg class="ic s"><use href="#i-checkmark"/></svg>Matches this display</span></div>
+          <div class="kv"><span>Address</span><span>192.168.1.40</span></div>
+          <div class="kv"><span>Protocol</span><span>PJLink class 2</span></div>
+          <div class="kv"><span>Password</span><span class="dim">In Credential Manager</span></div>
+          <div class="btns"><div class="btn grow"><svg class="ic s"><use href="#i-renew"/></svg>Change…</div><div class="btn grow"><svg class="ic s"><use href="#i-trash"/></svg>Forget</div></div>
+          <div class="msg"><svg class="ic s"><use href="#i-info"/></svg>Standby is in the Settings tab; Power On on the canvas while it's off.</div>
+        </div>
+      </div>
+      <div class="note"><b>c · Authenticated.</b> What the projector said about itself. <b>Change…</b> goes back to the fields (address filled, password empty). <b>Forget</b> is two-click (red "Forget the password?" for 3 s), and removes the address and the stored password.</div>
+    </div>
+  </div>
+</div>
+
+<!-- 3. Inspector: the Power row of PR #37 -->
+<div>
+  <div class="cap">3 · Power in the Inspector <small>— the Power row PR #37 added under Monitor, fed by PJLink once authenticated (decided)</small></div>
+  <div class="row">
+    <div class="item">
+      <div class="insp">
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="body">
+          <div class="h">MONITOR</div>
+          <div class="prow mark"><span class="k">Power</span><div class="dd"><span>On</span><span style="color:var(--tx3)">▾</span></div></div>
+          <div class="kv"><span>Light source</span><span>1,284 h</span></div>
+        </div>
+      </div>
+      <div class="note"><b>a · On.</b> The same row and dropdown as a DDC/CI monitor's (On, Standby). For a projector the choices come from PJLink, not DDC/CI; lamp hours follow in a plain row.</div>
+    </div>
+    <div class="item">
+      <div class="insp" style="overflow:visible">
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="body" style="height:210px">
+          <div class="h">MONITOR</div>
+          <div class="prow"><span class="k">Power</span><div class="dd"><span>Standby</span><span style="color:var(--tx3)">▾</span></div></div>
+        </div>
+        <div class="dlg"><b>Turn the monitor off?</b><p>Some monitors don't wake from software: you may need their power button, or to plug the cable in again.</p><div class="btns"><div class="btn danger grow">Turn Off</div><div class="btn grow">Cancel</div></div></div>
+      </div>
+      <div class="note"><b>b · Standby asks first,</b> with #37's dialog and its setting (Settings → Safety → Confirm Before Turning a Monitor Off), as for monitors. No two-click button.</div>
+    </div>
+    <div class="item">
+      <div class="insp">
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="body">
+          <div class="h">MONITOR</div>
+          <div class="prow mark"><span class="k">Power</span><span class="st">Cooling down…</span><div class="dd" style="opacity:.45"><span>Standby</span><span style="color:var(--tx3)">▾</span></div></div>
+          <div class="kv"><span>Light source</span><span>1,284 h</span></div>
+        </div>
+      </div>
+      <div class="note"><b>c · Changing.</b> "Cooling down…" or "Warming up…" sits left of the dropdown, which narrows for it and waits (greyed) until the projector gets there.</div>
+    </div>
+  </div>
+</div>
+
+<!-- 4. Canvas: Power On in the number square -->
+<div>
+  <div class="cap">4 · Power On, on the canvas <small>— the dashed number square of a disconnected, authenticated projector (decided)</small></div>
+  <div class="row">
+    <div class="item">
+      <div class="cv">
+        <div class="tile" style="left:30px;top:96px;width:170px;height:96px"><span class="n">1 · U27 4K</span></div>
+        <div class="sq mark" style="left:226px;top:50px"><svg class="ic s"><use href="#i-power"/></svg></div>
+        <div class="hd" style="left:266px;top:50px">EPSON PROJ<small>Epson</small></div>
+        <div class="eye" style="left:402px;top:56px"><svg class="ic"><use href="#i-view"/></svg></div>
+        <div class="ghost" style="left:226px;top:96px;width:204px;height:116px"><div class="mid"><span class="w">DISCONNECTED</span></div></div>
+      </div>
+      <div class="note"><b>a · Off.</b> The power icon takes the dashed number square, where other disconnected monitors have their take-out button; one click switches it on (nothing lost, nothing to confirm). Taking this one out of the group is in its Inspector.</div>
+    </div>
+    <div class="item">
+      <div class="cv">
+        <div class="tile" style="left:30px;top:96px;width:170px;height:96px"><span class="n">1 · U27 4K</span></div>
+        <div class="sq warm" style="left:226px;top:50px"><svg class="ic s"><use href="#i-power"/></svg></div>
+        <div class="hd" style="left:266px;top:50px">EPSON PROJ<small>Epson</small></div>
+        <div class="eye" style="left:402px;top:56px"><svg class="ic"><use href="#i-view"/></svg></div>
+        <div class="ghost" style="left:226px;top:96px;width:204px;height:116px;border-color:var(--warn)"><div class="mid"><span class="w warm">WARMING UP</span><div class="bar"><i></i></div><span style="font-size:11px;color:var(--tx3)">0:23</span></div></div>
+      </div>
+      <div class="note"><b>b · Warming up.</b> The square and the outline turn yellow; inside it, the bar (it only says "busy": projectors don't report progress) and the time since the click. The tile comes back when Windows sees the display.</div>
+    </div>
+    <div class="item">
+      <div class="cv">
+        <div class="tile" style="left:30px;top:96px;width:170px;height:96px"><span class="n">1 · U27 4K</span></div>
+        <div class="sq" style="left:226px;top:50px;color:var(--warn)"><svg class="ic s"><use href="#i-warn"/></svg></div>
+        <div class="hd" style="left:266px;top:50px">EPSON PROJ<small>Epson</small></div>
+        <div class="eye" style="left:402px;top:56px"><svg class="ic"><use href="#i-view"/></svg></div>
+        <div class="ghost" style="left:226px;top:96px;width:204px;height:116px"><div class="mid"><span class="w">DISCONNECTED</span></div></div>
+        <div class="tip" style="left:200px;top:206px;width:240px">No answer from the projector: is Standby Mode set to Communication On? Click to try again.</div>
+      </div>
+      <div class="note"><b>c · No answer.</b> A warning sign in the square, the reason when hovered; a click tries again. Also "It's on, but Windows doesn't see it" after 90 s with no display.</div>
+    </div>
+  </div>
+</div>
+
+</body></html>

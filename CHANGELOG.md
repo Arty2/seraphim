@@ -2,7 +2,10 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.3 · unreleased
+## v0.5.3 · 2026-12-23
+
+### New
+- `seraphim-cli projector <address>`: talks PJLink to a projector on the local network (probe, status, on, standby, send) and shows every line exchanged; the password from --password-stdin, SERAPHIM_PJLINK_PASSWORD or a hidden prompt, never printed
 
 ### Fixed
 - The widget opens small, instead of nearly as wide as the full window

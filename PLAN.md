@@ -383,6 +383,9 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    The remote control ([docs/proposals/remote-control.md](docs/proposals/remote-control.md)) listens on the local
    network only while switched on (off at every start), behind a PIN; its server is
    hand-written on `std::net`, so the no-network-crates rule stands.
+   `seraphim-cli projector` (owner's decision, 2026-12-15) opens a TCP connection to a
+   projector's PJLink port when it's run, only to a private or link-local address
+   (`core/pjlink.rs`, `std::net`; [docs/proposals/projector-power.md](docs/proposals/projector-power.md)).
 2. **Licence: GNU GPL v3 only** (`LICENSE`, SPDX `GPL-3.0-only`). Bundled third-party assets keep their own licences
    (IBM Carbon icons: Apache-2.0; Inter font: OFL).
 3. **Distribution: portable zip only.** One `seraphim.exe` (icon, manifest and version info
