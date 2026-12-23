@@ -349,12 +349,17 @@ unsafe fn unwind(
     };
     /// A stack slot on x86-64, the size of a return address.
     const SLOT: u64 = 8;
-    let mut ctx = CONTEXT {
+    /// Windows refuses a CONTEXT that isn't 16-byte aligned; the `windows` crate's own is
+    /// only aligned to 8.
+    #[repr(C, align(16))]
+    struct Aligned(CONTEXT);
+    let mut aligned = Aligned(CONTEXT {
         ContextFlags: CONTEXT_FULL_AMD64,
         ..Default::default()
-    };
-    // SAFETY: the thread is suspended; `ctx` is the aligned CONTEXT Windows expects.
-    if unsafe { GetThreadContext(thread, &mut ctx) }.is_err() {
+    });
+    let ctx = &mut aligned.0;
+    // SAFETY: the thread is suspended; `ctx` is writable and aligned as Windows expects.
+    if unsafe { GetThreadContext(thread, ctx) }.is_err() {
         return;
     }
     while frames.len() < MAX_FRAMES && ctx.Rip != 0 {
@@ -381,7 +386,7 @@ unsafe fn unwind(
                     base,
                     ctx.Rip,
                     entry,
-                    &mut ctx,
+                    ctx,
                     &mut handler_data,
                     &mut establisher,
                     None,

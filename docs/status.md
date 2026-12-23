@@ -47,8 +47,9 @@ only talked to a fake projector in tests, never a real one. Next: the owner runs
 
 - v0.5.4, freeze reports: the UI thread is resumed after its stack is read (`Suspended` in
   `win/freeze.rs`; before, its handle was closed first and it stayed suspended). The test
-  `a_walked_thread_runs_on` failed before the fix and passes after it, under Wine; not run
-  on Windows.
+  `a_walked_thread_runs_on` failed before the fix and passes after it, under Wine. Its first run on Windows (CI) found
+  another fault: the thread's registers were read into a CONTEXT aligned to 8 bytes, which
+  Windows refuses, so reports had no stack; now aligned to 16.
 - v0.5.4, Apply: saved in Windows' database on Keep only (`win::apply::save`), and the
   earlier setup waits in `seraphim.history.toml` (`unconfirmed`) until then; a start that
   finds it stages it (`offer_interrupted`). The file's part is tested; the rest is only

@@ -8,7 +8,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - A guard against a Windows bug: reading some displays' settings can crash the PC. Seraphim never reads the two models known for it, and if the PC goes down during such a read, it stops asking that model; the Inspector says so, with Turn On Again
 
 ### Fixed
-- When Seraphim stops responding for a few seconds, noting why no longer leaves it stuck for good
+- When Seraphim stops responding for a few seconds, noting why no longer leaves it stuck for good, and the crash report says where it was stuck
 - A display change you haven't kept yet no longer stays if Seraphim closes unexpectedly: restarting the PC brings the earlier layout back, and Seraphim's next start offers the setup from before it
 - When Windows refuses a Revert, the earlier layout stays in History after another Apply too
 - Brightness and the other display settings no longer disappear from the Inspector when a display misses an answer, and are left alone while the displays sleep
