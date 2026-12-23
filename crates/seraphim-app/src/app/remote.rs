@@ -624,11 +624,15 @@ impl SeraphimApp {
                 (media_kind(name) == MediaKind::Video).then(|| (gdi, id, name.to_owned(), how))
             })
             .collect();
+        // Read again each time it starts: a file replaced under the same name may be longer
+        // or shorter. The length known until then holds meanwhile.
         let unread = shown
             .iter()
-            .map(|(_, _, name, _)| self.length_path(name))
-            .filter(|p| {
-                !self.sound_lengths.contains_key(p) && !self.sound_lengths_asked.contains(p)
+            .filter_map(|(_, id, name, how)| {
+                let path = self.length_path(name);
+                let starts = Counted::starts(self.remote.counted.get(id), name, *how);
+                let unknown = !self.sound_lengths.contains_key(&path);
+                ((starts || unknown) && !self.sound_lengths_asked.contains(&path)).then_some(path)
             })
             .collect();
         self.read_lengths(ctx, unread);

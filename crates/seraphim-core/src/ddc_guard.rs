@@ -13,6 +13,7 @@
 use std::collections::BTreeSet;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::model::MonitorKey;
 
@@ -20,6 +21,8 @@ use crate::model::MonitorKey;
 pub const FILE: &str = "seraphim.ddc.toml";
 /// What a read's file is called, before the process id and `.txt`.
 const READING: &str = "ddc-reading-";
+/// A note's last line: without it, it was cut short.
+const END: &str = "end";
 /// Seconds the clock and the uptime may disagree by. A PC that went down takes longer to
 /// come back.
 const SLACK: u64 = 3;
@@ -47,7 +50,7 @@ pub enum Blocked {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Off {
-    /// Every monitor: which one was being read couldn't be told.
+    /// Every monitor: which ones it was couldn't be told ([`Self::load`]).
     pub all: bool,
     /// Models, as [`model`] has them.
     pub models: BTreeSet<String>,
@@ -112,11 +115,13 @@ impl Clock {
     }
 }
 
-/// Marks this process's reads.
+/// Marks this process's reads. Clones are the same guard.
 #[derive(Debug, Clone)]
 pub struct Guard {
     file: PathBuf,
     pid: u32,
+    /// Set by [`Self::close`]; held while the file is written or removed.
+    closed: Arc<Mutex<bool>>,
 }
 
 impl Guard {
@@ -125,31 +130,55 @@ impl Guard {
         Self {
             file: dir.join(format!("{READING}{pid}.txt")),
             pid,
+            closed: Arc::default(),
         }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, bool> {
+        // A flag is whole whatever a panicking thread did.
+        self.closed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Notes that `model` is about to be read; dropping the result says it's over.
     ///
     /// # Errors
     ///
-    /// When the note can't be on the disk before the read: then don't read.
+    /// When the note can't be on the disk before the read, or the guard is closed: then
+    /// don't read.
     pub fn begin(&self, model: &str, now: Clock) -> io::Result<Reading<'_>> {
+        let closed = self.lock();
+        if *closed {
+            return Err(io::Error::other("Seraphim is closing"));
+        }
         if let Some(dir) = self.file.parent() {
             std::fs::create_dir_all(dir)?;
         }
         // Written in place, not through a temporary file: a rename can still be undone
         // when Windows goes down, a flushed file can't. Cut short, it was never followed
         // by a read ([`Note::read`]).
-        let reading = Reading { guard: self };
-        let mut f = std::fs::File::create(&self.file)?;
-        writeln!(f, "{} {} {}\n{model}", now.unix, now.uptime, self.pid)?;
-        f.sync_all()?;
-        Ok(reading)
+        let note = format!("{} {} {}\n{model}\n{END}\n", now.unix, now.uptime, self.pid);
+        let written = std::fs::File::create(&self.file).and_then(|mut f| {
+            f.write_all(note.as_bytes())?;
+            f.sync_all()
+        });
+        if let Err(e) = written {
+            self.remove();
+            return Err(e);
+        }
+        drop(closed);
+        Ok(Reading { guard: self })
     }
 
-    /// Removes this process's file. Also for a clean exit in the middle of a read, which
-    /// the PC survived.
-    pub fn clear(&self) {
+    /// The process ends, or Windows does: a read still going on isn't one the PC went
+    /// down in, and no other begins.
+    pub fn close(&self) {
+        let mut closed = self.lock();
+        *closed = true;
+        self.remove();
+    }
+
+    /// Removes this process's file, with the lock held.
+    fn remove(&self) {
         // Emptied first and flushed: a removal alone can still be undone if the PC goes
         // down for another reason right after.
         if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&self.file) {
@@ -169,34 +198,31 @@ pub struct Reading<'a> {
 
 impl Drop for Reading<'_> {
     fn drop(&mut self) {
-        self.guard.clear();
+        let _held = self.guard.lock();
+        self.guard.remove();
     }
 }
 
 /// What a read's file says.
 #[derive(Debug, PartialEq, Eq)]
 enum Note {
-    /// The read was over, or hadn't begun.
+    /// The read was over, or hadn't begun: a note is whole on the disk before it does.
     Nothing,
     Reading(Clock, String),
-    /// Something that can't be made out.
-    Garbled,
 }
 
 impl Note {
     fn read(text: &str) -> Self {
-        if text.is_empty() {
-            return Self::Nothing;
-        }
         let parse = || {
-            let mut lines = text.lines();
+            let mut lines = text.strip_suffix('\n')?.lines();
             let mut head = lines.next()?.split_ascii_whitespace();
             let unix = head.next()?.parse().ok()?;
             let uptime = head.next()?.parse().ok()?;
             let model = lines.next()?.trim();
-            (!model.is_empty()).then(|| Self::Reading(Clock { unix, uptime }, model.to_owned()))
+            (!model.is_empty() && lines.next()? == END)
+                .then(|| Self::Reading(Clock { unix, uptime }, model.to_owned()))
         };
-        parse().unwrap_or(Self::Garbled)
+        parse().unwrap_or(Self::Nothing)
     }
 }
 
@@ -243,10 +269,6 @@ pub fn recover(dir: &Path, now: Clock, alive: &dyn Fn(u32) -> bool) -> Recovered
             _ if alive(pid) => continue,
             // The process ended in the middle and Windows ran on.
             Note::Reading(..) | Note::Nothing => {}
-            Note::Garbled => {
-                went_down = true;
-                found.all = true;
-            }
         }
         done.push(path);
     }
@@ -366,25 +388,31 @@ mod tests {
         let r = recover(&d, SAME, &|pid| pid == 2);
         assert_eq!(r, Recovered::default());
         assert_eq!(notes(&d), 1);
-        // A clean exit in the middle of a read.
-        Guard::new(&d, 2).clear();
+        // A clean exit in the middle of a read, and then a restart.
+        let guard = Guard::new(&d, 2);
+        let reading = guard.begin(MODEL, BEFORE).unwrap();
+        guard.clone().close();
+        assert_eq!(notes(&d), 0);
+        assert!(guard.begin(MODEL, SAME).is_err(), "no read after closing");
+        drop(reading);
         assert_eq!(recover(&d, RESTARTED, &|_| false), Recovered::default());
         let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
-    fn a_note_that_cant_be_read_turns_everything_off() {
-        let d = dir("garbled");
+    fn a_note_cut_short_is_no_read() {
+        // Flushed whole before the read: one that isn't whole never got that far.
+        let d = dir("cut");
+        go_down(&d, 1);
+        let whole = std::fs::read(d.join(format!("{READING}1.txt"))).unwrap();
+        for n in 0..whole.len() {
+            std::fs::write(d.join(format!("{READING}1.txt")), &whole[..n]).unwrap();
+            let r = recover(&d, RESTARTED, &|_| false);
+            assert_eq!(r, Recovered::default(), "{n} bytes");
+            assert_eq!(notes(&d), 0);
+        }
         std::fs::write(d.join(format!("{READING}5.txt")), [0u8, 0xFF, 0, 0]).unwrap();
-        // Emptied: that read was over.
-        std::fs::write(d.join(format!("{READING}6.txt")), "").unwrap();
-        let r = recover(&d, RESTARTED, &|_| false);
-        assert!(r.went_down && r.off.all);
-        assert_eq!(r.off.blocks(&key("ACR", 1)), Some(Blocked::WentDown));
-        assert_eq!(notes(&d), 0);
-        let mut off = r.off;
-        off.turn_on(&key("ACR", 1));
-        assert_eq!(off.blocks(&key("BNQ", 2)), None);
+        assert_eq!(recover(&d, RESTARTED, &|_| false), Recovered::default());
         let _ = std::fs::remove_dir_all(d);
     }
 

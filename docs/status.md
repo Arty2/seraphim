@@ -5,9 +5,22 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**Planned, v0.5.4 (docs only, nothing built):** [monitor-controls.md](proposals/monitor-controls.md),
-from a study of PowerToys' Power Display. Its part A comes first: reading some displays'
-DDC/CI capabilities can blue-screen Windows, and Seraphim has no guard yet.
+**v0.5.4, for the pre-release `v0.5.4-beta`: a DDC/CI guard, the freeze and Apply fixes, and
+what two code reviews found** (contains v0.5.3 and the fixes branch; built and tested by CI,
+not run on real displays by a person). Next: TESTING.md, "DDC/CI" (the guard's hand-made file,
+sleep and wake) and "Ended during the countdown"; then parts C and D of
+[monitor-controls.md](proposals/monitor-controls.md).
+- DDC/CI guard (`core/ddc_guard.rs`): a flushed note names the model round each capabilities
+  read; one left from before Windows started turns that model off (`seraphim.ddc.toml`), and
+  `LTM2C02` and `GSM7714` are never opened. A clean exit, Ctrl+C and `WM_ENDSESSION` close it
+  (`win::ddc::leave`). The app and the CLI both use it.
+- DDC/CI reads (`core/ddc_read.rs`): three tries for bus errors, the last values kept for
+  three missed rounds, a range up to 0 left out, unspaced code lists read, nothing asked
+  while Windows has the displays off (`watcher.rs`).
+- From the reviews: a second Apply after a refused Revert keeps the first one's earlier setup
+  (`History::begin`); `projector --wait` goes on when connecting again fails, and `on` without
+  it succeeds once accepted; a video replaced under its name has its length read again when it
+  starts on a virtual screen (`Counted::starts`).
 
 **v0.5.3, for the pre-release `v0.5.3-beta`: v0.5.2-beta, the widget's fix from `main` (PR #47) and the projector tool** (Linux-checked
 only: gates, fmt, core, CLI and remote tests, clippy for Windows). `seraphim-cli projector` has

@@ -615,6 +615,8 @@ fn store(out: &mut Out, command: &str, key: &str, v: &str) {
 
 /// After `POWR 1` or `0`: one look at the state, or with `--wait`, a look every
 /// [`WAIT_EVERY`] until it reaches `target` (connecting again if the projector hangs up).
+/// The projector took the request already: without `--wait`, one that doesn't answer the
+/// look is only noted.
 fn follow(
     args: &Args,
     addrs: &[SocketAddr],
@@ -640,19 +642,27 @@ fn follow(
             Ok(Reply::Value(v)) => Power::parse(&v),
             Ok(_) => None,
             Err(_) if args.wait => {
-                // Some projectors drop the connection while switching: start a new one,
-                // its lines after the old ones. One that hangs up every time runs into
-                // the limit, asked no more often than one that answers.
-                if let Some(e) = too_long() {
-                    return Err(e);
-                }
-                std::thread::sleep(WAIT_EVERY);
-                session.note("connecting again");
+                // Some projectors drop the connection while switching, and refuse a new
+                // one for a while: tried until the limit, asked no more often than one
+                // that answers. The new lines go after the old ones.
                 out.transcript = session.take_transcript();
-                *session = open(args, addrs, password, known, out)?;
+                *session = loop {
+                    if let Some(e) = too_long() {
+                        return Err(e);
+                    }
+                    std::thread::sleep(WAIT_EVERY);
+                    out.note("connecting again");
+                    match open(args, addrs, password, known, out) {
+                        Ok(s) => break s,
+                        // What it asks for can't be given: waiting won't change that.
+                        Err(e @ CliError::Usage(_)) => return Err(e),
+                        Err(_) => {}
+                    }
+                };
                 continue;
             }
-            Err(e) => return Err(e),
+            // Noted by `ask`.
+            Err(_) => return Ok(()),
         };
         if let Some(p) = state {
             out.power = Some(p);

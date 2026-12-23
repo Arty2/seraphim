@@ -1328,6 +1328,17 @@ request #3, in rough order of risk.
 - [ ] Laptop screen / TV / dock: "Not available" with an explanation.
 - [ ] Table brightness and contrast columns fill in. Settings → Debug → [DDC/CI] lists each.
 - [ ] Nothing about the display changes (Seraphim only reads).
+- [ ] **The guard** (nothing crashes in this test). Quit Seraphim. In its data folder make
+      `ddc-reading-1.txt` with three lines: `1000 10 1`, your display's model as Settings →
+      Debug has it without the dash (`DELA1D2`), `end`; end the last line with Enter. Start
+      Seraphim: the Inspector says DDC/CI is turned off for that display and why, the file is
+      gone and `seraphim.ddc.toml` lists the model. `seraphim-cli displays --ddc` leaves it
+      out. Turn On Again: the sliders are back, after a restart of Seraphim too.
+- [ ] While the values are first read, quit Seraphim, then restart the PC: nothing is
+      turned off. The same with a Windows restart while Seraphim runs, and with Ctrl+C
+      during `seraphim-cli displays --ddc`.
+- [ ] Let the displays sleep and wake them: brightness and the inputs are still there, and
+      right within about ten seconds.
 
 ### Widget mode
 - [ ] Widget button (close slot) → small window of previews, no taskbar button, near where

@@ -2,11 +2,18 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.4 · unreleased
+## v0.5.4 · 2026-12-23
+
+### New
+- A guard against a Windows bug: reading some displays' settings can crash the PC. Seraphim never reads the two models known for it, and if the PC goes down during such a read, it stops asking that model; the Inspector says so, with Turn On Again
 
 ### Fixed
 - When Seraphim stops responding for a few seconds, noting why no longer leaves it stuck for good
 - A display change you haven't kept yet no longer stays if Seraphim closes unexpectedly: restarting the PC brings the earlier layout back, and Seraphim's next start offers the setup from before it
+- When Windows refuses a Revert, the earlier layout stays in History after another Apply too
+- Brightness and the other display settings no longer disappear from the Inspector when a display misses an answer, and are left alone while the displays sleep
+- Displays that list their inputs without spaces show them
+- `seraphim-cli projector … --wait` keeps trying when the projector refuses a new connection while it warms up or cools down; without `--wait`, `on` and `standby` succeed once the projector has accepted them
 
 ## v0.5.3 · 2026-12-23
 

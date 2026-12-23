@@ -16,8 +16,8 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use seraphim_core::ddc::{DdcState, Vcp};
@@ -31,6 +31,8 @@ use windows::Win32::Devices::Display::{
 };
 use windows::Win32::Foundation::{GetLastError, HANDLE, POINT};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+use windows::Win32::System::Console::SetConsoleCtrlHandler;
+use windows::core::BOOL;
 
 /// How often values are re-read.
 const POLL: Duration = Duration::from_secs(8);
@@ -150,14 +152,38 @@ pub fn recover(dir: &Path) -> Recovered {
     ddc_guard::recover(dir, clock(), &crate::os::process_running)
 }
 
-/// This process's guard, its file in `dir`.
+/// This process's guard, for [`leave`].
+static GUARD: OnceLock<Guard> = OnceLock::new();
+
+/// This process's guard, its file in `dir` (the first call's).
 pub fn guard(dir: &Path) -> Guard {
-    Guard::new(dir, std::process::id())
+    GUARD
+        .get_or_init(|| Guard::new(dir, std::process::id()))
+        .clone()
+}
+
+/// The process is about to end, or Windows to shut down: a read still going on isn't one
+/// the PC went down in. From any thread; nothing's read guarded after it.
+pub fn leave() {
+    if let Some(g) = GUARD.get() {
+        g.close();
+    }
+}
+
+/// Ctrl+C, the console window closing or a shutdown: [`leave`], then what Windows does.
+unsafe extern "system" fn on_console_end(_event: u32) -> BOOL {
+    leave();
+    BOOL(0)
 }
 
 /// Reads every target once, here and now (slow: a second or more per monitor), by
-/// monitor id. Monitors that don't answer are left out.
+/// monitor id. Monitors that don't answer are left out. For a console program: Ctrl+C in
+/// the middle leaves no note behind.
 pub fn read_now(targets: &[DdcTarget], guard: &Guard) -> HashMap<String, DdcState> {
+    // SAFETY: a function that lives as long as the program, safe on any thread.
+    if let Err(e) = unsafe { SetConsoleCtrlHandler(Some(on_console_end), true) } {
+        tracing::warn!("DDC/CI: Ctrl+C not handled: {e}");
+    }
     targets
         .iter()
         .filter_map(|t| Some((t.id.clone(), read(t, &mut Memory::default(), guard)?)))

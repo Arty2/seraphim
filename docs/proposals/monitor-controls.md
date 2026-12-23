@@ -1,11 +1,11 @@
 # Display controls: safer DDC/CI, laptop brightness, speaker volume
 
-| Status | Planned (v0.5.4) |
+| Status | Built in part (v0.5.4: A and B); C and D planned |
 |---|---|
 | Size | Medium: a guard and better errors in the DDC/CI worker, a WMI path for laptop screens, one more slider, CLI words; plus the widget and Table work redone from an old branch |
 | Depends on | PR #48 (v0.5.3), then `claude/adoring-mayer-rrb2jw` (freeze and Apply fixes), both in `main` first |
 | Related | [device-control.md](device-control.md) and [projector-power.md](projector-power.md) (power, in the same Inspector rows) |
-| Mockups | to draw before C1's notice and D are built: `design/mockups/monitor-controls.html` |
+| Mockups | [`design/mockups/monitor-controls.html`](../../design/mockups/monitor-controls.html): A; C and D to draw before they're built |
 | Breaks a rule | none: WMI comes from the `windows` crate already used; no new crate, no network |
 
 ## Why
@@ -37,8 +37,9 @@ seconds while it fails (`win/ddc.rs`, `POLL`).
 
 By the owner, 2026-12-23.
 
-1. **One version, v0.5.4,** with everything below. If another branch is built first and
-   takes 0.5.4, this becomes the next number.
+1. **v0.5.4 has A and B,** with the fixes branch and the bugs two code reviews found; C
+   and D come in a later version. (First: everything in one version. Changed the same day,
+   so the guard doesn't wait.)
 2. **Order:** PR #48 is merged; the fixes branch is updated to `main` (it conflicts in
    `CHANGELOG.md` and `docs/status.md` only) and merged; this work starts from there.
 3. **A guard and a block list,** not DDC/CI off by default.
@@ -46,7 +47,10 @@ By the owner, 2026-12-23.
    restore the speaker volume. The input is still saved and not switched on load.
 5. **Input and power stay as they are in the Inspector** (asked first).
 6. **`claude/confident-cori-j2jh01` is redone** on today's code (D). Two other leftover
-   branches were deleted; "Branches" below has their commits.
+   branches can be deleted; "Branches" below has their commits.
+
+Built that way without being asked: Turn On Again lasts until the PC goes down during
+that read once more.
 
 Not chosen: linked brightness (one slider for all displays), color presets, turning the
 capabilities read into a button.
@@ -56,15 +60,21 @@ a slider's value is sent (Seraphim's ten a second follows the hand), theme switc
 
 ## What to build
 
-### A. Safety (first: it affects every build today)
+### A. Safety (built in v0.5.4)
 
 - **A1 Guard.** Before a capabilities read, write a small file naming the display and the
   time, flushed to disk; delete it after. At the start, a file left behind from before
   Windows last started means the PC went down during that read: DDC/CI is turned off for
-  that display, a notice says so, and the Inspector's Display section offers Turn On
-  Again. Seraphim closing or being ended without a restart doesn't count.
+  that display's model, and the Inspector's Display section says so and offers Turn On
+  Again (no separate notice). Seraphim closing or being ended without a restart doesn't count.
   - Narrower than Power Display, which turns everything off: the worker reads one display
-    at a time, so the file knows which one. If that can't be told, all are turned off.
+    at a time, so the file knows which one. By model, not by single display: the fault is the
+    model's, and the file then names no one's device. All are turned off only when the
+    list of what's off can't be read.
+  - The file is whole and flushed before the read, with an end mark: one cut short was
+    never followed by a read, and doesn't count.
+  - Closing Seraphim, Ctrl+C and Windows shutting down in the middle of a read clear the
+    file. Left: ended by the Task Manager in that second or so, then a restart.
   - The choice is saved before the file is deleted, so a second crash can't lose it.
   - `seraphim-cli displays --ddc` reads in its own process (`ddc::read_now`): it uses the
     same guard and respects what's turned off.
@@ -72,7 +82,7 @@ a slider's value is sent (Seraphim's ten a second follows the hand), theme switc
   issues 47556 and 47968). Never opened over DDC/CI; the Inspector says why.
 - **A3 Three tries** for the string, then none until the display reconnects.
 
-### B. Reliability
+### B. Reliability (built in v0.5.4)
 
 - **B1** Sort errors by Windows' code: bus and framing errors are tried up to three times,
   100 ms apart; "not supported" is final; a dead handle stops that display's round.
@@ -83,7 +93,7 @@ a slider's value is sent (Seraphim's ten a second follows the hand), theme switc
 - **B5** Follow Windows' display on / off notice (`GUID_CONSOLE_DISPLAY_STATE`): no reads
   while the displays are off, a fresh one shortly after they wake.
 
-### C. Controls
+### C. Controls (later)
 
 - **C1 Laptop brightness** through WMI (`WmiMonitorBrightness` and its methods), on a
   worker. WMI is asked first and keeps every display it lists; the rest go to DDC/CI. The
@@ -100,7 +110,7 @@ a slider's value is sent (Seraphim's ten a second follows the hand), theme switc
   - `input <display>` lists the inputs and the current one; `input <display> <name>
     --confirm` switches. Without `--confirm` it's refused (exit 5).
 
-### D. The widget and Table work, redone
+### D. The widget and Table work, redone (later)
 
 From `8038864` (15 December, on v0.4.13). It conflicts in 8 files, so it's written again
 against today's code, not merged. Each part is checked against what was built since:
@@ -117,9 +127,9 @@ against today's code, not merged. Each part is checked against what was built si
 
 | | What | Checked by |
 |---|---|---|
-| 0 | Branches in order; version 0.5.4 in `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md` | `scripts/gates.sh` |
-| 1 | A: guard, block list, three tries | Core tests of the guard's file and the list; a stand-in reader; on Windows, a guard file made by hand |
-| 2 | B: errors, last values, zero range, parser, wake | Core tests with a stand-in reader; on Windows, sleep and wake |
+| 0 (done) | Branches in order; version 0.5.4 in `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md` | `scripts/gates.sh` |
+| 1 (built) | A: guard, block list, three tries | Core tests of the guard's file and the list; a stand-in reader; on Windows, a guard file made by hand |
+| 2 (built) | B: errors, last values, zero range, parser, wake | Core tests with a stand-in reader; on Windows, sleep and wake |
 | 3 | C1, C2, C3 | Round-trip and CLI tests with `--demo`; on Windows, a laptop and a display with speakers |
 | 4 | D | `--demo` against the mockup |
 | 5 | Changelog, architecture, PLAN.md §5, TESTING.md, status | The owner's Windows run |
@@ -131,15 +141,13 @@ reader trait; `seraphim-win` only makes the calls.
 
 | Branch | What it holds | Now |
 |---|---|---|
-| `claude/admiring-planck-gb7zj3` | v0.5.3, PR #48 | Merge first (the owner) |
-| `claude/adoring-mayer-rrb2jw` | Freeze and Apply fixes, agent skills; another session's | Update to `main`, then merge |
+| `claude/admiring-planck-gb7zj3` | v0.5.3, PR #48 | Contained in v0.5.4's branch |
+| `claude/adoring-mayer-rrb2jw` | Freeze and Apply fixes, agent skills; another session's | Contained in v0.5.4's branch |
 | `claude/confident-cori-j2jh01` | Widget and Table work (`8038864`) | Redone in D; delete once built |
-| `claude/ecstatic-faraday-5txhuz` | The README without its logo (`0de7b4c`), as `main` has it | Deleted |
-| `design/audio` | November's audio mockups (`bf28176`); the notes the code cites are in `main` at `7dfb656` | Deleted |
+| `claude/ecstatic-faraday-5txhuz` | The README without its logo (`0de7b4c`), as `main` has it | For the owner to delete |
+| `design/audio` | November's audio mockups (`bf28176`); the notes the code cites are in `main` at `7dfb656` | For the owner to delete |
 
 ## Still open
 
-- Should turning the guard's display on again last, or be asked after each crash?
-  Recommended: it lasts until the PC goes down during that read again.
 - Power from the CLI (`power <display> on | standby`): left to
   [device-control.md](device-control.md), which names it.

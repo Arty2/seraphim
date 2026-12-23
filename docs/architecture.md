@@ -51,6 +51,9 @@ crates/
 │  ├─ settings.rs   Settings, seraphim.conf (TOML) read/validate/write; write_atomic
 │  ├─ paths.rs      DataDirs (%APPDATA% or portable data\)
 │  ├─ shortcut.rs   global-shortcut and keystroke strings   ddc.rs  MCCS capabilities parser
+│  ├─ ddc_guard.rs  models whose DDC/CI read takes Windows down: known ones, a note round
+│  │                each capabilities read, seraphim.ddc.toml
+│  ├─ ddc_read.rs   what to read from a monitor, try again and keep, over a Reader trait
 │  ├─ show.rs       each screen's layers (clock/countdown, mask, media, pattern, blackout),
 │  │                audience marks, composition to pixels, show.json
 │  ├─ control.rs    seraphim-cli → app requests and replies (JSON lines)
@@ -83,10 +86,10 @@ crates/
 │  └─ demo.rs       made-up monitors for --demo
 ├─ seraphim-win/src/
 │  ├─ display.rs    CCD enumerate, names, EDID from registry, DXGI colour, DPI
-│  ├─ watcher.rs    display-change window, debounced re-enumeration
+│  ├─ watcher.rs    display-change window, debounced re-enumeration; displays on or off
 │  ├─ capture.rs    WGC sessions on one D3D11 device, GPU downscale, readback
 │  ├─ apply.rs      snapshot, SDC_VALIDATE, apply, restore, HDR (app's `apply` feature)
-│  ├─ ddc.rs        DDC/CI worker (read-only)   audio.rs  COM audio worker, IPolicyConfig
+│  ├─ ddc.rs        DDC/CI worker, guarded reads and writes   audio.rs  COM audio worker, IPolicyConfig
 │  ├─ overlay.rs    Identify and blackout windows (also mask bars; fades)
 │  ├─ pattern.rs    each screen's output window (pattern, or clock over media; message
 │  │                text), on-screen arrow
@@ -121,7 +124,8 @@ crates/
    │                masks, restack, media, screen_media (each screen's own
    │                media, Sync Settings), downloads, audio, joins, profile, apply,
    │                windows, keys, mouse, show, control (seraphim-cli and
-   │                devices), remote (starts and feeds the server), virtuals, marks
+   │                devices), remote (starts and feeds the server), virtuals, marks, ddc
+   │                (what the DDC/CI worker reads and is kept from)
    ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
    │                pattern_window/ (the Show panel: header, timer, media, masks,
    │                patterns), layers (screen layers on tiles), find_mouse (the

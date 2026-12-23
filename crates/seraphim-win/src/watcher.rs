@@ -19,8 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GetMessageW, KillTimer, MSG, PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage,
     RegisterClassExW, SetTimer, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_DEVICECHANGE, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW,
-    WS_OVERLAPPED,
+    WM_DEVICECHANGE, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_POWERBROADCAST, WM_SETTINGCHANGE,
+    WM_TIMER, WNDCLASSEXW, WS_OVERLAPPED,
 };
 use windows::core::{GUID, w};
 
@@ -201,6 +201,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                 });
             }
             LRESULT(1)
+        }
+        WM_ENDSESSION => {
+            // Windows shuts down for certain, and may end the process as soon as every
+            // window has answered.
+            if wparam.0 != 0 {
+                crate::ddc::leave();
+            }
+            LRESULT(0)
         }
         WM_TIMER if wparam.0 == TIMER_ID => {
             // SAFETY: timer on our own window.

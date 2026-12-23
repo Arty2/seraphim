@@ -128,6 +128,12 @@ impl Counted {
         c
     }
 
+    /// Whether `name` starts playing now, `before` being what the screen had: its file may
+    /// be another one than when its length was read.
+    pub fn starts(before: Option<&Self>, name: &str, how: Playing) -> bool {
+        !how.paused && before.is_none_or(|b| b.name != name || b.since_ms.is_none())
+    }
+
     fn at(&self, now_ms: u64) -> u64 {
         let on = self.since_ms.map_or(0, |s| now_ms.saturating_sub(s));
         let at = self.at_ms.saturating_add(on);
@@ -213,6 +219,22 @@ mod tests {
             assert_eq!(part(range, 100), part_of_100, "{range:?}");
         }
         assert_eq!(part(Some("bytes=0-"), 0), Part::Outside);
+    }
+
+    #[test]
+    fn a_video_starts_when_chosen_or_played_again() {
+        let playing = Counted::follow(None, "a.mp4", PLAYS, 0);
+        let paused = Counted::follow(None, "a.mp4", PAUSED, 0);
+        for (before, name, how, starts) in [
+            (None, "a.mp4", PLAYS, true),
+            (None, "a.mp4", PAUSED, false),
+            (Some(&playing), "a.mp4", PLAYS, false),
+            (Some(&playing), "b.mp4", PLAYS, true),
+            (Some(&playing), "a.mp4", PAUSED, false),
+            (Some(&paused), "a.mp4", PLAYS, true),
+        ] {
+            assert_eq!(Counted::starts(before, name, how), starts, "{before:?}");
+        }
     }
 
     #[test]

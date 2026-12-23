@@ -117,16 +117,9 @@ fn main() {
         let unclean = check_last_run(logs);
         announce_crashes(logs, unclean);
     }
-    // The demo reads no display.
-    let ddc_guard = dirs
-        .as_ref()
-        .filter(|_| demo.is_none())
-        .map(|d| seraphim_win::ddc::guard(&d.root));
     let result = run(dirs, i18n, demo, instance);
-    // Closed in the middle of a DDC/CI read: the PC didn't go down in it.
-    if let Some(guard) = ddc_guard {
-        guard.clear();
-    }
+    // Perhaps in the middle of a DDC/CI read: the PC didn't go down in it.
+    seraphim_win::ddc::leave();
     // A clean exit, however it went: the next start doesn't look for a crash. Only this
     // run's marker: after an update's handover it's the new copy's.
     if let Some(logs) = &logs {

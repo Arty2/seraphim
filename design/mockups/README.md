@@ -14,5 +14,6 @@ what `seraphim.exe --demo --screenshots <dir>` saves. Remove a sketch when its f
 | `anticipated-monitors.html` | [Anticipated monitors](../../docs/proposals/anticipated-monitors.md) (built in v0.4.17): a placeholder on the canvas and in the Inspector, a matched monitor with its dot and note, and the question when more than one fits. Self-contained. |
 | `canvas-dimensions.html` | The canvas ruler's diagonal (built in v0.4.17): its rectangle, its length in inches (″) and its size; the base for [anticipated monitors](../../docs/proposals/anticipated-monitors.md). Self-contained. |
 | `projector-power.html` | Projector power over the network: the Inspector's Authentication tab, Standby, Power On on the outline ([docs/proposals/projector-power.md](../../docs/proposals/projector-power.md)). Self-contained. |
+| `monitor-controls.html` | DDC/CI turned off for a display, in the Inspector (built in v0.5.4; [docs/proposals/monitor-controls.md](../../docs/proposals/monitor-controls.md)). Self-contained. |
 | `v030-icons.js` | The app's own icons for `show.html`, built by `node v030-icons.build.js`. |
 | `CARBON-ICONS-LICENSE` | Apache-2.0 licence for the IBM Carbon icons. |

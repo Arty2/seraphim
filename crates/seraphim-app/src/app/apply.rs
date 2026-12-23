@@ -69,6 +69,7 @@ impl SeraphimApp {
                     .map(|m| (m.target, t))
             })
             .collect();
+        let mut begun = false;
         let result = seraphim_win::apply::snapshot().and_then(|snapshot| {
             // On disk before anything changes, for the next start to find if this run ends
             // before the answer.
@@ -81,6 +82,7 @@ impl SeraphimApp {
                     .targets()
                     .to_vec(),
             });
+            begun = true;
             self.save_history();
             seraphim_win::apply::apply(&targets).map(|()| snapshot)
         });
@@ -101,7 +103,9 @@ impl SeraphimApp {
             }
             Err(e) => {
                 tracing::error!("apply: {e}");
-                if self.history.take_unconfirmed().is_some() {
+                // Only this attempt's: one a refused revert left there still counts.
+                if begun {
+                    self.history.take_unconfirmed();
                     self.save_history();
                 }
                 self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));

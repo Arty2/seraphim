@@ -40,7 +40,7 @@ Rules:
 
 | Proposal | Status | Size | In short |
 |---|---|---|---|
-| [monitor-controls.md](monitor-controls.md) | Planned (v0.5.4) | Medium | A guard against displays whose DDC/CI crashes Windows, steadier readings, laptop brightness, speaker volume, more CLI; the old widget and Table work redone |
+| [monitor-controls.md](monitor-controls.md) | Built in part (v0.5.4: the guard and steadier readings) | Medium | A guard against displays whose DDC/CI crashes Windows, steadier readings, laptop brightness, speaker volume, more CLI; the old widget and Table work redone |
 | [projector-power.md](projector-power.md) | Designed; diagnostic CLI built (v0.5.3) | Medium | Switch a projector on from its disconnected outline and to standby (two clicks) from the Inspector, over PJLink, after authenticating in a new Authentication tab |
 | [anticipated-monitors.md](anticipated-monitors.md) | Built (v0.4.17) | Medium–Large | Displays placed in a setup before they're connected, from the ruler's rectangle; matched by name, resolution or size when one connects |
 | [borderless-windows.md](borderless-windows.md) | Idea | Small–Medium | Hide another app's title bar and frame from its window menu; taken out until it works the same across apps |

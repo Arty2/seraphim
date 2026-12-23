@@ -246,6 +246,54 @@ fn a_projector_that_keeps_hanging_up_runs_into_the_wait_limit() {
     assert!(transcript(&partial).contains(&"note connecting again".to_owned()));
 }
 
+/// A projector that says OK to `on` and then hangs up; what each connection after that
+/// does is `later`'s: `true` serves it (the power is on), `false` drops it before the
+/// greeting.
+fn hangs_up_after_on(later: Vec<bool>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for (n, stream) in listener.incoming().enumerate() {
+            let mut stream = stream.unwrap();
+            if n > 0 && !later.get(n - 1).copied().unwrap_or(false) {
+                continue;
+            }
+            stream.write_all(b"PJLINK 0\r").unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = Vec::new();
+            let (asked, answer): (&[u8], &[u8]) = if n == 0 {
+                (b"%1POWR 1\r", b"%1POWR=OK\r")
+            } else {
+                (b"%1POWR ?\r", b"%1POWR=1\r")
+            };
+            while reader.read_until(b'\r', &mut line).unwrap_or(0) > 0 && line == asked {
+                stream.write_all(answer).unwrap();
+                line.clear();
+            }
+        }
+    });
+    addr
+}
+
+#[test]
+fn a_wait_goes_on_when_connecting_again_fails_at_first() {
+    let addr = hangs_up_after_on(vec![false, true]);
+    let v = projector::run(&args(&addr, Action::On, true), &mut Given(None), None).unwrap();
+    assert_eq!(v["power"], "on");
+    let lines = transcript(&v);
+    let again = lines.iter().filter(|l| *l == "note connecting again");
+    assert_eq!(again.count(), 2);
+    assert!(lines.contains(&"sent %1POWR 1".to_owned()), "{lines:?}");
+}
+
+#[test]
+fn on_succeeds_when_only_the_look_after_it_fails() {
+    let addr = hangs_up_after_on(Vec::new());
+    let v = projector::run(&args(&addr, Action::On, false), &mut Given(None), None).unwrap();
+    assert_eq!(v["replies"][0]["reply"], "OK");
+    assert_eq!(v["power"], Value::Null);
+}
+
 #[test]
 fn nothing_answering_is_a_failure_that_says_where() {
     // A port that was just free: nothing listens there.

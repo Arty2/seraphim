@@ -57,8 +57,10 @@ impl History {
         self.entries.truncate(self.max);
     }
 
-    /// Notes a change about to be applied. Save before applying it.
+    /// Notes a change about to be applied. Save before applying it. One still waiting
+    /// couldn't be reverted: it stays in place, so its earlier setup goes into the list.
     pub fn begin(&mut self, e: Entry) {
+        self.keep();
         self.unconfirmed = Some(e);
     }
 
@@ -266,6 +268,16 @@ mod tests {
         assert_eq!(back.iter().map(|x| x.when).collect::<Vec<_>>(), vec![2, 1]);
         assert_eq!(back.take_unconfirmed(), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_change_keeps_one_that_couldnt_be_reverted() {
+        let mut h = History::new(5);
+        h.begin(e(1));
+        // Windows refused the revert, and another change is applied.
+        h.begin(e(2));
+        assert_eq!(h.take_unconfirmed(), Some(e(2)));
+        assert_eq!(h.pop(), Some(e(1)), "the setup from before both");
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
