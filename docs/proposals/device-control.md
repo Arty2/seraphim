@@ -4,7 +4,7 @@
 |---|---|
 | Size | Medium to Large: a power button in place, then one way of reaching each kind of device (DDC/CI, PJLink, serial) |
 | Depends on | nothing; the placeholder it starts from is built (v0.4.15) |
-| Related | [projector-power.md](projector-power.md) (its PJLink part: Authentication tab, decided places, the `seraphim-cli projector` diagnostic), [remote-control.md](remote-control.md) (the same button from a phone), the canvas's disconnected outlines (`canvas::disconnected_header`) |
+| Related | [projector-power.md](projector-power.md) (its PJLink part: PJLink tab, decided places, the `seraphim-cli projector` diagnostic), [remote-control.md](remote-control.md) (the same button from a phone), the canvas's disconnected outlines (`canvas::disconnected_header`) |
 | Mockups | none yet: `design/mockups/device-control.html` |
 | Breaks a rule | PJLink talks to projectors over the local network (TCP 4352): a new outgoing connection, local only, not HTTP. To be decided on purpose. |
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Sketch: projector power over the network (Authentication tab, Standby, Power On)</title>
+<html lang="en"><head><meta charset="utf-8"><title>Sketch: projector power over the network (PJLink tab, Standby, Power On)</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--cv:#181818;--dot:#2c2c2c;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#8c8c8c;--acc:#4589ff;--ok:#2ecc71;--danger:#da1e28;--warn:#f1c21b}
@@ -104,7 +104,7 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
 </svg>
 
 <h1>Projector power over the network
-<small>Sketch for <code>docs/proposals/projector-power.md</code>. The Inspector gets a third tab, <b>Authentication</b>, only for a projector Seraphim can drive (an Epson by its EDID, first). Once the projector has answered with the password, its features appear: PR #37's Power row in the Settings tab, Power On in the outline's dashed number square when it's off. Dashed yellow marks what's new.</small></h1>
+<small>Sketch for <code>docs/proposals/projector-power.md</code>. The Inspector gets a third tab, <b>PJLink</b>, on every display. Once the projector has answered with the password, its features appear: PR #37's Power row in the Settings tab, Power On in the outline's dashed number square when it's off. Dashed yellow marks what's new.</small></h1>
 
 <!-- 1. Tabs -->
 <div>
@@ -121,30 +121,30 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
     <div class="item">
       <div class="insp">
         <div class="ph"><div class="badge">5</div><div class="t"><b>EPSON PROJ</b><small>Epson EB-PU1008B · HDMI<br>3840 × 2160 · 60 Hz</small></div></div>
-        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab mark"><svg class="ic s"><use href="#i-locked"/></svg>Authentication</div>
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab mark">PJLink</div>
           <div class="copy" style="padding:0 8px"><svg class="ic"><use href="#i-copy"/></svg></div></div>
       </div>
-      <div class="note"><b>Not set up:</b> a lock before the label. Copy keeps its place as an icon (tooltip "Copy the settings"), since three tabs and the labelled button don't fit in 310 px. On the Authentication tab Copy is hidden: nothing there is copied, the password least of all.</div>
+      <div class="note"><b>Not connected:</b> no lock. Copy keeps its place as an icon (tooltip "Copy the settings"), since three tabs and the labelled button don't fit in 310 px. On the PJLink tab Copy is hidden: nothing there is copied, the password least of all.</div>
     </div>
     <div class="item">
       <div class="insp">
         <div class="ph"><div class="badge">5</div><div class="t"><b>EPSON PROJ</b><small>Epson EB-PU1008B · HDMI<br>3840 × 2160 · 60 Hz</small></div></div>
-        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on mark"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on mark"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div></div>
       </div>
-      <div class="note"><b>Authenticated:</b> the lock opens and turns green. The tab you pick is remembered for the whole Inspector (as today); a monitor without this tab shows Settings in its place.</div>
+      <div class="note"><b>Connected:</b> an open green lock. The tab you pick is remembered for the whole Inspector (as today); every display has this tab.</div>
     </div>
   </div>
 </div>
 
-<!-- 2. Authentication tab states -->
+<!-- 2. PJLink tab states -->
 <div>
-  <div class="cap">2 · The Authentication tab <small>— set up while the projector is connected and selected</small></div>
+  <div class="cap">2 · The PJLink tab <small>— set up while the projector is connected and selected</small></div>
   <div class="row">
     <div class="item">
       <div class="insp">
-        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s"><use href="#i-locked"/></svg>Authentication</div></div>
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on">PJLink</div></div>
         <div class="body">
-          <div class="h">NETWORK CONTROL</div>
+          <div class="h">PROJECTOR</div>
           <div class="lbl">Address</div>
           <div class="field focus"><span class="grow">192.168.1.40</span></div>
           <div class="lbl">PJLink password</div>
@@ -159,9 +159,9 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
 
     <div class="item">
       <div class="insp">
-        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s"><use href="#i-locked"/></svg>Authentication</div></div>
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on">PJLink</div></div>
         <div class="body">
-          <div class="h">NETWORK CONTROL</div>
+          <div class="h">PROJECTOR</div>
           <div class="lbl">Address</div>
           <div class="field"><span class="grow">192.168.1.40</span></div>
           <div class="lbl">PJLink password</div>
@@ -169,7 +169,7 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
           <div class="btns"><div class="btn pri grow">Connect</div></div>
           <div class="msg err"><svg class="ic s"><use href="#i-warn"/></svg>The projector refused the password.</div>
           <div style="height:14px"></div>
-          <div class="msg warn"><svg class="ic s"><use href="#i-warn"/></svg><span>Other answers, in the same place:<br>· No answer from 192.168.1.40 (is it on this network?)<br>· It answered, but isn't this display (its serial differs)<br>· It answered, but isn't a projector Seraphim can drive</span></div>
+          <div class="msg warn"><svg class="ic s"><use href="#i-warn"/></svg><span>Other answers, in the same place:<br>· No answer from 192.168.1.40 (is it on this network?)<br>· It answered, but isn't a PJLink projector</span></div>
         </div>
       </div>
       <div class="note"><b>b · Refused.</b> The field at fault turns red, the reason is said under the button in a line. Connecting shows a spinner on the button and takes at most a few seconds (a timeout, not a hang: it runs off the UI thread).</div>
@@ -177,9 +177,9 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
 
     <div class="item">
       <div class="insp">
-        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="tabs"><div class="tab">Settings</div><div class="tab">Specs</div><div class="tab on"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div></div>
         <div class="body">
-          <div class="h">NETWORK CONTROL</div>
+          <div class="h">PROJECTOR</div>
           <div class="msg ok" style="margin:2px 0 6px"><svg class="ic s"><use href="#i-check"/></svg><span style="color:var(--tx)">Authenticated</span></div>
           <div class="kv"><span>Projector</span><span>EPSON EB-PU1008B</span></div>
           <div class="kv"><span>Its name</span><span>HALL-LEFT</span></div>
@@ -202,7 +202,7 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
   <div class="row">
     <div class="item">
       <div class="insp">
-        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div></div>
         <div class="body">
           <div class="h">MONITOR</div>
           <div class="prow mark"><span class="k">Power</span><div class="dd"><span>On</span><span style="color:var(--tx3)">▾</span></div></div>
@@ -213,25 +213,25 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
     </div>
     <div class="item">
       <div class="insp" style="overflow:visible">
-        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div></div>
         <div class="body" style="height:210px">
           <div class="h">MONITOR</div>
           <div class="prow"><span class="k">Power</span><div class="dd"><span>Standby</span><span style="color:var(--tx3)">▾</span></div></div>
         </div>
-        <div class="dlg"><b>Turn the monitor off?</b><p>Some monitors don't wake from software: you may need their power button, or to plug the cable in again.</p><div class="btns"><div class="btn danger grow">Turn Off</div><div class="btn grow">Cancel</div></div></div>
+        <div class="dlg"><b>Put the projector in standby?</b><p>Its picture goes off. Seraphim can switch it on again if it keeps its network on in standby; it takes about a minute.</p><div class="btns"><div class="btn danger grow">Standby</div><div class="btn grow">Cancel</div></div></div>
       </div>
       <div class="note"><b>b · Standby asks first,</b> with #37's dialog and its setting (Settings → Safety → Confirm Before Turning a Monitor Off), as for monitors. No two-click button.</div>
     </div>
     <div class="item">
       <div class="insp">
-        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>Authentication</div></div>
+        <div class="tabs"><div class="tab on">Settings</div><div class="tab">Specs</div><div class="tab"><svg class="ic s" style="color:var(--ok)"><use href="#i-unlocked"/></svg>PJLink</div></div>
         <div class="body">
           <div class="h">MONITOR</div>
-          <div class="prow mark"><span class="k">Power</span><span class="st">Cooling down…</span><div class="dd" style="opacity:.45"><span>Standby</span><span style="color:var(--tx3)">▾</span></div></div>
+          <div class="prow mark"><span class="k">Power</span><span class="st" style="margin-left:auto">Cooling down… 0:04</span></div>
           <div class="kv"><span>Light source</span><span>1,284 h</span></div>
         </div>
       </div>
-      <div class="note"><b>c · Changing.</b> "Cooling down…" or "Warming up…" sits left of the dropdown, which narrows for it and waits (greyed) until the projector gets there.</div>
+      <div class="note"><b>c · Changing.</b> "Cooling down…" or "Warming up…" takes the dropdown's place, with the time since the click, until the projector gets there.</div>
     </div>
   </div>
 </div>
@@ -256,9 +256,9 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
         <div class="sq warm" style="left:226px;top:50px"><svg class="ic s"><use href="#i-power"/></svg></div>
         <div class="hd" style="left:266px;top:50px">EPSON PROJ<small>Epson</small></div>
         <div class="eye" style="left:402px;top:56px"><svg class="ic"><use href="#i-view"/></svg></div>
-        <div class="ghost" style="left:226px;top:96px;width:204px;height:116px;border-color:var(--warn)"><div class="mid"><span class="w warm">WARMING UP</span><div class="bar"><i></i></div><span style="font-size:11px;color:var(--tx3)">0:23</span></div></div>
+        <div class="ghost" style="left:226px;top:96px;width:204px;height:116px;border-color:var(--warn)"><div class="mid"><span class="w warm">WARMING UP… 0:23</span></div></div>
       </div>
-      <div class="note"><b>b · Warming up.</b> The square and the outline turn yellow; inside it, the bar (it only says "busy": projectors don't report progress) and the time since the click. The tile comes back when Windows sees the display.</div>
+      <div class="note"><b>b · Warming up.</b> The square and the outline turn yellow; inside it, the time since the click. The tile comes back when Windows sees the display.</div>
     </div>
     <div class="item">
       <div class="cv">
@@ -269,7 +269,7 @@ h1 small{display:block;font-size:12.5px;font-weight:400;color:#d8d8e8;margin-top
         <div class="ghost" style="left:226px;top:96px;width:204px;height:116px"><div class="mid"><span class="w">DISCONNECTED</span></div></div>
         <div class="tip" style="left:200px;top:206px;width:240px">No answer from the projector: is Standby Mode set to Communication On? Click to try again.</div>
       </div>
-      <div class="note"><b>c · No answer.</b> A warning sign in the square, the reason when hovered; a click tries again. Also "It's on, but Windows doesn't see it" after 90 s with no display.</div>
+      <div class="note"><b>c · No answer.</b> A warning sign in the square, the reason when hovered; a click tries again. Also "It's on, but Windows doesn't see it".</div>
     </div>
   </div>
 </div>

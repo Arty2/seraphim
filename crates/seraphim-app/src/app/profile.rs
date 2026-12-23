@@ -98,6 +98,10 @@ impl SeraphimApp {
             handed.clone_from(&t.matched);
             taken = Some(t);
         }
+        // Which projectors it switches on is kept too, whichever setup is current.
+        if let Some(prev) = self.profiles.iter().find(|a| a.name == name) {
+            p = p.keeping_power_on(prev, self.monitors(), by);
+        }
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
@@ -230,10 +234,11 @@ impl SeraphimApp {
                 }
             }
             if let Some(d) = p.displays.iter_mut().find(|d| d.key == e.key) {
-                // Its place is the setup's (moves follow).
+                // Its place is the setup's (moves follow), and whether it's switched on.
                 *d = ProfileDisplay {
                     x: d.x,
                     y: d.y,
+                    power_on: d.power_on,
                     ..e.clone()
                 };
             }

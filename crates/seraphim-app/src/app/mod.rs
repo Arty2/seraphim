@@ -53,6 +53,7 @@ mod mouse;
 mod outputs;
 mod planned;
 mod profile;
+mod projectors;
 pub mod remote;
 mod restack;
 mod screen_media;
@@ -249,6 +250,16 @@ pub enum Command {
     /// Uses DDC/CI again on a monitor it was turned off for, after the PC went down
     /// while reading it.
     TurnOnDdc(MonitorKey),
+    /// Tries a projector's address and PJLink password for a display (an empty one: that
+    /// stored), and links them once the projector answers.
+    ConnectProjector(MonitorKey, String, seraphim_core::projector::Secret),
+    /// Forgets which projector a display is, and its password.
+    ForgetProjector(MonitorKey),
+    /// Switches a display's projector on, or to standby (asked first when Settings →
+    /// Safety says so). Only in builds with Apply.
+    PowerProjector(MonitorKey, seraphim_core::projector::Target),
+    /// The current setup switches this display's projector on with it, or not.
+    SwitchOnWithSetup(MonitorKey, bool),
     /// The answer to the audience confirmation (go ahead, or not).
     Confirmed(bool),
     /// The panic button: black out the audience screens (or all), or bring them back.
@@ -861,6 +872,8 @@ pub struct SeraphimApp {
     /// Volume and mute asked for but not yet reported back; reports that predate them
     /// don't undo them (a dragged slider, a held volume key).
     audio_requested: seraphim_core::audio::Requested,
+    /// The displays that are projectors, over PJLink.
+    linked: projectors::Linked,
     /// The DDC/CI thread's last report taken into `ddc_state`.
     ddc_seen: seraphim_core::published::Revision,
     /// Whether the audio thread was last told to check for playback.
@@ -1176,6 +1189,7 @@ impl SeraphimApp {
             ddc,
             ddc_off,
             ddc_state: std::collections::HashMap::new(),
+            linked: projectors::Linked::new(ctx, demo),
             profiles: loaded_profiles,
             profile_store,
             last_save: None,
@@ -2201,6 +2215,7 @@ impl eframe::App for SeraphimApp {
             }
         }
         self.load_media_once(ctx);
+        self.update_projectors(ctx);
         // Copied only when the workers publish something new.
         if let Some(s) = self.ddc.as_ref().and_then(|d| d.newer(&mut self.ddc_seen)) {
             self.ddc_state = s;
@@ -2559,6 +2574,8 @@ pub enum Confirm {
         code: u8,
         value: u16,
     },
+    /// A projector to standby, over PJLink.
+    ProjectorStandby(MonitorKey),
 }
 
 /// The movable pattern window (Clock / Timer, Media, Masks, Patterns).

@@ -396,7 +396,7 @@ mod tests {
 
     fn mon(n: u32, x: i32, y: i32, w: i32, h: i32) -> Monitor {
         Monitor {
-            key: MonitorKey::new("EPS", 1, Some(n), None, ""),
+            key: MonitorKey::new("SEC", 1, Some(n), None, ""),
             number: n,
             gdi_name: format!("\\\\.\\DISPLAY{n}"),
             target: TargetRef {

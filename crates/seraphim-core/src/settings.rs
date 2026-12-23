@@ -206,7 +206,7 @@ choice!(
 );
 choice!(
     /// Inspector tab.
-    InspectorTab { Settings = "settings", Specs = "specs" } default Settings
+    InspectorTab { Settings = "settings", Specs = "specs", PjLink = "pjlink" } default Settings
 );
 choice!(
     /// How a test-pattern image fills the screen.
@@ -813,12 +813,18 @@ pub struct MonitorPrefs {
     /// Identical monitors have shared this (port-less) id's serial: they're told apart
     /// by port from now on, even alone ([`crate::model::remember_shared_serials`]).
     pub shared_serial: bool,
+    /// The address of the projector this display is, once connected over PJLink
+    /// ([`crate::projector`]). Its password isn't kept here.
+    pub projector: Option<String>,
 }
 
 impl MonitorPrefs {
     /// Whether nothing is set (the entry can be dropped).
     pub fn is_empty(&self) -> bool {
-        self.nickname.is_none() && self.size_mm.is_none() && !self.shared_serial
+        self.nickname.is_none()
+            && self.size_mm.is_none()
+            && !self.shared_serial
+            && self.projector.is_none()
     }
 }
 
@@ -1797,6 +1803,9 @@ fn read_monitors(v: &Value, fixes: &mut Vec<Fix>) -> BTreeMap<String, MonitorPre
                 }
                 ("width_mm" | "height_mm", Value::Float(_) | Value::Integer(_)) => {}
                 ("shared_serial", Value::Boolean(b)) => p.shared_serial = *b,
+                ("projector", Value::String(a)) => {
+                    p.projector = Some(a.trim().to_owned()).filter(|a| !a.is_empty());
+                }
                 _ => fixes.push(Fix::new(at(k), "unknown key or wrong type; ignored")),
             }
         }
@@ -1834,6 +1843,9 @@ fn write_monitors(monitors: &BTreeMap<String, MonitorPrefs>) -> Table {
         }
         if p.shared_serial {
             e.insert("shared_serial".into(), Value::Boolean(true));
+        }
+        if let Some(a) = &p.projector {
+            e.insert("projector".into(), Value::String(a.clone()));
         }
         t.insert(id.clone(), Value::Table(e));
     }
@@ -2794,6 +2806,7 @@ mod tests {
                 nickname: Some("Left Dell".into()),
                 size_mm: Some((597.0, 336.5)),
                 shared_serial: false,
+                projector: None,
             },
         );
         s.monitors.insert(
@@ -2802,6 +2815,14 @@ mod tests {
                 nickname: None,
                 size_mm: Some((600.0, 340.0)),
                 shared_serial: false,
+                projector: None,
+            },
+        );
+        s.monitors.insert(
+            "SEC-0A11-00005005".into(),
+            MonitorPrefs {
+                projector: Some("192.168.1.40".into()),
+                ..MonitorPrefs::default()
             },
         );
         s.monitors.insert(

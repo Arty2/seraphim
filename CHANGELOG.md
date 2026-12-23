@@ -2,6 +2,16 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.5.5 · unreleased
+
+### New
+- Switch a projector on and to standby over the network: the Inspector's new PJLink tab connects any display to its projector by address and PJLink password, and shows its model, serial, light-source hours and faults. The password stays in Windows Credential Manager
+- A projector that's off gets a power button on its outline, which says how long it has been warming up
+- On with Setup: loading a setup switches its projectors on, with Apply
+
+### Fixed
+- Epson projectors show their maker's name instead of SEC, and `seraphim-cli projector` recognizes them; it also says more when a projector doesn't answer
+
 ## v0.5.4 · 2026-12-23
 
 ### New

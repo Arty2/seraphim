@@ -8,13 +8,14 @@
 //! ask. The password is never printed, and the digest that stands for it is left out of
 //! the transcript.
 
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 use seraphim_core::model::Monitor;
 use seraphim_core::pjlink::{
     self, Direction, ERROR_PARTS, Greeting, Power, Reply, Request, Session, Transcript,
 };
+use seraphim_core::projector::{may_be_epson, serial_matches};
 use serde_json::{Map, Value, json};
 
 use crate::{CliError, VERSION};
@@ -121,43 +122,10 @@ impl Args {
     }
 }
 
-/// The addresses to try for `address`, all on the local network.
-///
-/// # Errors
-/// [`CliError::Usage`] when it can't be read or resolved, or isn't on the local network.
-pub fn resolve(address: &str) -> Result<Vec<SocketAddr>, CliError> {
-    let with_port = if address.parse::<SocketAddr>().is_ok() {
-        address.to_owned()
-    } else if let Ok(ip) = address.parse::<std::net::IpAddr>() {
-        SocketAddr::new(ip, pjlink::PORT).to_string()
-    } else if address
-        .rsplit_once(':')
-        .is_some_and(|(h, p)| !h.contains(':') && p.parse::<u16>().is_ok())
-    {
-        address.to_owned()
-    } else {
-        format!("{address}:{}", pjlink::PORT)
-    };
-    let all: Vec<SocketAddr> = with_port
-        .to_socket_addrs()
-        .map_err(|e| CliError::Usage(format!("{address}: {e}")))?
-        .collect();
-    let local: Vec<SocketAddr> = all
-        .iter()
-        .copied()
-        .filter(|a| pjlink::is_local(a.ip()))
-        .collect();
-    if local.is_empty() {
-        return Err(CliError::Usage(if all.is_empty() {
-            format!("{address} doesn't resolve to an address")
-        } else {
-            format!(
-                "{address} isn't on the local network ({}): projectors are only reached on private addresses",
-                all[0].ip()
-            )
-        }));
-    }
-    Ok(local)
+/// The local addresses of `address` ([`seraphim_core::projector::resolve`]).
+fn resolve(address: &str) -> Result<Vec<SocketAddr>, CliError> {
+    seraphim_core::projector::resolve(address)
+        .map_err(|e| CliError::Usage(format!("{address}: {e}")))
 }
 
 /// Where the password comes from, asked only when the projector wants one.
@@ -275,7 +243,7 @@ impl Out {
                 let edid_str = m.edid.as_ref().and_then(|e| e.serial_str.clone()).or_else(|| m.key.serial_str.clone());
                 let edid_num = m.edid.as_ref().and_then(|e| e.serial).or(m.key.serial);
                 let matches = serial.as_deref().is_some_and(|s| serial_matches(s, edid_str.as_deref(), edid_num));
-                (matches || m.key.pnp_id == "EPS").then(|| {
+                (matches || may_be_epson(m)).then(|| {
                     json!({
                         "number": m.number,
                         "id": m.key.id(),
@@ -289,19 +257,6 @@ impl Out {
             .collect();
         self.displays = Some(list);
     }
-}
-
-/// Whether the serial a projector reports is the one its EDID carries, as text or as the
-/// number (decimal or hex), ignoring case and spaces.
-pub fn serial_matches(projector: &str, edid_str: Option<&str>, edid_num: Option<u32>) -> bool {
-    let norm = |s: &str| s.trim().to_ascii_uppercase();
-    let p = norm(projector);
-    if p.is_empty() {
-        return false;
-    }
-    edid_str.is_some_and(|s| norm(s) == p)
-        || edid_num
-            .is_some_and(|n| p == n.to_string() || p == format!("{n:X}") || p == format!("{n:08X}"))
 }
 
 /// Connects to the first address that answers.
@@ -328,8 +283,9 @@ fn connect(addrs: &[SocketAddr], timeout: Duration, out: &mut Out) -> Result<Tcp
     }
     let (a, e) = last.expect("resolve returns at least one address");
     Err(CliError::Failed(format!(
-        "no PJLink answer at {a}: {e}. Is the projector on this network, with PJLink on and its \
-         standby mode keeping the network up (Epson: Standby Mode, Communication On)?"
+        "no PJLink answer at {a}: {e}. If the projector is on this network, switch PJLink on in its \
+         menu (Epson: Network, Projector Control) and keep the network up in standby (Epson: \
+         Standby Mode, Communication On)"
     )))
 }
 

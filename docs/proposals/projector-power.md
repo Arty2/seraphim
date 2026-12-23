@@ -1,6 +1,6 @@
 # Projector power over the network
 
-| Status | Designed; the diagnostic tool is built (v0.5.3: `seraphim-cli projector`), the app's tab and buttons aren't |
+| Status | Built (v0.5.5), after the diagnostic tool (v0.5.3); the tool has run on the real projector, the app not yet |
 |---|---|
 | Size | Medium (a protocol module, a credential store, a worker thread, an Inspector tab, a canvas button) |
 | Depends on | nothing new: the Inspector's tabs, the disconnected outline, `MonitorPrefs`, profiles |
@@ -17,17 +17,50 @@ projector, as a tile while it's on and as a dashed "DISCONNECTED" outline while 
 Switching it on from that outline, and to standby from its Inspector, saves opening a second
 tool at the start and end of every event.
 
-## Built so far: the diagnostic tool (v0.5.3)
+## What the real projector does (2026-12-23)
+
+`seraphim-cli projector` on the owner's EB-PU1008B, on the same network through a switch:
+
+- With PJLink off in its menu, the connection times out (no refusal), while its web page
+  works. Once on, it asks for a password and accepts the login; class 2.
+- It answers in about 4 ms, `INF2` in 260 ms. `SNUM` gives a serial; `RLMP` is `ERR1`.
+- **Standby:** accepted, `cooling` at once, one `ERR3` to `POWR ?`, `standby` after 6 s. In
+  standby it still answers `POWR` and `LAMP`; `AVMT` is `ERR3`.
+- **On:** accepted at once, then `POWR ?` gets `ERR3` for up to 18 s, then no answer for 20 to
+  25 s; a new connection at 27 s says `warming up`, and `on` comes at 56 s.
+- Its EDID maker code is `SEC` (Seiko Epson), as every Epson's; `EPS` is another company.
+  Samsung's laptop panels say `SEC` too, so a built-in panel is never taken for an Epson.
+  With `EPS`, the tool found no Epson display, so the serial is still not compared.
+
+So the app shows "Warming up…" from the click, takes `ERR3` and silence as normal while it
+switches, and gives up after 180 s.
+
+## Changed while building (owner, 2026-12-23)
+
+These replace what "Decided" says where they differ:
+
+- The tab is called **PJLink**, after the protocol, and is on **every display**: a projector
+  behind a switcher or an adapter may not say what it is.
+- The lock shows only once connected (green, open). The password's name in Credential Manager
+  is a hash of the **address**, so two displays can be the same projector.
+- The state ("Warming up… 0:23") takes the dropdown's place in the Power row, and
+  DISCONNECTED's on the outline; there's no bar. Standby has a text of its own in the dialog.
+- The PJLink tab has the Power row too: a disconnected display has no Hardware section.
+- "Switch on with this setup" (**On with Setup**) is saved in the setup at once. It acts when a
+  person or `profile load` picks the setup, not when a setup is put back by itself as a
+  display connects.
+
+## The diagnostic tool (v0.5.3)
 
 `seraphim-cli projector <address> [probe|status|on|standby|send <request>]` talks PJLink
 to the projector and prints every line sent and received, with timings and what each
-answer means (`--format table` for people). It is how the open questions below get
-answered on the real EB-PU1008B before the app's tab is built: whether it asks for a
+answer means (`--format table` for people). It answered
+most of the open questions on the real EB-PU1008B: whether it asks for a
 password, its class, whether `SNUM` matches the EDID serial (`probe` lists the connected
 Epson displays and says), how long `on --wait` takes. The password comes from
 `--password-stdin`, `SERAPHIM_PJLINK_PASSWORD`, or a prompt with echo off; neither it nor
 its digest is ever printed. The protocol is `core/pjlink.rs`, the command
-`cli/projector.rs`; the app doesn't use either yet, and stores no password.
+`cli/projector.rs`; the app uses the first through `core/projector.rs`.
 
 ## Options weighed
 
@@ -49,7 +82,7 @@ PJLink's own weakness: anyone who can watch the network can try passwords agains
 offline, and the commands aren't encrypted. Seraphim can't change that; it can make sure the
 password never leaks from the PC (Decided 5). The projector's own settings (a password set,
 its network kept separate from guests') matter more than anything here, and the
-Authentication tab says so.
+PJLink tab says so.
 
 ## Decided
 
@@ -140,11 +173,10 @@ Authentication tab says so.
 
 1. **Does the serial match?** PJLink class 2's `SNUM` might equal the EDID's serial, which
    would prove the address belongs to this display (the mockup's "Matches this display").
-   Unknown for the EB-PU1008B. If it doesn't, Connect shows the projector's name and model
+   Still unknown for the EB-PU1008B: v0.5.5 is the first that can compare them. If it doesn't, Connect shows the projector's name and model
    and the user confirms instead. Checked in P1 against the real projector.
-2. **Other brands.** PJLink is the same everywhere; the tab could be offered for any
-   display EDID marks as a projector, or by a menu item for any display. Recommended: Epson
-   first, others once someone tests one.
+2. **Other brands.** PJLink is the same everywhere and the tab is on every display, but only
+   an Epson has been tried.
 3. **Finding projectors without typing an address.** PJLink class 2's `SRCH` (UDP 4352
    broadcast) lists projectors on the network; it would also survive the address changing
    under DHCP (found again by serial). Recommended: later; for now the hint says to give

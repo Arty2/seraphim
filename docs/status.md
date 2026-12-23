@@ -5,6 +5,21 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.5.5, unreleased: projectors over PJLink in the app** (branch, not released; core, CLI
+and app checks on Linux, clippy for Windows, and `--demo --screenshots` of a debug build under
+Wine; **not run on Windows, and the app hasn't talked to a real projector**). Next:
+TESTING.md, "PJLink in the app".
+- The CLI tool on the owner's EB-PU1008B (2026-12-23): works; what it said is in
+  [projector-power.md](proposals/projector-power.md), "What the real projector does".
+- `core/projector.rs`: a thread per address; ERR3, dropped connections and silence are normal
+  while it switches (180 s limit). Tests replay the real projector's timings, shortened.
+- `win/credentials.rs`: Credential Manager. Its test is `--ignored` and hasn't run.
+- `app/projectors.rs`, `views/projector.rs`: the PJLink tab, the Power row, the power button
+  on a disconnected outline, On with Setup (`ProfileDisplay::power_on`).
+- Seiko Epson's EDID code is `SEC`, not `EPS`: the CLI never recognized a real one.
+- `seraphim-demo-test.ps1` no longer tests on the main display when another is connected. Not
+  run: no PowerShell here.
+
 **v0.5.4, for the pre-release `v0.5.4-beta`: a DDC/CI guard, the freeze and Apply fixes, and
 what two code reviews found** (contains v0.5.3 and the fixes branch; built and tested by CI,
 not run on real displays by a person). Next: TESTING.md, "DDC/CI" (the guard's hand-made file,
@@ -23,10 +38,8 @@ sleep and wake) and "Ended during the countdown"; then parts C and D of
   starts on a virtual screen (`Counted::starts`).
 
 **v0.5.3, for the pre-release `v0.5.3-beta`: v0.5.2-beta, the widget's fix from `main` (PR #47) and the projector tool** (Linux-checked
-only: gates, fmt, core, CLI and remote tests, clippy for Windows). `seraphim-cli projector` has
-only talked to a fake projector in tests, never a real one. Next: the owner runs TESTING.md's
-"the projector tool" on the EB-PU1008B; its output settles the proposal's open questions
-([projector-power.md](proposals/projector-power.md)) before the app's Authentication tab.
+only: gates, fmt, core, CLI and remote tests, clippy for Windows). `seraphim-cli projector` since
+worked on the owner's EB-PU1008B (above).
 - `seraphim-cli projector <address> [probe|status|on|standby|send <request>]`, a
   diagnostic for projector power (docs/proposals/projector-power.md): PJLink over
   `std::net` to a local address only (`pjlink::is_local`), every line in the reply's

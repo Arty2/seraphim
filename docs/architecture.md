@@ -59,6 +59,8 @@ crates/
 │  ├─ control.rs    seraphim-cli → app requests and replies (JSON lines)
 │  ├─ pjlink.rs     PJLink projector protocol: greeting, MD5 digest, requests, replies,
 │  │                Session over Read + Write with a transcript (digest left out)
+│  ├─ projector.rs  a display's projector: a thread per address (connect, on, standby,
+│  │                outlasting its silence), Vault for passwords, addresses, Epson's EDID
 │  ├─ winactions.rs window menu keystrokes and per-app preferred action
 │  ├─ placement.rs  where the floating Show panel goes (the main window's monitor)
 │  ├─ rate.rs       adaptive preview frame rate
@@ -89,6 +91,7 @@ crates/
 │  ├─ watcher.rs    display-change window, debounced re-enumeration; displays on or off
 │  ├─ capture.rs    WGC sessions on one D3D11 device, GPU downscale, readback
 │  ├─ apply.rs      snapshot, SDC_VALIDATE, apply, restore, HDR (app's `apply` feature)
+│  ├─ credentials.rs  projectors' passwords in Credential Manager (core's Vault)
 │  ├─ ddc.rs        DDC/CI worker, guarded reads and writes   audio.rs  COM audio worker, IPolicyConfig
 │  ├─ overlay.rs    Identify and blackout windows (also mask bars; fades)
 │  ├─ pattern.rs    each screen's output window (pattern, or clock over media; message

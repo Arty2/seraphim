@@ -1,0 +1,791 @@
+//! Projectors on the local network, switched on and off over PJLink ([`crate::pjlink`]).
+//!
+//! [`Projectors`] keeps one thread per address, so a projector that doesn't answer holds up
+//! neither the UI nor the others. Orders go in ([`Projectors::connect`],
+//! [`Projectors::power`]), and what each projector last said comes out
+//! ([`Projectors::newer`]). Nothing is sent to a projector unless asked: an order, or
+//! [`Projectors::watch`] while its state is on screen.
+//!
+//! Switching follows how projectors behave on the way: they answer `ERR3` or nothing at
+//! all for a while, and drop the connection (an EB-PU1008B does both, warming up for about
+//! a minute). Once the order is taken, only [`Timing::limit`] passing means it failed.
+//!
+//! Passwords are kept by a [`Vault`] (Windows Credential Manager in the app), read when
+//! connecting and overwritten after.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::io;
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use crate::pjlink::{
+    self, Greeting, Health, Power, ProjectorError, Reply, Request, Session, parse_error_status,
+    parse_lamps,
+};
+use crate::published::{Published, Revision};
+
+/// Why an address can't be used.
+#[derive(Debug, thiserror::Error)]
+pub enum AddressError {
+    /// The name couldn't be looked up, or isn't an address.
+    #[error("{0}")]
+    Lookup(#[from] io::Error),
+    /// The name has no address.
+    #[error("doesn't resolve to an address")]
+    Nothing,
+    /// Only public addresses: projectors are reached on the local network alone.
+    #[error("isn't on the local network ({0}): projectors are only reached on private addresses")]
+    NotLocal(IpAddr),
+}
+
+/// The local addresses of `192.168.1.40`, `192.168.1.40:4352` or a name, on PJLink's port
+/// unless it gives another. Looks names up, which can take seconds.
+///
+/// # Errors
+/// [`AddressError`] when there's none on the local network ([`pjlink::is_local`]).
+pub fn resolve(address: &str) -> Result<Vec<SocketAddr>, AddressError> {
+    let with_port = if address.parse::<SocketAddr>().is_ok() {
+        address.to_owned()
+    } else if let Ok(ip) = address.parse::<IpAddr>() {
+        SocketAddr::new(ip, pjlink::PORT).to_string()
+    } else if address
+        .rsplit_once(':')
+        .is_some_and(|(h, p)| !h.contains(':') && p.parse::<u16>().is_ok())
+    {
+        address.to_owned()
+    } else {
+        format!("{address}:{}", pjlink::PORT)
+    };
+    let all: Vec<SocketAddr> = with_port.to_socket_addrs()?.collect();
+    let local: Vec<SocketAddr> = all
+        .iter()
+        .copied()
+        .filter(|a| pjlink::is_local(a.ip()))
+        .collect();
+    match all.first() {
+        None => Err(AddressError::Nothing),
+        Some(a) if local.is_empty() => Err(AddressError::NotLocal(a.ip())),
+        Some(_) => Ok(local),
+    }
+}
+
+/// Whether the serial a projector reports is the one its EDID carries, as text or as the
+/// number (decimal or hex), ignoring case and spaces.
+pub fn serial_matches(projector: &str, edid_str: Option<&str>, edid_num: Option<u32>) -> bool {
+    let norm = |s: &str| s.trim().to_ascii_uppercase();
+    let p = norm(projector);
+    if p.is_empty() {
+        return false;
+    }
+    edid_str.is_some_and(|s| norm(s) == p)
+        || edid_num
+            .is_some_and(|n| p == n.to_string() || p == format!("{n:X}") || p == format!("{n:08X}"))
+}
+
+/// Seiko Epson's maker code in EDID (the UEFI Forum's PNP ID registry).
+pub const EPSON_PNP: &str = "SEC";
+
+/// Whether a display may be an Epson projector, by its EDID's maker code. Laptop panels
+/// are left out: Samsung's carry the same code.
+pub fn may_be_epson(m: &crate::model::Monitor) -> bool {
+    m.key.pnp_id == EPSON_PNP && m.output != crate::model::OutputTech::Internal
+}
+
+/// The name a projector's password is stored under: a hash of its address, so the list of
+/// stored credentials doesn't say where the projector is.
+pub fn credential_name(address: &str) -> String {
+    use sha2::{Digest, Sha256};
+    /// Bytes of the hash kept: plenty to tell a few projectors apart.
+    const KEPT: usize = 8;
+    let hash = Sha256::digest(address.trim().to_ascii_lowercase().as_bytes());
+    let hex: String = hash.iter().take(KEPT).map(|b| format!("{b:02x}")).collect();
+    format!("Seraphim projector {hex}")
+}
+
+/// A password: never shown by `Debug`, overwritten when dropped.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(text: String) -> Self {
+        Self(text)
+    }
+
+    /// The password itself.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        let mut bytes = std::mem::take(&mut self.0).into_bytes();
+        bytes.fill(0);
+        // Keeps the overwriting from being optimised away.
+        std::hint::black_box(&bytes);
+    }
+}
+
+/// Where passwords are kept, under [`credential_name`]s. Called on worker threads; logs
+/// its own errors.
+pub trait Vault: Send + Sync {
+    /// The password stored under `name`, if there's one.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn load(&self, name: &str) -> io::Result<Option<Secret>>;
+    /// Stores a password, replacing the one there.
+    ///
+    /// # Errors
+    /// When the store can't be written.
+    fn save(&self, name: &str, password: &Secret) -> io::Result<()>;
+    /// Deletes a password; none there is fine.
+    ///
+    /// # Errors
+    /// When the store can't be changed.
+    fn forget(&self, name: &str) -> io::Result<()>;
+}
+
+/// What to switch a projector to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    On,
+    Standby,
+}
+
+impl Target {
+    /// The state that says it got there.
+    pub fn power(self) -> Power {
+        match self {
+            Self::On => Power::On,
+            Self::Standby => Power::Standby,
+        }
+    }
+
+    fn request(self) -> Request {
+        Request {
+            class: 1,
+            command: "POWR".into(),
+            param: match self {
+                Self::On => "1",
+                Self::Standby => "0",
+            }
+            .into(),
+        }
+    }
+}
+
+/// Why the last thing asked of a projector didn't work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// The address isn't one, or can't be found.
+    BadAddress,
+    /// The address isn't on the local network.
+    NotLocal,
+    /// Nothing answered: off the network, or with PJLink off.
+    NoAnswer,
+    /// Something answered, but not PJLink.
+    NotPjlink,
+    /// It asks for a password, and there's none stored.
+    NeedsPassword,
+    /// It refused the password.
+    Refused,
+    /// The password can't be a PJLink one ([`pjlink::check_password`]).
+    BadPassword,
+    /// The password couldn't be read from, or stored in, the [`Vault`].
+    Vault,
+    /// It answered a power order with an error.
+    Rejected(ProjectorError),
+    /// It took the order, and still wasn't there after [`Timing::limit`].
+    TookTooLong(Target),
+}
+
+impl From<pjlink::Error> for Failure {
+    fn from(e: pjlink::Error) -> Self {
+        match e {
+            pjlink::Error::Io(_) | pjlink::Error::Closed => Self::NoAnswer,
+            pjlink::Error::NeedsPassword => Self::NeedsPassword,
+            pjlink::Error::AuthRefused => Self::Refused,
+            pjlink::Error::BadRequest(_) => Self::BadPassword,
+            pjlink::Error::NotPjlink(_) | pjlink::Error::TooLong | pjlink::Error::BadReply(_) => {
+                Self::NotPjlink
+            }
+        }
+    }
+}
+
+/// What a projector says it is, and how it's doing. Empty where it didn't say.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Report {
+    pub class: String,
+    pub maker: String,
+    pub product: String,
+    /// The name given to it in its own menu.
+    pub name: String,
+    /// Class 2 projectors only.
+    pub serial: String,
+    /// Hours of its light source (the most used lamp's).
+    pub hours: Option<u32>,
+    /// Fan, lamp, temperature, cover, filter, other ([`pjlink::ERROR_PARTS`]).
+    pub health: Option<[Health; 6]>,
+}
+
+impl Report {
+    /// Maker and product, the maker once when the product starts with it.
+    pub fn title(&self) -> String {
+        let starts = self
+            .product
+            .get(..self.maker.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(&self.maker));
+        if starts || self.maker.is_empty() {
+            self.product.clone()
+        } else {
+            format!("{} {}", self.maker, self.product).trim().to_owned()
+        }
+    }
+}
+
+/// What a projector's thread is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Phase {
+    #[default]
+    Idle,
+    /// Trying an address and password.
+    Connecting,
+    /// On its way to a state, since the order.
+    Switching { target: Target, since: Instant },
+}
+
+/// How long [`Status::power_now`] trusts the last answer.
+const FRESH: Duration = Duration::from_secs(60);
+
+/// What's known of one projector.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Status {
+    pub phase: Phase,
+    pub report: Option<Report>,
+    /// The last power state it gave; [`Self::power_now`] for whether it still counts.
+    pub power: Option<Power>,
+    /// When it gave it.
+    pub heard: Option<Instant>,
+    /// Why the last thing asked failed; `None` once something works.
+    pub failure: Option<Failure>,
+    /// The last [`Projectors::connect`] that's been answered, by its number.
+    pub answered: u64,
+}
+
+impl Status {
+    /// The power state, if the projector gave it lately: it can be switched by its remote.
+    pub fn power_now(&self) -> Option<Power> {
+        self.power
+            .filter(|_| self.heard.is_some_and(|t| t.elapsed() < FRESH))
+    }
+
+    /// Where it's being switched to, and since when.
+    pub fn switching(&self) -> Option<(Target, Instant)> {
+        match self.phase {
+            Phase::Switching { target, since } => Some((target, since)),
+            Phase::Idle | Phase::Connecting => None,
+        }
+    }
+}
+
+/// How long to wait for projectors.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// To connect, and for each reply.
+    pub reply: Duration,
+    /// Between looks at one that's switching.
+    pub every: Duration,
+    /// Between looks at one being watched.
+    pub poll: Duration,
+    /// How long switching may take before it counts as failed.
+    pub limit: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            // A projector on the network answers in milliseconds; a first connection
+            // whose packet is lost takes 3 s more.
+            reply: Duration::from_secs(5),
+            every: Duration::from_secs(2),
+            poll: Duration::from_secs(5),
+            // An EB-PU1008B warms up in about a minute; as `seraphim-cli`'s `--wait`.
+            limit: Duration::from_secs(180),
+        }
+    }
+}
+
+enum Msg {
+    Connect { password: Secret, ticket: u64 },
+    Power(Target),
+    Watch(bool),
+    Forget,
+}
+
+/// What the threads and [`Projectors`] share.
+struct Shared {
+    states: Mutex<HashMap<String, Status>>,
+    published: Published<HashMap<String, Status>>,
+    vault: Box<dyn Vault>,
+    wake: Box<dyn Fn() + Send + Sync>,
+    timing: Timing,
+}
+
+impl Shared {
+    /// Changes one projector's status, and tells the UI if that made a difference.
+    fn update(&self, address: &str, change: impl FnOnce(&mut Status)) {
+        let mut states = self.states.lock().unwrap_or_else(PoisonError::into_inner);
+        change(states.entry(address.to_owned()).or_default());
+        let news = self.published.publish_if_changed(states.clone());
+        drop(states);
+        if news {
+            (self.wake)();
+        }
+    }
+}
+
+/// The projectors Seraphim talks to, by address.
+pub struct Projectors {
+    shared: Arc<Shared>,
+    threads: HashMap<String, Sender<Msg>>,
+    tickets: u64,
+    watched: Option<String>,
+}
+
+impl fmt::Debug for Projectors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Projectors").finish_non_exhaustive()
+    }
+}
+
+impl Projectors {
+    /// No projectors yet, and no threads. `wake` runs when there's news, on any thread.
+    pub fn new(
+        vault: impl Vault + 'static,
+        timing: Timing,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                states: Mutex::default(),
+                published: Published::default(),
+                vault: Box::new(vault),
+                wake: Box::new(wake),
+                timing,
+            }),
+            threads: HashMap::new(),
+            tickets: 0,
+            watched: None,
+        }
+    }
+
+    /// Tries `address` with `password` (empty: the one stored for it, if any), and stores
+    /// the password once the projector has taken it. [`Status::answered`] is the number
+    /// returned when that's done; [`Status::failure`] says how it went.
+    ///
+    /// # Errors
+    /// When its thread can't start.
+    pub fn connect(&mut self, address: &str, password: Secret) -> io::Result<u64> {
+        self.tickets += 1;
+        let ticket = self.tickets;
+        // Before it's sent: the thread may be done with it at once.
+        let thread = self.thread(address)?;
+        self.shared.update(address, |s| {
+            if s.switching().is_none() {
+                s.phase = Phase::Connecting;
+            }
+            s.failure = None;
+        });
+        send(&thread, Msg::Connect { password, ticket })?;
+        Ok(ticket)
+    }
+
+    /// Switches a projector, with its stored password.
+    ///
+    /// # Errors
+    /// When its thread can't start.
+    pub fn power(&mut self, address: &str, target: Target) -> io::Result<()> {
+        // Shown at once: projectors take a while to say so themselves. Before it's sent, as
+        // the thread may be done with it at once.
+        let thread = self.thread(address)?;
+        self.shared.update(address, |s| {
+            s.phase = Phase::Switching {
+                target,
+                since: Instant::now(),
+            };
+            s.failure = None;
+        });
+        send(&thread, Msg::Power(target))
+    }
+
+    /// Asks this projector how it is every few seconds, and no other. Cheap to repeat.
+    ///
+    /// # Errors
+    /// When its thread can't start.
+    pub fn watch(&mut self, address: Option<&str>) -> io::Result<()> {
+        if self.watched.as_deref() == address {
+            return Ok(());
+        }
+        if let Some(old) = self.watched.take() {
+            send(&self.thread(&old)?, Msg::Watch(false))?;
+        }
+        if let Some(new) = address {
+            send(&self.thread(new)?, Msg::Watch(true))?;
+            self.watched = Some(new.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Deletes a projector's stored password and what's known of it.
+    ///
+    /// # Errors
+    /// When its thread can't start.
+    pub fn forget(&mut self, address: &str) -> io::Result<()> {
+        if self.watched.as_deref() == Some(address) {
+            self.watch(None)?;
+        }
+        let thread = self.thread(address)?;
+        self.shared.update(address, |s| *s = Status::default());
+        send(&thread, Msg::Forget)
+    }
+
+    /// Every projector's status, by address, if any changed since `seen` (which it
+    /// updates).
+    pub fn newer(&self, seen: &mut Revision) -> Option<HashMap<String, Status>> {
+        self.shared.published.newer(seen)
+    }
+
+    /// The address's thread, started the first time.
+    fn thread(&mut self, address: &str) -> io::Result<Sender<Msg>> {
+        if let Some(tx) = self.threads.get(address) {
+            return Ok(tx.clone());
+        }
+        let (tx, rx) = channel();
+        let worker = Worker {
+            address: address.to_owned(),
+            shared: Arc::clone(&self.shared),
+            rx,
+            watched: false,
+            next: None,
+        };
+        std::thread::Builder::new()
+            .name("projector".into())
+            .spawn(move || worker.run())?;
+        self.threads.insert(address.to_owned(), tx.clone());
+        Ok(tx)
+    }
+}
+
+fn send(thread: &Sender<Msg>, msg: Msg) -> io::Result<()> {
+    thread
+        .send(msg)
+        .map_err(|_gone| io::Error::other("the projector's thread has ended"))
+}
+
+/// One projector's thread.
+struct Worker {
+    address: String,
+    shared: Arc<Shared>,
+    rx: Receiver<Msg>,
+    watched: bool,
+    /// An order that came while switching, to carry out next.
+    next: Option<Msg>,
+}
+
+/// Why waiting ended.
+enum Waited {
+    /// The time passed.
+    Time,
+    /// Something else to do, now in [`Worker::next`].
+    Order,
+    /// [`Projectors`] is gone.
+    Ended,
+}
+
+impl Worker {
+    fn run(mut self) {
+        // Asked again only after an order when it refused the password: some projectors
+        // lock out who keeps trying.
+        let mut poll = true;
+        loop {
+            let msg = match self.next.take() {
+                Some(m) => m,
+                None if self.watched && poll => {
+                    match self.rx.recv_timeout(self.shared.timing.poll) {
+                        Ok(m) => m,
+                        Err(RecvTimeoutError::Timeout) => {
+                            poll = self.look();
+                            continue;
+                        }
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                }
+                None => match self.rx.recv() {
+                    Ok(m) => m,
+                    Err(_) => return,
+                },
+            };
+            match msg {
+                Msg::Watch(on) => {
+                    self.watched = on;
+                    poll = !on || self.look();
+                }
+                Msg::Connect { password, ticket } => {
+                    poll = self.connect(password, ticket);
+                }
+                Msg::Power(target) => {
+                    if matches!(self.switch(target), Waited::Ended) {
+                        return;
+                    }
+                    poll = true;
+                }
+                Msg::Forget => {
+                    // The vault logs what it can\'t do; the address goes either way.
+                    let _ = self.shared.vault.forget(&credential_name(&self.address));
+                    self.update(|s| *s = Status::default());
+                }
+            }
+        }
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Status)) {
+        self.shared.update(&self.address, change);
+    }
+
+    /// The stored password.
+    fn stored(&self) -> Result<Option<Secret>, Failure> {
+        self.shared
+            .vault
+            .load(&credential_name(&self.address))
+            .map_err(|_logged| Failure::Vault)
+    }
+
+    /// Opens a session, ready to be asked.
+    fn open(&self, password: Option<&Secret>) -> Result<Session<TcpStream>, Failure> {
+        let addrs = resolve(&self.address).map_err(|e| match e {
+            AddressError::NotLocal(_) => Failure::NotLocal,
+            AddressError::Lookup(_) | AddressError::Nothing => Failure::BadAddress,
+        })?;
+        let timeout = self.shared.timing.reply;
+        let stream = addrs
+            .iter()
+            .find_map(|a| TcpStream::connect_timeout(a, timeout).ok())
+            .ok_or(Failure::NoAnswer)?;
+        stream
+            .set_read_timeout(Some(timeout))
+            .and_then(|()| stream.set_write_timeout(Some(timeout)))
+            .map_err(|_unsupported| Failure::NoAnswer)?;
+        let _ = stream.set_nodelay(true);
+        let mut session = Session::open(stream)?;
+        if let Some(p) = password.filter(|_| *session.greeting() != Greeting::Open) {
+            session.authenticate(p.expose())?;
+        }
+        Ok(session)
+    }
+
+    /// Asks the power state; `None` when it can't say right now.
+    fn ask_power(session: &mut Session<TcpStream>) -> Result<Option<Power>, Failure> {
+        Ok(match session.ask(&Request::query(1, "POWR"))? {
+            Reply::Value(v) => Power::parse(&v),
+            Reply::Ok | Reply::Error(_) => None,
+        })
+    }
+
+    /// Asks everything a [`Report`] has, and the power state.
+    fn read(session: &mut Session<TcpStream>) -> Result<(Option<Power>, Report), Failure> {
+        // First: it carries the password, so a wrong one shows here.
+        let power = Self::ask_power(session)?;
+        let mut ask = |class: u8, command: &str| -> Result<String, Failure> {
+            Ok(match session.ask(&Request::query(class, command))? {
+                Reply::Value(v) => v,
+                Reply::Ok | Reply::Error(_) => String::new(),
+            })
+        };
+        let class = ask(1, "CLSS")?;
+        let report = Report {
+            maker: ask(1, "INF1")?,
+            product: ask(1, "INF2")?,
+            name: ask(1, "NAME")?,
+            hours: parse_lamps(&ask(1, "LAMP")?).and_then(|l| l.iter().map(|l| l.hours).max()),
+            health: parse_error_status(&ask(1, "ERST")?),
+            serial: if class.as_str() >= "2" {
+                ask(2, "SNUM")?
+            } else {
+                String::new()
+            },
+            class,
+        };
+        Ok((power, report))
+    }
+
+    fn heard(s: &mut Status, power: Option<Power>) {
+        if power.is_some() {
+            s.power = power;
+            s.heard = Some(Instant::now());
+        }
+    }
+
+    /// Asks the projector how it is; whether to go on asking.
+    fn look(&self) -> bool {
+        let found = self
+            .stored()
+            .and_then(|p| self.open(p.as_ref()))
+            .and_then(|mut s| Self::read(&mut s));
+        let go_on = !matches!(found, Err(Failure::Refused | Failure::NeedsPassword));
+        self.update(|s| match found {
+            Ok((power, report)) => {
+                Self::heard(s, power);
+                s.report = Some(report);
+                s.failure = None;
+            }
+            Err(e) => s.failure = Some(e),
+        });
+        go_on
+    }
+
+    /// Tries a password, storing it once taken; whether to go on asking how it is.
+    fn connect(&self, password: Secret, ticket: u64) -> bool {
+        let name = credential_name(&self.address);
+        let typed = !password.is_empty();
+        let tried = (|| {
+            let password = if typed {
+                Some(password)
+            } else {
+                self.stored()?
+            };
+            let mut session = self.open(password.as_ref())?;
+            let found = Self::read(&mut session)?;
+            // Only one the projector asked for is worth keeping.
+            if let Some(p) = password.filter(|_| typed && *session.greeting() != Greeting::Open) {
+                self.shared
+                    .vault
+                    .save(&name, &p)
+                    .map_err(|_logged| Failure::Vault)?;
+            }
+            Ok(found)
+        })();
+        let ok = tried.is_ok();
+        self.update(|s| {
+            s.phase = Phase::Idle;
+            s.answered = ticket;
+            match tried {
+                Ok((power, report)) => {
+                    Self::heard(s, power);
+                    s.report = Some(report);
+                    s.failure = None;
+                }
+                Err(e) => s.failure = Some(e),
+            }
+        });
+        ok
+    }
+
+    /// Switches the projector and follows it there.
+    fn switch(&mut self, mut target: Target) -> Waited {
+        loop {
+            let (failure, waited) = self.follow(target);
+            // Another power order on the way: that one instead.
+            if let Some(Msg::Power(other)) = self.next {
+                self.next = None;
+                target = other;
+                continue;
+            }
+            self.update(|s| {
+                s.phase = Phase::Idle;
+                s.failure = failure;
+            });
+            return waited;
+        }
+    }
+
+    /// Sends the order and looks until the projector gets there, another order comes, or
+    /// it fails.
+    fn follow(&mut self, target: Target) -> (Option<Failure>, Waited) {
+        /// Connections lost before the order is taken: one may be bad luck.
+        const LOST_BEFORE: u32 = 1;
+        let since = Instant::now();
+        self.update(|s| {
+            s.phase = Phase::Switching { target, since };
+            s.failure = None;
+        });
+        let password = match self.stored() {
+            Ok(p) => p,
+            Err(e) => return (Some(e), Waited::Time),
+        };
+        let mut session: Option<Session<TcpStream>> = None;
+        let mut taken = false;
+        let mut lost = 0;
+        loop {
+            let step = (|| {
+                let s = match &mut session {
+                    Some(s) => s,
+                    None => session.insert(self.open(password.as_ref())?),
+                };
+                if !taken {
+                    match s.ask(&target.request())? {
+                        // ERR3: it's busy with the last order; asked again.
+                        Reply::Error(ProjectorError::UnavailableTime) => {}
+                        Reply::Error(e) => return Err(Failure::Rejected(e)),
+                        Reply::Ok | Reply::Value(_) => taken = true,
+                    }
+                }
+                Self::ask_power(s)
+            })();
+            match step {
+                Ok(power) => {
+                    self.update(|s| Self::heard(s, power));
+                    if power == Some(target.power()) {
+                        return (None, Waited::Time);
+                    }
+                }
+                // Silent or hung up on the way: connected again.
+                Err(Failure::NoAnswer) if taken || lost < LOST_BEFORE => {
+                    session = None;
+                    lost += 1;
+                }
+                Err(e) => return (Some(e), Waited::Time),
+            }
+            if since.elapsed() >= self.shared.timing.limit {
+                return (Some(Failure::TookTooLong(target)), Waited::Time);
+            }
+            match self.wait() {
+                Waited::Time => {}
+                other => return (None, other),
+            }
+        }
+    }
+
+    /// Waits between two looks, or until there's another order.
+    fn wait(&mut self) -> Waited {
+        let until = Instant::now() + self.shared.timing.every;
+        loop {
+            match self
+                .rx
+                .recv_timeout(until.saturating_duration_since(Instant::now()))
+            {
+                Ok(Msg::Watch(on)) => self.watched = on,
+                Ok(m) => {
+                    self.next = Some(m);
+                    return Waited::Order;
+                }
+                Err(RecvTimeoutError::Timeout) => return Waited::Time,
+                Err(RecvTimeoutError::Disconnected) => return Waited::Ended,
+            }
+        }
+    }
+}

@@ -41,6 +41,7 @@ pub mod placement;
 pub mod playlist;
 pub mod pointer;
 pub mod profiles;
+pub mod projector;
 pub mod published;
 pub mod rate;
 pub mod remote;

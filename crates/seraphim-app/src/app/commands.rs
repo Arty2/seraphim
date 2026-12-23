@@ -208,10 +208,14 @@ impl SeraphimApp {
                     Some(Confirm::DdcChoice { key, code, value }) if go => {
                         self.set_ddc_choice(&key, code, value);
                     }
+                    Some(Confirm::ProjectorStandby(key)) if go => {
+                        self.power_projector(&key, seraphim_core::projector::Target::Standby);
+                    }
                     #[cfg(feature = "apply")]
                     Some(Confirm::Apply) if go => {
                         self.forget_staged();
                         self.apply_staged(true);
+                        self.switch_on_waiting();
                     }
                     _ => {}
                 }
@@ -525,6 +529,7 @@ impl SeraphimApp {
                 self.undo_into_history = 0;
                 self.settings.ui.profile.clone_from(&name);
                 self.load_profile(&name);
+                self.setup_picked(&name);
             }
             Command::OpenProfiles(open) => self.profiles_open = open,
             Command::OpenPalette(open) => self.palette_open = open,
@@ -658,6 +663,10 @@ impl SeraphimApp {
             #[cfg(not(feature = "apply"))]
             Command::SetDdcChoice(..) => {}
             Command::TurnOnDdc(key) => self.turn_on_ddc(&key),
+            Command::ConnectProjector(..)
+            | Command::ForgetProjector(_)
+            | Command::PowerProjector(..)
+            | Command::SwitchOnWithSetup(..) => self.projector_command(cmd),
             Command::OpenPatternWindow(target) => {
                 // The panel follows the selection: opened for a monitor, that monitor is
                 // selected, so it shows that one whichever was selected before.
@@ -938,6 +947,7 @@ impl SeraphimApp {
                     _ => &[],
                 };
                 self.staging.discard(monitors);
+                self.setup_dropped();
                 self.staged_open = false;
                 #[cfg(feature = "apply")]
                 let _ = self.apply_error.take();
@@ -992,6 +1002,7 @@ impl SeraphimApp {
             Command::Apply if self.is_demo() => {
                 self.forget_staged();
                 self.demo_apply(ctx);
+                self.switch_on_waiting();
             }
             #[cfg(feature = "apply")]
             Command::Apply if self.confirm.is_some() => {}
@@ -1004,6 +1015,7 @@ impl SeraphimApp {
                 self.undo_into_history = 0;
                 self.forget_staged();
                 self.apply_staged(true);
+                self.switch_on_waiting();
             }
             #[cfg(not(feature = "apply"))]
             Command::Apply => {

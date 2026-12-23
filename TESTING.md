@@ -218,13 +218,33 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: v0.5.5, PJLink in the app (needs the projector on the network)
+
+- [ ] **Connect**: select the projector's display, Inspector → PJLink: address, password,
+      Connect. The tab gets a green open lock; model, name, serial, class and hours show.
+      Hover the serial: does it say it's the same as the display's? Restart Seraphim: still
+      connected, nothing asked. A wrong password says so and isn't kept.
+- [ ] **Credential Manager** (Windows Credentials) lists "Seraphim projector …" with no
+      address or serial in it. Forget (two clicks) removes it.
+- [ ] **Standby** (Settings tab, Hardware → Power): asks first, then "Cooling down…"; the
+      display becomes a DISCONNECTED outline with a power button.
+- [ ] **On** from that button: yellow, WARMING UP with the time, for about a minute; then
+      the display is back.
+- [ ] **On with Setup**: switch it on for the projector, put it in standby, pick the setup
+      again: it switches on (with Apply when there are changes to apply).
+- [ ] **Hours in standby**: after a night in standby, the power button still works.
+- [ ] **The scripts' screens**: with a second display connected, `seraphim-real-test.ps1`
+      shows its patterns there, never on the main one.
+- [ ] `.\seraphim-cli --format table projector <address>` now lists the Epson display and
+      whether its serial matches.
+
 ### Test now: v0.5.3, the projector tool (needs the Epson on the network)
 
 Run these in a terminal in the extracted folder; `--format table` reads best. Note what
 each prints, especially the `probe` table: it answers the questions in
-`docs/proposals/projector-power.md` before the app's own buttons are built.
+`docs/proposals/projector-power.md` (done on 2026-12-23, except the serial: v0.5.3 and v0.5.4 didn't recognize an Epson's EDID).
 
-- [ ] **Probe**: `.\seraphim-cli --format table projector <its address>`. With a PJLink
+- [x] **Probe**: `.\seraphim-cli --format table projector <its address>`. With a PJLink
       password set, it asks `PJLink password:` without showing what's typed. Prints the
       conversation (`->` sent, `<-` received, the digest as `[md5 digest]`), then maker,
       model, name, power, errors, lamp hours, inputs and, for class 2, the serial; then
@@ -232,10 +252,11 @@ each prints, especially the `probe` table: it answers the questions in
       table into the report: it decides how the app tells projectors apart).
 - [ ] **Wrong password**: typing a wrong one ends with `refused the password (PJLINK ERRA)`
       and exit code 4, the conversation printed above it.
-- [ ] **Standby and on**: `... projector <address> standby --wait` lists `cooling` then
+- [x] **Standby and on**: `... projector <address> standby --wait` lists `cooling` then
       `standby` with seconds; the display leaves Windows. `... on --wait` lists
       `warming_up` then `on`; note how many seconds, and whether the display came back.
-- [ ] **In standby**: `... projector <address> status` still answers while it's off. If it
+      (2026-12-23, EB-PU1008B: standby in 6 s, on in 56 s.)
+- [x] **In standby**: `... projector <address> status` still answers while it's off. If it
       says `no PJLink answer`, check Standby Mode → Communication On on the projector.
 - [ ] **One request**: `... projector <address> send "%1INPT ?"` prints that one exchange.
 - [ ] **Not local**: `... projector 8.8.8.8` is refused at once (exit 2), nothing sent.

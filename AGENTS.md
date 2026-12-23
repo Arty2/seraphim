@@ -20,7 +20,7 @@ one-off Windows runner, copied unrenamed into `docs/screenshots/`); new UI is pr
   owner's decision (2026-12-11). Don't switch it off by default. Every display change
   still goes through keep-or-revert.
 - The only outgoing requests: the update check; when the user asks, the updater's zip and attestation
-  from GitHub (WinHTTP); `seraphim-cli projector`'s PJLink, to a local address only. The remote's
+  from GitHub (WinHTTP); PJLink (CLI `projector`, the PJLink tab), to a local address only. The remote's
   server listens on the local network only while on. No HTTP/TLS crates (`deny.toml`), no telemetry.
 - Find where to start for common changes in docs/architecture.md, "Where to start".
 - Words: users read **display** for the device (UI, README, CLI, files), never monitor; screen

@@ -11,6 +11,7 @@ pub mod capture;
 pub mod console;
 pub mod control;
 pub mod crash;
+pub mod credentials;
 pub mod ddc;
 pub mod display;
 pub mod edges;

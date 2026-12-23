@@ -54,6 +54,36 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     tracing::info!("demo mode");
 }
 
+/// What the demo's projector says about itself.
+pub fn projector(power: seraphim_core::pjlink::Power) -> seraphim_core::projector::Status {
+    seraphim_core::projector::Status {
+        power: Some(power),
+        heard: Some(std::time::Instant::now()),
+        report: Some(seraphim_core::projector::Report {
+            class: "2".into(),
+            maker: "EPSON".into(),
+            product: "EB-DEMO".into(),
+            name: "HALL".into(),
+            serial: "20485".into(),
+            hours: Some(1284),
+            health: None,
+        }),
+        ..Default::default()
+    }
+}
+
+/// The addresses the screenshots' projectors are at: the connected one, and the one off.
+const PROJECTOR_AT: &str = "192.168.1.40";
+const PROJECTOR_OFF_AT: &str = "192.168.1.41";
+
+/// The demo's projector's key.
+fn projector_key(app: &SeraphimApp) -> Option<seraphim_core::model::MonitorKey> {
+    app.monitors()
+        .iter()
+        .find(|m| seraphim_core::projector::may_be_epson(m))
+        .map(|m| m.key.clone())
+}
+
 /// The kinds of made-up windows, each drawn as that sort of app would look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -1228,6 +1258,78 @@ const SCENES: &[Scene] = &[
                 app.dispatch(ctx, Command::DockPatternWindow(true));
                 app.dispatch(ctx, Command::OpenPatternWindow(Some(key)));
             }
+        }
+    }),
+    // The PJLink tab: the fields, what went wrong, then linked, and its Power row.
+    ("25-pjlink-connect", |app, ctx, frame| {
+        if frame == 0 {
+            app.dispatch(ctx, Command::OpenPatternWindow(None));
+            app.settings.ui.inspector_tab = InspectorTab::PjLink;
+            if let Some(key) = projector_key(app) {
+                app.dispatch(ctx, Command::Select(key));
+            }
+        }
+    }),
+    ("26-pjlink-linked", |app, _, frame| {
+        if frame == 0
+            && let Some(key) = projector_key(app)
+        {
+            app.link_projector(&key, PROJECTOR_AT);
+            app.set_projector_status(PROJECTOR_AT, projector(seraphim_core::pjlink::Power::On));
+        }
+    }),
+    ("27-projector-power", |app, _, _| {
+        app.settings.ui.inspector_tab = InspectorTab::Settings;
+    }),
+    ("28-projector-standby", |app, ctx, frame| {
+        if frame == 0
+            && let Some(key) = projector_key(app)
+        {
+            app.dispatch(
+                ctx,
+                Command::PowerProjector(key, seraphim_core::projector::Target::Standby),
+            );
+        }
+    }),
+    // A setup's projector that's off: its power button, then warming up.
+    ("29-projector-off", |app, ctx, frame| {
+        if frame != 0 {
+            return;
+        }
+        app.dispatch(ctx, Command::Confirmed(false));
+        let Some(mut p) = app.active_profile().cloned() else {
+            return;
+        };
+        let Some(d) = p.displays.iter().find(|d| d.key.pnp_id == "SEC").cloned() else {
+            return;
+        };
+        let mut off = d;
+        off.key.serial = Some(0x5006);
+        off.name = "HALL-RIGHT".into();
+        off.mirror_of = None;
+        // Right of all the others.
+        off.x = 7400;
+        off.y = 0;
+        off.power_on = true;
+        let key = off.key.clone();
+        p.displays.push(off);
+        app.store_profile(p);
+        app.link_projector(&key, PROJECTOR_OFF_AT);
+        app.set_projector_status(
+            PROJECTOR_OFF_AT,
+            projector(seraphim_core::pjlink::Power::Standby),
+        );
+        app.settings.ui.inspector_tab = InspectorTab::PjLink;
+        app.dispatch(ctx, Command::Select(key));
+    }),
+    ("30-projector-warming", |app, ctx, frame| {
+        if frame == 0
+            && let Some(key) = app.selected.clone()
+        {
+            app.dispatch(
+                ctx,
+                Command::PowerProjector(key, seraphim_core::projector::Target::On),
+            );
         }
     }),
 ];

@@ -211,6 +211,11 @@ impl SeraphimApp {
             .staging
             .prepared_for(key)
             .cloned()
+            // Changed at once, not staged: the setup's own.
+            .map(|now| ProfileDisplay {
+                power_on: d.power_on,
+                ..now
+            })
             .unwrap_or_else(|| d.clone());
         Some((d, now))
     }

@@ -62,6 +62,10 @@ pub struct ProfileDisplay {
     /// (its resolution the nearest it offers), then this goes.
     #[serde(default, skip_serializing_if = "is_false")]
     pub apply_on_connect: bool,
+    /// A projector: loading the profile switches it on over PJLink, on a PC that has its
+    /// address and password.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub power_on: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -251,6 +255,7 @@ impl ProfileDisplay {
             planned: true,
             size_mm,
             apply_on_connect: false,
+            power_on: false,
         }
     }
 
@@ -343,6 +348,7 @@ impl Profile {
                 planned: false,
                 size_mm: None,
                 apply_on_connect: false,
+                power_on: false,
             })
             .collect();
         Self {
@@ -375,6 +381,39 @@ impl Profile {
             self.displays.push(d);
         }
         self
+    }
+
+    /// The same profile, its displays switched on with it where `previous` has them so: a
+    /// choice, not something read from the monitors.
+    pub fn keeping_power_on(
+        mut self,
+        previous: &Profile,
+        monitors: &[Monitor],
+        by: MatchBy,
+    ) -> Self {
+        for key in previous.to_switch_on(monitors, by) {
+            if let Some(d) = self.displays.iter_mut().find(|d| d.key == key) {
+                d.power_on = true;
+            }
+        }
+        self
+    }
+
+    /// The displays to switch on with the profile: a connected one by its key now, one
+    /// that isn't by the key the profile has.
+    pub fn to_switch_on(&self, monitors: &[Monitor], by: MatchBy) -> Vec<MonitorKey> {
+        let m = match_monitors(self, monitors, by);
+        self.displays
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.power_on)
+            .map(|(i, d)| {
+                m.pairs
+                    .iter()
+                    .find(|&&(pi, _)| pi == i)
+                    .map_or_else(|| d.key.clone(), |&(_, mi)| monitors[mi].key.clone())
+            })
+            .collect()
     }
 
     /// The same profile, storing `joins`.
@@ -1585,5 +1624,23 @@ mod tests {
             "settings waiting for it are kept"
         );
         assert!(!back.displays[0].apply_on_connect);
+    }
+
+    #[test]
+    fn a_projector_switched_on_with_a_setup_stays_so_when_its_saved_again() {
+        let by = MatchBy::ModelAndSerial;
+        let both = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut p = Profile::from_current("Hall", &both);
+        assert_eq!(p.to_switch_on(&both, by), vec![]);
+        p.displays[1].power_on = true;
+        assert_eq!(Profile::from_toml(&p.to_toml()).expect("reads back"), p);
+        // Off (not connected) and on.
+        let one = vec![mon(1, 10, 0, true)];
+        assert_eq!(p.to_switch_on(&one, by), vec![both[1].key.clone()]);
+        assert_eq!(p.to_switch_on(&both, by), vec![both[1].key.clone()]);
+        // Saved while it's on.
+        let saved = Profile::from_current("Hall", &both).keeping_power_on(&p, &both, by);
+        assert!(saved.displays[1].power_on);
+        assert!(!saved.displays[0].power_on);
     }
 }

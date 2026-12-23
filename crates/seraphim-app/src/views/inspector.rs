@@ -1,5 +1,5 @@
 //! The inspector sidebar (mockup `.panel`): the selected monitor's header, then the
-//! Settings and Specs tabs. Read-only in M1; the Settings tab's values become dropdowns
+//! Settings, Specs and PJLink tabs. Read-only in M1; the Settings tab's values become dropdowns
 //! when editing arrives in M3. Specs has a Copy button and the raw EDID.
 
 use egui::{
@@ -81,6 +81,10 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 bottom: 14,
             })
             .show(ui, |ui| {
+                if app.settings.ui.inspector_tab == InspectorTab::PjLink {
+                    crate::views::projector::show(ui, app, m, gone, out);
+                    return;
+                }
                 if gone && app.settings.ui.inspector_tab == InspectorTab::Settings {
                     crate::views::prepare::show(ui, app, m, out);
                     ui.add_space(8.0);
@@ -107,7 +111,9 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     InspectorTab::Settings => {
                         specs::settings_sections(&app.i18n, m, app.monitors(), &app.joins)
                     }
-                    InspectorTab::Specs => specs::spec_sections(&app.i18n, m),
+                    InspectorTab::Specs | InspectorTab::PjLink => {
+                        specs::spec_sections(&app.i18n, m)
+                    }
                 };
                 for s in &sections {
                     let title = caps_heading(ui, &s.title);
@@ -476,7 +482,8 @@ pub(crate) fn sub_font() -> egui::FontId {
 /// The header's height: the badge row and the connection line under it.
 const HEADER_H: f32 = 80.0;
 
-/// Settings · Specs, and the Copy button while Specs is open.
+/// Settings · Specs · PJLink (with an open lock once it's linked to a projector), and Copy
+/// on the first two.
 fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
     // The first tab's label starts level with the header's number badge (its padding
@@ -485,13 +492,20 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     for (tab, id) in [
         (InspectorTab::Settings, "tab-settings"),
         (InspectorTab::Specs, "tab-specs"),
+        (InspectorTab::PjLink, "tab-pjlink"),
     ] {
         let g = ui
             .painter()
             .layout_no_wrap(app.i18n.t(id), theme::body(), theme::TEXT);
+        let lock = tab == InspectorTab::PjLink && app.projector_address(&m.key).is_some();
+        let lock_w = if lock {
+            theme::ICON_SMALL + TAB_LOCK_GAP
+        } else {
+            0.0
+        };
         let r = Rect::from_min_max(
             pos2(x, row.top()),
-            pos2(x + g.size().x + 2.0 * TAB_PAD, row.bottom()),
+            pos2(x + g.size().x + lock_w + 2.0 * TAB_PAD, row.bottom()),
         );
         let resp = ui.interact(r, Id::unique(("inspector_tab", id)), Sense::click());
         let on = app.settings.ui.inspector_tab == tab;
@@ -501,10 +515,23 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             theme::TEXT3
         };
         ui.painter().galley(
-            Align2::CENTER_CENTER.anchor_size(r.center(), g.size()).min,
+            Align2::LEFT_CENTER
+                .anchor_size(pos2(r.left() + TAB_PAD + lock_w, r.center().y), g.size())
+                .min,
             g,
             color,
         );
+        if lock {
+            let side = theme::ICON_SMALL;
+            Icon::Unlocked.paint(
+                ui,
+                Rect::from_min_size(
+                    pos2(r.left() + TAB_PAD, r.center().y - side / 2.0),
+                    egui::Vec2::splat(side),
+                ),
+                crate::views::projector::LINKED,
+            );
+        }
         if on {
             ui.painter().rect_filled(
                 Rect::from_min_max(pos2(r.left(), r.bottom() - 2.0), r.right_bottom()),
@@ -520,8 +547,9 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     ui.painter()
         .hline(row.x_range(), row.bottom(), Stroke::new(1.0, theme::LINE));
 
-    // Copy on both tabs: the specs, or the settings as they're staged.
-    {
+    // Copy: the specs, or the settings as they're staged; an icon, as three tabs leave
+    // no room for its word. Nothing on the PJLink tab is copied.
+    if app.settings.ui.inspector_tab != InspectorTab::PjLink {
         let settings = app.settings.ui.inspector_tab == InspectorTab::Settings;
         let copy = app.i18n.t("copy");
         let tip = if settings {
@@ -560,6 +588,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
                     Btn::new(icon, &copy)
                         .kind(crate::widgets::Kind::Quiet)
                         .flat()
+                        .icon_only(true)
                         .tip(&tip)
                         .show(ui)
                 },
@@ -591,6 +620,9 @@ pub(crate) const BADGE_GAP: f32 = 10.0;
 pub(crate) const MARK_GAP: f32 = 6.0;
 /// A tab's padding either side of its label.
 const TAB_PAD: f32 = 10.0;
+
+/// Between the PJLink tab's lock and its label.
+const TAB_LOCK_GAP: f32 = 5.0;
 
 /// How long Copy says Copied, with a check mark, after a click.
 const COPIED_SECS: f64 = 1.5;
@@ -1176,6 +1208,16 @@ fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut V
 fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let i18n = &app.i18n;
     caps_heading(ui, &i18n.t("sec-monitor-hw"));
+    // A projector: its power over PJLink, in place of DDC/CI's.
+    let projector = app.projector_address(&m.key);
+    if let Some(address) = projector {
+        crate::views::projector::power_rows(ui, app, m, out);
+        let hours = app
+            .projector_status(address)
+            .and_then(|s| s.report.as_ref())
+            .and_then(|r| r.hours);
+        crate::views::projector::hours_row(ui, app, hours);
+    }
     if let Some(why) = app.ddc_blocked(m) {
         ddc_off(ui, app, m, why, out);
         ui.add_space(8.0);
@@ -1249,7 +1291,7 @@ fn monitor_hardware(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<C
         }
     }
     // The power mode: On, Standby, Suspend, Off (those the monitor lists).
-    if let Some(current) = d.power {
+    if let Some(current) = d.power.filter(|_| projector.is_none()) {
         let label = |v: u16| {
             seraphim_core::ddc::power_name(v).map_or_else(|| format!("0x{v:02X}"), |id| i18n.t(id))
         };
@@ -1314,7 +1356,7 @@ fn ddc_off(
 
 /// A row with a label and a dropdown of `options` at its right, as the display editor's;
 /// returns the value newly picked.
-fn choice_row(
+pub(crate) fn choice_row(
     ui: &mut Ui,
     key: &str,
     current: u16,

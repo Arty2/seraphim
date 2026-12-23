@@ -297,6 +297,14 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
             }
         }
     }
+    // How many, never where they are.
+    let projectors = app
+        .settings
+        .monitors
+        .values()
+        .filter(|p| p.projector.is_some())
+        .count();
+    writeln!(s, "projectors over PJLink: {projectors}")?;
     // Where mpv is, by kind only (its path can hold the user's name).
     let place = app.mpv_found.as_deref().map(|p| {
         let exe = std::env::current_exe().ok();

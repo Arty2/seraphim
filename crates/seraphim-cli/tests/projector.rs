@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use seraphim_cli::projector::{self, Action, Args, Given};
 use seraphim_cli::{CliError, Command};
+use seraphim_core::projector::{resolve, serial_matches};
 use serde_json::Value;
 
 /// The specification's example password; its digest for random 498e4a67 is known.
@@ -321,15 +322,9 @@ fn addresses_off_the_local_network_are_refused() {
     )
     .unwrap_err();
     assert!(matches!(&e, CliError::Usage(m) if m.contains("local network")));
-    assert_eq!(projector::resolve("192.168.1.40").unwrap()[0].port(), 4352);
-    assert_eq!(
-        projector::resolve("192.168.1.40:4353").unwrap()[0].port(),
-        4353
-    );
-    assert_eq!(
-        projector::resolve("[fe80::1]:4352").unwrap()[0].port(),
-        4352
-    );
+    assert_eq!(resolve("192.168.1.40").unwrap()[0].port(), 4352);
+    assert_eq!(resolve("192.168.1.40:4353").unwrap()[0].port(), 4353);
+    assert_eq!(resolve("[fe80::1]:4352").unwrap()[0].port(), 4352);
 }
 
 #[test]
@@ -367,19 +362,11 @@ fn the_command_line_is_read() {
 
 #[test]
 fn serials_match_as_text_or_number() {
-    assert!(projector::serial_matches(
-        "x5jk0100123",
-        Some("X5JK0100123"),
-        None
-    ));
-    assert!(projector::serial_matches("20485", None, Some(20485)));
-    assert!(projector::serial_matches("00005005", None, Some(0x5005)));
-    assert!(!projector::serial_matches("", Some(""), None));
-    assert!(!projector::serial_matches(
-        "X5JK0100123",
-        Some("X5JK0100124"),
-        Some(1)
-    ));
+    assert!(serial_matches("x5jk0100123", Some("X5JK0100123"), None));
+    assert!(serial_matches("20485", None, Some(20485)));
+    assert!(serial_matches("00005005", None, Some(0x5005)));
+    assert!(!serial_matches("", Some(""), None));
+    assert!(!serial_matches("X5JK0100123", Some("X5JK0100124"), Some(1)));
 }
 
 #[test]
