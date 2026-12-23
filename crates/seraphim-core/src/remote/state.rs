@@ -8,9 +8,10 @@ use crate::control::Request;
 use crate::settings::{ImageFit, MediaFlip};
 use crate::show::{Clock, Mask, Screen, Section, Staged};
 
-/// The format's version. The page always agrees, as the same Seraphim serves it; other
-/// readers may be older or newer (docs/devices-protocol.md says what a new one means).
-/// 0 is the state before the app has told of the show.
+/// The format's version; 0 before the app has told of the show.
+///
+/// The page always agrees, as the same Seraphim serves it. Other readers may be older or
+/// newer: docs/devices-protocol.md says what a new version means.
 pub const VERSION: u32 = 1;
 
 /// What the media on a screen is.

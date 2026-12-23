@@ -2375,11 +2375,25 @@ fn disconnected_outline(
     };
     // In its middle: that; or a projector's Power On; else the word.
     let power = super::power::PowerButton::disconnected(app, &d.key);
+    // Below the header and the resolution when they're inside it: a click meant for the
+    // header's controls mustn't switch the projector on.
+    let room = if preview {
+        r
+    } else {
+        Rect::from_min_max(pos2(r.left(), footer.bottom().min(r.bottom())), r.max)
+    };
+    let power_id = Id::unique(("canvas power", &d.key));
     match (warming, power) {
-        (Some(w), _) => outline_word(ui, r, &w.to_uppercase(), false, color),
+        (Some(w), _) => {
+            outline_word(ui, r, &w.to_uppercase(), false, color);
+            // Where Power On was: it takes a double-click's second click, which would
+            // otherwise reach the outline and flip the audience mark.
+            let at = Rect::from_center_size(room.center(), vec2(WARMING_W, BADGE));
+            ui.interact(at.intersect(room), power_id, Sense::click());
+        }
         (None, Some(power)) => {
             outline(ui, r, false, color);
-            power.show_centred(ui, r, Id::unique(("canvas power", &d.key)), out);
+            power.show_centred(ui, room, power_id, out);
         }
         (None, None) => {
             outline_word(ui, r, &app.i18n.t("canvas-disconnected"), false, color);
@@ -2527,6 +2541,9 @@ pub(crate) fn forget_button(
     }
     resp.on_hover_text(app.i18n.t("canvas-forget-tip"));
 }
+
+/// How wide a click is taken over a projector warming up: wider than Power On was.
+const WARMING_W: f32 = 140.0;
 
 /// A dashed (or `dotted`) outline with `word` in its middle, where it has room, in `color`.
 fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {

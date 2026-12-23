@@ -639,6 +639,12 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    /// The number of the display whose picture this one shows: its source's, for a
+    /// duplicate, else its own.
+    pub fn shown_number(&self) -> u32 {
+        self.mirror_of.unwrap_or(self.number)
+    }
+
     /// How the monitor is connected (see [`link`]).
     pub fn link(&self) -> Link {
         link(self.output, self.edid.as_ref(), self.via_usb.as_deref())

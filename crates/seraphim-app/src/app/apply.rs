@@ -47,16 +47,20 @@ impl SeraphimApp {
     #[cfg(feature = "apply")]
     /// Applies the staged changes. With `countdown`, the keep-or-revert dialog follows;
     /// without (a profile restored when its monitor connects), the change is kept and
-    /// goes into History at once, so Undo can still take it back.
-    pub(super) fn apply_staged(&mut self, countdown: bool) {
+    /// goes into History at once, so Undo can still take it back. Whether the displays are
+    /// as staged now; not when Windows refused, or an earlier change waits to be kept.
+    pub(super) fn apply_staged(&mut self, countdown: bool) -> bool {
         if self.is_demo() {
             tracing::info!("demo: Apply skipped (the monitors are made up)");
-            return;
+            return false;
         }
         let monitors = self.monitors().to_vec();
         let changes = self.staging.changes(&monitors);
-        if changes.is_empty() || self.pending.is_some() {
-            return;
+        if self.pending.is_some() {
+            return false;
+        }
+        if changes.is_empty() {
+            return true;
         }
         let targets: Vec<_> = self
             .staging
@@ -100,6 +104,7 @@ impl SeraphimApp {
                 if !countdown {
                     self.keep_applied();
                 }
+                true
             }
             Err(e) => {
                 tracing::error!("apply: {e}");
@@ -109,6 +114,7 @@ impl SeraphimApp {
                     self.save_history();
                 }
                 self.apply_error = Some(crate::messages::apply_error(&self.i18n, &e));
+                false
             }
         }
     }

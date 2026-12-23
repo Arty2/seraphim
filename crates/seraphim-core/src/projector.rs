@@ -620,8 +620,12 @@ struct Muting {
 }
 
 /// How often A/V mute is tried on a projector that's busy or silent, before that counts as
-/// failed. Its picture is tried to be brought back until it is, less often.
+/// failed. It's tried until it's done, or no longer asked for, less often.
 const MUTE_TRIES: u32 = 5;
+
+/// How often a password may be refused while a switch that was taken is followed: it worked
+/// for the order, but some projectors lock out who keeps trying.
+const REFUSED_WHILE_SWITCHING: u32 = 3;
 
 /// Between looks at whether every projector's picture is back, before the app ends.
 const UNMUTE_LOOK: Duration = Duration::from_millis(10);
@@ -891,8 +895,17 @@ impl Worker {
         let muted = match reply {
             Ok((Reply::Ok | Reply::Value(_), _)) => on,
             // Its picture is as it was: it has no A/V mute, or is off.
-            Ok((Reply::Error(ProjectorError::Undefined | ProjectorError::OutOfParameter), _))
-            | Ok((_, true)) => false,
+            Ok((Reply::Error(ProjectorError::Undefined | ProjectorError::OutOfParameter), _)) => {
+                false
+            }
+            Ok((_, true)) => {
+                // Switched on by its remote during the blackout, it's still to be muted.
+                if on {
+                    muting.tries = MUTE_TRIES;
+                    self.mute = Some(muting);
+                }
+                false
+            }
             other => {
                 // A name may not be found while the network comes up.
                 let busy = matches!(other, Ok(_) | Err(Failure::NoAnswer | Failure::BadAddress));
@@ -900,9 +913,8 @@ impl Worker {
                 if failed && !on {
                     self.update(|s| s.failure = Some(Failure::StillMuted));
                 }
-                // Not turned off is only a blackout less dark; not back on, nobody sees a
-                // thing, so that's tried until it is.
-                if busy && (!failed || !on) {
+                // Warming up takes longer than the first tries, and the blackout may last.
+                if busy {
                     self.mute = Some(muting);
                 }
                 self.owed = !busy && !on;
@@ -947,7 +959,9 @@ impl Worker {
         });
         let mut session: Option<Session<TcpStream>> = None;
         let mut taken = false;
-        let mut lost = 0;
+        // It has said something: it's there, however busy.
+        let mut answered = false;
+        let (mut lost, mut refused) = (0, 0);
         loop {
             let step = (|| {
                 let s = match &mut session {
@@ -966,6 +980,8 @@ impl Worker {
             })();
             match step {
                 Ok(power) => {
+                    answered = true;
+                    refused = 0;
                     self.update(|s| Self::heard(s, power));
                     if power == Some(target.power()) {
                         return (None, Waited::Time);
@@ -978,20 +994,38 @@ impl Worker {
                     );
                 }
                 // Silent or hung up on the way: connected again.
-                Err(Failure::NoAnswer | Failure::BadAddress) if taken || lost < LOST_BEFORE => {
+                Err(Failure::NoAnswer | Failure::BadAddress)
+                    if taken || answered || lost < LOST_BEFORE =>
+                {
                     session = None;
                     lost += 1;
+                }
+                // Once it took the order, only the time says it failed: a look that goes
+                // wrong is made again.
+                Err(Failure::NotPjlink | Failure::Vault) if taken => session = None,
+                Err(Failure::Refused | Failure::NeedsPassword)
+                    if taken && refused < REFUSED_WHILE_SWITCHING =>
+                {
+                    session = None;
+                    refused += 1;
                 }
                 Err(e) => return (Some(e), Waited::Time),
             }
             if since.elapsed() >= self.shared.timing.limit {
-                return (Some(Failure::TookTooLong(target)), Waited::Time);
+                let failure = if !taken && session.is_none() {
+                    Failure::NoAnswer
+                } else {
+                    Failure::TookTooLong(target)
+                };
+                return (Some(failure), Waited::Time);
             }
             match self.wait() {
                 Waited::Time => {}
                 Waited::Order => match self.next.take() {
                     // The picture's turn comes once it has got there.
                     Some(Msg::Mute(on)) => self.set_mute(on),
+                    // On its way there already.
+                    Some(Msg::Power(same)) if same == target => {}
                     // Maybe a new password, which the next connection uses.
                     Some(Msg::Connect { password, ticket }) => {
                         // Closed first: a projector may take one connection at a time.

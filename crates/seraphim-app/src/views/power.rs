@@ -76,13 +76,15 @@ impl PowerButton {
         let d = app.ddc_of(m)?;
         let to = power_toggle(d.power?, &d.power_modes)?;
         let wakes = to == POWER_ON;
-        let tip = app.i18n.t(if wakes {
-            "ddc-power-on-tip"
-        } else {
-            "ddc-standby-tip"
+        // As for a projector: with the main display dark, nothing's left to wake it with.
+        let allowed = wakes || app.standby_allowed(m);
+        let tip = app.i18n.t(match (wakes, allowed) {
+            (true, _) => "ddc-power-on-tip",
+            (false, true) => "ddc-standby-tip",
+            (false, false) => "projector-standby-main-tip",
         });
-        let command = Command::SetDdcChoice(m.key.clone(), POWER_VCP, to);
-        Some(Self::new(app, wakes, tip, Some(command)))
+        let command = allowed.then(|| Command::SetDdcChoice(m.key.clone(), POWER_VCP, to));
+        Some(Self::new(app, wakes, tip, command))
     }
 
     fn new(app: &SeraphimApp, wakes: bool, tip: String, command: Option<Command>) -> Self {

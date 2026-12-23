@@ -495,6 +495,8 @@ pub struct SeraphimApp {
     /// Connected monitors already tried against the current setup's anticipated ones
     /// (matched, asked about, or fitting none), so each is tried once while connected.
     planned_seen: Vec<MonitorKey>,
+    /// The displays planned in this run, to clean up after on exit.
+    planned_now: Vec<MonitorKey>,
     /// Connected monitors whose settings saved while they weren't connected were staged,
     /// so it happens once while connected (even if the setup can't be saved after).
     prepared_seen: Vec<MonitorKey>,
@@ -1128,6 +1130,7 @@ impl SeraphimApp {
             widget_resizing: None,
             widget_pos: None,
             planned_seen: Vec::new(),
+            planned_now: Vec::new(),
             prepared_seen: Vec::new(),
             planned_choice: None,
             widget_framed: None,
@@ -2509,6 +2512,9 @@ impl eframe::App for SeraphimApp {
             std::mem::take(&mut self.camera_effects),
             std::time::Duration::from_secs(2),
         );
+        if !self.handed_over {
+            self.drop_unsaved_planned();
+        }
         // Overlays never outlive Seraphim, nor do the projectors' closed shutters.
         self.unmute_projectors();
         self.blackouts.clear();

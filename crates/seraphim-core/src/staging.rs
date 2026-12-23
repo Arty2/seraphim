@@ -416,6 +416,25 @@ impl Staging {
         (planned, matched)
     }
 
+    /// Takes the match staged for `real` off the list, to be carried out at once: the
+    /// anticipated monitor's key, and its entry when it was only staged to be added.
+    pub fn take_match(
+        &mut self,
+        real: &MonitorKey,
+    ) -> Option<(MonitorKey, Option<ProfileDisplay>)> {
+        let key = self.matched_from(real)?.clone();
+        self.matched.retain(|(p, _)| p != &key);
+        self.relocated.retain(|(k, _)| k != &key);
+        let planned =
+            (self.planned.iter().position(|d| d.key == key)).map(|i| self.planned.remove(i));
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.planned.retain(|d| d.key != key);
+            step.relocated.retain(|(k, _)| k != &key);
+            step.matched.retain(|(p, _)| p != &key);
+        }
+        Some((key, planned))
+    }
+
     /// Stages taking a monitor that isn't connected out of the current profile (a move
     /// staged for it goes: there's nothing left to move).
     pub fn forget(&mut self, key: &MonitorKey) {
@@ -2300,6 +2319,30 @@ mod tests {
         let mut s = Staging::new(&cur);
         assert!(s.stage_mirror(&cur[1].key, Some(cur[0].key.clone())));
         assert!(s.extend_maps(&cur).is_empty());
+    }
+
+    #[test]
+    fn a_match_carried_out_at_once_doesnt_come_back_with_undo() {
+        let now = [mon(1, 0, 1920, 1080)];
+        let mut s = Staging::new(&now);
+        let planned = ProfileDisplay::planned(
+            crate::profiles::planned_key(1),
+            "Projector",
+            IRect::new(1920, 0, 1920, 1080),
+            None,
+        );
+        let key = planned.key.clone();
+        s.edit(|s| s.plan(planned.clone()));
+        s.edit(|s| s.stage_match(&key, &now[0].key));
+        s.edit(|s| s.relocate(&key, 10, 0));
+        assert_eq!(s.take_match(&now[0].key), Some((key, Some(planned))));
+        assert_eq!(s.take_match(&now[0].key), None);
+        while s.undo() {
+            assert!(s.is_empty(&now));
+        }
+        while s.redo() {
+            assert!(s.is_empty(&now));
+        }
     }
 
     #[test]

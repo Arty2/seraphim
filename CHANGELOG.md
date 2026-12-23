@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.7 · unreleased
+## v0.5.7 · 2026-12-23
 
 ### New
 - Table: the Inspector opens beside it too (Ctrl+J, or its button above Mute); a small layout of the displays (click one for its row, double-click for the canvas); Add Planned Display is its last row, no longer in Manage Setups; the panic button is at the left of the sound controls, and Stop is right above the waiting music
@@ -13,6 +13,9 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - A setup's brightness and contrast are set again when one of its displays reconnects, as soon as the display answers
 - While the layout changes, a new brightness, contrast, input or power mode can't reach another display than the one it's for
 - Displays that write their list of controls in capitals or with spaces show their inputs
+- Projectors: a switch no longer reports a failure while the projector is only slow to answer; one switched on during a blackout goes dark too; On with Setup waits when Windows refuses the setup's changes; and a projector connected to a display you're matching with a planned one, or that gets another port meanwhile, stays connected to it
+- Standby works on the main display when another one that stays on duplicates it
+- Table: a nickname can be typed with the Inspector open beside it
 
 ## v0.5.5 · 2026-12-23
 
