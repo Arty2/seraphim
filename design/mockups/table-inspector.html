@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Seraphim: the Table view with the Inspector</title>
-<!-- Proposal, not built. The Table view: the Inspector opens beside it, the panic button and
-     the displays' small layout at the left of the Audio bar, Stop above the waiting music, a
+<!-- Proposal, not built. The Table view: the Inspector opens beside it, the panic button at
+     the left of the Audio bar, the displays' small layout over the table's bottom left, Stop above the waiting music, a
      last row that adds a planned display. Self-contained and clickable; states by address:
      #insp=0|1 &show=0|1 &sel=1..5|p1 &plan=0|1 &w=<window width> &bare=1 (window only).
      Sizes and colours as theme.rs, views/table.rs, views/soundboard.rs, views/audio.rs. -->
@@ -38,8 +38,8 @@ svg{fill:currentColor;flex:none;display:block}
 .tabv{flex:1;min-width:0;display:flex;flex-direction:column}
 .twrap{flex:1;position:relative;min-height:0}
 .tscroll{position:absolute;inset:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#555 transparent}
-table{border-collapse:collapse;white-space:nowrap;font-size:12.5px}
-th{height:44px;font-weight:400;color:var(--tx3);text-align:left;padding:0 7px}
+table{margin-bottom:122px;border-collapse:collapse;white-space:nowrap;font-size:12.5px}
+th{height:34px;font-weight:400;color:var(--tx3);text-align:left;padding:0 7px}
 td{height:50px;padding:0 7px}td.c,th.c{padding:0}td.c>*{margin:auto}td.id{min-width:40px}
 .id .nb,.id .plus{margin:0 7px}tr.row{cursor:default}tr.row:hover{background:#242424}tr.sel{background:#222831!important}
 .dim{color:var(--tx3)}.st{color:var(--acc)}
@@ -52,9 +52,9 @@ td{height:50px;padding:0 7px}td.c,th.c{padding:0}td.c>*{margin:auto}td.id{min-wi
 .sq{width:15px;height:15px;background:linear-gradient(var(--tx2),var(--tx2)) right top/6px 1.3px no-repeat,linear-gradient(var(--tx2),var(--tx2)) right top/1.3px 6px no-repeat,linear-gradient(var(--tx2),var(--tx2)) left bottom/6px 1.3px no-repeat,linear-gradient(var(--tx2),var(--tx2)) left bottom/1.3px 6px no-repeat}
 .add{cursor:pointer;color:var(--tx2)}.add:hover{background:#242424;color:var(--tx)}
 .add .plus{width:26px;height:26px;border:1px dashed #6a6a6a;display:flex;align-items:center;justify-content:center}.add:hover .plus{border-color:var(--tx2)}
-.pin{position:absolute;right:0;top:0;height:44px;width:78px;padding-right:14px;display:flex;align-items:center;justify-content:flex-end;background:linear-gradient(90deg,transparent,var(--bg) 26px)}
+.pin{position:absolute;right:12px;bottom:14px}.pin .btn:not(.on){background:var(--bg3)}.pin .btn.on{background:#1c2a33}
 .ab{height:52px;background:var(--bg2);border-top:1px solid var(--ln);display:flex;align-items:center;gap:8px;padding:0 12px;flex:none}
-.mini{width:96px;height:36px;position:relative;margin-left:6px;flex:none}.mini button{position:absolute;background:#333;border:1px solid #666;border-radius:2px}.mini button.s{border-color:var(--acc);background:#33b1ff33}.mini button.g{background:none;border-style:dashed}
+.mini{position:absolute;left:12px;bottom:14px;width:188px;height:94px;background:var(--bg);border:1px solid var(--ln);border-radius:6px}.mini button{position:absolute;background:#333;border:1px solid #666;border-radius:2px;font-size:11px;font-weight:600;color:var(--tx2);overflow:hidden}.mini button.s{color:var(--acc);border-color:var(--acc);background:#33b1ff33}.mini button.g{background:none;border-style:dashed}
 .insp{width:310px;background:var(--bg2);border-left:1px solid var(--ln);flex:none;display:flex;flex-direction:column}
 .ih{padding:14px 14px 0;height:88px}.ih .a{display:flex;gap:10px;align-items:flex-start}.ih .nb{width:34px;height:34px;font-size:16px;background:var(--acc);border-color:var(--acc)}.ih .nb.e{background:none}
 .ih .sub{font-size:11px;color:var(--tx3);margin-top:3px}.ih .con{font-size:11px;color:var(--tx3);margin-top:9px;display:flex;gap:6px;align-items:center}
@@ -113,10 +113,10 @@ td{height:50px;padding:0 7px}td.c,th.c{padding:0}td.c>*{margin:auto}td.id{min-wi
 <div class="states" id="states"></div></div>
 <div class="scroll"><div class="win" id="win"></div></div>
 <div class="out"><div class="notes">
-<div><i>1</i><b>The Inspector’s toggle.</b> Top right, as on the canvas, and Ctrl+J. It stays put while the columns scroll sideways under it. The header row grows from 34 to 44 to hold it.</div>
+<div><i>1</i><b>The Inspector’s toggle.</b> Over the table’s bottom right, right above Mute, and Ctrl+J. It stays put while the table scrolls. The Table remembers open or closed by itself, closed at first; closing it never locks the canvas in Layout.</div>
 <div><i>2</i><b>The Inspector.</b> The same panel, 310 wide, for the selected row; a planned or disconnected row shows its own settings. Queue · Discard · Apply line up with it, as in Layout.</div>
 <div><i>3</i><b>Panic button.</b> First in the Audio bar, where the canvas has its own: bottom left. It leaves the soundboard.</div>
-<div><i>4</i><b>The small layout.</b> The one from v0.4.14’s branch, now after the panic button. The selected display is in the accent, planned and disconnected ones dashed; a click selects. When the bar is narrow it’s the first thing left out.</div>
+<div><i>4</i><b>The small layout.</b> Over the table’s bottom left, big enough for the numbers (188 × 94). The selected display is in the accent, planned and disconnected ones dashed; a click selects. The table ends with room below its last row, so scrolled to the end nothing hides under it.</div>
 <div><i>5</i><b>Stop.</b> Right above the waiting music, under the dash. It doesn’t scroll away with the sounds; the volume stays at the bottom.</div>
 <div><i>6</i><b>Add Planned Display.</b> The last row, + in the number column. It queues a 24″ Full HD display at the right of the others and selects it, so its settings are there if the Inspector is open. Apply saves it in the setup.</div>
 </div>
@@ -145,14 +145,14 @@ function row(d){const s=S.sel===d.k,g=d.gone,e=(t,c)=>g?`<span class="${c||''}">
  <td class="dim">${g?'—':`<span style="display:flex;gap:5px;align-items:center">${d.nm}${I('launch',12)}</span>`}</td><td class="dim">${d.br}</td><td class="dim">${d.sz}</td>
  <td style="${g?'':'font-weight:600'}">${e(d.res)}</td><td>${e(d.hz,d.hq?'st':'')}</td><td>${e(d.sc)}</td><td>${e('Landscape',d.oq?'st':'')}</td><td>${d.hdr==='—'?'<span class="dim">—</span>':dd(d.hdr)}</td>
  <td>${d.bit}</td><td>${d.b}</td><td>${d.c}</td><td class="dim">${d.port}</td><td class="dim">${g?'—':'Graphics Card'}</td><td><div style="width:104px">${d.snd?I('volume--up',16,'var(--acc)'):''}</div></td></tr>`}
-function mini(){const a=[...D.filter(d=>d.r),...P()],x0=Math.min(...a.map(d=>d.r[0])),y0=Math.min(...a.map(d=>d.r[1])),x1=Math.max(...a.map(d=>d.r[0]+d.r[2])),y1=Math.max(...a.map(d=>d.r[1]+d.r[3])),s=Math.min(96/(x1-x0),36/(y1-y0)),ox=(96-(x1-x0)*s)/2,oy=(36-(y1-y0)*s)/2;
+function mini(){const a=[...D.filter(d=>d.r),...P()],x0=Math.min(...a.map(d=>d.r[0])),y0=Math.min(...a.map(d=>d.r[1])),x1=Math.max(...a.map(d=>d.r[0]+d.r[2])),y1=Math.max(...a.map(d=>d.r[1]+d.r[3])),s=Math.min(170/(x1-x0),76/(y1-y0)),ox=(186-(x1-x0)*s)/2,oy=(92-(y1-y0)*s)/2;
  const f=v=>v.toFixed(1);
- return `<div class="mini" title="How the displays are laid out">${a.map(d=>`<button class="${S.sel===d.k?'s':''} ${d.gone?'g':''}" data-sel="${d.k}" title="${d.gone?'':d.k+' · '}${d.nm}" style="left:${f(ox+(d.r[0]-x0)*s)}px;top:${f(oy+(d.r[1]-y0)*s)}px;width:${f(d.r[2]*s-1)}px;height:${f(d.r[3]*s-1)}px"></button>`).join('')}</div>`}
+ return `<div class="mini" title="How the displays are laid out">${a.map(d=>`<button class="${S.sel===d.k?'s':''} ${d.gone?'g':''}" data-sel="${d.k}" title="${d.gone?'':d.k+' · '}${d.nm}" style="left:${f(ox+(d.r[0]-x0)*s)}px;top:${f(oy+(d.r[1]-y0)*s)}px;width:${f(d.r[2]*s-1)}px;height:${f(d.r[3]*s-1)}px">${d.gone?'':d.k}</button>`).join('')}</div>`}
 function insp(){const d=[...D,...P()].find(d=>d.k===S.sel)||D[2],g=d.gone,k=(l,v)=>`<div class="kv"><span>${l}</span>${v}</div>`,f=(l,v)=>k(l,`<div class="sf"><span>${v}</span>${I('chevron--down',12,'var(--tx3)')}</div>`),t=(l,on)=>k(l,`<span style="display:flex;align-items:center">${on?'On':'Off'}<span class="tg ${on?'y':''}"></span></span>`),c=s=>`<div class="caps">${s}</div>`;
  const res=c('SCALE &amp; LAYOUT')+f('Resolution',d.res)+f('Refresh Rate',d.hz)+f('Orientation','Landscape')+f('Scale',g?'100 %':d.sc),mode=c('MODE')+f('Duplicate',d.dup||'None')+(g?'':f('Join With','None')),role=c('ROLE')+t('Main Display (Operator)',d.pr)+t('Audience',0);
  return `<div class="insp"><div class="ih"><div class="a"><div class="nb ${g?'e':''}">${g?'':d.k}</div><div style="flex:1"><div class="nm">${I(d.pr?'star--filled':'radio-button',14)}${d.nm}${I('text--wrap',14)}</div><div class="sub">${g?'24″':d.br+' · '+d.sz}</div></div><div style="display:flex;gap:16px;align-items:center;height:34px">${I('view',18,'var(--tx2)')}<div class="sq"></div></div></div><div class="con">${g?I('row--delete',13)+'DISCONNECTED':d.port+' · Graphics Card'}</div></div>
  <div class="tabs"><span class="on">Settings</span><span class="dim">Specs</span></div><div class="ib">${g?'<div class="dim" style="margin-top:10px;line-height:1.45">Applied when it connects, at the nearest mode it offers.</div>'+res+mode+role:mode+role+res}</div></div>`}
-function draw(){const sc=document.querySelector('.tscroll')?.scrollLeft||0,cnt=2+S.plan,ic=(i,t)=>`<th class="c" title="${t}"><div style="display:flex;justify-content:center;min-width:36px">${I(i,16)}</div></th>`,narrow=S.w-52-(S.show?364:0)-(S.insp?310:0)<570;
+function draw(){const sc=document.querySelector('.tscroll')?.scrollLeft||0,cnt=2+S.plan,ic=(i,t)=>`<th class="c" title="${t}"><div style="display:flex;justify-content:center;min-width:36px">${I(i,16)}</div></th>`,narrow=S.w-52-(S.show?364:0)-(S.insp?310:0)<450;
  win.style.width=S.w+'px';win.classList.toggle('nonum',!S.nums);
  const q3=`${B('list--checked',`Queue <span class="cnt">${cnt}</span>`,S.insp?'grow':'')}${S.insp?B('','','').replace('></button>',` title="Discard">${I('row--delete')}</button>`):B('row--delete','Discard')}${B('checkmark','Apply','pri '+(S.insp?'grow':''))}`;
  win.innerHTML=`<div class="tb">${I('logo',26)}<span class="logo">SERAPHIM</span><span class="ver">v0.5</span>${B('table--split','Table')}${B('image','Preview','on')}${B('settings--warning','','','style="color:#f1c21b"')}<span style="flex:1"></span><span style="display:flex;gap:26px;color:var(--tx2)">${I('subtract',16)}${I('square',14)}${I('pop-in',16)}</span></div>
@@ -163,8 +163,8 @@ function draw(){const sc=document.querySelector('.tscroll')?.scrollLeft||0,cnt=2
  ${S.show?`<div class="show"><div class="a" style="display:flex;gap:10px;margin-bottom:14px"><div class="nb" style="width:34px;height:34px;font-size:16px">3</div><div><div class="nm">${I('radio-button',14)}PD27</div><div class="dim" style="font-size:11px">BenQ · 27″</div></div></div><div class="g" style="grid-template-columns:34px 122px 1fr">${B('cube-view','')}${B('view','FTB')}${B('','Clear Everything','off')}</div><div class="g" style="grid-template-columns:1fr 1fr"><div class="x"></div><div class="x" style="border-color:#ff6b70"></div></div><div class="g" style="grid-template-columns:1fr 1fr">${B('','NEXT','off')}${B('','LIVE','','style="border-color:#ff6b70;color:#ff8389"')}</div><div class="caps">TIMER</div><div class="g" style="grid-template-columns:1fr 80px"><div class="in">15, 7m30 or 18:30</div>${B('','Set','off')}</div><div class="g" style="grid-template-columns:1fr 1fr 1fr">${B('','Reset','off')}${B('','Timer')}${B('','Start')}</div><div class="in">Public Message</div><div class="caps">MEDIA</div><div class="x" style="height:190px"></div></div>`:''}
  <div class="tabv"><div class="twrap"><div class="tscroll"><table><thead><tr><th style="padding-left:11px">ID</th>${ic('events','Audience screens')}${ic('image','Preview')}<th></th><th></th>${['Name','Duplicate','Model','Brand','Size','Resolution','Refresh','Scale','Orientation','HDR','Bit Depth'].map(h=>`<th>${h}</th>`).join('')}${ic('light','Brightness')}${ic('contrast','Contrast')}<th>Port</th><th>Graphics Card</th><th><span style="display:flex;gap:10px;align-items:center">Sound ${I('copy',16)}</span></th></tr></thead><tbody>${[...D,...P()].map(row).join('')}
  <tr class="add" data-add="1" title="Add a display you expect, to plan the layout before it’s here: 24″ Full HD at first."><td class="c id"><div class="plus">${I('add',16)}</div></td><td colspan="20" style="font-size:13px">Add Planned Display</td></tr></tbody></table></div>
- <div class="pin">${B(S.insp?'right-panel--close':'right-panel--open','',S.insp?'on':'','data-t="insp" title="Inspector (Ctrl+J)"')}</div>${N(1,'right:6px;top:1px')}${N(6,`left:184px;top:${44+50*(5+S.plan)+15}px`)}</div>
- <div class="ab" style="position:relative">${B('cube-view','',S.panic?'red':'','data-t="panic" title="Panic: fade every screen to black and mute the sound"')}${narrow?'':mini()+N(4,'left:158px;top:2px')}<span style="flex:1"></span>${narrow?'':'<span class="dim" style="font-size:11px;font-weight:600">AUDIO</span>'}${B('screen','<span style="flex:1;text-align:left">2 · WIDE 34</span>'+I('chevron--down',14),'','style="width:190px"')}${B('','65 %','','style="width:70px"')}<span class="dim">${I('chevron--down',14)}</span>${B('volume--up','',S.panic?'red':'')}${N(3,'left:36px;top:2px')}</div></div>
+ <div class="pin">${B(S.insp?'right-panel--close':'right-panel--open','',S.insp?'on':'','data-t="insp" title="Inspector (Ctrl+J)"')}</div>${N(1,'right:4px;bottom:40px')}${mini()}${N(4,'left:192px;bottom:98px')}${N(6,`left:184px;top:${34+50*(5+S.plan)+15}px`)}</div>
+ <div class="ab" style="position:relative">${B('cube-view','',S.panic?'red':'','data-t="panic" title="Panic: fade every screen to black and mute the sound"')}<span style="flex:1"></span>${narrow?'':'<span class="dim" style="font-size:11px;font-weight:600">AUDIO</span>'}${B('screen','<span style="flex:1;text-align:left">2 · WIDE 34</span>'+I('chevron--down',14),'','style="width:190px"')}${B('','65 %','','style="width:70px"')}<span class="dim">${I('chevron--down',14)}</span>${B('volume--up','',S.panic?'red':'')}${N(3,'left:36px;top:2px')}</div></div>
  ${S.insp?insp()+N(2,'right:286px;top:54px'):''}</div>
  <div class="bb"><span style="width:52px;display:flex;justify-content:center;margin-right:4px">${B('data--reference','')}</span>${B('template','<span style="width:104px;text-align:left">Desk — Docked</span>'+I('chevron--down',14))}${B('save','Save')}<span style="flex:1"></span>${B('recently-viewed','','off')}${B('undo','')}${B('redo','','off')}<span class="q3" style="display:flex;gap:8px;${S.insp?'width:282px;margin-left:14px':''}">${q3}</span></div>`;
  win.querySelectorAll('.grow').forEach(e=>e.style.flex='1');
