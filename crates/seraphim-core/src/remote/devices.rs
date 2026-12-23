@@ -248,6 +248,13 @@ fn clean_name(name: &str) -> String {
     if n.is_empty() { "Device" } else { n }.to_owned()
 }
 
+/// Whether a name has anything to show: not only spaces and control characters.
+pub fn says_something(name: &str) -> bool {
+    name.chars()
+        .take(MAX_NAME_CHARS)
+        .any(|c| !c.is_control() && !c.is_whitespace())
+}
+
 /// What to call a device at first, from its browser's `User-Agent`.
 ///
 /// An iPad says it's a Mac unless asked for mobile pages, so it can come out as one.

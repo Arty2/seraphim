@@ -2,11 +2,12 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.6 · unreleased
+## v0.5.7 · unreleased
 
 ### New
 - Table: the Inspector opens beside it too (Ctrl+J, or its button above Mute); a small layout of the displays (click one for its row, double-click for the canvas); Add Planned Display is its last row, no longer in Manage Setups; the panic button is at the left of the sound controls, and Stop is right above the waiting music
 - Standby and Power On are a labelled button at the top of the Inspector, for projectors (PJLink) and displays that can do it over DDC/CI, in place of the eye and the Show square. On the canvas, a projector that's off says Power On where DISCONNECTED was, and its number square takes it out of the setup again
+- A program that joins as a device, such as the Bitfocus Companion module for a Stream Deck, can say its name, so Devices doesn't list it as Device. What such a program sends and gets is written down in `docs/devices-protocol.md` on GitHub
 
 ### Fixed
 - A setup's brightness and contrast are set again when one of its displays reconnects, as soon as the display answers

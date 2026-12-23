@@ -1,8 +1,8 @@
 # Companion: run the show from a Stream Deck
 
-| Status | Designed. The Companion module's connection and core controls are built in its own repository, not yet tried with the app on Windows; nothing is built here |
+| Status | Seraphim's part (phases 2 and 3) is built. The Companion module's connection and core controls are built in its own repository, not yet tried with the app on Windows |
 |---|---|
-| Size | Small here (a device's name, the protocol written down); the module is separate. What's under Later is Medium to Large |
+| Size | Small here (built); the module is separate. What's under Later is Medium to Large |
 | Depends on | The Devices server ([remote-control.md](remote-control.md), built) |
 | Related | [remote-control.md](remote-control.md) (the server, roles and requests it uses), [plan-gaps.md](../plan-gaps.md), "C. Connections" (OSC) |
 | Mockups | none: phases 1 to 3 add no UI |
@@ -53,31 +53,33 @@ By the owner, 2026-12-23:
 
 What a second reader of the protocol ran into:
 
-- It's listed as "Device", as its `User-Agent` is no browser's (`devices::name_from_agent`).
-  It can be renamed under Devices.
+- It was listed as "Device", as its `User-Agent` is no browser's (`devices::name_from_agent`).
+  It can say its name now, once the module sends one.
 - Until the app first publishes the show, the server sends a default `State`, whose
-  `version` is 0.
+  `version` is 0. The protocol's page says to wait for the next.
 - `remote::state::VERSION` counts on the page and the app being the same Seraphim. A module
-  is updated on its own, so that no longer holds for every reader.
+  is updated on its own, so that no longer holds for every reader: what a version means is
+  written down.
 
 ## How it fits the code
 
-- **Name:** `serve::Join` gains an optional `name`, passed through `devices::clean_name` as a
-  rename is. Without one, the name comes from the browser as now. An older Seraphim ignores
+- **Name:** `serve::Join` has an optional `name`, passed through `devices::clean_name` as a
+  rename is. Without one, or a blank one, the name comes from the browser. An older Seraphim ignores
   the field, so the module can send it to any.
-- **Protocol:** a page in `docs/` on joining, the events, the requests a device may make and
+- **Protocol:** [devices-protocol.md](../devices-protocol.md), on joining, the events, the requests a device may make and
   their answers, and what each version means: a field may be added within a version; one
   removed, or changed in meaning, makes a new version.
-- **Test cases:** `tests/vectors.rs` also writes requests as JSON, each with whether
-  `remote::check` allows it, so the module's tests (and the page's) can check against them.
+- **Test cases:** `tests/vectors.rs` also writes `requests` in `web/vectors.json`, each with
+  why `remote::check` refuses it (`null`: allowed), so the module's tests can check against
+  them.
 
 ## Phases
 
 | | What | Checked by |
 |---|---|---|
 | 1 | The module tried with the app on Windows: TLS, starting timers, restarts, sleep, another PC | a person on Windows; the list is in the module's `PLAN.md` |
-| 2 | A device says its name when it joins | `tests/server.rs`; the module shows as "Companion" |
-| 3 | The protocol written down, with its test cases | `tests/vectors.rs`, the module's CI |
+| 2, built | A device says its name when it joins | `tests/server.rs`; the module shows as "Companion" once it sends `name` |
+| 3, built | The protocol written down, with its test cases | `tests/vectors.rs`, the module's CI |
 | Later | What's under Still open | — |
 
 ## Still open

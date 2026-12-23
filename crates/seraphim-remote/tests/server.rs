@@ -273,6 +273,30 @@ fn the_pin_lets_a_device_in_and_a_new_pin_keeps_it() {
 }
 
 #[test]
+fn a_device_may_say_its_name() {
+    let s = start();
+    let joins = |cookie: &str, name: &str| {
+        let pin = s.pin();
+        let body = format!(r#"{{"pin":"{pin}","name":{name}}}"#);
+        let a = post(&s, "/join", cookie, &body);
+        assert_eq!(a.status, 200, "{name}");
+        a.cookie()
+    };
+    let first = joins("", r#""Companion""#);
+    joins("", r#"" FOH\nCompanion ""#);
+    // Nothing in it: named from its browser, as without one.
+    joins("", r#"" \t ""#);
+    joins("", "null");
+    let names = || s.devices().into_iter().map(|d| d.name).collect::<Vec<_>>();
+    assert_eq!(names(), ["Companion", "FOH Companion", "Device", "Device"]);
+    // Renamed on the PC, it keeps that name when it joins again.
+    s.rename(s.devices()[0].id, "Stage left");
+    let again = format!(r#"{{"pin":"{}","name":"Companion"}}"#, s.pin());
+    assert_eq!(post(&s, "/join", &first, &again).status, 200);
+    assert_eq!(names()[0], "Stage left");
+}
+
+#[test]
 fn three_wrong_pins_make_the_right_one_wait() {
     let s = start();
     let bad = format!(r#"{{"pin":"{}"}}"#, wrong(&s));

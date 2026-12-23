@@ -1,9 +1,13 @@
 //! `web/vectors.json`: what seraphim-core says a screen shows, for the page's own port
 //! of it (`web/face.js`) to be checked against (`node --test crates/seraphim-remote/web/face.test.mjs`).
 //!
+//! Its `requests` are for readers other than the page (docs/devices-protocol.md): what a
+//! Control device may send to `/do`, and what it may not.
+//!
 //! `SERAPHIM_WRITE_VECTORS=1 cargo test -p seraphim-remote --test vectors` writes it again
 //! after a change to the face.
 
+use seraphim_core::control::{self, Envelope, Request, Target};
 use seraphim_core::remote::state::{MediaKind, MediaState, ScreenState, Tell};
 use seraphim_core::settings::{ImageFit, MediaFlip};
 use seraphim_core::show::{
@@ -153,7 +157,120 @@ fn vectors() -> Value {
     .collect();
     json!({
         "faces": faces, "masks": masks, "screens": screens(), "typed": typed, "shapes": shapes,
+        "requests": requests(),
     })
+}
+
+/// Requests as they're sent, each with why it's refused (`null`: it's allowed).
+fn requests() -> Vec<Value> {
+    let words = [
+        "timer 1 start 15m",
+        "timer 1 to 18:30",
+        "timer 1 set 15",
+        "timer 1 clock",
+        "timer 1 stopwatch",
+        "timer 1 add 1m",
+        "timer 1 pause",
+        "timer 1 reset",
+        "timer 1 lap",
+        "timer 1 message Two minutes",
+        "timer V1 off",
+        "blackout 1 on",
+        "blackout others 2",
+        "live 1 timer",
+        "live 1 all off",
+        "live focused",
+        "preview on",
+        "clear 1",
+        "clear 1 media",
+        "pattern 1 grid",
+        "pattern 1 none",
+        "mask V1 16:9",
+        "mask 1 white",
+        "mask 1 off",
+        "media 2 4",
+        "media 2 off",
+        "media 2 pause",
+        "media 2 seek 1:30",
+        "media 2 volume 50",
+        "media 2 size 150",
+        "media 1 camera USB",
+        "sound 4",
+        "sound stop all",
+        "sound 0",
+        "volume 30",
+        "mute on",
+        "cue heads-up",
+        "panic",
+        "blackout all",
+        "blackout audience",
+        "blackout focused",
+        "blackout DEL-1-2",
+        "audience 1 on",
+        "brightness 1 50",
+        "profile load Stage",
+        "setting fade_ms 0",
+        "state",
+        "restart",
+        "quit",
+    ];
+    let typed = words.iter().map(|w| {
+        let w: Vec<String> = w.split(' ').map(str::to_owned).collect();
+        control::parse(&w).unwrap_or_else(|e| panic!("{w:?}: {e}"))
+    });
+    // What the command line has no words for, or doesn't take.
+    let one = Target::Number(1);
+    let made = [
+        Request::Timer {
+            target: one.clone(),
+            timer: control::Timer::Pause,
+            hold: true,
+        },
+        Request::Timer {
+            target: one.clone(),
+            timer: control::Timer::Start { secs: -1 },
+            hold: false,
+        },
+        Request::Timer {
+            target: one.clone(),
+            timer: control::Timer::To {
+                minute_of_day: 1441,
+            },
+            hold: false,
+        },
+        Request::Timer {
+            target: one.clone(),
+            timer: control::Timer::Message {
+                text: "two\nlines".into(),
+            },
+            hold: false,
+        },
+        Request::Media {
+            target: one.clone(),
+            recent: Some(5),
+            hold: false,
+        },
+        Request::SyncScreens {
+            target: one,
+            state: control::Switch::On,
+        },
+        Request::MusicShuffle,
+        Request::Volume {
+            percent: 101,
+            fade: false,
+        },
+    ];
+    typed
+        .chain(made)
+        .map(|request| {
+            let refused = seraphim_core::remote::check(&request).err();
+            let request = Envelope {
+                version: control::VERSION,
+                request,
+            };
+            json!({ "request": request, "refused": refused.map(|r| r.to_string()) })
+        })
+        .collect()
 }
 
 struct Picked;

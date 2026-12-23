@@ -1,6 +1,6 @@
 # Display controls: safer DDC/CI, laptop brightness, speaker volume
 
-| Status | Built in part (v0.5.4: A and B); C and D planned; E: fixes built in v0.5.6, the rest open |
+| Status | Built in part (v0.5.4: A and B); C and D planned; E: fixes built in v0.5.7, the rest open |
 |---|---|
 | Size | Medium: a guard and better errors in the DDC/CI worker, a WMI path for laptop screens, one more slider, CLI words; plus the widget and Table work redone from an old branch |
 | Depends on | PR #48 (v0.5.3), then `claude/adoring-mayer-rrb2jw` (freeze and Apply fixes), both in `main` first |
@@ -122,7 +122,7 @@ against today's code, not merged. Each part is checked against what was built si
   number lit on the display the pointer is on, red for the audience's; neighbours'
   borders side by side.
 - Table: the displays' layout in small, sharing one drawing with Manage Setups
-  (`widgets::mini_layout`). Built in v0.5.6, over the table's bottom left
+  (`widgets::mini_layout`). Built in v0.5.7, over the table's bottom left
   ([mockup](../../design/mockups/table-inspector.html)).
 - Show panel: its number lit while its display is selected.
 - Number squares: the dock's cut corner at the bottom right (built in v0.5.5, the Show panel's
@@ -130,7 +130,7 @@ against today's code, not merged. Each part is checked against what was built si
 
 ### E. From a second look at Power Display (2026-12-23)
 
-Built in v0.5.6, by the owner's choice:
+Built in v0.5.7, by the owner's choice:
 
 - **E1** A setup's brightness and contrast wait for a display that hasn't answered yet.
 - **E2** A display is opened only while it's still where it was listed.

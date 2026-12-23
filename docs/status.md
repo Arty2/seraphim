@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.5.6, unreleased: the Table's Inspector, small layout and Add Planned Display row** (core
+**v0.5.7, unreleased: the Table's Inspector, small layout and Add Planned Display row** (core
 and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**; mockup
 `design/mockups/table-inspector.html`). Next: TESTING.md, the Table lines.
 - The Table opens the Inspector, open or closed apart from Layout's (`ui.table_inspector`;
@@ -20,8 +20,12 @@ and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`*
   and icon in the Inspector's header (no eye or Show square there), over PJLink or DDC/CI
   (`ddc::power_toggle`), and in the middle of an off projector's outline. The number square of
   every disconnected display takes it out of the setup. Next: `--demo`, scenes 26 to 29.
+- Companion, phases 2 and 3 ([companion.md](proposals/companion.md)): `/join` takes a `name`;
+  the protocol is in [devices-protocol.md](devices-protocol.md), its example requests in
+  `web/vectors.json`. Next: phase 1, the module with the app on Windows; it doesn't send
+  `name` yet.
 
-**v0.5.6, unreleased: three DDC/CI fixes found by comparing with PowerToys' Power Display**
+**v0.5.7, unreleased: three DDC/CI fixes found by comparing with PowerToys' Power Display**
 (core tests on Linux, clippy for Windows; **not run on Windows**). Next: TESTING.md,
 "DDC/CI", the two reconnect and layout checks, and the `--ignored` test in `win/ddc.rs`.
 - A loaded setup's brightness and contrast wait up to a minute for a display that hasn't
