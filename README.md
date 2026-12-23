@@ -12,13 +12,13 @@ talks, events, classrooms and anywhere a computer drives a projector or a second
 [Project page](https://heracl.es/seraphim) ·
 [What's new](CHANGELOG.md)
 
-<p align="center"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Layout view: five displays arranged as they are on the desk; the Show panel docked beside them in Preview, with a test pattern and a timer held back from the audience screen; the selected display's settings in the Inspector on the right"></p>
+<p align="center"><a href="./docs/screenshots/15-show-preview.png"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Layout view: the Show panel on the left, in Preview, with its timer controls and a picture; in the middle, five displays arranged as they are on the desk, one with a framing grid; the selected display's settings in the Inspector on the right"></a></p>
 
 | Table | Setups | Widget |
 | --- | --- | --- |
-| <img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view: one row per display with its resolution, refresh rate, scale, orientation, HDR and brightness"> | <img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Setups: saved setups, what each one stores, and its displays"> | <img src="./docs/screenshots/23-widget.png" width="200" alt="The widget: small live previews of every display, always on top"> |
+| <a href="./docs/screenshots/06-tabular.png"><img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view, beside the Show panel: one row per display with its resolution, refresh rate, scale, orientation, HDR and brightness"></a> | <a href="./docs/screenshots/09-profiles.png"><img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Setups: saved setups, and the displays each one stores with their settings"></a> | <a href="./docs/screenshots/23-widget.png"><img src="./docs/screenshots/23-widget.png" width="300" alt="The widget: live previews of every display and nothing else, always on top; display 2 is blacked out"></a> |
 
-The pictures are from demo mode.
+The pictures are v0.5.0 in demo mode, on Windows. Click one to see it full size.
 
 ## Get started
 
