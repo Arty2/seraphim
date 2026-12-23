@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.1 · unreleased
+## v0.5.2 · unreleased
 
 ### New
 - `seraphim-cli watch show` prints a line each time the show changes, for scripts and Stream Deck buttons; `state` gives each timer's `ends_at` and `paused_at`
