@@ -5,6 +5,19 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.5.6, unreleased: the widget's badges, borders, power button and frame** (core tests on
+Linux, clippy for Windows; **not run on Windows or in `--demo`**). Next: TESTING.md, "Widget
+mode", the shadow first: earlier fixes for it were never confirmed on Windows.
+- Badge rows go where `layout::label_slots` finds room, as the canvas's headers; the widget is
+  taller by a row when one goes below (`layout::header_goes_below`).
+- Borders are inside each tile, so touching ones sit side by side.
+- A power button in the number square turns a display on (`number_or_power`): a disconnected
+  projector, a connected one heard from in the last minute as off, or a display whose DDC/CI
+  power mode isn't on. No standby there: its question has no room in the widget.
+- The shadow: rounded corners bring one of their own, and winit wrote the frame's styles back
+  on each change of level. Hidden, the corners are square and the main window's subclass keeps
+  the styles off (`snap::set_frame_hidden`). See-through drawing itself is unchanged.
+
 **v0.5.6, unreleased: the Table's Inspector, small layout and Add Planned Display row** (core
 and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**; mockup
 `design/mockups/table-inspector.html`). Next: TESTING.md, the Table lines.

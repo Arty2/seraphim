@@ -1397,6 +1397,16 @@ request #3, in rough order of risk.
 - [ ] Interactive on (the cursor button at the top left on hover): hover a window in a
       preview to outline it, click to focus, drag to move (onto another tile: sent there),
       double-click to maximize. Dragging the background still moves the widget.
+- [ ] Pointer away from the widget: no shadow, no border, no line along its top, square
+      corners; hovered, they come back. The same after Pin on and off, a drag, a resize, and
+      with Transparent Until Hovered on (restart first): the desktop shows between the tiles.
+      Back in the full window: border, shadow, rounded corners, resizing and Maximize as before.
+- [ ] A display under another (Windows' display settings): its number, eye and Show square are
+      below its tile, not on the one above. Touching tiles' borders don't overlap, a red
+      (audience) one is whole on all sides.
+- [ ] A setup's projector that's off: a yellow power button in its number square turns it on,
+      then the tile counts the time. A display put in Standby (Inspector, Power) that still
+      answers has one too.
 - [ ] Quit from widget mode, restart: the full window's size and place are restored.
 
 ### Shortcuts

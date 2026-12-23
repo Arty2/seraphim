@@ -10,7 +10,8 @@
 //! handed back to the UI ([`take_click`]), which maximizes or restores as for any click.
 //!
 //! The same subclass keeps the widget's shape while it's resized ([`set_aspect`]): the
-//! side not dragged follows the one that is, so it stays tight around the monitors.
+//! side not dragged follows the one that is, so it stays tight around the monitors. And it
+//! keeps the widget's frame off while that's hidden ([`set_frame_hidden`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -22,8 +23,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    HTMAXBUTTON, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
-    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SIZING, WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
+    GWL_STYLE, HTMAXBUTTON, STYLESTRUCT, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SIZING, WM_STYLECHANGING,
+    WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
 };
 
 use crate::Hwnd;
@@ -33,6 +35,8 @@ use crate::shell::hwnd;
 static RECT: Mutex<Option<[i32; 4]>> = Mutex::new(None);
 /// The widget's shape while it's resized: see [`set_aspect`].
 static ASPECT: Mutex<Option<Aspect>> = Mutex::new(None);
+/// The window has no frame at all now: see [`set_frame_hidden`].
+static FRAMELESS: AtomicBool = AtomicBool::new(false);
 static HOVER: AtomicBool = AtomicBool::new(false);
 static PRESS: AtomicBool = AtomicBool::new(false);
 static CLICK: AtomicBool = AtomicBool::new(false);
@@ -92,6 +96,14 @@ pub fn set_aspect(aspect: Option<Aspect>) {
     if let Ok(mut a) = ASPECT.lock() {
         *a = aspect;
     }
+}
+
+/// Keeps the window without any frame until told otherwise: winit writes the caption and
+/// sizing styles back each time it changes the window (pinned, its level), which would
+/// bring the shadow back, and leaves a 1-pixel strip of frame at the top.
+/// `shell::set_frame_shown` changes what's there now.
+pub(crate) fn set_frame_hidden(hidden: bool) {
+    FRAMELESS.store(hidden, Ordering::Relaxed);
 }
 
 /// Where the Maximize button is now, in client pixels (left, top, right, bottom), or
@@ -171,6 +183,16 @@ unsafe extern "system" fn proc_(
                 };
                 return LRESULT(1);
             }
+        }
+        WM_STYLECHANGING if FRAMELESS.load(Ordering::Relaxed) && wparam.0 as i32 == GWL_STYLE.0 => {
+            // SAFETY: for WM_STYLECHANGING, lparam points at a STYLESTRUCT, whose new
+            // style the handler may change in place.
+            let s = unsafe { &mut *(lparam.0 as *mut STYLESTRUCT) };
+            s.styleNew = crate::shell::frameless(s.styleNew);
+        }
+        // The client area is the whole window: the proposed rect, left as it is.
+        WM_NCCALCSIZE if FRAMELESS.load(Ordering::Relaxed) && wparam.0 != 0 => {
+            return LRESULT(0);
         }
         WM_NCHITTEST => {
             if over(hwnd, lparam) {

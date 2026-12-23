@@ -4,8 +4,8 @@
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
-    DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-    DwmSetWindowAttribute,
+    DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DWMWCP_ROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK, MessageBoxW,
     SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
-    WS_CAPTION, WS_THICKFRAME,
+    WS_CAPTION, WS_POPUP, WS_THICKFRAME,
 };
 use windows::core::{HSTRING, w};
 
@@ -25,68 +25,68 @@ pub(crate) fn hwnd(h: Hwnd) -> HWND {
 
 /// Asks DWM for Windows 11 rounded corners on a borderless window.
 pub fn round_corners(h: Hwnd) {
-    let pref = DWMWCP_ROUND;
-    // SAFETY: the attribute pointer and size describe `pref`, which outlives the call.
+    set_dwm(h, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
+}
+
+/// Sets one of DWM's four-byte window attributes.
+fn set_dwm(h: Hwnd, attribute: DWMWINDOWATTRIBUTE, value: u32) {
+    // SAFETY: the pointer and size describe `value`, which outlives the call.
     let r = unsafe {
         DwmSetWindowAttribute(
             hwnd(h),
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            (&raw const pref).cast(),
-            size_of_val(&pref) as u32,
+            attribute,
+            (&raw const value).cast(),
+            size_of_val(&value) as u32,
         )
     };
     if let Err(e) = r {
-        tracing::warn!("DwmSetWindowAttribute(corner preference) failed: {e}");
+        tracing::warn!(attribute = attribute.0, error = %e, "DwmSetWindowAttribute failed");
     }
 }
 
-/// Shows or hides the border and shadow Windows draws round the window (the widget's,
-/// only while it's hovered).
+/// The styles DWM draws a border and shadow for.
+const FRAME: u32 = WS_CAPTION.0 | WS_THICKFRAME.0;
+
+/// A window style without a frame: a plain popup.
+pub(crate) fn frameless(style: u32) -> u32 {
+    (style & !FRAME) | WS_POPUP.0
+}
+
+/// Shows or hides the border and shadow Windows draws round the main window (the
+/// widget's, only while it's hovered).
 ///
-/// DWM draws them for any window with a caption or sizing-frame style, which winit sets
-/// even on a borderless window; hiding clears both styles (the client area is the whole
-/// window either way), showing sets them again.
+/// DWM draws them for a window with a caption or sizing-frame style, which winit sets
+/// even on a borderless one, and for any window with rounded corners asked for, whatever
+/// its style. Hiding takes off both; the subclass keeps the styles off
+/// (`snap::set_frame_hidden`).
 pub fn set_frame_shown(h: Hwnd, shown: bool) {
-    let frame = (WS_CAPTION | WS_THICKFRAME).0 as isize;
+    // First: it filters the style set below, and answers for the frame's size.
+    crate::snap::set_frame_hidden(!shown);
     // SAFETY: plain Win32 calls on a window handle owned by this process, on its UI thread.
     unsafe {
-        let style = GetWindowLongPtrW(hwnd(h), GWL_STYLE);
-        let want = if shown { style | frame } else { style & !frame };
+        let style = GetWindowLongPtrW(hwnd(h), GWL_STYLE) as u32;
+        let want = if shown {
+            (style & !WS_POPUP.0) | FRAME
+        } else {
+            frameless(style)
+        };
         if want != style {
-            SetWindowLongPtrW(hwnd(h), GWL_STYLE, want);
-            let _ = SetWindowPos(
-                hwnd(h),
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
+            SetWindowLongPtrW(hwnd(h), GWL_STYLE, want as i32 as isize);
         }
     }
-    let (border, policy) = if shown {
-        (DWMWA_COLOR_DEFAULT, DWMNCRP_USEWINDOWSTYLE)
+    let (border, policy, corners) = if shown {
+        (DWMWA_COLOR_DEFAULT, DWMNCRP_USEWINDOWSTYLE, DWMWCP_ROUND)
     } else {
-        (DWMWA_COLOR_NONE, DWMNCRP_DISABLED)
+        (DWMWA_COLOR_NONE, DWMNCRP_DISABLED, DWMWCP_DONOTROUND)
     };
-    // SAFETY: each attribute pointer and size describe a value that outlives the call.
-    unsafe {
-        let _ = DwmSetWindowAttribute(
-            hwnd(h),
-            DWMWA_BORDER_COLOR,
-            (&raw const border).cast(),
-            size_of_val(&border) as u32,
-        );
-        let _ = DwmSetWindowAttribute(
-            hwnd(h),
-            DWMWA_NCRENDERING_POLICY,
-            (&raw const policy).cast(),
-            size_of_val(&policy) as u32,
-        );
-        // The frame is worked out again, so the shadow comes or goes now rather than at
-        // the next resize.
-        let _ = SetWindowPos(
+    set_dwm(h, DWMWA_BORDER_COLOR, border);
+    set_dwm(h, DWMWA_NCRENDERING_POLICY, policy.0 as u32);
+    set_dwm(h, DWMWA_WINDOW_CORNER_PREFERENCE, corners.0 as u32);
+    // The frame is worked out again, so the shadow comes or goes now rather than at the
+    // next resize.
+    // SAFETY: plain Win32 call; the flags leave the window's place, size and order alone.
+    let r = unsafe {
+        SetWindowPos(
             hwnd(h),
             None,
             0,
@@ -94,7 +94,10 @@ pub fn set_frame_shown(h: Hwnd, shown: bool) {
             0,
             0,
             SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
+        )
+    };
+    if let Err(e) = r {
+        tracing::warn!(shown, error = %e, "the window's frame wasn't worked out again");
     }
 }
 

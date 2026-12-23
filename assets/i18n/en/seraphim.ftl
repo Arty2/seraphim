@@ -269,6 +269,7 @@ projector-serial-matches = The same serial number as this display's
 projector-warming = Warming up… { $time }
 projector-cooling = Cooling down… { $time }
 projector-power-on-tip = Switch the projector on
+display-power-on-tip = Turn the display on
 projector-standby-tip = Put the projector in standby
 projector-standby-main-tip = The main display can't go to standby. Make another one the main display first.
 projector-on-unseen = The projector is on, but Windows doesn't see it yet. If it stays so, check its input and its cable.

@@ -35,6 +35,11 @@ pub fn power_name(v: u16) -> Option<&'static str> {
     })
 }
 
+/// Whether a power mode (VCP 0xD6 value) is a known one other than on.
+pub fn is_power_off(v: u16) -> bool {
+    v & 0xFF != POWER_ON && power_name(v).is_some()
+}
+
 /// The power modes to offer a monitor.
 ///
 /// `listed` is VCP 0xD6's values in its capabilities (empty when it listed none): those
@@ -328,6 +333,9 @@ mod tests {
         assert_eq!(power_choices(&[4]), vec![1, 4]);
         assert_eq!(power_name(5), Some("power-off"));
         assert_eq!(power_name(9), None);
+        // An unknown mode isn't taken for off.
+        let off: Vec<u16> = (0..=9).filter(|&v| is_power_off(v)).collect();
+        assert_eq!(off, vec![2, 3, 4, 5]);
     }
 
     #[test]

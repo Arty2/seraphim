@@ -436,7 +436,20 @@ fn message(ui: &mut Ui, text: &str, color: Color32) {
     });
 }
 
-/// The power button in a disconnected projector's number square, `badge`: switches it on.
+/// Whether the widget has a projector's power button for `m`: linked, and off or on its
+/// way. One that's `gone` counts as off.
+pub(crate) fn offers_power_on(app: &SeraphimApp, m: &Monitor, gone: bool) -> bool {
+    let Some(address) = app.projector_address(&m.key) else {
+        return false;
+    };
+    gone || app.projector_status(address).is_some_and(|s| {
+        s.switching().is_some()
+            || s.power_now()
+                .is_some_and(|p| !matches!(p, Power::On | Power::WarmingUp))
+    })
+}
+
+/// The power button in a projector's number square, `badge`, while it's off: switches it on.
 /// Yellow; a warning sign when something didn't work, with what.
 pub(crate) fn power_square(
     ui: &mut Ui,
