@@ -1573,10 +1573,6 @@ fn tile(
         }
         super::layers::paint(&layers, app, now, inner);
     }
-    // Under the labels, which may be inside the tile.
-    if let Some(fade) = &at.fade {
-        ui.painter().add(egui::Shape::mesh(fade.clone()));
-    }
     // Blacked out: the preview still shows what's under the overlay, dimmed, in step
     // with the screen's fade.
     let level = app.blackout_level(&m.gdi_name);
@@ -1595,16 +1591,22 @@ fn tile(
         ui.painter()
             .rect_filled(inner, CornerRadius::ZERO, STAGED_EXTEND_DIM);
     }
-    // Labels drawn over the preview get a dark band behind them, to stay readable.
+    // Over the dimming, which would darken the canvas's color it fades into; under the
+    // labels, which may be inside the tile.
+    if let Some(fade) = &at.fade {
+        ui.painter().add(egui::Shape::mesh(fade.clone()));
+    }
+    // Labels drawn over the preview get a dark band behind them, to stay readable. One
+    // that's off has no preview.
     let backdrop = LABEL_BACKDROP;
-    if at.header_inside {
+    if at.header_inside && !off {
         let band = Rect::from_min_max(inner.min, pos2(inner.right(), header_rect.bottom() + 8.0));
         ui.painter()
             .rect_filled(band.intersect(inner), CornerRadius::ZERO, backdrop);
     }
     // The specs aren't written over a picture (they show on hover): no band then.
     let has_picture = preview && app.previews.texture(&m.gdi_name).is_some();
-    if at.specs_inside && !has_picture {
+    if at.specs_inside && !has_picture && !off {
         let band = Rect::from_min_max(pos2(inner.left(), specs_rect.top() - 6.0), inner.max);
         ui.painter()
             .rect_filled(band.intersect(inner), CornerRadius::ZERO, backdrop);

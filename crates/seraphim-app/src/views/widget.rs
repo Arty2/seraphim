@@ -223,7 +223,7 @@ fn tiles(
         if seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some() {
             gone_tile(ui, app, m, r, out);
             power_on(ui, app, m, clear_of(r, row, inside), true, out);
-            badge_row(ui, app, m, row, inside, hovered, out);
+            badge_row(ui, app, m, row, false, hovered, out);
             continue;
         }
         tile_px.insert(m.gdi_name.clone(), (r.width() * ppp).round() as u32);
@@ -232,8 +232,9 @@ fn tiles(
         let off = app.is_off(m);
         let tex = app.previews.texture(&m.gdi_name).filter(|_| !off);
         let fade = super::canvas::seam_fade(app, &with_gone, m, r, BG);
-        // See-through, there's no color behind to fade into: the picture itself goes.
-        let see_through = app.widget_see_through();
+        // See-through, there's no color behind to fade into: the picture itself goes. The
+        // layers drawn over it can't: with any, all of it fades into the widget's own color.
+        let see_through = app.widget_see_through() && !has_layers(app, m);
         if let Some(fade) = fade.as_ref().filter(|_| see_through) {
             p.add(super::canvas::faded_out(
                 tex.map(|t| t.id()),
@@ -264,11 +265,14 @@ fn tiles(
             if level < 1.0 {
                 ui.ctx().request_repaint();
             }
-            ui.painter().rect_filled(
-                r,
-                CornerRadius::ZERO,
-                Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
-            );
+            let dim =
+                Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8);
+            if let Some(fade) = fade.as_ref().filter(|_| see_through) {
+                ui.painter()
+                    .add(super::canvas::faded_out(None, dim, r, fade));
+            } else {
+                ui.painter().rect_filled(r, CornerRadius::ZERO, dim);
+            }
         }
         if let Some(fade) = fade.filter(|_| !see_through) {
             ui.painter().add(egui::Shape::mesh(fade));
@@ -283,7 +287,7 @@ fn tiles(
         };
         ui.painter()
             .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
-        badge_row(ui, app, m, row, inside, hovered, out);
+        badge_row(ui, app, m, row, inside && !off, hovered, out);
     }
     if interactive {
         super::canvas::window_drag_ghost(ui, &map);
@@ -293,6 +297,13 @@ fn tiles(
         .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
     // Each tile and its badge row: what has tips of its own.
     rects.iter().chain(&rows).copied().collect()
+}
+
+/// Whether [`super::layers::paint`] draws anything on `m`'s tile (a blackout isn't its).
+fn has_layers(app: &SeraphimApp, m: &Monitor) -> bool {
+    let mut live = app.show.live(&m.key.id());
+    live.blackout = false;
+    !live.is_clear()
 }
 
 /// Where the badge row of the tile `r` is, in its slot.
@@ -360,18 +371,17 @@ pub(super) fn power_on(
 /// A tile's badge row: its number at the left; at
 /// the right the Show square (what the screen shows; a click opens the Show panel for
 /// it), where there's room for all three, and the eye, on hover or always while it's on
-/// (mockup 10).
+/// (mockup 10). `over_picture`: on a dark band, readable over the preview.
 fn badge_row(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
     row: Rect,
-    inside: bool,
+    over_picture: bool,
     hovered: bool,
     out: &mut Vec<Command>,
 ) {
-    if inside {
-        // Readable over the preview.
+    if over_picture {
         ui.painter()
             .rect_filled(row, CornerRadius::ZERO, Color32::from_black_alpha(150));
     }
