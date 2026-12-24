@@ -71,7 +71,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             }
             let mut taken = Vec::new();
             if !monitors.is_empty() {
-                let hovered = ui.rect_contains_pointer(rect);
+                let hovered = hovered(ui, app, rect);
                 // The profile's monitors that aren't connected, after the others.
                 let gone = app.stand_ins();
                 let all: Vec<&Monitor> = monitors.iter().copied().chain(&gone).collect();
@@ -80,7 +80,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             // Kept while one of their menus is open (the frame rate's): the pointer on
             // its way into the menu is over the menu's own layer, not the widget's, and
             // without its button the menu would close.
-            if ui.rect_contains_pointer(rect) || egui::Popup::is_any_open(ui.ctx()) {
+            if hovered(ui, app, rect) || egui::Popup::is_any_open(ui.ctx()) {
                 controls(ui, app, rect, out);
                 taken.push(Rect::from_min_size(
                     rect.min,
@@ -94,6 +94,12 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 bg.on_hover_text_at_pointer(app.i18n.t("widget-tip"));
             }
         });
+}
+
+/// Whether the pointer is over the widget; on its frame too, where egui has lost it.
+fn hovered(ui: &Ui, app: &SeraphimApp, rect: Rect) -> bool {
+    ui.rect_contains_pointer(rect)
+        || (app.widget_hovered() && ui.ctx().pointer_hover_pos().is_none())
 }
 
 /// Room round the tiles: their badge rows above (and below, where a tile under another
@@ -243,6 +249,7 @@ fn tiles(
                 Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
             );
         }
+        power_on(ui, app, m, clear_of(r, row, inside), false, out);
         // An audience screen's red (tally) border. Inside the tile: tiles touch, and
         // outside it would run over the neighbour's.
         let border = if app.is_audience(&m.key) {
@@ -252,7 +259,6 @@ fn tiles(
         };
         ui.painter()
             .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
-        power_on(ui, app, m, clear_of(r, row, inside), false, out);
         badge_row(ui, app, m, row, inside, hovered, out);
     }
     if interactive {
@@ -294,7 +300,7 @@ const POWER_W: f32 = 140.0;
 const POWER_HOLD: f64 = 0.6;
 
 /// Power On in the middle of `room`, the tile of a display that's off, or how long a
-/// projector has been on its way.
+/// projector has been on its way. Nothing where that has no room.
 fn power_on(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -303,6 +309,11 @@ fn power_on(
     gone: bool,
     out: &mut Vec<Command>,
 ) {
+    // As tall as on the canvas, or as the room there is.
+    let height = room.size().min_elem().min(super::canvas::BADGE);
+    if height < BADGE {
+        return;
+    }
     let button = super::power::PowerButton::waking(app, m, gone);
     let id = Id::unique(("widget_power", &m.key));
     let held = id.with("held");
@@ -311,7 +322,7 @@ fn power_on(
     // A double-click's second click, with the button gone or busy by then: not the
     // background's, which would leave the widget.
     if button.is_some() || clicked.is_some_and(|at| now - at < POWER_HOLD) {
-        let at = Rect::from_center_size(room.center(), vec2(POWER_W, BADGE));
+        let at = Rect::from_center_size(room.center(), vec2(POWER_W, height));
         ui.interact(at.intersect(room), held, Sense::click());
     }
     let Some(button) = button else {
@@ -322,7 +333,7 @@ fn power_on(
             .rect_filled(room, CornerRadius::ZERO, Color32::from_black_alpha(OFF_DIM));
     }
     let before = out.len();
-    button.show_centred(ui, room, id, out);
+    button.show_centred(ui, room, height, id, out);
     if out.len() > before {
         ui.data_mut(|d| d.insert_temp(held, now));
     }

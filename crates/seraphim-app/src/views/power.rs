@@ -79,10 +79,11 @@ impl PowerButton {
             let asleep = app.ddc_of(m)?.power.is_some_and(is_asleep);
             return asleep.then(|| Self::over_ddc(app, m)).flatten();
         };
-        // One not heard from is on: Windows sees its display.
+        // One never heard from is on: Windows sees its display. What it last said counts,
+        // however long ago: the widget keeps asking, so an old answer means silence.
         let status = app.projector_status(address)?;
         let off = status
-            .power_now()
+            .power
             .is_some_and(|p| !matches!(p, Power::On | Power::WarmingUp));
         (off || status.switching().is_some())
             .then(|| Self::disconnected(app, &m.key))
@@ -151,21 +152,34 @@ impl PowerButton {
     ) -> f32 {
         let label = self.layout(ui);
         let left = right - width(&label);
-        self.paint(ui, Some(label), pos2(left, y), id, out);
+        self.paint(
+            ui,
+            Some(label),
+            pos2(left, y),
+            super::canvas::BADGE,
+            id,
+            out,
+        );
         left
     }
 
-    /// Draws it in the middle of `r`: the icon alone where the label has no room, nothing
-    /// where the icon has none either.
-    pub(crate) fn show_centred(self, ui: &Ui, r: Rect, id: Id, out: &mut Vec<Command>) {
-        let side = super::canvas::BADGE;
-        if r.width() < side || r.height() < side {
+    /// Draws it in the middle of `r`, `height` tall: the icon alone where the label has no
+    /// room, nothing where a square that tall has none either.
+    pub(crate) fn show_centred(
+        self,
+        ui: &Ui,
+        r: Rect,
+        height: f32,
+        id: Id,
+        out: &mut Vec<Command>,
+    ) {
+        if r.width() < height || r.height() < height {
             return;
         }
         let label = Some(self.layout(ui)).filter(|g| width(g) + 2.0 * GAP <= r.width());
         let w = label.as_ref().map_or(theme::ICON, width);
         let at = pos2(r.center().x - w / 2.0, r.center().y);
-        self.paint(ui, label, at, id, out);
+        self.paint(ui, label, at, height, id, out);
     }
 
     fn layout(&self, ui: &Ui) -> std::sync::Arc<egui::Galley> {
@@ -174,20 +188,19 @@ impl PowerButton {
             .layout_no_wrap(self.label.clone(), font(), Color32::PLACEHOLDER)
     }
 
-    /// `at`: its left end, on the centreline of both the label's capitals and the icon.
+    /// `at`: its left end, on the centreline of both the label's capitals and the icon; clicks
+    /// are taken `height` tall.
     fn paint(
         self,
         ui: &Ui,
         label: Option<std::sync::Arc<egui::Galley>>,
         at: egui::Pos2,
+        height: f32,
         id: Id,
         out: &mut Vec<Command>,
     ) {
         let w = label.as_ref().map_or(theme::ICON, width);
-        let area = Rect::from_min_size(
-            pos2(at.x, at.y - super::canvas::BADGE / 2.0),
-            vec2(w, super::canvas::BADGE),
-        );
+        let area = Rect::from_min_size(pos2(at.x, at.y - height / 2.0), vec2(w, height));
         let sense = if self.command.is_some() {
             Sense::click()
         } else {

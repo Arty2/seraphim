@@ -1375,6 +1375,11 @@ impl SeraphimApp {
     }
 
     /// Running with `--demo`.
+    /// Whether the pointer is over the widget, its frame included.
+    pub fn widget_hovered(&self) -> bool {
+        self.widget_hovered
+    }
+
     /// Whether the widget's background is see-through now: the setting on (as at start,
     /// when the window was made see-through for it) and the pointer away.
     pub fn widget_see_through(&self) -> bool {

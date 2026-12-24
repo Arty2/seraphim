@@ -347,6 +347,29 @@ fn a_watched_projector_is_asked_until_nobody_watches() {
 }
 
 #[test]
+fn several_are_watched_and_each_let_go_of_alone() {
+    use Act::Say;
+    let (a, heard_a) = serve(true, &[Say("0")]);
+    let (b, heard_b) = serve(true, &[Say("1")]);
+    let vault = knowing(&a);
+    vault
+        .save(&credential_name(&b), &Secret::new(PASSWORD.into()))
+        .unwrap();
+    let mut p = projectors(&vault, quick());
+    p.watch(&[&a, &b]).unwrap();
+    until(&p, &a, |s| s.power == Some(Power::Standby));
+    until(&p, &b, |s| s.power == Some(Power::On));
+    p.watch(&[&b]).unwrap();
+    // One look may still be on its way.
+    std::thread::sleep(Duration::from_millis(200));
+    let count = |h: &Arc<Mutex<Vec<String>>>| h.lock().unwrap().len();
+    let (then_a, then_b) = (count(&heard_a), count(&heard_b));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(count(&heard_a), then_a);
+    assert!(count(&heard_b) > then_b);
+}
+
+#[test]
 fn a_watched_projector_isnt_asked_again_with_a_password_it_refused() {
     let (address, heard) = serve(true, &[Act::Say("0")]);
     let vault = Memory::default();
