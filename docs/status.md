@@ -21,7 +21,8 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
-**`--demo` shows a hall, and apps' maximize fills a joined pair** (core and CLI tests on Linux,
+**v0.5.11, for the pre-release `v0.5.11-beta`: `--demo` shows a hall, and apps' maximize fills
+a joined pair** (core and CLI tests on Linux,
 clippy for Windows, `--demo --screenshots` of a debug build under Wine; **not run on
 Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maximize across".
 - The demo: two EB-PU1008B projectors (100" each, the audience's) at 2016 × 1200 joined with
@@ -52,8 +53,12 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   themselves (Seam Line) is still white and black.
 - `win/maximize.rs` resizes a window Windows maximized on one half and leaves it maximized.
   To see on Windows: whether its frame shows on the display beside the pair, and how apps
-  that draw their own title bar take it.
-- Found on the way: a joined tile squeezed to nothing crashed the canvas , and
+  that draw their own title bar take it, and whether windows go across again after a taskbar
+  change or a projector's drop-out (`MaximizeAcross::stop` hands them to the next watcher).
+- Three code reviews found eleven bugs; ten are fixed. Left: a display whose DDC/CI power mode
+  says off while it's on loses its preview on the canvas (`SeraphimApp::is_off`), as the
+  canvas shows nothing on one that's off. The last answer may also be a few seconds old.
+- Found on the way: a joined tile squeezed to nothing crashed the canvas, and
   captions of overlapping tiles fell on each other.
 - To see on Windows too: Win+Shift+arrow on a window that's across the pair. It goes across
   again when it lands on the other half than the one it was maximized on, else it stays there.
@@ -443,7 +448,7 @@ check; not seen in `--demo` yet). Since v0.4.14:
 - Logo: 28 points (`chrome::LOGO`, the largest on a tile's preview); the gaps between
   the rings are filled by triangles through their edge midpoints (no antialiasing seam;
   `seraphim.ico` and `seraphim-256.png` rendered again from `seraphim-app.svg`). Live
-  painted the centre eye red (all of it since v0.5.10).
+  painted the centre eye red (all of it since v0.5.11).
 - Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
 - `show_usage` defaults on in pre-release builds.
 

@@ -655,7 +655,7 @@ enum Waited {
 impl Worker {
     fn run(mut self) {
         // Asked again only after an order when it refused the password: some projectors
-        // lock out who keeps trying.
+        // lock out who keeps trying. Letting go of it and watching it again is no order.
         let mut poll = true;
         loop {
             let msg = match self.next.take() {
@@ -692,7 +692,9 @@ impl Worker {
             match msg {
                 Msg::Watch(on) => {
                     self.watched = on;
-                    poll = !on || self.look();
+                    if on && (poll || !self.refused()) {
+                        poll = self.look();
+                    }
                 }
                 Msg::Connect { password, ticket } => {
                     // One typed wrong says nothing of the one stored.
@@ -727,6 +729,14 @@ impl Worker {
 
     fn update(&self, change: impl FnOnce(&mut Status)) {
         self.shared.update(&self.address, change);
+    }
+
+    /// Whether it refused the stored password when last asked.
+    fn refused(&self) -> bool {
+        let states = self.shared.states.lock();
+        let states = states.unwrap_or_else(PoisonError::into_inner);
+        let failure = states.get(&self.address).and_then(|s| s.failure.as_ref());
+        failure == Some(&Failure::Refused)
     }
 
     /// The stored password.

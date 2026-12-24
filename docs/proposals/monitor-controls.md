@@ -126,7 +126,7 @@ against today's code, not merged. Each part is checked against what was built si
   ([mockup](../../design/mockups/table-inspector.html)).
 - Show panel: its number lit while its display is selected.
 - Number squares: the dock's cut corner at the bottom right (built in v0.5.5, the Show panel's
-  number too; from v0.5.10 the cut corner is a remote screen's instead).
+  number too; from v0.5.11 the cut corner is a remote screen's instead).
 
 ### E. From a second look at Power Display (2026-12-23)
 

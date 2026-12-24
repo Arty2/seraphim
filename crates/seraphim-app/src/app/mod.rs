@@ -633,6 +633,8 @@ pub struct SeraphimApp {
         Vec<seraphim_core::join::MaximizeArea>,
         seraphim_win::maximize::MaximizeAcross,
     )>,
+    /// The windows the last one took across, for the next: a pair may be gone for a while.
+    maximize_left: Vec<isize>,
     /// The setting [`Self::refresh_maximize_across`] last worked from.
     maximize_across_set: bool,
     pub staged_open: bool,
@@ -1275,6 +1277,7 @@ impl SeraphimApp {
             seams: Vec::new(),
             overlapped: Vec::new(),
             maximize_across: None,
+            maximize_left: Vec::new(),
             maximize_across_set: true,
             staged_open: false,
             shots: None,

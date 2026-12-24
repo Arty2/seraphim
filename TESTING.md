@@ -1030,6 +1030,8 @@ width). Demo mode has a pair, drawn (two projectors, 192 px of overlap). Nothing
       its title bar down: it comes off as usual. A window run as administrator stays on one
       half. Off: Windows' own maximize, one half. With Overlap Desktop on, it stops at the
       picture's far edge, and nothing is lost in the strip.
+      With a window across both, move or resize the taskbar, then unplug one half and plug it
+      back in: across again each time.
 - [ ] **One picture**: Color Bars, Grid on one half: both halves show their
       part of one picture, lines meeting at the seam. A countdown with a message: one
       clock centred across both, the message under it; the tiles and widget show each
