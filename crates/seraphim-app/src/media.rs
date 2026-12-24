@@ -155,9 +155,7 @@ impl Workers {
     /// Makes a `w`×`h` preview of the picture or video `name` at `path` (its first
     /// frame), queued behind the others.
     pub fn thumb(&self, ctx: &egui::Context, name: String, path: PathBuf, w: u32, h: u32) {
-        let Ok(mut q) = self.thumbs.lock() else {
-            return;
-        };
+        let mut q = seraphim_core::locks::lock(&self.thumbs);
         if q.is_none() {
             let (jobs, rx) = channel::<ThumbJob>();
             let tx = self.tx.clone();

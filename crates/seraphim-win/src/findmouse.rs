@@ -15,6 +15,8 @@ use std::thread::JoinHandle;
 use seraphim_core::findmouse::{Ctrl, Detector, Input, Output};
 use seraphim_core::settings::FindMouseCtrl;
 
+use seraphim_core::locks::lock;
+
 use crate::pattern::ScreenRing;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -116,7 +118,7 @@ impl FindMouse {
 
     /// The latest decision, if any, since the last call.
     pub fn take(&self) -> Option<Output> {
-        self.shared.pending.lock().ok()?.take()
+        lock(&self.shared.pending).take()
     }
 
     /// Whether Seraphim's window is hidden (tray) or minimized, so its previews can't be
@@ -129,9 +131,7 @@ impl FindMouse {
     /// clicks then dismiss it, and the ring goes on the real screen too when Seraphim is
     /// hidden.
     pub fn show(&self) {
-        let Ok(mut pending) = self.shared.pending.lock() else {
-            return;
-        };
+        let mut pending = lock(&self.shared.pending);
         self.shared.showing.store(true, Ordering::Relaxed);
         *pending = Some(Output::Show);
         drop(pending);
@@ -144,9 +144,7 @@ impl FindMouse {
     /// trigger shows a fresh ring. Ignored when the hooks have a newer decision
     /// the app hasn't taken yet (a Show that raced the fade).
     pub fn ring_ended(&self) {
-        let Ok(pending) = self.shared.pending.lock() else {
-            return;
-        };
+        let pending = lock(&self.shared.pending);
         if pending.is_none() && self.shared.showing.swap(false, Ordering::Relaxed) {
             // SAFETY: posting to a thread with a message queue; harmless if it's gone.
             let _ = unsafe { PostThreadMessageW(self.thread_id, WM_UPDATE, WPARAM(0), LPARAM(0)) };
@@ -335,12 +333,13 @@ fn feed(input: Input) {
             // Flip `showing` here rather than wait for the app, so a key pressed right
             // after the ring shows still dismisses it. Under the `pending` lock, so the
             // app's `ring_ended` can't undo a Show it hasn't taken.
-            if let Ok(mut p) = st.shared.pending.lock() {
+            {
+                let mut p = lock(&st.shared.pending);
                 st.shared
                     .showing
                     .store(out == Output::Show, Ordering::Relaxed);
-                *p = Some(out);
-            }
+                *p = Some(out)
+            };
             post();
             (st.shared.wake)();
         } else if st.detector.tap_pending(at) != tap_before {

@@ -10,7 +10,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -199,13 +199,11 @@ static EXTRA_PATTERNS: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::ne
 
 /// Sets which of your own patterns ← → go through ([`EXTRA_PATTERNS`]).
 pub fn set_extra_patterns(numbers: Vec<u8>) {
-    if let Ok(mut e) = EXTRA_PATTERNS.lock() {
-        *e = numbers;
-    }
+    *seraphim_core::locks::lock(&EXTRA_PATTERNS) = numbers;
 }
 
 fn extra_patterns() -> Vec<u8> {
-    EXTRA_PATTERNS.lock().map(|e| e.clone()).unwrap_or_default()
+    seraphim_core::locks::lock(&EXTRA_PATTERNS).clone()
 }
 
 /// Posted with the new pattern's number in `wparam` ([`NO_PATTERN`]: none).
@@ -2012,18 +2010,39 @@ fn scale_at(p: POINT) -> f32 {
     x as f32 / 96.0
 }
 
+/// Held while the real pointer is hidden or put back, so that one ends before the other
+/// starts. Not by [`show_cursor_after_crash`], which mustn't wait for anyone.
+static CURSOR_CHANGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// What Find My Mouse has done to the real pointer: one of the three below.
+static CURSOR: AtomicU8 = AtomicU8::new(CURSOR_OWN);
+/// The user's own cursors.
+const CURSOR_OWN: u8 = 0;
+/// Blanked, or being blanked now.
+const CURSOR_HIDDEN: u8 = 1;
+/// Put back by [`show_cursor_after_crash`] while the arrow was still up: not blanked again.
+const CURSOR_GIVEN_BACK: u8 = 2;
+
 /// Hides the real pointer (every system cursor shape blank) while the big arrow is up,
-/// so the arrow shows on top of where it is. [`show_real_cursor`] puts the user's own
-/// cursors back; a marker file left behind (Seraphim stopped while it was hidden) makes
+/// so the arrow shows on top of where it is; false when the arrow was dismissed already.
+///
+/// [`show_real_cursor`] puts the user's own cursors back, [`show_cursor_after_crash`] when
+/// Seraphim crashes; a marker file left behind (it was ended while hidden) makes
 /// [`restore_cursor_if_left_hidden`] do that at the next start.
-fn hide_real_cursor() {
+fn hide_real_cursor(dismissed: &AtomicBool) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateCursor, OCR_APPSTARTING, OCR_CROSS, OCR_HAND, OCR_HELP, OCR_IBEAM, OCR_NO,
         OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENS, OCR_SIZENWSE, OCR_SIZEWE, OCR_UP,
         OCR_WAIT, SetSystemCursor,
     };
+    let _held = seraphim_core::locks::lock(&CURSOR_CHANGE);
+    // Under the lock: Seraphim closing dismisses the arrow, then puts the pointer back, and
+    // nothing would after that.
+    if dismissed.load(Ordering::Relaxed) {
+        return false;
+    }
     crate::pointer::set_hidden(true);
     let _ = std::fs::write(cursor_marker(), b"");
+    CURSOR.store(CURSOR_HIDDEN, Ordering::SeqCst);
     // 32 × 32, 1 bit a pixel: AND all set, XOR clear, which leaves the screen as it is.
     let and = [0xffu8; 128];
     let xor = [0u8; 128];
@@ -2043,6 +2062,9 @@ fn hide_real_cursor() {
         OCR_APPSTARTING,
         OCR_HELP,
     ] {
+        if CURSOR.load(Ordering::SeqCst) != CURSOR_HIDDEN {
+            break;
+        }
         // SAFETY: both planes are 32 × 32 bits and outlive the call; SetSystemCursor
         // takes the new cursor over (it destroys it), so it's made again for each shape.
         unsafe {
@@ -2053,10 +2075,15 @@ fn hide_real_cursor() {
             }
         }
     }
+    // Given back while a shape was being blanked: that one too.
+    if CURSOR.load(Ordering::SeqCst) == CURSOR_GIVEN_BACK {
+        reload_cursors();
+    }
+    true
 }
 
-/// Puts the user's own cursors back (from their settings), after [`hide_real_cursor`].
-fn show_real_cursor() {
+/// Has Windows load the user's own cursors again, from their settings.
+fn reload_cursors() {
     use windows::Win32::UI::WindowsAndMessaging::{
         SPI_SETCURSORS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
     };
@@ -2069,16 +2096,47 @@ fn show_real_cursor() {
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         )
     };
+}
+
+/// Puts the user's own cursors back, after [`hide_real_cursor`].
+fn show_real_cursor() {
+    show_real_cursor_held(&seraphim_core::locks::lock(&CURSOR_CHANGE));
+}
+
+/// [`show_real_cursor`] with [`CURSOR_CHANGE`] held already.
+fn show_real_cursor_held(_held: &std::sync::MutexGuard<'_, ()>) {
+    reload_cursors();
+    CURSOR.store(CURSOR_OWN, Ordering::SeqCst);
     let _ = std::fs::remove_file(cursor_marker());
     crate::pointer::set_hidden(false);
+}
+
+/// Puts the pointer back if Find My Mouse has it hidden: Seraphim is crashing.
+///
+/// For the panic hook and the crash reporter: it takes no lock and allocates nothing, as the
+/// failing thread may hold any. The marker file stays, so the next start makes sure.
+pub fn show_cursor_after_crash() {
+    if CURSOR.load(Ordering::SeqCst) == CURSOR_OWN {
+        return;
+    }
+    // Only from hidden: the arrow may have ended and put it back meanwhile.
+    let _ = CURSOR.compare_exchange(
+        CURSOR_HIDDEN,
+        CURSOR_GIVEN_BACK,
+        Ordering::SeqCst,
+        Ordering::SeqCst,
+    );
+    reload_cursors();
 }
 
 /// The real pointer was hidden for Find My Mouse when Seraphim last stopped (it was
 /// closed or crashed then): shows it again.
 pub fn restore_cursor_if_left_hidden() {
+    // Before looking for the marker: a hide under way hasn't written it yet.
+    let held = seraphim_core::locks::lock(&CURSOR_CHANGE);
     if cursor_marker().exists() {
         tracing::warn!("the pointer was left hidden by Find My Mouse; showing it again");
-        show_real_cursor();
+        show_real_cursor_held(&held);
     }
 }
 
@@ -2146,7 +2204,7 @@ fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
         std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         // The arrow stands in for the pointer: the real one would show on top of it.
-        hide_real_cursor();
+        let hidden = hide_real_cursor(dismissed);
 
         let extent = SIZE {
             cx: w as i32,
@@ -2214,7 +2272,9 @@ fn run_screen_ring(height: u32, dismissed: &AtomicBool) {
             std::thread::sleep(TICK);
         }
 
-        show_real_cursor();
+        if hidden {
+            show_real_cursor();
+        }
         SelectObject(mem, old);
         let _ = DeleteObject(dib.into());
         let _ = DeleteDC(mem);

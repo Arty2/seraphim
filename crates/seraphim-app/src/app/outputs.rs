@@ -149,12 +149,13 @@ impl SeraphimApp {
             // Dropping the handle closes the window; a pattern, picture, timer or message
             // taken away fades out first, over the Fade Time.
             if let Some(o) = self.outputs.remove(gdi_name) {
-                let showed = o.shared.lock().is_ok_and(|s| {
+                let showed = {
+                    let s = seraphim_core::locks::lock(&o.shared);
                     s.screen.pattern.is_some()
                         || s.screen.media.is_some()
                         || s.screen.clock.is_some()
                         || !s.screen.message.is_empty()
-                });
+                };
                 let ms = self.settings.test_pattern.fade_ms;
                 if showed && ms > 0 && !self.is_demo() {
                     o.win.retire();
@@ -190,8 +191,9 @@ impl SeraphimApp {
         if let Some(o) = self.outputs.get_mut(gdi_name) {
             // A new pattern or picture crossfades, as does the timer or message coming or
             // going (Preview ↔ Live); a ticking clock just changes.
-            let mut fade = false;
-            if let Ok(mut s) = o.shared.lock() {
+            let fade;
+            {
+                let mut s = seraphim_core::locks::lock(&o.shared);
                 // A new picture only fades where it shows.
                 let shows_picture = state.screen.media.is_some();
                 fade = s.screen.pattern != state.screen.pattern
@@ -199,8 +201,8 @@ impl SeraphimApp {
                     || s.screen.clock.is_some() != state.screen.clock.is_some()
                     || s.screen.message.is_empty() != state.screen.message.is_empty()
                     || (shows_picture && !same_picture(&s, &state));
-                *s = state;
-            }
+                *s = state
+            };
             o.win
                 .set_faded(screen.pattern, if fade { fade_ms } else { 0 });
             // Another video starts paused or playing as its media is, not as the one before
@@ -223,19 +225,7 @@ impl SeraphimApp {
         let render: seraphim_win::pattern::Render = std::sync::Arc::new(move |p, w, h| {
             // A copy drawn from (its pictures are shared), so the lock isn't held while a
             // pattern file is drawn and the UI thread can update the state meanwhile.
-            let st = reader.lock().map(|st| st.clone());
-            let Ok(st) = st else {
-                return seraphim_win::pattern::Frame {
-                    pixels: seraphim_core::patterns::render(
-                        seraphim_core::patterns::Pattern::Grid,
-                        w,
-                        h,
-                    ),
-                    text: None,
-                    clock: Vec::new(),
-                    next_in: None,
-                };
-            };
+            let st = seraphim_core::locks::lock(&reader).clone();
             render_screen(&st, p, w, h)
         });
         let wake = ctx.clone();
@@ -363,7 +353,7 @@ impl SeraphimApp {
         let any = self
             .outputs
             .values()
-            .any(|o| o.shared.lock().is_ok_and(|s| s.screen.clock.is_some()));
+            .any(|o| seraphim_core::locks::lock(&o.shared).screen.clock.is_some());
         // A virtual screen's has a tile too, and its cues are the PC's to give.
         let on_tiles = self.timer_screens().iter().any(|(_, id)| {
             let s = self.show.screen(id);

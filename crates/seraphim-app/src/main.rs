@@ -477,6 +477,8 @@ fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerG
     let default_hook = std::panic::take_hook();
     let logs = dir.clone();
     std::panic::set_hook(Box::new(move |info| {
+        // First: the pointer may be hidden for Find My Mouse, and this may be the end.
+        seraphim_win::pattern::show_cursor_after_crash();
         tracing::error!(panic = %redact::text(&info.to_string()), "panic");
         // Written straight to its own file: the log's writer may not get to flush.
         let what = info

@@ -18,6 +18,9 @@ sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef
 brightness, speaker volume, CLI words, then the widget and Table work. A and B (the DDC/CI
 guard, steadier readings) are built in v0.5.4.
 
+Section 3 is what's left of the Rust review: long functions to split as they're worked on,
+and the code it didn't cover.
+
 After these: [plan-gaps.md](plan-gaps.md), a draft of what to improve and build next, from a
 comparison with QLab, OBS, vMix, TouchDesigner and PowerToys.
 
@@ -318,3 +321,22 @@ the notes below are the starting point it answered.
   and the devices connected (each can be disconnected).
 - Open: whether the server runs only while that panel says so (off by default, safer),
   and whether a device can also see the screens' previews.
+
+## 3. Rust review of 2026-12-23: what's left
+
+The recovery work and the small fixes are built in v0.5.10 (status.md); what each needs on
+Windows is in TESTING.md, "v0.5.10, recovery".
+
+### Long functions, as they're next worked on
+No rewrite for its own sake: split one when a change goes there anyway, by area, with
+nothing else in that commit. The longest on 2026-12-24, in lines: `dispatch`
+(`app/commands.rs`, 1128), `control` (`app/control.rs`, 669), `tiles` (`views/canvas.rs`,
+661), `page` (`dialogs/settings.rs`, 646), `new` (`app/mod.rs`, 469). In `logic`
+(`app/mod.rs`), add `freeze::doing` steps while there: much of the frame runs under one label.
+
+The app's many `.clone()` calls stay as they are unless a profile shows they cost something.
+
+### Not reviewed yet
+Most of the app's views and dialogs, much of core and the CLI, and in `seraphim-win`:
+`display`, `winlist`, `shell`, `audio`, `sync_audio`, `camera_effects`, `pointer`, `usage`,
+`os`, and what was added after v0.5.2.

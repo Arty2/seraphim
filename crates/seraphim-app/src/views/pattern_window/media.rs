@@ -474,7 +474,7 @@ fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
         Icon::VideoOff
     };
     // With only one camera (once they're listed), a click turns it on or off: no list.
-    let listed = app.cameras.lock().ok().and_then(|l| l.clone());
+    let listed = seraphim_core::locks::lock(&app.cameras).clone();
     let single = listed
         .as_ref()
         .filter(|l| l.len() == 1)

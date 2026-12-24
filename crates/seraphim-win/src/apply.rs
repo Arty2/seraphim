@@ -219,8 +219,9 @@ fn set_scale(adapter: windows::Win32::Foundation::LUID, id: u32, rel: i32) {
         },
         scale_rel: rel,
     };
-    // SAFETY: the packet starts with a header whose type and size match it.
-    let r = unsafe { DisplayConfigSetDeviceInfo(&packet.header) };
+    // SAFETY: a pointer to the whole packet, which starts with a header whose type and
+    // size match it.
+    let r = unsafe { DisplayConfigSetDeviceInfo((&raw const packet).cast()) };
     if r != 0 {
         tracing::warn!(error = r, source = id, "setting the scale failed");
     }
@@ -374,8 +375,9 @@ fn set_hdr(adapter: windows::Win32::Foundation::LUID, id: u32, on: bool) {
         ..Default::default()
     };
     packet.Anonymous.value = u32::from(on);
-    // SAFETY: the packet starts with a header whose type and size match it.
-    let r = unsafe { DisplayConfigSetDeviceInfo(&packet.header) };
+    // SAFETY: a pointer to the whole packet, which starts with a header whose type and
+    // size match it.
+    let r = unsafe { DisplayConfigSetDeviceInfo((&raw const packet).cast()) };
     if r != 0 {
         tracing::warn!("setting HDR {on} on target {id}: error {r}");
     }

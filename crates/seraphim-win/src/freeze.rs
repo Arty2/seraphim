@@ -35,10 +35,9 @@ static DOING: Mutex<String> = Mutex::new(String::new());
 
 /// Notes what the UI thread is doing; shown in a freeze report.
 pub fn doing(what: &str) {
-    if let Ok(mut d) = DOING.lock() {
-        d.clear();
-        d.push_str(what);
-    }
+    let mut d = seraphim_core::locks::lock(&DOING);
+    d.clear();
+    d.push_str(what);
 }
 
 /// What the watch saw.
@@ -157,7 +156,9 @@ fn watch(
                     .checked_sub(Duration::from_millis(u64::from(FREEZE_AFTER_MS)))
                     .unwrap_or(now);
                 frozen_since = Some(since);
-                let doing = DOING.try_lock().map(|d| d.clone()).unwrap_or_default();
+                let doing = seraphim_core::locks::try_lock(&DOING)
+                    .map(|d| d.clone())
+                    .unwrap_or_default();
                 let stack = unwinder
                     .as_ref()
                     .map(|u| u.stack(ui_thread))
@@ -229,9 +230,7 @@ impl Unwinder {
                 loop {
                     // SAFETY: waiting on an event this watch owns.
                     unsafe { WaitForSingleObject(wake, INFINITE) };
-                    let Ok(mut j) = worker_job.lock() else {
-                        return;
-                    };
+                    let mut j = seraphim_core::locks::lock(&worker_job);
                     let thread = HANDLE(j.thread as *mut std::ffi::c_void);
                     let mut frames = std::mem::take(&mut j.frames);
                     frames.clear();
@@ -259,7 +258,7 @@ impl Unwinder {
     /// The UI thread's return addresses, innermost first; empty when the walk didn't finish
     /// in [`UNWIND_TIMEOUT_MS`] (or the last one still hasn't).
     fn stack(&self, thread_id: u32) -> Vec<usize> {
-        let Ok(mut j) = self.job.try_lock() else {
+        let Some(mut j) = seraphim_core::locks::try_lock(&self.job) else {
             return Vec::new();
         };
         if j.busy {

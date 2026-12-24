@@ -5,6 +5,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod backoff;
 pub mod camera_effects;
 pub mod charuco;
 pub mod clicks;
@@ -29,6 +30,7 @@ pub mod join;
 pub mod keymap;
 pub mod layout;
 pub mod links;
+pub mod locks;
 pub mod model;
 pub mod music;
 pub mod output_wake;

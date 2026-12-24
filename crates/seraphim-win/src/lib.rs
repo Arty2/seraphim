@@ -19,6 +19,7 @@ pub mod findmouse;
 pub mod freeze;
 mod hook_thread;
 pub mod instance;
+mod job;
 pub mod live;
 pub mod media;
 pub mod music_stream;

@@ -218,6 +218,22 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: v0.5.10, recovery
+
+- [ ] **Graphics driver reset**: with previews on, press Win+Ctrl+Shift+B: within a few seconds
+      they move again. Again with a joined pair and Overlap Desktop on: the projector shows the
+      plain desktop, then the overlap; with its screen blacked out, it stays black throughout.
+      Again while the graphics driver updates.
+- [ ] **The pointer after a crash**: minimize Seraphim, bring up Find My Mouse's big arrow and
+      end `seraphim.exe` in Task Manager: the pointer is back once Seraphim starts again (nothing
+      can put it back sooner). Close Seraphim from the tray just as the arrow appears: the
+      pointer is there.
+- [ ] **mpv after a crash**: play a video with mpv, end `seraphim.exe` in Task Manager: no
+      `mpv.exe` is left. A video that ends or is changed still closes its mpv.
+- [ ] **px / cm**: the button at the canvas's top left is as square as the Inspector's at the top
+      right, its text in the middle, in px, cm and in.
+- [ ] **HDR and scale**: change each and Apply: as before.
+
 ### Test now: v0.5.7, Standby / Power On and a device's name
 
 - [ ] **A display with DDC/CI power**: select it. Standby and a power icon are at the top right

@@ -65,6 +65,17 @@ pub fn install(dir: PathBuf, version: &str) {
         if started.is_ok() {
             WATCHDOG_EVENT.store(handle, Ordering::SeqCst);
         }
+        // A thread of its own, so a call that hangs holds up neither the filter nor the
+        // watchdog; the event stays set, so both hear it.
+        let _ = std::thread::Builder::new()
+            .name("crash-cursor".into())
+            .spawn(move || {
+                // SAFETY: the event stays open for the life of the process.
+                let _ = unsafe {
+                    WaitForSingleObject(HANDLE(handle as *mut std::ffi::c_void), INFINITE)
+                };
+                crate::pattern::show_cursor_after_crash();
+            });
     }
     // SAFETY: installs a process-wide callback; `filter` only reads what it's given.
     unsafe { SetUnhandledExceptionFilter(Some(filter)) };
@@ -264,6 +275,8 @@ unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
         report.backtrace = backtrace.to_string();
         let _ = std::fs::write(path, render(&report));
     }
+    // The "crash-cursor" thread has most likely done it; the process ends soon after this.
+    crate::pattern::show_cursor_after_crash();
     FILTER_DONE.store(true, Ordering::SeqCst);
     CONTINUE_SEARCH
 }

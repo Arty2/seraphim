@@ -770,7 +770,8 @@ impl SeraphimApp {
                     .spawn(move || {
                         let mut found = seraphim_win::media::cameras();
                         tracing::info!(cameras = found.len(), "cameras listed");
-                        if let Ok(mut l) = list.lock() {
+                        {
+                            let mut l = seraphim_core::locks::lock(&list);
                             // A camera in use can't be asked: what's known from
                             // before stays.
                             for c in &mut found {
@@ -778,8 +779,8 @@ impl SeraphimApp {
                                 c.native = c.native.or_else(|| old?.native);
                                 c.effects = c.effects.or_else(|| old?.effects);
                             }
-                            *l = Some(found);
-                        }
+                            *l = Some(found)
+                        };
                         wake.request_repaint();
                     });
                 if let Err(e) = spawned {

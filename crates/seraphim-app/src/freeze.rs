@@ -39,14 +39,12 @@ pub fn watch(window: Hwnd, logs: PathBuf) -> Option<FreezeWatch> {
                     .collect(),
             };
             let path = seraphim_win::crash::write(&logs, &report).ok();
-            if let Ok(mut w) = written.lock() {
-                *w = path;
-            }
+            *seraphim_core::locks::lock(&written) = path;
         }
         FreezeEvent::Recovered { after } => {
             let secs = after.as_secs_f64();
             tracing::warn!(secs, "the window responds again");
-            let path = written.lock().ok().and_then(|mut w| w.take());
+            let path = seraphim_core::locks::lock(&written).take();
             if let Some(path) = path
                 && let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path)
             {

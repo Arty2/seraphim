@@ -1787,13 +1787,7 @@ fn units_button(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Comman
             egui::UiBuilder::new()
                 .max_rect(corner)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            |ui| {
-                Btn::text(&short)
-                    .min_width(theme::BUTTON_H)
-                    .tip(&tip)
-                    .show(ui)
-                    .clicked()
-            },
+            |ui| Btn::text(&short).square().tip(&tip).show(ui).clicked(),
         )
         .inner;
     if clicked {

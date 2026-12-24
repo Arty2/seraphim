@@ -15,11 +15,13 @@
 //! Seraphim's own windows are excluded from capture with `WDA_EXCLUDEFROMCAPTURE`.
 
 use std::collections::HashMap;
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use seraphim_core::backoff::Backoff;
+use seraphim_core::locks::lock;
 use seraphim_core::model::IRect;
 use seraphim_core::pixels::{self, Region};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
@@ -217,9 +219,14 @@ impl Drop for Capture {
     }
 }
 
-/// Poisoning only means another frame handler panicked; the data is still usable.
-pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+/// How often the graphics device is looked at while previews run: its frames just stop when
+/// the driver resets, and nothing says so. A query that costs next to nothing.
+pub(crate) const DEVICE_CHECK: Duration = Duration::from_secs(1);
+
+/// The waits between tries at a new graphics device after a driver reset: a crashed driver
+/// is back in a second or two, an update takes a minute.
+pub(crate) const fn device_backoff() -> Backoff {
+    Backoff::new(Duration::from_secs(1), Duration::from_secs(15))
 }
 
 fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
@@ -232,13 +239,6 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
         tracing::error!("capture: Windows.Graphics.Capture isn't supported here");
         return;
     }
-    let gpu = match Gpu::new() {
-        Ok(g) => Arc::new(g),
-        Err(e) => {
-            tracing::error!("capture: no D3D11 device: {e}");
-            return;
-        }
-    };
     // Without this one-time permission Windows draws a yellow border around captured
     // screens; previews still work, so failure only costs the border.
     let borderless =
@@ -248,21 +248,125 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
             .unwrap_or(false);
     tracing::info!("capture ready (borderless: {borderless})");
 
-    let mut sessions: HashMap<String, Session> = HashMap::new();
-    while let Ok(msg) = rx.recv() {
-        let targets = match msg {
-            Msg::Targets(t) => t,
-            Msg::Restart => {
-                for (name, s) in sessions.drain() {
-                    s.close();
-                    lock(slots).remove(&name);
+    Previews {
+        slots,
+        on_frame,
+        borderless,
+        gpu: None,
+        sessions: HashMap::new(),
+        wanted: Vec::new(),
+        backoff: device_backoff(),
+        retry: Some(Instant::now()),
+        told: false,
+    }
+    .run(rx);
+}
+
+/// The capture thread's own: the device, its sessions, and what to have back after a
+/// driver reset.
+struct Previews<'a> {
+    slots: &'a Slots,
+    on_frame: &'a OnFrame,
+    borderless: bool,
+    /// `None` until it could be made, and after a reset until it could again.
+    gpu: Option<Arc<Gpu>>,
+    sessions: HashMap<String, Session>,
+    /// The latest targets.
+    wanted: Vec<Target>,
+    backoff: Backoff,
+    /// Putting the previews back: when to try next. `None` when there's nothing to put back.
+    retry: Option<Instant>,
+    /// This recovery's failure is in the log as a warning: its next ones aren't.
+    told: bool,
+}
+
+impl Previews<'_> {
+    fn run(mut self, rx: &Receiver<Msg>) {
+        self.recover();
+        loop {
+            let msg = match self.wait() {
+                Some(wait) => rx.recv_timeout(wait),
+                None => rx.recv().map_err(RecvTimeoutError::from),
+            };
+            // Before the message: it would only fail on a lost device.
+            self.check_device();
+            match msg {
+                Ok(Msg::Targets(t)) => {
+                    self.wanted = t;
+                    // Right after a driver reset or a display change Windows may not let a
+                    // screen be captured yet, and the app sends its targets only once.
+                    if !self.start_missing() && self.retry.is_none() {
+                        self.try_later();
+                    }
                 }
-                continue;
+                Ok(Msg::Restart) => {
+                    self.wanted.clear();
+                    self.close_all();
+                }
+                Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {}
             }
-            Msg::Stop => break,
+            self.recover();
+        }
+        self.close_all();
+    }
+
+    /// How long to wait for a message; `None`: until one comes.
+    fn wait(&self) -> Option<Duration> {
+        match self.retry {
+            // Nothing to show: nothing to put back until there is.
+            _ if self.wanted.is_empty() => None,
+            Some(at) => Some(at.saturating_duration_since(Instant::now())),
+            None => Some(DEVICE_CHECK),
+        }
+    }
+
+    /// Lets go of the device and its sessions once the driver has dropped it.
+    fn check_device(&mut self) {
+        let Some(why) = self.gpu.as_ref().and_then(|g| g.lost()) else {
+            return;
         };
-        sessions.retain(|name, s| {
-            let keep = targets
+        tracing::warn!(error = %why, "capture: the graphics device is gone; making another");
+        self.close_all();
+        self.gpu = None;
+        self.retry = Some(Instant::now());
+    }
+
+    /// When it's time: makes the device if there's none, and starts what's missing.
+    fn recover(&mut self) {
+        if self.retry.is_none_or(|at| Instant::now() < at) {
+            return;
+        }
+        if self.gpu.is_none() {
+            match Gpu::new() {
+                Ok(g) => {
+                    self.gpu = Some(Arc::new(g));
+                    tracing::info!("capture: graphics device ready");
+                }
+                Err(e) if self.told => tracing::debug!(error = %e, "capture: no D3D11 device"),
+                Err(e) => tracing::warn!(error = %e, "capture: no D3D11 device"),
+            }
+        }
+        if self.gpu.is_some() && self.start_missing() {
+            self.backoff.worked();
+            self.retry = None;
+            self.told = false;
+        } else {
+            self.try_later();
+        }
+    }
+
+    /// Something didn't start, and the log says so: tries again after a while.
+    fn try_later(&mut self) {
+        self.retry = Some(Instant::now() + self.backoff.failed());
+        self.told = true;
+    }
+
+    /// Has a session for each wanted target and no other; false when one didn't start.
+    fn start_missing(&mut self) -> bool {
+        let (wanted, slots) = (&self.wanted, self.slots);
+        self.sessions.retain(|name, s| {
+            let keep = wanted
                 .iter()
                 .any(|t| &t.gdi_name == name && t.rect == s.target.rect);
             if !keep {
@@ -271,23 +375,37 @@ fn worker(rx: &Receiver<Msg>, slots: &Slots, on_frame: &OnFrame) {
             }
             keep
         });
-        for t in targets {
-            if let Some(s) = sessions.get_mut(&t.gdi_name) {
-                s.update(&t);
+        let Some(gpu) = &self.gpu else {
+            return wanted.is_empty();
+        };
+        let mut all = true;
+        for t in wanted {
+            if let Some(s) = self.sessions.get_mut(&t.gdi_name) {
+                s.update(t);
                 continue;
             }
-            let started =
-                Session::start(&gpu, &t, borderless, slots, std::sync::Arc::clone(on_frame));
-            match started {
+            match Session::start(gpu, t, self.borderless, slots, Arc::clone(self.on_frame)) {
                 Ok(s) => {
-                    sessions.insert(t.gdi_name.clone(), s);
+                    self.sessions.insert(t.gdi_name.clone(), s);
                 }
-                Err(e) => tracing::warn!("capture {}: {e}", t.gdi_name),
+                Err(e) => {
+                    if self.told {
+                        tracing::debug!("capture {}: {e}", t.gdi_name);
+                    } else {
+                        tracing::warn!("capture {}: {e}", t.gdi_name);
+                    }
+                    all = false;
+                }
             }
         }
+        all
     }
-    for s in sessions.values() {
-        s.close();
+
+    fn close_all(&mut self) {
+        for (name, s) in self.sessions.drain() {
+            s.close();
+            lock(self.slots).remove(&name);
+        }
     }
 }
 
@@ -344,6 +462,13 @@ impl Gpu {
             winrt,
             overlap: Mutex::new(None),
         })
+    }
+
+    /// Why the device is gone for good (the driver crashed, was reset or updated); `None`
+    /// while it works. Another error of a call says nothing about the device.
+    pub(crate) fn lost(&self) -> Option<windows::core::Error> {
+        // SAFETY: a plain query on our device.
+        unsafe { self.device.GetDeviceRemovedReason() }.err()
     }
 }
 

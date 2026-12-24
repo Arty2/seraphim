@@ -14,9 +14,10 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Security::{EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE,
-    FlushFileBuffers, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_SHARE_NONE, FlushFileBuffers, OPEN_EXISTING,
+    PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
 };
+use windows::Win32::System::IO::CancelSynchronousIo;
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
     PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, PeekNamedPipe,
@@ -24,8 +25,8 @@ use windows::Win32::System::Pipes::{
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId, OpenProcess, OpenProcessToken,
+    OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, THREAD_TERMINATE,
 };
 use windows::core::HSTRING;
 
@@ -35,6 +36,11 @@ const MAX_MESSAGE: u32 = 64 * 1024;
 const MAX_REPLY: usize = 16 * 1024 * 1024;
 /// How long a connected client has to send its request: the CLI writes at once.
 const REQUEST_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+/// How long a client has to read its reply: the CLI reads at once. Under
+/// [`CONNECT_WAIT_MS`], so the next client is still waiting when this one is let go.
+const REPLY_WAIT: std::time::Duration = std::time::Duration::from_millis(1000);
+/// How long between tries at ending a wait that's over [`REPLY_WAIT`].
+const CANCEL_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 /// How long the CLI waits for the app to take the pipe, ms.
 const CONNECT_WAIT_MS: u32 = 2000;
 /// The pause after the pipe failed to take a client, before listening again: keeps a
@@ -61,10 +67,17 @@ fn pipe_name(demo: bool) -> HSTRING {
 ///
 /// When the thread can't be started.
 pub fn serve(demo: bool, handle: impl Fn(&str) -> String + Send + 'static) -> std::io::Result<()> {
+    serve_at(pipe_name(demo), handle)
+}
+
+/// [`serve`] on the pipe `name`.
+fn serve_at(
+    name: HSTRING,
+    handle: impl Fn(&str) -> String + Send + 'static,
+) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("control-pipe".into())
         .spawn(move || {
-            let name = pipe_name(demo);
             // One instance for the app's life: disconnected after each request and
             // listened on again, so the pipe never goes away between two requests. Another
             // copy may still hold the name (the one an update replaces, while it quits):
@@ -149,10 +162,60 @@ fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) -> bool {
         }
         let line = String::from_utf8_lossy(&buf[..read as usize]);
         let reply = handle(line.trim());
-        let _ = WriteFile(pipe, Some(reply.as_bytes()), None, None);
-        let _ = FlushFileBuffers(pipe);
+        // Both wait for the client to read: the write once the pipe's buffer is full, the
+        // flush always.
+        let in_time = within(REPLY_WAIT, || {
+            if WriteFile(pipe, Some(reply.as_bytes()), None, None).is_ok() {
+                // Fails when the client has closed its end, which is as good.
+                let _ = FlushFileBuffers(pipe);
+            }
+        });
+        if !in_time {
+            tracing::warn!("control pipe: a client didn't read its reply; let go");
+        }
     }
     true
+}
+
+/// Runs `io`, waits on this thread's files and pipes, and has Windows cancel it once it has
+/// taken `limit`: the call it's in then fails. False when it was cut short or not run.
+fn within(limit: std::time::Duration, io: impl FnOnce()) -> bool {
+    use std::sync::atomic::Ordering;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    // SAFETY: a handle to this thread, closed below once nobody uses it any more.
+    let Ok(me) = (unsafe { OpenThread(THREAD_TERMINATE, false, GetCurrentThreadId()) }) else {
+        return false;
+    };
+    let thread = me.0 as isize;
+    let cut = std::sync::atomic::AtomicBool::new(false);
+    let ran = std::thread::scope(|s| {
+        let (ended, rx) = channel::<()>();
+        let cut = &cut;
+        let limiter = std::thread::Builder::new()
+            .name("control-pipe-limit".into())
+            .spawn_scoped(s, move || {
+                let mut wait = limit;
+                // Again and again: a cancel between two calls finds nothing to end.
+                while rx.recv_timeout(wait) == Err(RecvTimeoutError::Timeout) {
+                    cut.store(true, Ordering::Relaxed);
+                    // SAFETY: the handle outlives this thread (the scope waits for it), and
+                    // until then its thread does nothing but `io`.
+                    let _ = unsafe { CancelSynchronousIo(HANDLE(thread as *mut std::ffi::c_void)) };
+                    wait = CANCEL_EVERY;
+                }
+            });
+        if let Err(e) = limiter {
+            // Without the limit this client could hold the only pipe for ever.
+            tracing::warn!(error = %e, "control pipe: no thread to limit a reply");
+            return false;
+        }
+        io();
+        drop(ended);
+        true
+    });
+    // SAFETY: our handle, used by nobody now.
+    let _ = unsafe { CloseHandle(me) };
+    ran && !cut.load(Ordering::Relaxed)
 }
 
 /// Whether a Seraphim (`demo`: the one started with `--demo`) serves the pipe now. The
@@ -224,7 +287,11 @@ fn process_user(process: HANDLE) -> Option<Vec<u64>> {
 /// Sends one request line to the running app and returns its reply line; `None` when
 /// Seraphim isn't running (or doesn't answer). `demo`: the one started with `--demo`.
 pub fn send(demo: bool, line: &str) -> Option<String> {
-    let name = pipe_name(demo);
+    send_to(&pipe_name(demo), line)
+}
+
+/// [`send`] to the pipe `name`.
+fn send_to(name: &HSTRING, line: &str) -> Option<String> {
     let until =
         std::time::Instant::now() + std::time::Duration::from_millis(u64::from(CONNECT_WAIT_MS));
     // SAFETY: plain calls; the handle is closed before returning; buffers outlive calls.
@@ -232,12 +299,13 @@ pub fn send(demo: bool, line: &str) -> Option<String> {
         // The pipe may be between two requests (busy): wait for it, a few times.
         let pipe = loop {
             let opened = CreateFileW(
-                &name,
+                name,
                 (GENERIC_READ | GENERIC_WRITE).0,
                 FILE_SHARE_NONE,
                 None,
                 OPEN_EXISTING,
-                FILE_FLAGS_AND_ATTRIBUTES(0),
+                // Whoever serves the pipe may see who asks, not act as them.
+                SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
                 None,
             );
             match opened {
@@ -246,7 +314,7 @@ pub fn send(demo: bool, line: &str) -> Option<String> {
                     if std::time::Instant::now() >= until {
                         return None;
                     }
-                    let _ = WaitNamedPipeW(&name, 200);
+                    let _ = WaitNamedPipeW(name, 200);
                 }
                 // No pipe: Seraphim isn't running.
                 Err(_) => return None,
@@ -271,5 +339,74 @@ pub fn send(demo: bool, line: &str) -> Option<String> {
         }
         let _ = CloseHandle(pipe);
         (!reply.is_empty()).then(|| String::from_utf8_lossy(&reply).into_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read as _, Write as _};
+    use std::time::{Duration, Instant};
+
+    /// A pipe of the test's own, answering each line with `reply` and the line.
+    fn serve_test(name: &str, reply: &'static str) -> HSTRING {
+        let name = HSTRING::from(format!(
+            r"\\.\pipe\Seraphim.test.{}.{name}",
+            std::process::id()
+        ));
+        serve_at(name.clone(), move |line| format!("{reply}{line}")).unwrap();
+        name
+    }
+
+    /// Asks until the pipe is up and free, for a slow test machine.
+    fn ask(name: &HSTRING, line: &str) -> Option<String> {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            match send_to(name, line) {
+                None if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+                answer => return answer,
+            }
+        }
+    }
+
+    /// A client that sends a request and keeps the pipe open without reading.
+    fn silent(name: &HSTRING) -> std::fs::File {
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut client = loop {
+            // Busy for a moment after each request.
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(name.to_string())
+            {
+                Ok(f) => break f,
+                Err(e) if Instant::now() >= until => panic!("the pipe didn't open: {e}"),
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        };
+        client.write_all(b"silent").unwrap();
+        client
+    }
+
+    #[test]
+    fn a_client_that_never_reads_its_reply_is_let_go() {
+        let name = serve_test("silent", "re: ");
+        assert_eq!(ask(&name, "one").as_deref(), Some("re: one"));
+        let mut client = silent(&name);
+        assert_eq!(ask(&name, "two").as_deref(), Some("re: two"));
+        assert!(
+            matches!(client.read(&mut [0u8; 16]), Ok(0) | Err(_)),
+            "the first client was cut off"
+        );
+    }
+
+    #[test]
+    fn a_long_reply_nobody_reads_is_let_go_too() {
+        // Longer than the pipe's buffer, so the write itself waits.
+        let long: &'static str = "x".repeat(4 * MAX_MESSAGE as usize).leak();
+        let name = serve_test("long", long);
+        assert_eq!(ask(&name, "one").map(|r| r.len()), Some(long.len() + 3));
+        let _client = silent(&name);
+        assert_eq!(ask(&name, "two").map(|r| r.len()), Some(long.len() + 3));
     }
 }

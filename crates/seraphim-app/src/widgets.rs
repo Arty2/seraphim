@@ -38,6 +38,8 @@ pub struct Btn<'a> {
     min_width: f32,
     /// The widest it gets: a longer label is cut with "…".
     max_width: f32,
+    /// As wide as it's tall, its label in the middle.
+    square: bool,
     muted_label: bool,
     /// Not available in this build: a dashed outline instead of a greyed-out button.
     unavailable: bool,
@@ -83,6 +85,7 @@ impl<'a> Btn<'a> {
             tip: None,
             min_width: 0.0,
             max_width: f32::INFINITY,
+            square: false,
             blend: None,
             flat: false,
             muted_label: false,
@@ -187,6 +190,12 @@ impl<'a> Btn<'a> {
         self
     }
 
+    /// As wide as it's tall, as an icon-only one, with a short label ("px") in the middle.
+    pub fn square(mut self) -> Self {
+        self.square = true;
+        self
+    }
+
     /// Whether [`Self::max_width`] cuts the label.
     pub fn label_cut(&self, ui: &Ui) -> bool {
         self.galleys(ui).0.is_some_and(|g| g.elided)
@@ -245,7 +254,7 @@ impl<'a> Btn<'a> {
 
     fn width_of(&self, galley: Option<&Arc<Galley>>, badge: Option<&Arc<Galley>>) -> f32 {
         let icon_only = galley.is_none() && !self.chevron && badge.is_none();
-        let width = if icon_only {
+        let width = if icon_only || self.square {
             theme::BUTTON_H
         } else {
             let mut w = theme::BUTTON_PAD_X * 2.0;
@@ -431,6 +440,9 @@ impl<'a> Btn<'a> {
         }
         if let Some(g) = galley {
             let w = g.size().x;
+            if self.square {
+                x = rect.center().x - w / 2.0;
+            }
             p.galley(cap_centred(ui, &g, x, cy), g, label_color);
             x += w + theme::BUTTON_GAP;
         }

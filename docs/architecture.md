@@ -64,6 +64,7 @@ crates/
 │  ├─ winactions.rs window menu keystrokes and per-app preferred action
 │  ├─ placement.rs  where the floating Show panel goes (the main window's monitor)
 │  ├─ rate.rs       adaptive preview frame rate
+│  ├─ locks.rs      taking a lock a panic left poisoned   backoff.rs  waits between tries
 │  ├─ resizing.rs   waiting for a window to take the size asked for
 │  ├─ audio.rs      audio state, output↔monitor matching
 │  ├─ output_wake.rs when the soundboard keeps the sound output awake, and how long a
@@ -102,6 +103,7 @@ crates/
 │  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades;
 │  │                a silent stream keeps the output awake, a sound's end plays out)
 │  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
+│  ├─ job.rs        programs that end with Seraphim (mpv)
 │  ├─ winlist.rs    window enumeration, focus, move, window menu commands, keystrokes
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
 │  ├─ update.rs     WinHTTP update check thread; the updater's download
@@ -204,7 +206,8 @@ backwards compatibility for older formats before v0.1.0 ships.
 
 - **Panics:** the app's panic hook (`main.rs`) writes one straight to its file, with
   paths redacted.
-- **Unhandled Windows exceptions:** `win/crash.rs`'s filter writes one. A watchdog thread
+- **Unhandled Windows exceptions:** `win/crash.rs`'s filter writes one, and the pointer is
+  put back if Find My Mouse had it hidden (panics do this too). A watchdog thread
   ends the process if the filter gets stuck on a lock the faulting thread held.
 - **Crashes neither can see** (stack overflow, fail-fast, a hang): `logs\running.txt` is
   written at start and removed when `main` returns. If it's still there at the next
@@ -236,7 +239,9 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   uploads them with `set_partial`. The whole image goes instead when Windows doesn't
   report regions, after a resize, when the UI has no texture of that size, and every
   2 s as a safety net. Pacing uses `MinUpdateInterval` plus a per-session interval
-  check (dropped frames' regions carry over); borderless capture is requested once. The
+  check (dropped frames' regions carry over); borderless capture is requested once. While
+  there are previews the thread looks once a second whether the driver has dropped the
+  device (`Gpu::lost`), and makes it and the sessions again, waiting longer between tries. The
   app picks rate and size per frame (`previews.rs`): toolbar fps, Tabular 1 fps at
   136 px, Settings → Preview background rule and quality (tile width × 0.5 / 1 / 1.5).
   Zero-copy into wgpu is still a later optimisation.

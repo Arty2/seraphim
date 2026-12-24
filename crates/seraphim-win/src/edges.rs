@@ -150,7 +150,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
 /// pointer moves, so `GetCursorPos` is where it's coming from.
 fn target(to: POINT) -> Option<(i32, i32)> {
     // A move that can't wait for the lock is left alone rather than delayed.
-    let l = LAYOUT.try_lock().ok()?;
+    let l = seraphim_core::locks::try_lock(&LAYOUT)?;
     // Nearly every move stays on a monitor: answered without asking Windows anything.
     if l.monitors.iter().any(|m| m.contains(to.x, to.y)) {
         return None;
