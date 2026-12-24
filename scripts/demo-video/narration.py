@@ -2,8 +2,6 @@
 subtitles from it. A part is a name and its sentences; each sentence is one subtitle, and a
 | in it is a pause for thought."""
 
-URL = "heracl.es/seraphim"
-
 NARRATION = [
     ("open", ["In a room without windows, | there is a projector.",
               "It has been waiting for us."]),

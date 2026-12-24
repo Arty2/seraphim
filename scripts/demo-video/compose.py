@@ -19,63 +19,42 @@ from pathlib import Path
 import cairosvg
 import numpy as np
 import soundfile
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter
 
 from drive import EDGE, PICTURE_H, SCREEN_H, SCREEN_W, WORK, windows
-from narration import NARRATION, URL
+from narration import NARRATION
 
 HERE = Path(__file__).parent
 W, H, FPS = 1920, 1080, 30
-TILE = 260  # the pattern's repeat, pixels
+TILE = 130  # the pattern's repeat, pixels
 RADIUS = 11  # Windows 11's 8 px corners at the take's scale
-GROUND = "#525d34"  # the green in shippo.svg
-GREEN, GOLD = (82, 93, 52), (212, 168, 48)  # the film's ground, and the last picture's
-PAPER, INK = (238, 241, 224), (44, 34, 6)  # the title on green, the address on gold
-LIGHT = "/usr/share/fonts/opentype/inter/Inter-Light.otf"
-REGULAR = "/usr/share/fonts/opentype/inter/Inter-Regular.otf"
 RING = (76, 194, 255)
-LEAD, EARLY = 1.5, .7  # the title alone before the voice; the app before its first words
-ADDRESS, HOLD = 1.4, 3.4  # gold to the last line; how long the address stays after it
+LEAD = 1.5  # the pattern alone before the voice
+EARLY, FADE = 1.0, 1.5  # the app starts to show this long before its first words; how slowly
+PAUSE, HOLD = 1.4, 2.0  # the pattern alone at the end: before the last line, and after it
 
 take = json.loads((WORK / "take.json").read_text())
 at = {p["name"]: p["at"] for p in take["parts"]}
 ZERO = at["open"] - LEAD  # the film's first moment, on record.py's clock
-SHOW = at["layout"] - EARLY  # the title gives way to the app
-DARK = at["close"]  # the app gives way to gold
+SHOW = at["layout"] - EARLY  # the app fades in
+DARK = at["close"]  # the app is gone
 SAID = []  # (start, end, text, file), in film time
 for part, sentences in zip(take["parts"], (s for _, s in NARRATION)):
     for n, text in enumerate(sentences):
         path = WORK / f"voice/{part['name']}_{n}.wav"
-        t = part["at"] + part["starts"][n] - ZERO + (ADDRESS if part["name"] == "close" else 0)
+        t = part["at"] + part["starts"][n] - ZERO + (PAUSE if part["name"] == "close" else 0)
         text = text.replace(" |", "")  # the pauses
         SAID.append((t, t + soundfile.info(path).duration, text, path))
 LENGTH = SAID[-1][1] + HOLD
 TIMES = [p[0] for p in take["path"]]
 
 
-def background(ground):
-    """The picture filled with the pattern, on `ground`."""
-    svg = (HERE / "shippo.svg").read_text().replace(GROUND, "#%02x%02x%02x" % ground)
-    png = cairosvg.svg2png(bytestring=svg.encode(), output_width=TILE * 4, output_height=TILE * 4)
+def background():
+    png = cairosvg.svg2png(url=str(HERE / "shippo.svg"),
+                           output_width=TILE * 4, output_height=TILE * 4)
     tile = Image.open(io.BytesIO(png)).convert("RGB").resize((TILE, TILE), Image.BOX)
     return np.tile(np.asarray(tile), (H // TILE + 1, W // TILE + 1, 1))[:H, :W].astype(np.float32)
-
-
-def card(text, font, size, spacing, ground, ink):
-    """The pattern with a line of letterspaced text on a label in the middle."""
-    img = Image.fromarray(background(ground).astype(np.uint8))
-    draw, face = ImageDraw.Draw(img), ImageFont.truetype(font, size)
-    wide = sum(draw.textlength(c, face) + spacing for c in text) - spacing
-    x, y = (W - wide) / 2, H / 2
-    side, tall = wide / 2 + 90, 120
-    draw.rectangle((W / 2 - side, y - tall, W / 2 + side, y + tall), ground)
-    draw.rectangle((W / 2 - side + 12, y - tall + 12, W / 2 + side - 12, y + tall - 12),
-                   outline=ink, width=3)
-    for c in text:
-        draw.text((x, y), c, ink, face, anchor="lm")
-        x += draw.textlength(c, face) + spacing
-    return np.asarray(img).astype(np.float32)
 
 
 def rounded(w, h, grow=0):
@@ -178,7 +157,11 @@ def app(raw, t):
 
 def frame(raw, n):
     t = ZERO + n / FPS
-    return TITLE if t < SHOW else app(raw, t) if t < DARK else END
+    if t < SHOW or t >= DARK:
+        return BACK
+    k = min((t - SHOW) / FADE, 1)
+    k = k * k * (3 - 2 * k)
+    return app(raw, t) * k + BACK * (1 - k)
 
 
 def reader(first, count):
@@ -197,10 +180,8 @@ def read(pipe):
 
 
 def set_up():
-    global BACK, TITLE, END, SHIFT, SEEN, OFFSET
-    BACK = background(GREEN)
-    TITLE = card("SERAPHIM", LIGHT, 92, 22, GREEN, PAPER)
-    END = card(URL, REGULAR, 54, 1.5, GOLD, INK)
+    global BACK, SHIFT, SEEN, OFFSET
+    BACK = background()
     # The frame where the mark appears, so film frame n is take frame n + OFFSET.
     src = reader(0, 5 * FPS)
     n = 0

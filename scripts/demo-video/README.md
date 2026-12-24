@@ -18,11 +18,11 @@ The video isn't kept in the repository.
 
 | File | |
 | --- | --- |
-| `narration.py` | The words, and the address at the end. A `\|` is a pause |
+| `narration.py` | The words. A `\|` is a pause |
 | `say.py` | The voice: which, how fast, how light. `--check` has a speech recognizer write down what it hears (`CHECK=1 bash setup.sh` first) |
 | `record.py` | What the pointer does in each part, and where the buttons are |
 | `drive.py` | Starts the app in Wine; its window's size and place; mouse and keys |
-| `compose.py` | The look: the pattern on green and on gold, round corners, shadow, pointer and click rings, title and address, sound levels, subtitles. `--frame 31.5 a.png` saves one frame |
+| `compose.py` | The look: the pattern, round corners, shadow, pointer and click rings, sound levels, subtitles. `--frame 31.5 a.png` saves one frame |
 | `pattern.py` | Draws the background tiles: `shippo.svg`, which the film uses, and `linked-seraphim.svg` and `linked-rings.svg`, kept for other uses. All repeat seamlessly |
 
 ## Changing it
@@ -38,9 +38,9 @@ The video isn't kept in the repository.
 - The narrator is dry, slow and grave, after the manner of Werner Herzog's narrations: long
   pauses, a trace of an accent, a light voice. It's a stock voice (Kokoro's Michael,
   Apache-2.0), not a copy of anybody's, and the video shouldn't say it's his.
-- The background is Shippo, the "seven treasures" pattern: on green under the app and the
-  name, on gold for the address.
-- Straight cuts, no fades and no effects on the picture.
+- The background is Shippo, the "seven treasures" pattern: cream on black.
+- The film opens on the pattern alone and the app fades in on it. At the end the app is gone
+  and the pattern stays for the last line. No name, no address, no effects on the picture.
 - The Inspector comes after the widget, with the Show panel closed: the canvas has room, and
   only then does a click select a display. The turned display is discarded, not applied: the
   demo applies without asking to keep the change, which the real app does.

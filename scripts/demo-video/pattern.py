@@ -13,7 +13,8 @@ import random
 import sys
 from pathlib import Path
 
-GROUND, RING = "#525d34", "#eef1e0"
+GREEN = ("#525d34", "#eef1e0")  # the ground, and what is printed on it
+BLACK = ("#1a1a1a", "#ebe4d5")
 
 
 def wobble(rng):
@@ -27,11 +28,12 @@ def poly(points):
 
 
 def tile(name, w, h, r, width, gap, rings, links, dot=0.0, dots=(),
-         least=.2, wear=1):
+         least=.2, wear=1, colours=GREEN):
     """`rings`: centres. `links`: (over, under, dx, dy, side), one crossing of two rings, where
     `under` stands dx, dy away and `side` (1, -1) picks the crossing. `dot`: a pupil's radius. `dots`:
     pupils without a ring. `least`: the shortest a crossing's upper arc reaches each way,
     radians. `wear`: how much of the print is missing."""
+    ground, ring = colours
     rng = random.Random(7)
     around = [(i * w, j * h) for i in (-1, 0, 1) for j in (-1, 0, 1)]
     edges = [(wobble(rng), wobble(rng)) for _ in rings]
@@ -97,10 +99,10 @@ def tile(name, w, h, r, width, gap, rings, links, dot=0.0, dots=(),
 
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:g} {h:g}" '
            f'width="{w:g}" height="{h:g}">', f'<rect width="{w:g}" height="{h:g}" '
-           f'fill="{GROUND}"/>', f'<g fill="{RING}">', f'<path d="{"".join(specks)}"/>']
+           f'fill="{ground}"/>', f'<g fill="{ring}">', f'<path d="{"".join(specks)}"/>']
     svg += [f'<path fill-rule="evenodd" d="{p}"/>' for p in pale]
     svg.append("</g>")
-    svg += [f'<path fill="{GROUND}" d="{cut}"/><path fill="{RING}" d="{arc}"/>'
+    svg += [f'<path fill="{ground}" d="{cut}"/><path fill="{ring}" d="{arc}"/>'
             for cut, arc in over]
     svg.append("</svg>")
     path = Path(sys.argv[1] if len(sys.argv) > 1 else ".") / name
@@ -129,7 +131,8 @@ def shippo():
     for ox in (0, -w):
         for oy in (0, -w):
             links += [(0, 1, ox, oy, 1), (1, 0, -ox, -oy, 1)]
-    tile("shippo.svg", w, w, r, .062 * w, 6, rings, links, least=.125, wear=2.2)
+    tile("shippo.svg", w, w, r, .062 * w, 6, rings, links, least=.125, wear=2.2,
+         colours=BLACK)
 
 
 def linked_seraphim():
