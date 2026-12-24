@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 GREEN = ("#525d34", "#eef1e0")  # the ground, and what is printed on it
-BLACK = ("#1a1a1a", "#ebe4d5")
+BLACK = ("#1a1a1a", "#76726a")  # the cream toned down, to stay behind what is on it
 
 
 def wobble(rng):

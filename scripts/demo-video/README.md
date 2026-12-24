@@ -38,7 +38,8 @@ The video isn't kept in the repository.
 - The narrator is dry, slow and grave, after the manner of Werner Herzog's narrations: long
   pauses, a trace of an accent, a light voice. It's a stock voice (Kokoro's Michael,
   Apache-2.0), not a copy of anybody's, and the video shouldn't say it's his.
-- The background is Shippo, the "seven treasures" pattern: cream on black.
+- The background is Shippo, the "seven treasures" pattern: a muted cream on black,
+  spreading from a ring in the middle of the picture.
 - The film opens on the pattern alone and the app fades in on it. At the end the app is gone
   and the pattern stays for the last line. No name, no address, no effects on the picture.
 - The Inspector comes after the widget, with the Show panel closed: the canvas has room, and

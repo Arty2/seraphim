@@ -27,7 +27,7 @@ from narration import NARRATION
 
 HERE = Path(__file__).parent
 W, H, FPS = 1920, 1080, 30
-TILE = 130  # the pattern's repeat, pixels
+TILE = 65  # the pattern's repeat, pixels
 RADIUS = 11  # Windows 11's 8 px corners at the take's scale
 RING = (76, 194, 255)
 LEAD = 1.5  # the pattern alone before the voice
@@ -51,10 +51,14 @@ TIMES = [p[0] for p in take["path"]]
 
 
 def background():
+    """The pattern, spreading from a ring in the very middle of the picture."""
     png = cairosvg.svg2png(url=str(HERE / "shippo.svg"),
                            output_width=TILE * 4, output_height=TILE * 4)
     tile = Image.open(io.BytesIO(png)).convert("RGB").resize((TILE, TILE), Image.BOX)
-    return np.tile(np.asarray(tile), (H // TILE + 1, W // TILE + 1, 1))[:H, :W].astype(np.float32)
+    # The tile's first ring stands a quarter of the way in, across and down.
+    left, top = (round(TILE / 4 - side / 2) % TILE for side in (W, H))
+    filled = np.tile(np.asarray(tile), (H // TILE + 2, W // TILE + 2, 1))
+    return filled[top:top + H, left:left + W].astype(np.float32)
 
 
 def rounded(w, h, grow=0):
