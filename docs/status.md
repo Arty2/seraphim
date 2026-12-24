@@ -5,6 +5,9 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.5.12, for the pre-release `v0.5.12-beta`**: the sections below marked "in v0.5.12". Next: the demo
+script on Windows, then TESTING.md, "The six reviews' fixes".
+
 **v0.5.10, for the pre-release `v0.5.10-beta`: recovery, from the Rust review** (core and remote
 tests on Linux, clippy for Windows; the pipe and job tests run in CI on Windows; **not run on
 Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
