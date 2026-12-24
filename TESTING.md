@@ -235,6 +235,11 @@ Tick what works; note what doesn't.
       with yt-dlp beside Seraphim and mpv elsewhere on PATH, and with Seraphim started from a
       terminal in another folder. Put a `yt-dlp.conf` holding `--exec "before_dl:calc"` in that
       folder and in the `images` folder: no calculator opens.
+- [ ] **The code review's fixes**: on a screen with nothing on it, show a clock, then Noise, then
+      an animated GIF: each moves at once. Pause a video for a minute, then add a message to its
+      screen: the preview still has the video's picture. Change HDR and scale, Apply, unplug a
+      display, Undo: HDR and scale are back on the others. Draw a straight ruler line and type
+      20000 px: it's that long.
 - [ ] **px / cm**: the button at the canvas's top left is as square as the Inspector's at the top
       right, its text in the middle, in px, cm and in.
 - [ ] **HDR and scale**: change each and Apply: as before.

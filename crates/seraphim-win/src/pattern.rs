@@ -350,6 +350,7 @@ impl PatternWindow {
             .spawn(move || {
                 let (w, h) = (rect.w.max(1) as u32, rect.h.max(1) as u32);
                 let frame = render(pattern, w, h);
+                let next_in = frame.next_in;
                 STATE.with(|s| {
                     *s.borrow_mut() = Some(State {
                         gdi_name,
@@ -391,6 +392,9 @@ impl PatternWindow {
                 }
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
                 if let Some(hwnd) = hwnd {
+                    // Without it, what opens moving (a clock) would stand still until the
+                    // next change.
+                    time_next_frame(hwnd, next_in);
                     pump(hwnd);
                 }
                 STATE.with(|s| s.borrow_mut().take());
@@ -877,6 +881,22 @@ fn dxgi_output(gdi_name: &str) -> Option<windows::Win32::Graphics::Dxgi::IDXGIOu
     }
 }
 
+/// Has a moving picture's next frame drawn when it's due; `None`: it doesn't move.
+fn time_next_frame(hwnd: HWND, next_in: Option<Duration>) {
+    // SAFETY: our own window's timer, on its own thread.
+    unsafe {
+        match next_in {
+            Some(d) => {
+                let ms = u32::try_from(d.as_millis()).unwrap_or(u32::MAX);
+                SetTimer(Some(hwnd), ANIM_TIMER, ms.max(MIN_TIMER_MS), None);
+            }
+            None => {
+                let _ = KillTimer(Some(hwnd), ANIM_TIMER);
+            }
+        }
+    }
+}
+
 /// Re-renders with `p` and repaints; `announce`: tell the app (← →).
 fn show_pattern(hwnd: HWND, p: Option<Pattern>, announce: bool) {
     STATE.with(|s| {
@@ -887,19 +907,7 @@ fn show_pattern(hwnd: HWND, p: Option<Pattern>, announce: bool) {
         st.pixels = frame.pixels;
         st.text = frame.text;
         st.clock = frame.clock;
-        // A moving picture's next frame, when it's due.
-        // SAFETY: our own window's timer.
-        unsafe {
-            match frame.next_in {
-                Some(d) => {
-                    let ms = u32::try_from(d.as_millis()).unwrap_or(u32::MAX);
-                    SetTimer(Some(hwnd), ANIM_TIMER, ms.max(MIN_TIMER_MS), None);
-                }
-                None => {
-                    let _ = KillTimer(Some(hwnd), ANIM_TIMER);
-                }
-            }
-        }
+        time_next_frame(hwnd, frame.next_in);
         if announce && let Some(p) = p {
             let _ = st
                 .events
@@ -1400,12 +1408,17 @@ fn video_messages(hwnd: HWND) {
     }
 }
 
-/// While a video plays, the window can be captured, so Seraphim's own previews (and the
-/// tile on its canvas) show the video, which it can't draw itself. Otherwise it's left
-/// out of captures like Seraphim's other windows (it draws those layers itself).
+/// While a video plays, or its frame stands in for it (paused long), the window can be
+/// captured, so Seraphim's own previews (and the tile on its canvas) show the video, which
+/// it can't draw itself. Otherwise it's left out of captures like Seraphim's other windows
+/// (it draws those layers itself).
 fn sync_capture(hwnd: HWND) {
     use windows::Win32::UI::WindowsAndMessaging::WDA_NONE;
-    let playing = STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.video.is_some()));
+    let playing = STATE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .is_some_and(|st| st.video.is_some() || st.still.is_some())
+    });
     let affinity = if playing {
         WDA_NONE
     } else {

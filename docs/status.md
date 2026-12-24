@@ -83,6 +83,22 @@ remote and CLI tests on Linux, clippy for Windows; **not run on Windows**). Fixe
   watching; PJLink isn't encrypted.
 - Next: TESTING.md, "Links after the security audit"; the next update from a release.
 
+**Two more security audits and a code review** (in v0.5.11; core, remote and CLI tests on Linux,
+clippy for Windows; **not run on Windows**, and none of the four fixes has a test that ran: they're
+in window and display code, and the ruler's test only runs in Windows CI).
+- The audits (the scripts, CI and the release job, the updater's install and unzip, the devices'
+  page; then `apply`, `pattern`, `tls`, `credentials`, `snap`, the settings files, media decoding
+  and the control pipe) found nothing to fix.
+- The review read the views, core `layout` and `settings`, win `display`, `apply`, `pattern`. Fixed:
+  a layer that opens moving stood still until the next change (`time_next_frame` in `pattern.rs`);
+  a video paused over 30 s left the previews after the next change of its screen (`sync_capture`);
+  Undo of an Apply left HDR and scale when Windows refused the modes (`apply::restore`); a straight
+  ruler line's typed length was cut to a display's biggest side (`views/measure.rs`).
+- Known and kept: the updater's Install doesn't say so when putting the old copy back fails too.
+- Not read: win `volume_keys`, `sync_audio`, `music_stream`, `noise_audio`, `ddc`, `edges`, `crash`,
+  `camera_effects`, `overlay`, `pointer`; parts of `capture`, `winlist`, `shell`.
+- Next: TESTING.md, "The code review's fixes".
+
 **Streaming to devices, three reviews** (in v0.5.10; remote tests on Linux, the page in Chromium with the
 demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
 or on a phone, tablet or TV**).
@@ -109,8 +125,6 @@ on Windows**).
 - Play lifts only the black Stop made, also after the panic button or Blackout Others.
 - Apply from its question starts Undo at the newest History entry, as plain Apply does.
 - The page: a screen's button isn't replaced under a finger, one event stream however often it starts.
-- Not read: views (but for the devices' and virtual screens'), core `layout` and `settings`, win `display`, `apply`,
-  `pattern`.
 - Next: a playlist started from a phone with Seraphim in the tray; `seraphim-cli media 1 2` with that file moved away.
 
 

@@ -15,16 +15,12 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### Fixed
 - After the graphics driver restarts or is updated, previews and the overlapped desktop of joined displays come back by themselves
-- If Seraphim crashes while Find My Mouse shows its big arrow, the pointer comes back
-- With displays joined, making the window very small, or leaving the widget, could crash Seraphim
-- mpv always closes with Seraphim, also after a crash
-- Devices: a display's live picture or a video no longer stays frozen after the Wi-Fi drops for a moment, and a slow device catches up sooner
-- Playlists, loops and the waiting music go on while Seraphim is in the tray or minimized
-- Media whose file is missing no longer puts the screen's last media Live instead; `seraphim-cli media` says the file isn't there
-- Devices: a virtual screen that follows a duplicate display shows its live picture, not black
-- Security: the updater refuses an older version offered as a newer one
-- Security: a yt-dlp settings file (`yt-dlp.conf`) lying in the folder Seraphim was started from, or among downloaded videos, is no longer used; it could run any program
-- The log no longer holds a setup's name, or the path of a file or folder that couldn't be opened
+- With displays joined, making the window very small, or leaving the widget, could crash Seraphim. After any crash the pointer comes back if Find My Mouse's big arrow was up, and mpv closes too
+- A clock, Noise or an animated picture that opens on an empty screen moves at once. A video paused for long stays in the previews
+- Undoing Apply puts HDR and scale back even when Windows refuses the old resolutions
+- Devices: a display's live picture or a video no longer stays frozen after the Wi-Fi drops for a moment, a slow device catches up sooner, and a virtual screen that follows a duplicate display shows its live picture, not black
+- Playlists, loops and the waiting music go on while Seraphim is in the tray or minimized. Media whose file is missing no longer puts the screen's last media Live instead; `seraphim-cli media` says the file isn't there
+- Security: the updater refuses an older version offered as a newer one, and a yt-dlp settings file (`yt-dlp.conf`) in the folder Seraphim was started from, or among downloaded videos, is no longer used; it could run any program. The log no longer holds a setup's name or the path of a file that couldn't be opened
 - `seraphim-cli` can reach Seraphim again after another program held its connection without reading the reply
 
 ## v0.5.8 · 2026-12-24
