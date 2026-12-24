@@ -801,6 +801,10 @@ impl Mpv {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| VideoError::MpvStart(e.to_string()))?;
+        // Told to quit when the video goes; after a crash nobody would tell it.
+        if let Err(e) = crate::job::end_with_seraphim(&process) {
+            tracing::warn!(error = %e, "video: mpv not tied to Seraphim's life");
+        }
         let (tx, rx) = channel::<String>();
         let shared = Arc::new(MpvShared::default());
         let theirs = Arc::clone(&shared);
@@ -920,12 +924,16 @@ const PLAY: &str = "play";
 /// writes each line and reads its answer (so the pipe never fills).
 fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) {
     let at_end = &shared.at_end;
+    use std::os::windows::fs::OpenOptionsExt as _;
     use std::sync::mpsc::RecvTimeoutError;
+    use windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
     let start = Instant::now();
     let file = loop {
         match std::fs::OpenOptions::new()
             .read(true)
             .write(true)
+            // Whoever serves the pipe may see who asks, not act as them.
+            .security_qos_flags(SECURITY_IDENTIFICATION.0)
             .open(pipe)
         {
             // Served by a process of this user (mpv, or the one a launcher shim starts):
