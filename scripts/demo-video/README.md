@@ -22,8 +22,8 @@ The video isn't kept in the repository.
 | `say.py` | The voice: which, how fast, how light. `--check` has a speech recognizer write down what it hears (`CHECK=1 bash setup.sh` first) |
 | `record.py` | What the pointer does in each part, and where the buttons are |
 | `drive.py` | Starts the app in Wine; its window's size and place; mouse and keys |
-| `compose.py` | The look: background, round corners, shadow, pointer and click rings, title, fades, sound levels, subtitles. `--frame 31.5 a.png` saves one frame |
-| `pattern.py` | Draws the background tiles, `linked-seraphim.svg` (used) and `linked-rings.svg`. Both repeat seamlessly and can be used elsewhere |
+| `compose.py` | The look: green and gold with their scanning artifacts (`SCAN` is how strong), round corners, shadow, pointer and click rings, title, fades, sound levels, subtitles. `--frame 31.5 a.png` saves one frame |
+| `pattern.py` | Draws the background tiles, `linked-seraphim.svg` and `linked-rings.svg`. The film no longer uses them; both repeat seamlessly and are kept for other uses |
 
 ## Changing it
 
@@ -38,8 +38,10 @@ The video isn't kept in the repository.
 - The narrator is dry, slow and grave, after the manner of Werner Herzog's narrations: long
   pauses, a trace of an accent, a light voice. It's a stock voice (Kokoro's Michael,
   Apache-2.0), not a copy of anybody's, and the video shouldn't say it's his.
-- The name fades in from black; the app's screens go black with the panic button, then the
-  picture, then the address.
+- The film opens on plain green, which starts to look like a scanned tape (scan lines, a
+  rolling band, grain, dropouts, a slip of the tracking now and then) as the name fades in.
+  After the panic button it fades to gold, for the address, and ends on plain gold.
+- The scanning artifacts are on the ground and the lettering only, never on the app.
 - No taskbar. The widget and other small windows stay `EDGE` away from the picture's edges.
 - The Show panel is closed before the widget opens: it would float at the edge beside it.
 - The layout is in real sizes (cm). In pixels, at this window size, the captions under

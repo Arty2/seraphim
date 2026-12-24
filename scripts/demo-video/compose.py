@@ -2,11 +2,10 @@
 """Makes seraphim-demo.mp4 (1080p, 30 fps, no text burned in) and seraphim-demo.srt in
 $DEMO_WORK/out from what record.py and say.py left.
 
-The app's windows are cut out of the take and set on the pattern, as Windows 11 would show
-them (round corners, a thin border, a shadow); the pointer, with a ring at each click, is
+The app's windows are cut out of the take and set on a green that looks scanned from an old
+tape, as Windows 11 would show them (round corners, a thin border, a shadow); the pointer, with a ring at each click, is
 drawn from the recorded path. `--frame <seconds> <file.png>` saves one frame instead.
 """
-import io
 import json
 import subprocess
 import sys
@@ -14,9 +13,7 @@ import textwrap
 from bisect import bisect_right
 from functools import lru_cache
 from multiprocessing import Pool
-from pathlib import Path
 
-import cairosvg
 import numpy as np
 import soundfile
 from PIL import Image, ImageDraw, ImageFont
@@ -25,22 +22,22 @@ from scipy.ndimage import gaussian_filter
 from drive import EDGE, PICTURE_H, SCREEN_H, SCREEN_W, WORK, windows
 from narration import NARRATION, URL
 
-HERE = Path(__file__).parent
 W, H, FPS = 1920, 1080, 30
-TILE_W = 310  # the pattern's repeat, pixels
 RADIUS = 11  # Windows 11's 8 px corners at the take's scale
-PAPER = (238, 241, 224)  # the pattern's pale green, for the title and the address
+GREEN, GOLD = (82, 93, 52), (212, 168, 48)  # the film opens on one and ends on the other
+PAPER, INK = (238, 241, 224), (44, 34, 6)  # the title on green, the address on gold
+SCAN = 1.0  # how strong the scanning artifacts are: 0 is a plain colour
 LIGHT = "/usr/share/fonts/opentype/inter/Inter-Light.otf"
 REGULAR = "/usr/share/fonts/opentype/inter/Inter-Regular.otf"
 RING = (76, 194, 255)
-LEAD, DISSOLVE = 1.9, 1.6  # the title alone before the voice; title to app
-ADDRESS, HOLD = 2.2, 3.4  # black to the last line; how long the address stays after it
+LEAD, DISSOLVE = 2.4, 1.6  # the title alone before the voice; title to app
+ADDRESS, HOLD = 2.2, 4.0  # gold to the last line; how long the address stays after it
 
 take = json.loads((WORK / "take.json").read_text())
 at = {p["name"]: p["at"] for p in take["parts"]}
 ZERO = at["open"] - LEAD  # the film's first moment, on record.py's clock
 SHOW = at["layout"] - DISSOLVE  # the title gives way to the app
-DARK = at["close"]  # the app gives way to black
+DARK = at["close"]  # the app gives way to gold
 SAID = []  # (start, end, text, file), in film time
 for part, sentences in zip(take["parts"], (s for _, s in NARRATION)):
     for n, text in enumerate(sentences):
@@ -57,25 +54,76 @@ def smooth(x):
     return x * x * (3 - 2 * x)
 
 
-def background():
-    tile_h = round(TILE_W * 3 ** .5)
-    png = cairosvg.svg2png(url=str(HERE / "linked-seraphim.svg"),
-                           output_width=TILE_W * 4, output_height=tile_h * 4)
-    tile = Image.open(io.BytesIO(png)).convert("RGB").resize((TILE_W, tile_h), Image.BOX)
-    reps = (H // tile_h + 1, W // TILE_W + 1, 1)
-    return np.tile(np.asarray(tile), reps)[:H, :W].astype(np.float32)
+def tracking(s):
+    """The slip of the tape at `s`: its middle row and strength, or None between slips."""
+    turn, t = divmod(s + 4.4, 6.5)
+    if t > .9:
+        return None
+    y = np.random.default_rng(int(turn) + 40).uniform(.08, .8) * H
+    return y + 130 * t, np.sin(np.pi * t / .9)
 
 
-def card(text, font, size, spacing):
-    """Black with a line of letterspaced text in the middle."""
-    img = Image.new("RGB", (W, H))
+def scanned(colour, s, strength):
+    """The picture's ground at film time `s`: `colour` as an old scanner or tape shows it.
+
+    Scan lines, a bright band rolling down, grain, short dropouts, and now and then a slip
+    of the tracking. The same `s` gives the same picture, whichever process draws it.
+    """
+    colour = np.array(colour, np.float32)
+    k = SCAN * strength
+    if k <= 0:
+        return np.broadcast_to(colour, (H, W, 3)).copy()
+    rng = np.random.default_rng(round(s * FPS))
+    y = np.arange(H, dtype=np.float32)
+    lines = np.where(y % 4 < 2, .05, -.09)
+    roll = (y - (s * 150) % (H + 700) + 350) / 120  # the band, from above to below the picture
+    band = .17 * np.exp(-np.where(roll > 0, roll * 3, roll) ** 2)
+    hum = .022 * np.sin(y / 97 - s * 2.1) + rng.normal(0, .005)
+    light = np.repeat((lines + band + hum)[:, None], W, 1)
+    grain = rng.normal(0, .035, (H // 2, W // 4)).astype(np.float32)
+    light += grain.repeat(2, 0).repeat(4, 1)
+    slip = tracking(s)
+    spots = [(rng.uniform(0, H), rng.uniform(.10, .30)) for _ in range(rng.poisson(5))]
+    if slip:
+        mid, much = slip
+        light += (.10 * much * np.exp(-((y - mid) / 34) ** 2))[:, None]
+        spots += [(rng.normal(mid, 20), rng.uniform(.15, .6) * much) for _ in range(70)]
+    for row, bright in spots:  # dropouts: a bright start with a tail
+        row = int(row) // 2 * 2
+        if 0 <= row < H - 1:
+            x, long = int(rng.uniform(-100, W)), int(rng.uniform(30, 420))
+            x0, x1 = max(x, 0), min(x + long, W)
+            if x0 < x1:
+                light[row:row + 2, x0:x1] += bright * (1 - (np.arange(x0, x1) - x) / long)
+    return colour * (1 + k * light[..., None])
+
+
+def words(text, font, size, spacing):
+    """Where a line of letterspaced text in the middle covers the picture, 0 to 1."""
+    img = Image.new("L", (W, H))
     draw, face = ImageDraw.Draw(img), ImageFont.truetype(font, size)
     wide = sum(draw.textlength(c, face) + spacing for c in text) - spacing
     x = (W - wide) / 2
     for c in text:
-        draw.text((x, H / 2), c, PAPER, face, anchor="lm")
+        draw.text((x, H / 2), c, 255, face, anchor="lm")
         x += draw.textlength(c, face) + spacing
-    return np.asarray(img).astype(np.float32)
+    return np.asarray(img).astype(np.float32) / 255
+
+
+def written(ground, cover, colour, s, k):
+    """`ground` with text in `colour`, `k` of the way in, on the same scan lines."""
+    if k <= 0:
+        return ground
+    slip = tracking(s)
+    if slip:  # the slip pulls the rows it crosses sideways
+        y = np.arange(H)
+        pull = 16 * SCAN * slip[1] * np.exp(-((y - slip[0]) / 26) ** 2)
+        cover = cover.copy()
+        for row in np.where(pull > .5)[0]:
+            cover[row] = np.roll(cover[row], int(pull[row]))
+    line = np.where(np.arange(H) % 4 < 2, 1, 1 - .13 * SCAN)[:, None, None]
+    a = cover[..., None] * k
+    return ground * (1 - a) + np.array(colour, np.float32) * line * a
 
 
 def rounded(w, h, grow=0):
@@ -86,18 +134,19 @@ def rounded(w, h, grow=0):
 
 @lru_cache(8)
 def stage(places):
-    """The background with the windows' shadows and borders, for windows at `places`."""
-    out = BACK.copy()
+    """What windows at `places` do to the ground: how much of it their shadows leave, and
+    where their borders are."""
     shade = np.zeros((H, W), np.float32)
     for x, y, w, h in places:
         top = y + 14
         shade[top:min(top + h, H), x:x + w] = 1
-    out *= 1 - .62 * gaussian_filter(shade, 22)[..., None]
+    left = 1 - .62 * gaussian_filter(shade, 22)[..., None]
+    border = np.zeros((H, W, 1), np.float32)
     for x, y, w, h in places:
         edge = rounded(w + 2, h + 2, 1)[..., None]
-        area = out[y - 1:y + h + 1, x - 1:x + w + 1]
-        area[:] = area * (1 - edge) + np.array((72, 74, 70), np.float32) * edge
-    return out
+        area = border[y - 1:y + h + 1, x - 1:x + w + 1]
+        area[:] = np.maximum(area, edge)
+    return left * (1 - border), border * np.array((72, 74, 70), np.float32)
 
 
 mask = lru_cache(8)(lambda w, h: rounded(w, h)[..., None])
@@ -152,8 +201,8 @@ def pointer(out, t):
     draw_over(out, img.resize((40, 50), Image.BOX), int(x) - 6, int(y) - 6)
 
 
-def app(raw, t):
-    """The take's frame, set on the background."""
+def app(raw, t, ground):
+    """The take's frame, set on `ground`."""
     global SEEN
     found = tuple(windows(raw)) or SEEN
     SEEN = found
@@ -168,7 +217,8 @@ def app(raw, t):
             y = min(max(y, EDGE), H - EDGE - h)
         places.append((int(x), int(y), int(w), int(h)))
         cuts.append(raw[y0:y0 + h, x0:x1])
-    out = stage(tuple(places)).copy()
+    left, border = stage(tuple(places))
+    out = ground * left + border
     for (x, y, w, h), cut in zip(places, cuts):
         m = mask(w, h)
         out[y:y + h, x:x + w] = out[y:y + h, x:x + w] * (1 - m) + cut * m
@@ -179,17 +229,17 @@ def app(raw, t):
 def frame(raw, n):
     s = n / FPS
     t = ZERO + s
-    title = TITLE * smooth((s - .5) / 1.4)
-    if t < SHOW:
-        return title
-    if t >= DARK + 1.6:
-        s_in = smooth((t - DARK - 2.0) / 1.2)
-        return END * s_in * (1 - smooth((s - LENGTH + 1.2) / 1.0))
-    out = app(raw, t)
-    if t < SHOW + DISSOLVE:
-        k = smooth((t - SHOW) / DISSOLVE)
-        out = out * k + title * (1 - k)
-    return out * (1 - smooth((t - DARK) / 1.5))
+    if t >= DARK + 1.6:  # gold, plain again at the very end
+        leaving = smooth((s - LENGTH + 1.6) / 1.0)
+        gold = scanned(GOLD, s, 1 - leaving)
+        return written(gold, END, INK, s, smooth((t - DARK - 2.0) / 1.2) * (1 - leaving))
+    green = scanned(GREEN, s, smooth(s / 1.2))  # plain at the very start
+    k = smooth((t - SHOW) / DISSOLVE)
+    out = written(green, TITLE, PAPER, s, smooth((s - .7) / 1.4) * (1 - k))
+    if k:
+        out = out * (1 - k) + app(raw, t, green) * k
+    gold = smooth((t - DARK) / 1.5)
+    return out * (1 - gold) + scanned(GOLD, s, 1) * gold if gold else out
 
 
 def reader(first, count):
@@ -208,10 +258,9 @@ def read(pipe):
 
 
 def set_up():
-    global BACK, TITLE, END, SHIFT, SEEN, OFFSET
-    BACK = background()
-    TITLE = card("SERAPHIM", LIGHT, 92, 22)
-    END = card(URL, REGULAR, 54, 1.5)
+    global TITLE, END, SHIFT, SEEN, OFFSET
+    TITLE = words("SERAPHIM", LIGHT, 92, 22)
+    END = words(URL, REGULAR, 54, 1.5)
     # The frame where the mark appears, so film frame n is take frame n + OFFSET.
     src = reader(0, 5 * FPS)
     n = 0
@@ -295,7 +344,8 @@ def main():
         set_up()
         n = round(float(secs) * FPS)
         raw = read(reader(n + OFFSET, 1))
-        img = np.clip(frame(raw[:PICTURE_H], n), 0, 255).astype(np.uint8)
+        raw = raw[:PICTURE_H] if raw is not None else None  # past the end of the take
+        img = np.clip(frame(raw, n), 0, 255).astype(np.uint8)
         Image.fromarray(img).save(file)
         return
     out = WORK / "out"
