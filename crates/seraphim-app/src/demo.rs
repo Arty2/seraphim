@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use egui::{Color32, ColorImage, Context, TextureOptions};
-use seraphim_core::demo::{OFF_AT_START, SPEAKER, copies_the_hall};
+use seraphim_core::demo::{OFF_AT_START, SPEAKER};
 use seraphim_core::join::{Span, join_of, span};
 use seraphim_core::model::{IRect, Monitor, MonitorKey, Rotation};
 use seraphim_core::pjlink::Power;
@@ -42,6 +42,11 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     }
     app.set_demo_state(monitors, audio, ddc);
     app.open_show_at_start();
+    let foyer = seraphim_core::demo::foyer(app.monitors());
+    app.show
+        .virtual_screens
+        .retain(|v| v.number != foyer.number);
+    app.show.virtual_screens.insert(0, foyer);
     speaker_timer(app, ctx);
     // One projector is off, with Power On on its tile; the screenshots start with it on.
     if let Some(key) = second_projector(app) {
@@ -304,7 +309,7 @@ fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
     let film = app.demo_film;
     let mut images: Vec<(&Monitor, ColorImage)> = Vec::with_capacity(monitors.len());
     for m in &monitors {
-        let copies_hall = copies_the_hall(m.number) && hall.is_some();
+        let copies_hall = m.number == SPEAKER && hall.is_some();
         let due = has_film(m.rect) || (hall_film && (copies_hall || in_pair(m)));
         if !copies_hall && (!film_only || due) {
             images.push((m, desktop(m, &app.windows, film, None)));
@@ -331,11 +336,36 @@ fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
             .find(|(o, _)| o.number == 2)
             .map(|(_, i)| i.clone()),
     };
-    for m in monitors.iter().filter(|m| copies_the_hall(m.number)) {
+    for m in monitors.iter().filter(|m| m.number == SPEAKER) {
         if film_only && !hall_film && !has_film(m.rect) {
             continue;
         }
         images.push((m, desktop(m, &app.windows, film, whole.as_ref())));
+    }
+    // The remote screens that follow a display, or the pair it's in, whole.
+    let mut remote: Vec<(String, ColorImage)> = Vec::new();
+    for (v, m) in app.virtual_monitors(&[]) {
+        let followed = v.follows.as_deref();
+        let Some(source) = monitors
+            .iter()
+            .find(|m| Some(m.key.id()) == followed.map(String::from))
+        else {
+            continue;
+        };
+        let picture = if in_pair(source) || source.number == 2 {
+            whole.as_ref()
+        } else {
+            let mut drawn = images.iter();
+            drawn.find(|(o, _)| o.key == source.key).map(|(_, i)| i)
+        };
+        // With only the film's redrawn, one without it has no new picture.
+        if let Some(picture) = picture {
+            remote.push((m.gdi_name.clone(), desktop(&m, &[], film, Some(picture))));
+        }
+    }
+    for (name, image) in remote {
+        let tex = ctx.load_texture(format!("demo {name}"), image, TextureOptions::LINEAR);
+        app.previews.set_still(&name, tex);
     }
     for (m, image) in images {
         // Light or dark under Seraphim's window there, so its marker stands out.

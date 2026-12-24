@@ -71,7 +71,7 @@ fn show(v: &Value) -> String {
                 on.push("—".to_owned());
             }
             let which = if s["number"].is_null() {
-                &s["id"]
+                &s["letter"]
             } else {
                 &s["number"]
             };

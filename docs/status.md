@@ -25,15 +25,19 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
 clippy for Windows, `--demo --screenshots` of a debug build under Wine; **not run on
 Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maximize across".
 - The demo: CONTROL (21", full HD), two EB-PU1008B projectors (100" each) at 2016 × 1200
-  joined with 192 px of overlap (one picture 3840 × 1200), SPEAKERS (32", with the timer)
-  and FOYER, which show the pair's picture and stand apart. One wallpaper. The copies are
-  only drawn: the feature is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
+  joined with 192 px of overlap (one picture 3840 × 1200), CONFIDENCE (32", with the timer)
+  and FOYER, a virtual screen (A) that follows them; both show the pair's picture. One
+  wallpaper. The copies are only drawn: a real virtual screen's tile shows no desktop, and
+  a display that copies the pair is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
 - Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
   when maximized or double-clicked. Scenes 28 to 32 show the rest.
 - One projector starts in standby, linked over PJLink, with Power On on its tile. The canvas
   now shows that for any connected display that's off (`widget::power_on`), and fades the
   joined partner's picture over the overlap (`canvas::seam_fade`, `Join::fade`, on by default).
-  Fade is only drawn on the canvas and in the widget, never on the screens.
+  Fade is only drawn on the canvas and in the widget, never on the screens. A tile that's off
+  has no fill, joined or not; so has a disconnected one's in the widget, see-through too.
+- Virtual screens have a letter in a round-cornered square, on the devices' page too.
+  `seraphim-cli` takes it (`timer A 5`); ids in files, `state` and the protocol stay `V1`.
 - The canvas's seam is one dashed line, the border's color and width. The one on the screens
   themselves (Seam Line) is still white and black.
 - `win/maximize.rs` resizes a window Windows maximized on one half and leaves it maximized.

@@ -72,8 +72,8 @@ Projector (PJLink, on the local network only; every line sent and received is in
   SERAPHIM_PJLINK_PASSWORD environment variable, else asked for at the terminal.
   --timeout <s> waits longer for an answer (default 5).
 
-Control (the running Seraphim acts; <display> is a number, an id, V1 for a virtual
-screen, all or audience):
+Control (the running Seraphim acts; <display> is a number, a virtual screen's letter
+(A), an id, all or audience):
   panic [on|off|toggle]               The panic button: the audience screens (all when none
                                       is marked) to black and the sound muted
   blackout <display> [on|off|toggle]

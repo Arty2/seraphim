@@ -298,7 +298,7 @@ fn device(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
     });
 }
 
-/// The screens, as their numbers, the virtual ones last, for a Watch device to show one;
+/// The screens, as their numbers, the virtual ones last by their letters, for a Watch device to show one;
 /// that one is marked. Those the audience doesn't see are there, but can't be chosen.
 fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
     let mut shown: Vec<_> = app
@@ -308,7 +308,7 @@ fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command
         .map(|m| (m.key.clone(), m.number.to_string(), crate::specs::title(m)))
         .collect();
     for (v, m) in app.virtual_monitors(&[]) {
-        shown.push((v.key(), v.id(), crate::specs::title(&m)));
+        shown.push((v.key(), v.letter(), crate::specs::title(&m)));
     }
     let open = |k: &MonitorKey| app.show.is_open_to_devices(&k.id());
     // With none chosen: the audience's first, else the first it may have (State::watched).
@@ -324,7 +324,9 @@ fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command
         let tip = |id| app.i18n.t_args(id, &[("screen", title.clone().into())]);
         let choice = ui
             .add_enabled_ui(open, |ui| {
-                crate::widgets::square_choice(ui, &number, open && now.as_ref() == Some(&id))
+                let round = app.virtual_of(&key).is_some();
+                let on = open && now.as_ref() == Some(&id);
+                crate::widgets::square_choice(ui, &number, round, on)
             })
             .inner;
         if choice

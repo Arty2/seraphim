@@ -1,9 +1,10 @@
-//! Virtual screens: screens with no display behind them, V1, V2…, shown on the remote's
+//! Virtual screens: screens with no display behind them, A, B…, shown on the remote's
 //! Watch devices (docs/proposals/virtual-screens.md).
 //!
 //! In the app one stands as a [`Monitor`] whose key ([`VirtualScreen::key`]) and display
 //! name nothing on the desktop has, as a disconnected display's stand-in: its layers are
-//! kept in the show under its id, and no window opens for it.
+//! kept in the show under its id, and no window opens for it. It's never the main display:
+//! Windows doesn't know of it.
 
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +24,7 @@ pub const MAX_NAME_CHARS: usize = 40;
 /// One virtual screen, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct VirtualScreen {
-    /// Its number, from 1: V1.
+    /// Its number, from 1: people see its [`letter`].
     pub number: u32,
     /// The user's name for it ("Lectern"); empty for none.
     #[serde(default)]
@@ -37,9 +38,24 @@ pub struct VirtualScreen {
     pub follows: Option<String>,
 }
 
-/// `V` and its number: how it's called, and its id in the show.
+/// `V` and its number: its id in the show's file, `state` and the devices' protocol.
+/// People see its [`letter`].
 pub fn id(number: u32) -> String {
     format!("V{number}")
+}
+
+/// How it's called, in the place of a display's number: A for the first.
+pub fn letter(number: u32) -> char {
+    char::from_u32(u32::from('A') + number.clamp(1, MOST) - 1).unwrap_or('A')
+}
+
+/// The id of the virtual screen called `letter`, in either case; `None` when it can't be one.
+pub fn id_of_letter(letter: &str) -> Option<String> {
+    let mut chars = letter.chars();
+    let c = chars.next().filter(|_| chars.next().is_none())?;
+    (1..=MOST)
+        .find(|n| self::letter(*n) == c.to_ascii_uppercase())
+        .map(id)
 }
 
 /// The number of a virtual screen's key, if it's one.
@@ -54,6 +70,11 @@ pub fn number_of(key: &MonitorKey) -> Option<u32> {
 impl VirtualScreen {
     pub fn id(&self) -> String {
         id(self.number)
+    }
+
+    /// Its [`letter`], as text.
+    pub fn letter(&self) -> String {
+        letter(self.number).to_string()
     }
 
     /// Its key in the app: no make, model or serial.
@@ -178,6 +199,19 @@ mod tests {
         assert_eq!(m.nickname.as_deref(), Some("Lectern"));
         assert_eq!(v(1).monitor((0, 0), "Virtual Screen").nickname, None);
         assert_eq!(number_of(&crate::profiles::planned_key(1)), None);
+    }
+
+    #[test]
+    fn each_has_a_letter_that_names_it() {
+        assert_eq!((v(1).letter(), v(2).letter()), ("A".into(), "B".into()));
+        for n in 1..=MOST {
+            let l = v(n).letter();
+            assert_eq!(id_of_letter(&l), Some(id(n)));
+            assert_eq!(id_of_letter(&l.to_lowercase()), Some(id(n)));
+        }
+        for no in ["", "Z", "AB", "1"] {
+            assert_eq!(id_of_letter(no), None, "{no}");
+        }
     }
 
     #[test]

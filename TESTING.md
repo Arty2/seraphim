@@ -51,8 +51,8 @@ the log. Settings → Debug leaves out names, serials, ids and paths, so it's sa
 
 ### Demo mode (try this first)
 
-`seraphim.exe --demo` opens Seraphim with five made-up displays (the
-operator's, two projectors for the audience joined into one screen, the speaker's under them and the foyer's at the right), drawn desktops instead of live previews,
+`seraphim.exe --demo` opens Seraphim with four made-up displays (the
+operator's, two projectors for the audience joined into one screen, the speaker's under them) and a virtual screen for the foyer, drawn desktops instead of live previews,
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
@@ -426,13 +426,13 @@ Needs a phone or tablet on the PC's network; two are better.
       it reconnects. The same after the PC sleeps.
 - [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.
       Settings → Remote: Off, On and Last State at start; another Port moves the address.
-- [ ] **Virtual screen**: Devices → Add Virtual Screen. V1 is on the canvas right of the
-      displays, dashed. Click it: the Show panel sets its timer; a Watch device on V1 shows
+- [ ] **Virtual screen**: Devices → Add Virtual Screen. A, in a round-cornered square, is on the canvas right of the
+      displays, dashed. Click it: the Show panel sets its timer; a Watch device on A shows
       it and no display does. Portrait turns it. Following display 2, it shows what 2 does and
       the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
       choose a screen.
 - [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
-      `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer V1 5` starts its countdown; `state` lists it under
+      `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer A 5` (or `V1`) starts its countdown; `state` lists it under
       `virtual_screens`.
 
 ### Earlier: main after the Show panel rework and the waiting music (PRs #11 and #12)
@@ -1456,7 +1456,7 @@ request #3, in rough order of risk.
       (audience) one is whole on all sides.
 - [ ] A setup's projector that's off: Power On in the middle of its tile turns it on, then
       the tile counts the time. A display put in Standby (Inspector) that still answers has it
-      too, on a black tile. Double-clicking Power On doesn't leave the widget.
+      too, on a tile with only its border. Double-clicking Power On doesn't leave the widget.
 - [ ] The widget at the top of a screen, the pointer pushed against the screen's top edge over
       it: its frame and buttons don't flicker, and go once the pointer leaves.
 - [ ] Quit from widget mode, restart: the full window's size and place are restored.
@@ -1557,13 +1557,13 @@ request #3, in rough order of risk.
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
       `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
       "built" and the date, and the build; it has a HOW TO USE section.
-- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): five displays: CONTROL, EPSON L and EPSON R joined, SPEAKERS under them, with a timer, and FOYER at the right; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): CONTROL, EPSON L and EPSON R joined, CONFIDENCE under them, with a timer, and A, FOYER, dashed at the right; no Main Display switch on A; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
-- [ ] EPSON R starts off: black, with Power On in its middle, and EPSON L's
-      picture fades to black over the overlap. Inspector → Mode → Fade off: no fade; on again.
+- [ ] EPSON R starts off: the canvas's grid shows through it, with Power On in its middle, and EPSON L's
+      picture fades out over the overlap. Inspector → Mode → Fade off: no fade; on again.
       Click Power On: a count for 6 s, then both pictures whole. PJLink tab → Standby: off again.
 - [ ] Drag the video player from the main display to a projector and double-click it (Interactive
-      on): its film fills both projectors, no taskbar, and shows on the foyer's display and, under
+      on): its film fills both projectors, no taskbar, and shows on the foyer's screen and, under
       the timer, the speaker's. Again: back as it was. The same on the main display.
 
 ### Blackout

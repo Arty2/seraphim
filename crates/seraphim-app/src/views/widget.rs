@@ -226,9 +226,11 @@ fn tiles(
         }
         tile_px.insert(m.gdi_name.clone(), (r.width() * ppp).round() as u32);
         let p = ui.painter();
-        p.rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
-        // One that's off shows nothing.
+        // One that's off shows nothing, not even a box.
         let off = app.is_off(m);
+        if !off {
+            p.rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
+        }
         if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| !off) {
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(tex.id(), r, uv, Color32::WHITE);
@@ -253,7 +255,7 @@ fn tiles(
                 Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
             );
         }
-        if let Some(fade) = super::canvas::seam_fade(app, &with_gone, m, r) {
+        if let Some(fade) = super::canvas::seam_fade(app, &with_gone, m, r, BG) {
             ui.painter().add(egui::Shape::mesh(fade));
         }
         power_on(ui, app, m, clear_of(r, row, inside), false, out);
@@ -333,10 +335,6 @@ pub(super) fn power_on(
     let Some(button) = button else {
         return;
     };
-    if !gone {
-        ui.painter()
-            .rect_filled(room, CornerRadius::ZERO, Color32::BLACK);
-    }
     let before = out.len();
     button.show_centred(ui, room, height, id, out);
     if out.len() > before {
@@ -410,12 +408,9 @@ fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         .on_hover_text(tip);
 }
 
-/// A disconnected monitor's tile: an opaque dark box (never see-through, whatever the
-/// widget's setting) with a dashed outline, yellow while a projector is on its way on. Its
+/// A disconnected monitor's tile: a dashed outline with nothing in it, yellow while a projector is on its way on. Its
 /// badge row is drawn after it, as every tile's.
 fn gone_tile(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, r: Rect, out: &mut Vec<Command>) {
-    ui.painter()
-        .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
     let warming = app
         .projector_address(&m.key)
         .and_then(|a| app.projector_status(a))

@@ -207,25 +207,26 @@ fn dtd_clock(h_total: u32, v_total: u32, hz: u32) -> u16 {
 /// The speaker's display, by its number: the timer goes on it, over a copy of what the
 /// audience sees.
 pub const SPEAKER: u32 = 4;
-/// The foyer's: a copy of what the audience sees, and nothing else.
-pub const FOYER: u32 = 5;
 /// How far from its place on the desktop the canvas draws display `number`, pixels: the
-/// copies stand apart from the projectors, though Windows has every display touch another.
+/// copy stands apart from the projectors, though Windows has every display touch another.
 pub fn drawn_apart(number: u32) -> (i32, i32) {
     match number {
         // Room for its labels between.
         SPEAKER => (0, 480),
-        // The overlap already leaves 192.
-        FOYER => (120, 0),
         _ => (0, 0),
     }
 }
 /// The projector that's off when the demo starts, to be switched on over PJLink.
 pub const OFF_AT_START: u32 = 3;
 
-/// Whether the demo's display `number` shows a copy of the joined projectors.
-pub fn copies_the_hall(number: u32) -> bool {
-    matches!(number, SPEAKER | FOYER)
+/// The foyer's: a remote screen, with no display behind it, that follows the projectors.
+pub fn foyer(monitors: &[Monitor]) -> crate::virtuals::VirtualScreen {
+    crate::virtuals::VirtualScreen {
+        number: 1,
+        name: "FOYER".to_owned(),
+        portrait: false,
+        follows: monitors.iter().find(|m| m.number == 2).map(|m| m.key.id()),
+    }
 }
 
 /// The strip both projectors show at the seam, pixels: with two pictures
@@ -235,11 +236,10 @@ const BLEND_PX: i32 = 192;
 const PROJECTOR_W: i32 = 2016;
 const PROJECTOR_H: i32 = 1200;
 
-/// Five monitors: the operator's (the primary), two projectors side by side on its right
-/// for the audience ([`joins`] makes them one), the speaker's under them and the foyer's at
-/// the right.
+/// The operator's monitor (the primary), two projectors and the speaker's.
 ///
-/// Each has a nickname that says what it's for.
+/// The projectors, side by side for the audience, are joined by [`joins`]; the speaker's is
+/// under them. The foyer's isn't connected to the PC ([`foyer`]). Each has a nickname that says what it's for.
 pub fn monitors() -> Vec<Monitor> {
     let operator = Spec {
         pnp: "DEL",
@@ -265,13 +265,14 @@ pub fn monitors() -> Vec<Monitor> {
         // The picture on the wall: 100 inches.
         size_mm: (2183, 1299),
         bpc: 8,
-        output: OutputTech::DisplayPortUsb,
-        input: OutputTech::Hdmi,
+        output: OutputTech::DisplayPort,
+        input: OutputTech::DisplayPort,
         via: None,
     };
     let right = Spec {
         serial: 0x0000_5007,
         output: OutputTech::Hdmi,
+        input: OutputTech::Hdmi,
         ..left
     };
     let speaker = Spec {
@@ -288,21 +289,8 @@ pub fn monitors() -> Vec<Monitor> {
         input: OutputTech::DisplayPort,
         via: Some("USB-C Dock (demo)"),
     };
-    let foyer = Spec {
-        pnp: "GSM",
-        product: 0x5B55,
-        serial: 0x0000_7001,
-        name: "LG 55TV",
-        year: 32,
-        native: (1920, 1080, 60),
-        size_mm: (1218, 685),
-        bpc: 8,
-        output: OutputTech::Hdmi,
-        input: OutputTech::Hdmi,
-        via: None,
-    };
-    // The projectors' bottom edge is the operator's; the other two, which only copy
-    // them, are drawn apart ([`drawn_apart`]): the speaker's under their seam, the foyer's right of them.
+    // The projectors' bottom edge is the operator's. The speaker's, under their seam,
+    // is drawn apart ([`drawn_apart`]).
     let hall = IRect::new(1920, 1080 - PROJECTOR_H, PROJECTOR_W, PROJECTOR_H);
     let projector = |s: &Spec, number: u32, x: i32| {
         monitor(
@@ -336,17 +324,8 @@ pub fn monitors() -> Vec<Monitor> {
             100,
             (false, false),
         ),
-        monitor(
-            &foyer,
-            FOYER,
-            IRect::new(hall.right() + PROJECTOR_W, 0, 1920, 1080),
-            Rotation::Landscape,
-            60_000,
-            100,
-            (false, false),
-        ),
     ];
-    let names = ["CONTROL", "EPSON L", "EPSON R", "SPEAKERS", "FOYER"];
+    let names = ["CONTROL", "EPSON L", "EPSON R", "CONFIDENCE"];
     for (m, name) in list.iter_mut().zip(names) {
         m.nickname = Some(name.to_owned());
     }
@@ -467,22 +446,22 @@ mod tests {
     fn demo_monitors_are_sane() {
         let ms = monitors();
         assert_eq!(ms.iter().filter(|m| m.primary).count(), 1);
-        // Left to right: the operator's, two projectors alike; the foyer's; the
-        // speaker's under them.
-        let [operator, left, right, speaker, foyer] = &*ms else {
-            panic!("five monitors");
+        // Left to right: the operator's, two projectors alike; the speaker's under them.
+        let [operator, left, right, speaker] = &*ms else {
+            panic!("four monitors");
         };
         assert!(operator.primary);
         assert!([left, right].map(crate::projector::may_be_epson) == [true; 2]);
         assert_eq!((left.rect.w, left.rect.h), (right.rect.w, right.rect.h));
         assert_ne!(left.key, right.key);
         assert_eq!(speaker.number, SPEAKER);
-        assert_eq!(foyer.number, FOYER);
         assert_eq!(speaker.rect.y, left.rect.bottom());
-        assert_eq!(foyer.rect.x, right.rect.right());
-        let inches = [operator, left, right, speaker, foyer]
-            .map(|m| m.diagonal_in().expect("a size").round());
-        assert_eq!(inches, [21.0, 100.0, 100.0, 32.0, 55.0]);
+        assert_eq!(foyer(&ms).follows, Some(left.key.id()));
+        // Neither projector is behind an adapter: their number squares are whole.
+        assert!([left, right].iter().all(|m| !m.link().is_dock_or_adapter()));
+        let inches =
+            [operator, left, right, speaker].map(|m| m.diagonal_in().expect("a size").round());
+        assert_eq!(inches, [21.0, 100.0, 100.0, 32.0]);
         // One picture across the two: as wide as a 4K signal, 2.5 % of it extra on each.
         let [join] = &*joins(&ms) else {
             panic!("one pair");

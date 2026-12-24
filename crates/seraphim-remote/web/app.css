@@ -100,6 +100,7 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 /* Not one the audience sees: there, but not to be chosen. */
 #screens button:disabled { opacity: .35; }
 #screens b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; border-radius: 3px; color: var(--text); }
+#screens b.letter { border-radius: 8px; }
 #screens .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
 #control section { padding: 12px; display: flex; flex-direction: column; gap: var(--gap); }
 #pictures { border-bottom: 1px solid var(--line); }

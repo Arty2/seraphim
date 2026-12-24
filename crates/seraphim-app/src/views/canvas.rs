@@ -804,7 +804,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 },
             ));
         }
-        at.fade = (seam_fade(app, &with_gone, m, at.picture)).filter(|_| preview);
+        at.fade = (seam_fade(app, &with_gone, m, at.picture, theme::CANVAS)).filter(|_| preview);
     }
     // Duplicate monitors' floating headers: their cables go behind every tile and badge.
     // Each duplicate floats above its source, in one row: they narrow when there are too
@@ -1072,7 +1072,8 @@ fn seam_edge(app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect) -> Option
 }
 
 /// What goes over the picture of a joined display (in `r`) whose partner is off: it fades
-/// out to black over the overlap, as a projector that blends its edge shows it. With both
+/// out over the overlap into `to`, the color behind the tiles, as a projector that blends
+/// its edge shows it. With both
 /// on, the two fades add up to an even picture, and it's `None`. `all`: the displays by
 /// their places, those that aren't connected too.
 pub(crate) fn seam_fade(
@@ -1080,6 +1081,7 @@ pub(crate) fn seam_fade(
     all: &[Monitor],
     m: &Monitor,
     r: Rect,
+    to: Color32,
 ) -> Option<egui::Mesh> {
     use seraphim_core::join::{Axis, join_of, span};
     let off = |k: &MonitorKey| match app.monitors().iter().find(|c| &c.key == k) {
@@ -1100,9 +1102,9 @@ pub(crate) fn seam_fade(
             )
     };
     let ends = if dark_last {
-        [Color32::TRANSPARENT, Color32::BLACK]
+        [Color32::TRANSPARENT, to]
     } else {
-        [Color32::BLACK, Color32::TRANSPARENT]
+        [to, Color32::TRANSPARENT]
     };
     let (x0, y0, x1, y1) = (strip.x, strip.y, strip.right(), strip.bottom());
     // Each corner, and which end of the fade it's at.
@@ -1487,7 +1489,11 @@ fn tile(
     let hit = r.union(header_rect).union(specs_rect);
 
     let p = ui.painter();
-    p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
+    // One that's off shows nothing: no box, no desktop, nothing over it.
+    let off = app.is_off(now);
+    if !off {
+        p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
+    }
     let inner = r.shrink(2.0);
     // A staged rotation or resize reshapes the tile: then points on the screen don't map
     // straight onto it (the self marker and Find My Mouse ring skip it).
@@ -1495,8 +1501,6 @@ fn tile(
     // A duplicate staged to extend still shows the screen it copies until Apply: its
     // preview is dimmed, and points on it don't map to its own desktop yet.
     let unmirrored = now.mirror_of.is_some() && m.mirror_of.is_none();
-    // One that's off shows nothing: no desktop, nothing over it.
-    let off = app.is_off(now);
     let same_shape = !unmirrored && turns == 0 && m.rect.w == now.rect.w && m.rect.h == now.rect.h;
     if let Some(tex) = app
         .previews

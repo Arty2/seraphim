@@ -116,6 +116,7 @@ impl SeraphimApp {
     }
 
     pub(super) fn edit_virtual(&mut self, edit: Edit) {
+        self.demo_redraw = true;
         let find = |list: &mut Vec<VirtualScreen>, n: u32, f: &dyn Fn(&mut VirtualScreen)| {
             if let Some(v) = list.iter_mut().find(|v| v.number == n) {
                 f(v);

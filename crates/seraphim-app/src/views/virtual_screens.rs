@@ -13,7 +13,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, Kind};
 
-/// The number square's side on a tile, as a display's.
+/// The letter's side on a tile, as a display's number square.
 const NUMBER: f32 = 30.0;
 /// How tall their list under Devices gets before it scrolls: two of them.
 const LIST_MAX: f32 = 230.0;
@@ -58,7 +58,8 @@ fn spec(app: &SeraphimApp, v: &VirtualScreen) -> String {
     format!("{size} · {watching}")
 }
 
-/// A virtual screen on the canvas: as a display's tile, in dashes, its number a V. It
+/// A virtual screen on the canvas: as a display's tile, in dashes, with a letter for its
+/// number. It
 /// shows what a Watch device draws; the panic button and FTB work on it when it has a
 /// show of its own.
 pub(super) fn tile(
@@ -101,6 +102,12 @@ pub(super) fn tile(
     if preview {
         let p = ui.painter().with_clip_rect(ui.clip_rect());
         p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
+        // The demo draws the desktop it copies; what a device would show of a real one's
+        // isn't captured here.
+        if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| !own) {
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            p.image(tex.id(), r, uv, Color32::WHITE);
+        }
         if !app.virtual_black(v) {
             let live = app.show.live(app.show.source(&v.id()));
             super::layers::paint_screen(ui, app, m, &live, r, true);
@@ -173,13 +180,13 @@ fn controls(
     right
 }
 
-/// A tile's number, mark, name and whose show it has.
+/// A tile's letter, mark, name and whose show it has.
 fn header(ui: &Ui, app: &SeraphimApp, v: &VirtualScreen, m: &Monitor, head: Rect, border: Color32) {
     let badge = Rect::from_min_size(
         pos2(head.left(), head.center().y - NUMBER / 2.0),
         vec2(NUMBER, NUMBER),
     );
-    crate::widgets::text_badge(ui, badge, &v.id(), theme::title(), theme::BG3, border);
+    crate::widgets::letter_badge(ui, badge, &v.letter(), theme::title(), theme::BG3, border);
     let mut left = badge.right() + 9.0;
     if v.follows.is_none() {
         let mark = Rect::from_min_size(
@@ -205,7 +212,7 @@ fn header(ui: &Ui, app: &SeraphimApp, v: &VirtualScreen, m: &Monitor, head: Rect
     p.galley(pos2(left, top + title_h), under, theme::TEXT3);
 }
 
-/// One virtual screen's settings: its number (a click opens the Show panel on it), name
+/// One virtual screen's settings: its letter (a click opens the Show panel on it), name
 /// and removal; whose show it has; its shape.
 pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
@@ -214,7 +221,7 @@ pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec
     ui.push_id(("virtual screen", n), |ui| {
         ui.horizontal(|ui| {
             let open = app.selected.as_ref() == Some(&v.key());
-            if crate::widgets::square_choice(ui, &v.id(), open)
+            if crate::widgets::square_choice(ui, &v.letter(), true, open)
                 .on_hover_text(t("virtual-open-tip"))
                 .clicked()
             {
@@ -255,7 +262,7 @@ pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec
                     "virtual-follow-tip",
                     &[("screen", crate::specs::title(m).into())],
                 );
-                if crate::widgets::square_choice(ui, &m.number.to_string(), on)
+                if crate::widgets::square_choice(ui, &m.number.to_string(), false, on)
                     .on_hover_text(tip)
                     .clicked()
                 {

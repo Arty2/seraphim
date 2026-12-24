@@ -1823,31 +1823,37 @@ pub fn number_badge(
     }
 }
 
-/// A number square with any short text: a virtual screen's `V1`.
-pub fn text_badge(ui: &Ui, rect: Rect, text: &str, font: FontId, fill: Color32, stroke: Color32) {
-    ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, stroke),
-        StrokeKind::Inside,
-    );
+/// The corners of a virtual screen's letter, round where a display's number is square.
+const LETTER_RADIUS: f32 = 0.28;
+
+/// A virtual screen's letter, in the place of a display's number, with round corners.
+pub fn letter_badge(ui: &Ui, rect: Rect, text: &str, font: FontId, fill: Color32, stroke: Color32) {
+    let round = CornerRadius::same((rect.width() * LETTER_RADIUS).round() as u8);
+    ui.painter().rect_filled(rect, round, fill);
+    ui.painter()
+        .rect_stroke(rect, round, Stroke::new(1.0, stroke), StrokeKind::Inside);
     centred_text(ui, rect, text, font, Color32::WHITE);
 }
 
-/// A square button holding a screen's number, outlined when it's the one chosen.
-pub fn square_choice(ui: &mut Ui, text: &str, on: bool) -> Response {
+/// A square button holding a display's number or a virtual screen's letter (`round`, as
+/// [`letter_badge`]), outlined when it's the one chosen.
+pub fn square_choice(ui: &mut Ui, text: &str, round: bool, on: bool) -> Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(theme::BUTTON_H), Sense::click());
     let fill = if resp.hovered() {
         theme::HOVER
     } else {
         theme::BG3
     };
-    ui.painter().rect_filled(r, theme::BUTTON_RADIUS, fill);
+    let radius = if round {
+        CornerRadius::same((r.width() * LETTER_RADIUS).round() as u8)
+    } else {
+        CornerRadius::from(theme::BUTTON_RADIUS)
+    };
+    ui.painter().rect_filled(r, radius, fill);
     if on {
         ui.painter().rect_stroke(
             r,
-            theme::BUTTON_RADIUS,
+            radius,
             Stroke::new(1.0, theme::accent()),
             StrokeKind::Inside,
         );

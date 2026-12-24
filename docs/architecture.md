@@ -72,7 +72,7 @@ crates/
 │  ├─ music/        the waiting music, made as it plays (queue.rs: the pieces played and
 │  │                picked ahead, Back and a pick from the popup)
 │  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
-│  ├─ virtuals.rs   virtual screens (V1…): ids, keys, sizes, where the canvas has them
+│  ├─ virtuals.rs   virtual screens (A, B…; V1, V2 in files): ids, keys, sizes, where the canvas has them
 │  ├─ remote/       the remote: PIN and attempts, devices file, state sent to a device,
 │  │                which requests one may send (mod.rs), its stills
 │  │                (picture.rs), the videos devices play (videos.rs), the live

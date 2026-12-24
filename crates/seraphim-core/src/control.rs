@@ -606,15 +606,15 @@ impl Reply {
     }
 }
 
-/// `2`, `all`, `audience`, `focused`, a monitor id, or a virtual screen (`V1`).
+/// `2`, `all`, `audience`, `focused`, a virtual screen's letter (`A`), or an id.
 pub fn parse_target(s: &str) -> Target {
     match s {
         "all" => Target::All,
         "audience" => Target::Audience,
         "focused" => Target::Focused,
-        _ => s
-            .parse::<u32>()
-            .map_or_else(|_| Target::Id(s.to_owned()), Target::Number),
+        _ => s.parse::<u32>().map(Target::Number).unwrap_or_else(|_| {
+            Target::Id(crate::virtuals::id_of_letter(s).unwrap_or_else(|| s.to_owned()))
+        }),
     }
 }
 
