@@ -483,6 +483,8 @@ pub struct SeraphimApp {
     pub maximized: bool,
     /// The window's smallest size last set (`keep_min_size`); `None` sets it afresh.
     min_size: Option<egui::Vec2>,
+    /// The size asked for on leaving the widget, until `keep_min_size` has counted with it.
+    returning_to: Option<egui::Vec2>,
     hidden: bool,
     /// In widget mode: the full window's place to go back to.
     pub widget: Option<WidgetRestore>,
@@ -1138,6 +1140,7 @@ impl SeraphimApp {
             live_geometry,
             maximized: false,
             min_size: None,
+            returning_to: None,
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
@@ -2635,6 +2638,8 @@ impl eframe::App for SeraphimApp {
 pub struct WidgetRestore {
     rect: egui::Rect,
     maximized: bool,
+    /// The Show panel was docked in it.
+    show_docked: bool,
 }
 
 /// What's waiting for a second confirmation because an audience screen would see it.

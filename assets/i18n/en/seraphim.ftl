@@ -699,7 +699,7 @@ nickname-hint = Nickname (leave empty for the model name)
 size-reset-tip = Go back to the size the display reports
 
 ## Test patterns
-pattern-window-title = { $timer }{ $n } { $name }
+pattern-window-title = { $n } { $name }
 pattern-pin-tip = Keep the Show panel above other windows
 pattern-unpin-tip = Let other windows cover the Show panel
 pattern-pin-docked-tip = Float the Show panel in its own window, above other windows

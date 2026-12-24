@@ -330,12 +330,14 @@ impl SeraphimApp {
             return;
         };
         // A docked Show panel has nowhere to go in the widget: it floats instead.
+        let show_docked = self.patterns_docked();
         if let Some(w) = &mut self.pattern_window {
             w.docked = false;
         }
         self.widget = Some(WidgetRestore {
             rect: outer,
             maximized: self.maximized,
+            show_docked,
         });
         self.staged_open = false;
         self.history_open = false;
@@ -377,6 +379,12 @@ impl SeraphimApp {
         }
         // The full window's own smallest size, set again on the next frame.
         self.min_size = None;
+        self.returning_to = Some(w.rect.size());
+        if w.show_docked
+            && let Some(panel) = &mut self.pattern_window
+        {
+            panel.docked = true;
+        }
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(crate::MIN_SIZE.into()));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(w.rect.min));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(w.rect.size()));

@@ -455,21 +455,6 @@ impl Clock {
         self.left(now).map(|l| -l).filter(|&o| o > 0)
     }
 
-    /// The time as a window title shows it: `12:34`, overtime `+2:14`, paused `⏸ 12:34`.
-    /// `None` for the plain clock.
-    pub fn title_text(&self, now: Now) -> Option<String> {
-        if self.mode == ClockMode::Clock {
-            return None;
-        }
-        let f = self.face(now);
-        let plus = if f.plus { "+" } else { "" };
-        Some(if f.paused {
-            format!("⏸ {plus}{}", f.digits)
-        } else {
-            format!("{plus}{}", f.digits)
-        })
-    }
-
     /// Seconds left (negative past zero), as of `now` or the pause.
     fn left(&self, now: Now) -> Option<i64> {
         let end = self.ends_at?;
@@ -2084,7 +2069,7 @@ mod tests {
     }
 
     #[test]
-    fn titles_carry_the_timer() {
+    fn the_main_title_carries_overtime() {
         assert_eq!(keycap(1), "1\u{FE0E}\u{20E3}");
         assert_eq!(keycap(12).chars().count(), 6);
         assert_eq!(main_title("Seraphim", None), "Seraphim");
@@ -2093,17 +2078,11 @@ mod tests {
         c.total_secs = 600;
         c.ends_at = Some(10_000);
         let now = at(9_400, 0);
-        assert_eq!(c.title_text(now), Some(c.face(now).digits));
         assert_eq!(c.overtime(now), None);
         let late = at(10_134, 0);
         assert_eq!(c.overtime(late), Some(134));
-        // As the screen shows it.
-        let face = c.face(late);
-        assert_eq!(c.title_text(late), Some(format!("+{}", face.digits)));
         c.paused_at = Some(9_500);
         assert_eq!(c.overtime(late), None, "paused");
-        assert!(c.title_text(late).unwrap().starts_with("⏸ "));
-        assert_eq!(Clock::new(ClockMode::Clock).title_text(now), None);
     }
 
     #[test]

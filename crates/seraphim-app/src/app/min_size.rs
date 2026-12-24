@@ -45,6 +45,12 @@ pub(super) fn min_size(panels: Panels, monitor: Option<Vec2>) -> Vec2 {
     want
 }
 
+/// The size a window of `size` grows to for its smallest size `min`; `None` when it's
+/// large enough.
+fn grown(size: Vec2, min: Vec2) -> Option<Vec2> {
+    (size.x < min.x || size.y < min.y).then(|| size.max(min))
+}
+
 impl SeraphimApp {
     /// Sets the window's smallest size when what's open or the monitor changed; a window
     /// smaller than that (Windows shrank it) grows to it. Not in the widget, which has
@@ -63,12 +69,14 @@ impl SeraphimApp {
             return;
         }
         self.min_size = Some(min);
+        // Out of the widget, the window still reports the widget's size: what counts is
+        // the size it was just asked to take.
+        let size = self.returning_to.take().or(inner.map(|r| r.size()));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min));
-        if let Some(r) = inner
-            && !self.maximized
-            && (r.width() < min.x || r.height() < min.y)
+        if !self.maximized
+            && let Some(size) = size.and_then(|s| grown(s, min))
         {
-            ctx.send_viewport_cmd(ViewportCommand::InnerSize(r.size().max(min)));
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
         }
     }
 }
@@ -123,6 +131,13 @@ mod tests {
         let panels = soundboard::WIDTH + pattern_window::DOCKED_W + theme::INSPECTOR_W;
         assert!(all.x - panels >= CANVAS_MIN.x);
         assert!(all.y - theme::TOOLBAR_H - theme::BOTTOM_BAR_H >= CANVAS_MIN.y);
+    }
+
+    #[test]
+    fn a_window_grows_only_where_it_is_too_small() {
+        let min = vec2(640.0, 420.0);
+        assert_eq!(grown(vec2(1176.0, 716.0), min), None);
+        assert_eq!(grown(vec2(300.0, 716.0), min), Some(vec2(640.0, 716.0)));
     }
 
     #[test]

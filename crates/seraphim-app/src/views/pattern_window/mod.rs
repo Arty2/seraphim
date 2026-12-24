@@ -75,21 +75,12 @@ type SectionFn = fn(&mut Ui, &SeraphimApp, &Monitor, &Screen, &mut Vec<Command>)
 const PAD: f32 = 14.0;
 
 /// The monitor it works on, and its title: the number as a keycap and the nickname (or
-/// model), as `2⃣ Left Dell`; with the Timer Live on that screen, its time first
-/// (`12:34 · 2⃣ Left Dell`, `+2:14 · …`, `⏸ 12:34 · …`).
+/// model), as `2⃣ Left Dell`.
 fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
     let m = app.pattern_target()?;
-    let timer = app
-        .show
-        .live(&m.key.id())
-        .clock
-        .and_then(|c| c.title_text(seraphim_win::os::now()))
-        .map(|t| format!("{t} · "))
-        .unwrap_or_default();
     let title = app.i18n.t_args(
         "pattern-window-title",
         &[
-            ("timer", timer.into()),
             ("n", seraphim_core::show::keycap(m.number).into()),
             ("name", crate::specs::title(&m).into()),
         ],
@@ -100,6 +91,11 @@ fn target(app: &SeraphimApp) -> Option<(Monitor, String)> {
 /// Where the floating panel's last title is kept, to find its window by.
 fn title_id() -> egui::Id {
     egui::Id::unique("pattern window title")
+}
+
+/// Where the floating panel's last window level is kept, to log its changes.
+fn level_id() -> egui::Id {
+    egui::Id::unique("pattern window level")
 }
 
 /// Docked: the pane left of the canvas, beside the soundboard. Call before the canvas.
@@ -153,6 +149,18 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     };
     ui.ctx()
         .data_mut(|d| d.insert_temp(title_id(), title.clone()));
+    // Pinned, or while an overlay covers a screen: never under the overlays. Nor under the
+    // pinned widget, which would show over it, see-through.
+    let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top)
+        || app.overlays_up()
+        || app.widget_pinned();
+    let was = ui.ctx().data_mut(|d| {
+        d.get_temp_mut_or_insert_with(level_id(), || None)
+            .replace(on_top)
+    });
+    if was != Some(on_top) {
+        tracing::info!(on_top, "Show panel's window level");
+    }
     let mut builder = egui::ViewportBuilder::default()
         .with_title(&title)
         .with_inner_size([PANEL_W, FLOAT_H])
@@ -161,22 +169,16 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .with_max_inner_size([PANEL_W, MAX_FLOAT_H])
         .with_resizable(true)
         // No title bar: the panel's own header moves it and has Close, Dock and Pin. The
-        // title still names it on the taskbar (the timer first while one runs).
+        // title names it on the taskbar. Without the running time: Windows paints a window
+        // again when its title changes, and this one flashed each second.
         .with_decorations(false)
         // `seraphim-cli focus` opens it without taking the keyboard.
         .with_active(app.pattern_window.as_ref().is_none_or(|w| !w.quiet))
-        // Pinned, or while an overlay covers a screen: never under the overlays. Nor under
-        // the pinned widget, which would show over it, see-through.
-        .with_window_level(
-            if app.pattern_window.as_ref().is_some_and(|w| w.on_top)
-                || app.overlays_up()
-                || app.widget_pinned()
-            {
-                egui::WindowLevel::AlwaysOnTop
-            } else {
-                egui::WindowLevel::Normal
-            },
-        );
+        .with_window_level(if on_top {
+            egui::WindowLevel::AlwaysOnTop
+        } else {
+            egui::WindowLevel::Normal
+        });
     // Each time it starts floating: on the monitor the main window is on, beside it. The
     // same spot every frame after, so a drag isn't undone.
     if let Some(at) = float_at(ui.ctx(), app) {

@@ -127,6 +127,10 @@ impl Focus {
         };
         self.set(to, now_ms);
         self.by_command = to.is_some();
+        if to.is_none() {
+            // Off is told at once, as a section the command moves it to is.
+            self.told = None;
+        }
         self.moves += u64::from(to.is_some());
     }
 
@@ -229,5 +233,7 @@ mod tests {
         // The command's at once.
         f.go(FocusTo::Section(Pattern), 3000);
         assert_eq!(f.told(3000), Some(Pattern));
+        f.go(FocusTo::Off, 4000);
+        assert_eq!(f.told(4010), None);
     }
 }

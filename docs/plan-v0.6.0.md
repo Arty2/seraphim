@@ -98,14 +98,15 @@ not saved, file exists" in the logs is a check that expects the refusal.
 
 This is the riskiest part and can only be proven on real hardware, so it's last.
 
-## Decisions
+## Decisions (the owner, 2026-12-24)
 
-Proposed; the owner's answers replace them.
-
-1. Windows of a disconnected display go to the main display, and return when it reconnects,
-   except those moved by hand since.
-2. A virtual screen's Mode has Extend and Duplicate in v0.6.0. Joining two devices into one
-   picture is a feature of its own: a later version.
+1. Windows of a disconnected display go to the main display and return when it reconnects,
+   except those moved by hand since. If Windows has returned them already, Seraphim does
+   nothing. A setting turns all of it off.
+2. A virtual screen's Mode shows Join disabled, without a tip.
+3. Whether the panel flashes with a hand-started timer can't be checked now: fix the title, and
+   log the panel's level for the second suspect.
+4. All five parts, in order, on one branch.
 
 ## Release
 
