@@ -54,7 +54,7 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     tracing::info!("demo mode");
 }
 
-/// What the demo's projector says about itself.
+/// What the demo's projectors say about themselves.
 pub fn projector(power: seraphim_core::pjlink::Power) -> seraphim_core::projector::Status {
     seraphim_core::projector::Status {
         power: Some(power),
@@ -76,7 +76,7 @@ pub fn projector(power: seraphim_core::pjlink::Power) -> seraphim_core::projecto
 const PROJECTOR_AT: &str = "192.168.1.40";
 const PROJECTOR_OFF_AT: &str = "192.168.1.41";
 
-/// The demo's projector's key.
+/// The key of the demo's first projector.
 fn projector_key(app: &SeraphimApp) -> Option<seraphim_core::model::MonitorKey> {
     app.monitors()
         .iter()
@@ -104,9 +104,9 @@ impl Kind {
         Kind::Browser,
         Kind::CodeEditor,
         Kind::Spreadsheet,
-        Kind::MediaPlayer,
-        Kind::Notepad,
         Kind::Explorer,
+        Kind::Notepad,
+        Kind::MediaPlayer,
     ];
 
     fn title(self) -> &'static str {
@@ -1038,12 +1038,12 @@ const SCENES: &[Scene] = &[
                 Command::StageRotation(portrait.key.clone(), Rotation::Landscape),
             );
         }
-        if let Some(wide) = ms.iter().find(|m| m.number == 2) {
+        if let Some(main) = ms.iter().find(|m| m.primary) {
             let mode = seraphim_core::model::Mode {
                 refresh_mhz: 120_000,
-                ..wide.mode
+                ..main.mode
             };
-            app.dispatch(ctx, Command::StageMode(wide.key.clone(), mode));
+            app.dispatch(ctx, Command::StageMode(main.key.clone(), mode));
         }
         app.dispatch(ctx, Command::OpenStaged(true));
     }),
@@ -1304,11 +1304,10 @@ const SCENES: &[Scene] = &[
         };
         let mut off = d;
         off.key.serial = Some(0x5006);
-        off.name = "HALL-RIGHT".into();
-        off.mirror_of = None;
+        off.name = "FOYER".into();
         // Right of all the others.
-        off.x = 7400;
-        off.y = 0;
+        off.x = 10_240;
+        off.y = -720;
         off.power_on = true;
         let key = off.key.clone();
         p.displays.push(off);
