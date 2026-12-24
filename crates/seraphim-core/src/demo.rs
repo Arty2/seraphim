@@ -203,33 +203,20 @@ fn dtd_clock(h_total: u32, v_total: u32, hz: u32) -> u16 {
         .unwrap_or(u16::MAX)
 }
 
-/// Five monitors: a 4K primary, an ultrawide, a portrait screen, a laptop panel, and a
-/// projector mirroring the primary.
+/// Four monitors on one baseline: a portrait screen, the operator's landscape one (the
+/// primary), and two projectors side by side on the right, for the audience.
 pub fn monitors() -> Vec<Monitor> {
-    let primary = Spec {
+    let operator = Spec {
         pnp: "DEL",
         product: 0xD271,
         serial: 0x0000_1001,
-        name: "DELL U27 4K",
+        name: "DELL U27",
         year: 33,
-        native: (3840, 2160, 60),
+        native: (2560, 1440, 144),
         size_mm: (597, 336),
         bpc: 10,
         output: OutputTech::DisplayPort,
         input: OutputTech::DisplayPort,
-        via: None,
-    };
-    let wide = Spec {
-        pnp: "GSM",
-        product: 0x7734,
-        serial: 0x0000_2002,
-        name: "LG WIDE 34",
-        year: 32,
-        native: (3440, 1440, 144),
-        size_mm: (800, 335),
-        bpc: 8,
-        output: OutputTech::Hdmi,
-        input: OutputTech::Hdmi,
         via: None,
     };
     let portrait = Spec {
@@ -245,94 +232,70 @@ pub fn monitors() -> Vec<Monitor> {
         input: OutputTech::DisplayPort,
         via: Some("USB-C Dock (demo)"),
     };
-    let laptop = Spec {
-        pnp: "SHP",
-        product: 0x1515,
-        serial: 0,
-        name: "",
-        year: 33,
-        native: (2256, 1504, 60),
-        size_mm: (285, 190),
-        bpc: 8,
-        output: OutputTech::Internal,
-        input: OutputTech::Internal,
-        via: None,
-    };
-    let projector = Spec {
+    let left = Spec {
         pnp: "SEC",
         product: 0x0A11,
         serial: 0x0000_5005,
-        name: "EPSON PROJ",
+        name: "EPSON HALL L",
         year: 30,
-        native: (1920, 1080, 60),
+        native: (3840, 2160, 60),
         size_mm: (0, 0),
         bpc: 8,
         output: OutputTech::DisplayPortUsb,
         input: OutputTech::Hdmi,
         via: None,
     };
+    let right = Spec {
+        serial: 0x0000_5007,
+        name: "EPSON HALL R",
+        output: OutputTech::Hdmi,
+        ..left
+    };
     let mut list = vec![
         monitor(
-            &primary,
+            &operator,
             1,
-            IRect::new(0, 0, 3840, 2160),
+            IRect::new(0, 0, 2560, 1440),
             Rotation::Landscape,
-            60_000,
-            150,
+            143_973,
+            100,
             (true, true),
         ),
         monitor(
-            &wide,
+            &left,
             2,
-            IRect::new(3840, 360, 3440, 1440),
+            IRect::new(2560, -720, 3840, 2160),
             Rotation::Landscape,
-            143_981,
-            100,
+            60_000,
+            150,
             (true, false),
         ),
         monitor(
             &portrait,
             3,
-            IRect::new(-1440, -200, 1440, 2560),
+            IRect::new(-1440, -1120, 1440, 2560),
             Rotation::Portrait,
             74_973,
             100,
             (false, false),
         ),
         monitor(
-            &laptop,
+            &right,
             4,
-            IRect::new(800, 2160, 2256, 1504),
+            IRect::new(6400, -720, 3840, 2160),
             Rotation::Landscape,
             60_000,
             150,
-            (false, false),
+            (true, false),
         ),
     ];
-    // The projector clones display 1's desktop: same source, same GDI name.
-    let mut proj = monitor(
-        &projector,
-        1,
-        IRect::new(0, 0, 3840, 2160),
-        Rotation::Landscape,
-        60_000,
-        150,
-        (false, false),
-    );
-    proj.target.source_id = 0;
-    proj.target.target_id = 105;
-    proj.key = MonitorKey::new("SEC", 0x0A11, Some(0x5005), None, "");
-    // A device of its own, not display 1's (audio is matched by container id).
-    proj.container_id = Some(0x5EA0_0000_0000_0000_0000_0000_0000_0005);
-    list.push(proj);
-    list.sort_by_key(|m| (m.number, m.target.target_id));
     assign_mirrors(&mut list);
     list
 }
 
-/// Audio: the ultrawide's speakers are the output, plus laptop speakers and headphones.
+/// Audio: the left projector's speakers are the output, plus the PC's and headphones.
 pub fn audio(monitors: &[Monitor]) -> AudioState {
-    let wide = monitors.iter().find(|m| m.number == 2);
+    let hall = monitors.iter().find(|m| m.number == 2);
     let output = |id: &str, name: &str, adapter: &str, kind, container| AudioOutput {
         id: id.to_owned(),
         friendly: format!("{name} ({adapter})"),
@@ -344,11 +307,11 @@ pub fn audio(monitors: &[Monitor]) -> AudioState {
     AudioState {
         outputs: vec![
             output(
-                "demo-wide",
-                "LG WIDE 34",
+                "demo-hall",
+                "EPSON HALL L",
                 "Display Audio",
                 OutputKind::Display,
-                wide.and_then(|m| m.container_id),
+                hall.and_then(|m| m.container_id),
             ),
             output(
                 "demo-speakers",
@@ -365,14 +328,14 @@ pub fn audio(monitors: &[Monitor]) -> AudioState {
                 None,
             ),
         ],
-        default_id: Some("demo-wide".to_owned()),
+        default_id: Some("demo-hall".to_owned()),
         volume: 0.65,
         muted: false,
         playing: true,
     }
 }
 
-/// DDC/CI: the external monitors answer; the laptop panel and projector don't.
+/// DDC/CI: the operator's monitors answer; the projectors don't.
 pub fn ddc(monitors: &[Monitor]) -> Vec<(String, DdcState)> {
     let vcp = |current, max| Some(Vcp { current, max });
     monitors
@@ -387,17 +350,7 @@ pub fn ddc(monitors: &[Monitor]) -> Vec<(String, DdcState)> {
                     power: Some(1),
                     power_modes: vec![1, 4, 5],
                     mccs: Some("2.2".into()),
-                    model: Some("U27 4K".into()),
-                },
-                2 => DdcState {
-                    brightness: vcp(80, 100),
-                    contrast: vcp(70, 100),
-                    input: Some(0x11),
-                    inputs: vec![0x11, 0x12, 0x0F],
-                    power: Some(1),
-                    power_modes: Vec::new(),
-                    mccs: Some("2.1".into()),
-                    model: None,
+                    model: Some("U27".into()),
                 },
                 3 => DdcState {
                     brightness: vcp(40, 100),
@@ -423,10 +376,20 @@ mod tests {
     #[test]
     fn demo_monitors_are_sane() {
         let ms = monitors();
-        assert_eq!(ms.len(), 5);
         assert_eq!(ms.iter().filter(|m| m.primary).count(), 1);
-        let proj = ms.iter().find(|m| m.key.pnp_id == "SEC").unwrap();
-        assert_eq!(proj.mirror_of, Some(1));
+        // Left to right: portrait, the operator's, two projectors alike, on one baseline.
+        let mut row: Vec<&Monitor> = ms.iter().collect();
+        row.sort_by_key(|m| m.rect.x);
+        assert_eq!(row[0].rotation, Rotation::Portrait);
+        assert!(row[1].primary);
+        let [left, right] = row[2..] else {
+            panic!("two projectors");
+        };
+        assert!([left, right].map(crate::projector::may_be_epson) == [true; 2]);
+        assert_eq!((left.rect.w, left.rect.h), (right.rect.w, right.rect.h));
+        assert_ne!(left.key, right.key);
+        assert!(row.iter().all(|m| m.rect.bottom() == left.rect.bottom()));
+        assert!(ms.iter().all(|m| m.mirror_of.is_none()));
         for m in &ms {
             let e = m.edid.as_ref().expect("demo EDIDs parse");
             assert!(e.checksum_ok, "{}", m.full_model());

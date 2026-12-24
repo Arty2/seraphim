@@ -51,8 +51,8 @@ fn displays_lists_the_demo_setup() {
         assert!(m["mode"]["width"].as_u64().unwrap() > 0);
         assert!(m["mode"]["refresh_hz"].as_f64().unwrap() > 0.0);
     }
-    // The demo's projector mirrors display 1, through a USB-C to HDMI dongle.
-    let projector = list.iter().find(|m| m["mirror_of"] == 1).unwrap();
+    // The demo's left projector hangs off a USB-C to HDMI dongle.
+    let projector = list.iter().find(|m| m["number"] == 2).unwrap();
     assert_eq!(projector["through"]["kind"], "converter");
     assert_eq!(projector["through"]["display_input"], "hdmi");
     // One monitor hangs off a USB dock, by name; the primary is direct.
@@ -274,17 +274,31 @@ fn a_failed_check_is_not_a_refusal() {
     assert_eq!(err.exit_code(), 4, "retry, don't give up on the profile");
 }
 
+/// The demo's displays, with the last projector duplicating display 1.
+struct Mirrored;
+
+impl Source for Mirrored {
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        let mut ms = seraphim_core::demo::monitors();
+        let one = ms.iter().find(|m| m.number == 1).unwrap().clone();
+        let projector = ms.last_mut().unwrap();
+        projector.mirror_of = Some(one.number);
+        projector.rect = one.rect;
+        Ok(ms)
+    }
+
+    fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+        Ok(())
+    }
+}
+
 #[test]
 fn a_mirror_change_says_what_it_mirrored() {
-    // A profile with the demo projector extended instead of mirroring display 1.
+    // A profile with the projector extended instead of mirroring display 1.
     let dir = data_dir("mirror");
-    let mut ms = seraphim_core::demo::monitors();
-    let projector = ms.iter_mut().find(|m| m.mirror_of.is_some()).unwrap();
-    projector.mirror_of = None;
-    projector.rect.x = 100_000;
-    let p = Profile::from_current("Extended", &ms);
+    let p = Profile::from_current("Extended", &seraphim_core::demo::monitors());
     std::fs::write(dir.join("profiles").join("extended.toml"), p.to_toml()).unwrap();
-    let v = run(&Command::Stage("Extended".into()), &Demo, Some(&dir)).unwrap();
+    let v = run(&Command::Stage("Extended".into()), &Mirrored, Some(&dir)).unwrap();
     let m = v["changes"]
         .as_array()
         .unwrap()

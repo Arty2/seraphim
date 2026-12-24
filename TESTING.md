@@ -51,8 +51,8 @@ the log. Settings → Debug leaves out names, serials, ids and paths, so it's sa
 
 ### Demo mode (try this first)
 
-`seraphim.exe --demo` opens Seraphim with five made-up displays (4K, ultrawide, portrait,
-laptop panel and a projector mirroring the 4K), drawn desktops instead of live previews,
+`seraphim.exe --demo` opens Seraphim with four made-up displays (a portrait one, the
+operator's, and two projectors for the audience on the right), drawn desktops instead of live previews,
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
@@ -1529,7 +1529,7 @@ request #3, in rough order of risk.
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
       `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
       "built" and the date, and the build; it has a HOW TO USE section.
-- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): five displays, the projector as a mirror of 1; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): four displays, left to right a portrait one, the main one and two projectors; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 
 ### Blackout
