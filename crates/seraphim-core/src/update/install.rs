@@ -17,6 +17,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::unzip::File;
+use crate::settings::write_atomic;
 
 /// The folder inside Seraphim's folder that updates work in.
 pub const DIR: &str = "update";
@@ -83,6 +84,15 @@ fn remove_file(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Writes a staged file and waits until it's on the disk: `update\next.txt`, written after
+/// them all, says they're whole.
+fn write_synced(path: &Path, data: &[u8]) -> io::Result<()> {
+    use io::Write as _;
+    let mut f = std::fs::File::create(path)?;
+    f.write_all(data)?;
+    f.sync_all()
+}
+
 /// Whether Seraphim's folder takes new files (an update needs it to).
 pub fn writable(app: &Path) -> bool {
     let probe = dir(app).join("probe.tmp");
@@ -105,9 +115,9 @@ pub fn stage(app: &Path, files: &[File], tag: &str) -> Result<(), InstallError> 
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, &f.data)?;
+        write_synced(&path, &f.data)?;
     }
-    std::fs::write(dir(app).join(NEXT_TAG), tag)?;
+    write_atomic(&dir(app).join(NEXT_TAG), tag.as_bytes())?;
     Ok(())
 }
 
@@ -204,7 +214,7 @@ pub fn swap(app: &Path, from: &str) -> Result<String, InstallError> {
         files,
     };
     // Written before anything moves, so an interrupted swap can be undone.
-    std::fs::write(dir(app).join(SWAP), journal.render())?;
+    write_atomic(&dir(app).join(SWAP), journal.render().as_bytes())?;
     let moved = journal.files.iter().try_for_each(|(replaced, p)| {
         if *replaced {
             move_file(&under(app, p), &under(&previous, p))?;
