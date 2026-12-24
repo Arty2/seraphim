@@ -18,7 +18,8 @@ sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef
 brightness, speaker volume, CLI words, then the widget and Table work. A and B (the DDC/CI
 guard, steadier readings) are built in v0.5.4.
 
-Fixes that need no design: section 3, what's left of the Rust review (recovery first).
+Section 3 is what's left of the Rust review: long functions to split as they're worked on,
+and the code it didn't cover.
 
 After these: [plan-gaps.md](plan-gaps.md), a draft of what to improve and build next, from a
 comparison with QLab, OBS, vMix, TouchDesigner and PowerToys.
@@ -323,44 +324,8 @@ the notes below are the starting point it answered.
 
 ## 3. Rust review of 2026-12-23: what's left
 
-Found by reading the code with the Rust skills (`.claude/skills/`); still so in v0.5.8's
-code on 2026-12-24. None of it has been reproduced, so reproduce each one first where that's
-possible. Built since: the UI thread runs on after a freeze report, and an applied setup is
-saved in Windows only once it's kept (both in status.md, still to try on Windows).
-
-One change each, in this order.
-
-### Recovery
-- **The pointer after a crash** (`win/pattern.rs`, `hide_real_cursor`): Find My Mouse's big
-  arrow blanks the system's cursors, and only its normal end or Seraphim's next start puts
-  them back. Put them back in the crash filter, its watchdog and the panic hook too, when
-  they're hidden. Also check that the arrow wasn't dismissed just before hiding them.
-  Check: end each way with the arrow shown, and the pointer is there.
-- **Previews after a graphics driver reset** (`win/capture.rs`): the worker makes its `Gpu`
-  once, `Msg::Restart` keeps it, and nothing looks for a removed device, so previews
-  probably stay dead until a restart. Tell a removed device from other errors, make the
-  device and its sessions again, waiting longer between tries, and log it. The joined
-  displays' overlap (`win/overlap.rs`) has a device of its own with the same gap.
-  Check: Win+Ctrl+Shift+B, and a driver update, with previews on.
-- **`seraphim-cli` held up by one client** (`win/control.rs`, `answer`): a client that says
-  nothing is let go, but one that never reads its reply holds the only pipe
-  (`FlushFileBuffers` waits for ever). Give the reply a time limit.
-  Check: a test with a client that sends a request and doesn't read.
-- **mpv after a crash** (`win/video.rs`): nothing ties mpv to Seraphim's life. First see on
-  Windows whether it stays; if so, put it in a job object that ends with Seraphim.
-
-### Small fixes
-- The pipes' clients (`win/control.rs`, `send`; mpv's in `win/video.rs`) open with
-  `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`, so whoever serves the pipe can't act
-  as the user.
-- `win/apply.rs`: `DisplayConfigSetDeviceInfo` gets a pointer to the whole packet, not one
-  made from its header field.
-- A poisoned lock is handled one way: most places go on with `PoisonError::into_inner`,
-  some skip their work without a word (`if let Ok(..) = x.lock()`).
-- The remote's `Server::drop` sets `stop` and notifies without the lock, so a waiting
-  thread can miss it until its wait ends.
-- The updater's staged files and its journal (`core/update/install.rs`) are written with
-  plain `fs::write`; a power cut in the middle could leave them cut short. Sync them.
+The recovery work and the small fixes are built in v0.5.9 (status.md); what each needs on
+Windows is in TESTING.md, "v0.5.9, recovery".
 
 ### Long functions, as they're next worked on
 No rewrite for its own sake: split one when a change goes there anyway, by area, with

@@ -164,34 +164,40 @@ fn answer(pipe: HANDLE, handle: &dyn Fn(&str) -> String) -> bool {
         let reply = handle(line.trim());
         // Both wait for the client to read: the write once the pipe's buffer is full, the
         // flush always.
-        let done = within(REPLY_WAIT, || {
-            WriteFile(pipe, Some(reply.as_bytes()), None, None).is_ok()
-                && FlushFileBuffers(pipe).is_ok()
+        let in_time = within(REPLY_WAIT, || {
+            if WriteFile(pipe, Some(reply.as_bytes()), None, None).is_ok() {
+                // Fails when the client has closed its end, which is as good.
+                let _ = FlushFileBuffers(pipe);
+            }
         });
-        if !done {
-            tracing::warn!("control pipe: a client left without reading its reply; let go");
+        if !in_time {
+            tracing::warn!("control pipe: a client didn't read its reply; let go");
         }
     }
     true
 }
 
 /// Runs `io`, waits on this thread's files and pipes, and has Windows cancel it once it has
-/// taken `limit`: the call it's in then fails. What `io` returned; false when it wasn't run.
-fn within(limit: std::time::Duration, io: impl FnOnce() -> bool) -> bool {
+/// taken `limit`: the call it's in then fails. False when it was cut short or not run.
+fn within(limit: std::time::Duration, io: impl FnOnce()) -> bool {
+    use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
     // SAFETY: a handle to this thread, closed below once nobody uses it any more.
     let Ok(me) = (unsafe { OpenThread(THREAD_TERMINATE, false, GetCurrentThreadId()) }) else {
         return false;
     };
     let thread = me.0 as isize;
-    let done = std::thread::scope(|s| {
+    let cut = std::sync::atomic::AtomicBool::new(false);
+    let ran = std::thread::scope(|s| {
         let (ended, rx) = channel::<()>();
+        let cut = &cut;
         let limiter = std::thread::Builder::new()
             .name("control-pipe-limit".into())
             .spawn_scoped(s, move || {
                 let mut wait = limit;
                 // Again and again: a cancel between two calls finds nothing to end.
                 while rx.recv_timeout(wait) == Err(RecvTimeoutError::Timeout) {
+                    cut.store(true, Ordering::Relaxed);
                     // SAFETY: the handle outlives this thread (the scope waits for it), and
                     // until then its thread does nothing but `io`.
                     let _ = unsafe { CancelSynchronousIo(HANDLE(thread as *mut std::ffi::c_void)) };
@@ -203,13 +209,13 @@ fn within(limit: std::time::Duration, io: impl FnOnce() -> bool) -> bool {
             tracing::warn!(error = %e, "control pipe: no thread to limit a reply");
             return false;
         }
-        let done = io();
+        io();
         drop(ended);
-        done
+        true
     });
     // SAFETY: our handle, used by nobody now.
     let _ = unsafe { CloseHandle(me) };
-    done
+    ran && !cut.load(Ordering::Relaxed)
 }
 
 /// Whether a Seraphim (`demo`: the one started with `--demo`) serves the pipe now. The
@@ -365,11 +371,19 @@ mod tests {
 
     /// A client that sends a request and keeps the pipe open without reading.
     fn silent(name: &HSTRING) -> std::fs::File {
-        let mut client = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(name.to_string())
-            .unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut client = loop {
+            // Busy for a moment after each request.
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(name.to_string())
+            {
+                Ok(f) => break f,
+                Err(e) if Instant::now() >= until => panic!("the pipe didn't open: {e}"),
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        };
         client.write_all(b"silent").unwrap();
         client
     }
@@ -381,7 +395,7 @@ mod tests {
         let mut client = silent(&name);
         assert_eq!(ask(&name, "two").as_deref(), Some("re: two"));
         assert!(
-            client.read(&mut [0u8; 16]).is_err(),
+            matches!(client.read(&mut [0u8; 16]), Ok(0) | Err(_)),
             "the first client was cut off"
         );
     }

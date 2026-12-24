@@ -11,6 +11,7 @@ pub struct Backoff {
 }
 
 impl Backoff {
+    /// Waits `first` after the first failure, and never more than `longest`.
     pub const fn new(first: Duration, longest: Duration) -> Self {
         Self {
             first,

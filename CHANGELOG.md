@@ -7,6 +7,12 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ### New
 - Demo mode shows a small hall: a portrait display, the main one, and two projectors for the audience on the right
 
+### Fixed
+- After the graphics driver restarts or is updated, previews and the overlapped desktop of joined displays come back by themselves
+- If Seraphim crashes while Find My Mouse shows its big arrow, the pointer comes back
+- mpv always closes with Seraphim, also after a crash
+- `seraphim-cli` can reach Seraphim again after another program held its connection without reading the reply
+
 ## v0.5.8 · 2026-12-24
 
 ### New

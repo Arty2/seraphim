@@ -49,10 +49,11 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, LWA_ALPHA, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
-    SetTimer, SetWindowDisplayAffinity, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WM_DESTROY,
-    WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    PostQuitMessage, RegisterClassExW, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity,
+    SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WM_DESTROY, WM_TIMER, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{IInspectable, Interface, factory, w};
 
@@ -95,8 +96,8 @@ impl OverlapDesktop {
     /// Starts capturing both screens and shows the shifted copy over the following one.
     ///
     /// # Errors
-    /// When the thread, the window, the GPU device, the swap chain or either capture
-    /// can't start.
+    /// When the thread or the window can't start. Without a graphics device or a capture it
+    /// starts hidden, and shows once it has them.
     pub fn start(spec: OverlapSpec) -> std::io::Result<Self> {
         let (tx, rx) = channel::<Result<isize, String>>();
         let thread = std::thread::Builder::new()
@@ -215,16 +216,23 @@ fn run(spec: OverlapSpec, started: &std::sync::mpsc::Sender<Result<isize, String
             .and_then(|op| op.join())
             .map(|s| s == AppCapabilityAccessStatus::Allowed)
             .unwrap_or(false);
-    let mut picture = match Picture::start(spec, hwnd, borderless) {
-        Ok(p) => Some(p),
+    let mut backoff = device_backoff();
+    let mut picture = None;
+    // No picture yet is no reason to give up: a driver reset changes the displays too, so
+    // the app starts this again while there may be no device to start it with.
+    let wait = match Picture::start(spec, hwnd, borderless) {
+        Ok(p) => {
+            picture = Some(p);
+            show(hwnd, true);
+            DEVICE_CHECK
+        }
         Err(why) => {
-            let _ = started.send(Err(why));
-            return;
+            tracing::warn!(error = %why, "overlapped desktop: no picture yet; trying again");
+            backoff.failed()
         }
     };
     let _ = started.send(Ok(hwnd.0 as isize));
-    let mut backoff = device_backoff();
-    look_again(hwnd, DEVICE_CHECK);
+    look_again(hwnd, wait);
     let mut msg = MSG::default();
     // SAFETY: this thread's message loop.
     while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
@@ -249,8 +257,8 @@ fn look_again(hwnd: HWND, wait: Duration) {
     let _ = unsafe { SetTimer(Some(hwnd), DEVICE_TIMER, wait.as_millis() as u32, None) };
 }
 
-/// Makes the picture again once the driver has dropped its device, hidden meanwhile (the
-/// desktop as Windows has it beats a frozen copy). How long until the next look.
+/// Makes the picture when there's none, or again once the driver has dropped its device,
+/// hidden meanwhile (the desktop as Windows has it beats a frozen copy). How long until the next look.
 fn keep(
     picture: &mut Option<Picture>,
     spec: OverlapSpec,
@@ -258,15 +266,12 @@ fn keep(
     borderless: bool,
     backoff: &mut Backoff,
 ) -> Duration {
-    // The first failure of a recovery is a warning; the next ones, every few seconds, aren't.
-    let first = picture.is_some();
     if let Some(p) = picture {
         let Some(why) = p.gpu.lost() else {
             return DEVICE_CHECK;
         };
         tracing::warn!(error = %why, "overlapped desktop: the graphics device is gone; making another");
-        // SAFETY: this thread's own window.
-        let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+        show(hwnd, false);
         // Before another is made: a window takes one composition at a time.
         *picture = None;
     }
@@ -274,20 +279,38 @@ fn keep(
         Ok(p) => {
             *picture = Some(p);
             backoff.worked();
-            // SAFETY: this thread's own window; it keeps its place among the overlays.
-            let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
-            tracing::info!("overlapped desktop: back after the graphics device was made again");
+            show(hwnd, true);
+            tracing::info!("overlapped desktop: shows, with a new graphics device");
             DEVICE_CHECK
         }
         Err(why) => {
-            if first {
-                tracing::warn!(error = %why, "overlapped desktop: not back yet");
-            } else {
-                tracing::debug!(error = %why, "overlapped desktop: not back yet");
-            }
+            // Said once as a warning, when it went; this comes every few seconds.
+            tracing::debug!(error = %why, "overlapped desktop: no picture yet");
             backoff.failed()
         }
     }
+}
+
+/// Shows or hides the window where it is among the overlays: `ShowWindow` could raise it
+/// over a blackout.
+fn show(hwnd: HWND, shown: bool) {
+    let flags = if shown {
+        SWP_SHOWWINDOW
+    } else {
+        SWP_HIDEWINDOW
+    };
+    // SAFETY: this thread's own window; neither moved, sized, raised nor activated.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            flags | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
 }
 
 /// Makes the canvas and the swap chain, shows the swap chain in `hwnd` through
@@ -520,7 +543,6 @@ fn create_window(rect: IRect) -> Option<HWND> {
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
         // Never in a capture: above all, never in its own.
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         Some(hwnd)
     }
 }

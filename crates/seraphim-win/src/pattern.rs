@@ -2100,7 +2100,11 @@ fn reload_cursors() {
 
 /// Puts the user's own cursors back, after [`hide_real_cursor`].
 fn show_real_cursor() {
-    let _held = seraphim_core::locks::lock(&CURSOR_CHANGE);
+    show_real_cursor_held(&seraphim_core::locks::lock(&CURSOR_CHANGE));
+}
+
+/// [`show_real_cursor`] with [`CURSOR_CHANGE`] held already.
+fn show_real_cursor_held(_held: &std::sync::MutexGuard<'_, ()>) {
     reload_cursors();
     CURSOR.store(CURSOR_OWN, Ordering::SeqCst);
     let _ = std::fs::remove_file(cursor_marker());
@@ -2128,9 +2132,11 @@ pub fn show_cursor_after_crash() {
 /// The real pointer was hidden for Find My Mouse when Seraphim last stopped (it was
 /// closed or crashed then): shows it again.
 pub fn restore_cursor_if_left_hidden() {
+    // Before looking for the marker: a hide under way hasn't written it yet.
+    let held = seraphim_core::locks::lock(&CURSOR_CHANGE);
     if cursor_marker().exists() {
         tracing::warn!("the pointer was left hidden by Find My Mouse; showing it again");
-        show_real_cursor();
+        show_real_cursor_held(&held);
     }
 }
 
