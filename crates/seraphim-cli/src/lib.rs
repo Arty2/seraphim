@@ -72,8 +72,8 @@ Projector (PJLink, on the local network only; every line sent and received is in
   SERAPHIM_PJLINK_PASSWORD environment variable, else asked for at the terminal.
   --timeout <s> waits longer for an answer (default 5).
 
-Control (the running Seraphim acts; <display> is a number, an id, V1 for a virtual
-screen, all or audience):
+Control (the running Seraphim acts; <display> is a number, a virtual screen's letter
+(A), an id, all or audience):
   panic [on|off|toggle]               The panic button: the audience screens (all when none
                                       is marked) to black and the sound muted
   blackout <display> [on|off|toggle]
@@ -149,7 +149,8 @@ screen, all or audience):
   window show|hide|widget             The full window in front, into the tray, or the widget
   setting [<name> [<value>]]          Read every setting it takes, one, or set one:
                                       hide_from_capture, check_updates, start_with_windows,
-                                      remember_geometry, widget_transparent (on|off),
+                                      remember_geometry, widget_transparent,
+                                      maximize_across (on|off),
                                       update_channel (stable|prerelease), fade_ms,
                                       keep_awake (on|off), timer_warning_min (0:
                                       automatic)

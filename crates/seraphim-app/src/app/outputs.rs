@@ -574,6 +574,7 @@ impl SeraphimApp {
         // The captures start over: a display change can end them even where nothing moved.
         self.overlapped.clear();
         self.refresh_overlapped();
+        self.refresh_maximize_across();
         self.restack(ctx);
     }
 }

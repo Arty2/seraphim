@@ -13,7 +13,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, Kind};
 
-/// The number square's side on a tile, as a display's.
+/// The letter's side on a tile, as a display's number square.
 const NUMBER: f32 = 30.0;
 /// How tall their list under Devices gets before it scrolls: two of them.
 const LIST_MAX: f32 = 230.0;
@@ -38,16 +38,42 @@ fn shows(app: &SeraphimApp, v: &VirtualScreen) -> String {
         .t_args("virtual-follows", &[("screen", screen.into())])
 }
 
+/// How many devices show it. In the demo, one does the foyer's.
+fn watching(app: &SeraphimApp, v: &VirtualScreen) -> usize {
+    if app.is_demo() && v.number == seraphim_core::demo::FOYER {
+        return 1;
+    }
+    let id = v.id();
+    let default = app.watched_by_default();
+    app.remote.status().map_or(0, |s| {
+        s.devices
+            .iter()
+            .filter(|d| {
+                let screen = d.screen.as_ref().or(default.as_ref());
+                d.connected && d.role == Role::Watch && screen == Some(&id)
+            })
+            .count()
+    })
+}
+
+/// The names of the connected devices that control the show. The demo has one.
+pub(super) fn controllers(app: &SeraphimApp) -> Vec<String> {
+    if app.is_demo() {
+        return vec![seraphim_core::demo::CONTROLLER.to_owned()];
+    }
+    app.remote.status().map_or_else(Vec::new, |s| {
+        s.devices
+            .into_iter()
+            .filter(|d| d.connected && d.role == Role::Control)
+            .map(|d| d.name)
+            .collect()
+    })
+}
+
 /// Its size, and how many devices show it.
 fn spec(app: &SeraphimApp, v: &VirtualScreen) -> String {
     let (w, h) = v.size();
-    let id = v.id();
-    let watching = app.remote.status().map_or(0, |s| {
-        s.devices
-            .iter()
-            .filter(|d| d.connected && d.role == Role::Watch && d.screen.as_ref() == Some(&id))
-            .count()
-    });
+    let watching = watching(app, v);
     let size = format!("{w} × {h}");
     if watching == 0 {
         return size;
@@ -58,8 +84,9 @@ fn spec(app: &SeraphimApp, v: &VirtualScreen) -> String {
     format!("{size} · {watching}")
 }
 
-/// A virtual screen on the canvas: as a display's tile, in dashes, its number a V. It
-/// shows what a Watch device draws; the panic button and FTB work on it when it has a
+/// A virtual screen on the canvas: as a display's tile, with a letter for its number.
+/// It shows what a Watch device draws; with none on it, it's drawn as a disconnected
+/// display. The panic button and FTB work on it when it has a
 /// show of its own.
 pub(super) fn tile(
     ui: &mut Ui,
@@ -98,10 +125,17 @@ pub(super) fn tile(
     } else {
         "audience-tip"
     }));
-    if preview {
+    let gone = watching(app, v) == 0;
+    if preview && !gone {
         let p = ui.painter().with_clip_rect(ui.clip_rect());
         p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
+        // The demo draws the desktop it copies; what a device would show of a real one's
+        // isn't captured here.
         if !app.virtual_black(v) {
+            if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| !own) {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                p.image(tex.id(), r, uv, Color32::WHITE);
+            }
             let live = app.show.live(app.show.source(&v.id()));
             super::layers::paint_screen(ui, app, m, &live, r, true);
         }
@@ -111,10 +145,22 @@ pub(super) fn tile(
         theme::DANGER
     } else if selected {
         theme::accent()
-    } else {
+    } else if gone {
         theme::TEXT3
+    } else {
+        theme::LINE2
     };
-    super::canvas::dashed_rect(ui, r, color);
+    if gone {
+        let word = app.i18n.t("canvas-disconnected");
+        super::canvas::outline_word(ui, r, &word, false, color);
+    } else {
+        ui.painter().rect_stroke(
+            r,
+            CornerRadius::ZERO,
+            egui::Stroke::new(super::canvas::TILE_BORDER, color),
+            egui::StrokeKind::Middle,
+        );
+    }
     let right = if own {
         controls(ui, app, m, head, out)
     } else {
@@ -127,6 +173,7 @@ pub(super) fn tile(
         m,
         Rect::from_min_max(head.min, pos2(right - 6.0, head.bottom())),
         if selected { color } else { theme::LINE2 },
+        gone,
     );
     let at = if preview {
         pos2(r.left() + 2.0, r.bottom() + SPEC_GAP)
@@ -173,13 +220,26 @@ fn controls(
     right
 }
 
-/// A tile's number, mark, name and whose show it has.
-fn header(ui: &Ui, app: &SeraphimApp, v: &VirtualScreen, m: &Monitor, head: Rect, border: Color32) {
+/// A tile's letter (the disconnected icon while it's `gone`), mark, name and whose show it
+/// has.
+fn header(
+    ui: &Ui,
+    app: &SeraphimApp,
+    v: &VirtualScreen,
+    m: &Monitor,
+    head: Rect,
+    border: Color32,
+    gone: bool,
+) {
     let badge = Rect::from_min_size(
         pos2(head.left(), head.center().y - NUMBER / 2.0),
         vec2(NUMBER, NUMBER),
     );
-    crate::widgets::text_badge(ui, badge, &v.id(), theme::title(), theme::BG3, border);
+    if gone {
+        crate::widgets::remote_off_badge(ui, badge, border);
+    } else {
+        crate::widgets::letter_badge(ui, badge, &v.letter(), theme::title(), theme::BG3, border);
+    }
     let mut left = badge.right() + 9.0;
     if v.follows.is_none() {
         let mark = Rect::from_min_size(
@@ -205,7 +265,7 @@ fn header(ui: &Ui, app: &SeraphimApp, v: &VirtualScreen, m: &Monitor, head: Rect
     p.galley(pos2(left, top + title_h), under, theme::TEXT3);
 }
 
-/// One virtual screen's settings: its number (a click opens the Show panel on it), name
+/// One virtual screen's settings: its letter (a click opens the Show panel on it), name
 /// and removal; whose show it has; its shape.
 pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
@@ -214,7 +274,7 @@ pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec
     ui.push_id(("virtual screen", n), |ui| {
         ui.horizontal(|ui| {
             let open = app.selected.as_ref() == Some(&v.key());
-            if crate::widgets::square_choice(ui, &v.id(), open)
+            if crate::widgets::square_choice(ui, &v.letter(), true, open)
                 .on_hover_text(t("virtual-open-tip"))
                 .clicked()
             {
@@ -255,7 +315,7 @@ pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec
                     "virtual-follow-tip",
                     &[("screen", crate::specs::title(m).into())],
                 );
-                if crate::widgets::square_choice(ui, &m.number.to_string(), on)
+                if crate::widgets::square_choice(ui, &m.number.to_string(), false, on)
                     .on_hover_text(tip)
                     .clicked()
                 {

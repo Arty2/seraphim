@@ -40,6 +40,15 @@ pub struct Join {
     /// Its far strip is then unseen (an overlap) or black (a gap). Off by default.
     #[serde(default)]
     pub desktop: bool,
+    /// On the canvas, while one of the two is off: the other's picture fades out over the
+    /// overlap, as the projectors' own edge blending has it. Only drawn there.
+    #[serde(default = "on")]
+    pub fade: bool,
+}
+
+/// What a join saved before it had the setting gets.
+fn on() -> bool {
+    true
 }
 
 impl Join {
@@ -51,6 +60,7 @@ impl Join {
             overlap_px: 0,
             seam: false,
             desktop: false,
+            fade: true,
         }
     }
 
@@ -168,6 +178,21 @@ impl Span {
             Axis::Across => IRect::new(from, 0, width, len),
             Axis::Down => IRect::new(0, from, len, width),
         }
+    }
+
+    /// The overlap's strip on `key`'s screen, in its own pixels, where its picture fades
+    /// out when the pair is blended, and whether it's darkest at the strip's far end
+    /// (right or bottom: the leading screen). `None` without an overlap.
+    pub fn blended_strip(&self, key: &MonitorKey) -> Option<(IRect, bool)> {
+        let o = self.overlap_px;
+        let leads = &self.slices[0].0 == key;
+        let r = self.slice(key).filter(|_| o > 0)?;
+        let from = |len: i32| if leads { len - o } else { 0 };
+        let strip = match self.axis {
+            Axis::Across => IRect::new(from(r.w), 0, o, r.h),
+            Axis::Down => IRect::new(0, from(r.h), r.w, o),
+        };
+        Some((strip, leads))
     }
 
     /// Where the seam lines go on each screen, in its own pixels (from its top-left
@@ -359,6 +384,88 @@ pub fn work_area(axis: Axis, work: [IRect; 2]) -> IRect {
     }
 }
 
+/// A joined pair as apps' own maximize sees it: Windows fills one of its screens, and
+/// Seraphim takes the window on across both ([`Self::across`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaximizeArea {
+    /// The two screens, each with its work area (the screen less its taskbar).
+    pub screens: [(IRect, IRect); 2],
+    /// What a window maximized across the pair covers.
+    pub area: IRect,
+    /// The other screens, which a maximized window's frame mustn't spill onto.
+    pub others: Vec<IRect>,
+}
+
+/// The widest invisible frame a maximized window hangs past its screen's edges, pixels:
+/// 8 at 100 %, growing with the scale. More than this isn't a frame.
+const FRAME_MAX: i32 = 48;
+
+impl MaximizeArea {
+    /// Whether a window at `r` is on the pair, by where its middle is.
+    pub fn holds(&self, r: IRect) -> bool {
+        self.screen_of(r).is_some()
+    }
+
+    fn screen_of(&self, r: IRect) -> Option<&(IRect, IRect)> {
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        self.screens.iter().find(|(s, _)| s.contains(cx, cy))
+    }
+
+    /// Which of the two screens a maximized window at `r` fills by itself (0 the left or
+    /// upper one), or `None` when it's across both, or elsewhere.
+    pub fn half_of(&self, r: IRect) -> Option<usize> {
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        let near = |a: i32, b: i32| (a - b).abs() <= 2 * FRAME_MAX;
+        self.screens
+            .iter()
+            .position(|(s, w)| s.contains(cx, cy) && near(r.w, w.w) && near(r.h, w.h))
+    }
+
+    /// Where a window Windows just maximized at `r` goes to cover the pair.
+    ///
+    /// Its frame hangs past the new edges as it did past the old ones, except onto another
+    /// screen. `None` when it isn't on the pair, or is full screen (over the taskbar) and
+    /// not maximized.
+    pub fn across(&self, r: IRect) -> Option<IRect> {
+        let (screen, work) = self.screen_of(r)?;
+        if r == *screen && screen != work {
+            return None;
+        }
+        // One across already hangs past the pair, not past the screen its middle is on.
+        let near = |a: i32, b: i32| (a - b).abs() <= FRAME_MAX;
+        let covers = near(r.x, self.area.x)
+            && near(r.y, self.area.y)
+            && near(r.right(), self.area.right())
+            && near(r.bottom(), self.area.bottom());
+        let work = if covers { &self.area } else { work };
+        let frame = |past: i32| if past <= FRAME_MAX { past.max(0) } else { 0 };
+        let a = self.area;
+        let free = |strip: IRect| !self.others.iter().any(|o| o.overlaps(&strip));
+        let keep = |past: i32, strip: fn(IRect, i32) -> IRect| {
+            let past = frame(past);
+            if past > 0 && free(strip(a, past)) {
+                past
+            } else {
+                0
+            }
+        };
+        let left = keep(work.x - r.x, |a, p| IRect::new(a.x - p, a.y, p, a.h));
+        let top = keep(work.y - r.y, |a, p| IRect::new(a.x, a.y - p, a.w, p));
+        let right = keep(r.right() - work.right(), |a, p| {
+            IRect::new(a.right(), a.y, p, a.h)
+        });
+        let bottom = keep(r.bottom() - work.bottom(), |a, p| {
+            IRect::new(a.x, a.bottom(), a.w, p)
+        });
+        Some(IRect::new(
+            a.x - left,
+            a.y - top,
+            a.w + left + right,
+            a.h + top + bottom,
+        ))
+    }
+}
+
 /// The join `key` belongs to, if any.
 pub fn join_of<'a>(joins: &'a [Join], key: &MonitorKey) -> Option<&'a Join> {
     joins.iter().find(|j| j.has(key))
@@ -485,6 +592,30 @@ mod tests {
         assert_eq!(blend.seam(), IRect::new(1536, 0, 384, 1080));
         // The desktop rectangle doesn't shrink: Windows has no overlap.
         assert_eq!(blend.desktop, plain.desktop);
+    }
+
+    #[test]
+    fn a_blended_pair_fades_towards_each_others_edge() {
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        assert_eq!(span(&j, &ms).unwrap().blended_strip(&ms[0].key), None);
+        j.overlap_px = 384;
+        let s = span(&j, &ms).unwrap();
+        let strip = |x| IRect::new(x, 0, 384, 1080);
+        assert_eq!(s.blended_strip(&ms[0].key), Some((strip(1536), true)));
+        assert_eq!(s.blended_strip(&ms[1].key), Some((strip(0), false)));
+        // A gap has nothing to blend.
+        j.overlap_px = -40;
+        assert_eq!(span(&j, &ms).unwrap().blended_strip(&ms[0].key), None);
+        // One above the other: the lower one's strip is along its top.
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 0, 1080, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        j.overlap_px = 100;
+        let s = span(&j, &ms).unwrap();
+        assert_eq!(
+            s.blended_strip(&ms[1].key),
+            Some((IRect::new(0, 0, 1920, 100), false))
+        );
     }
 
     #[test]
@@ -679,6 +810,38 @@ mod tests {
         let s = span(&j, &ms).unwrap();
         assert_eq!((s.width, s.height), (1920, 2190));
         assert_eq!(s.slice(&ms[1].key), Some(IRect::new(0, 1110, 1920, 1080)));
+    }
+
+    #[test]
+    fn a_maximized_window_goes_across_the_pair() {
+        let (left, right) = (
+            IRect::new(1920, 0, 1920, 1080),
+            IRect::new(3840, 0, 1920, 1080),
+        );
+        let bar = |r: IRect| IRect::new(r.x, r.y, r.w, r.h - 48);
+        let pair = MaximizeArea {
+            screens: [(left, bar(left)), (right, bar(right))],
+            area: IRect::new(1920, 0, 3840, 1032),
+            others: vec![IRect::new(0, 0, 1920, 1080)],
+        };
+        // Its 8 px frame hangs over every edge but the one another screen is at.
+        let across = IRect::new(1920, -8, 3848, 1048);
+        for r in [left, right] {
+            let maximized = IRect::new(r.x - 8, -8, 1936, 1048);
+            assert_eq!(pair.across(maximized), Some(across));
+            assert_eq!(pair.across(across), Some(across), "across already");
+        }
+        // An app that draws its own frame: exactly the area.
+        assert_eq!(pair.across(bar(left)), Some(pair.area));
+        // Full screen over the taskbar, or on another screen: left alone.
+        assert_eq!(pair.across(left), None);
+        assert_eq!(pair.across(IRect::new(-8, -8, 1936, 1048)), None);
+        // What's across already is still on the pair, and on neither half alone.
+        assert!(pair.holds(across));
+        assert_eq!(pair.half_of(across), None);
+        assert_eq!(pair.half_of(IRect::new(1912, -8, 1936, 1048)), Some(0));
+        assert_eq!(pair.half_of(bar(right)), Some(1));
+        assert_eq!(pair.half_of(IRect::new(-8, -8, 1936, 1048)), None);
     }
 
     #[test]

@@ -90,3 +90,4 @@ Dialectic Acheiropoieton of Heracles Papatheodorou and Claude.
 Copyright (C) 2026 Heracles Papatheodorou. Free software under the GNU General Public
 License, version 3 (licenses\LICENSE.txt); it comes with NO WARRANTY.
 Icons: IBM Carbon, Apache-2.0 (licenses folder).
+Demo film: from Big Buck Bunny, (c) 2008 Blender Foundation, CC BY 3.0 (licenses folder).

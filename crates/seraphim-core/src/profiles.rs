@@ -586,6 +586,11 @@ impl Profile {
             .collect()
     }
 
+    /// The number of the connected display `d`, one of this profile's, duplicates.
+    pub fn source_of(&self, d: &ProfileDisplay, monitors: &[Monitor], by: MatchBy) -> Option<u32> {
+        mirror_source(self, &match_monitors(self, monitors, by), monitors, d)
+    }
+
     /// Gives the profile's `old` display the key it has now, wherever the profile names it:
     /// matched by its model or after a change of port, it had another. One that has the key
     /// already takes `old` in exchange, so no two end up with the same.
@@ -821,7 +826,7 @@ fn mirror_source(
 }
 
 /// The joins that differ between the profile (for the connected monitors) and `joins`:
-/// each pair only one side has, or that both have with another overlap or seam setting.
+/// each pair only one side has, or that both have with another setting.
 fn join_differences(
     profile: &Profile,
     joins: &[Join],
@@ -836,6 +841,7 @@ fn join_differences(
                 && x.overlap_px == y.overlap_px
                 && x.seam == y.seam
                 && x.desktop == y.desktop
+                && x.fade == y.fade
         })
     };
     let number = |k: &MonitorKey| {
@@ -1111,6 +1117,23 @@ mod tests {
     }
 
     #[test]
+    fn a_duplicate_finds_its_source_by_model() {
+        let ms = crate::demo::monitors();
+        let mut p = Profile::from_current("Hall", &ms);
+        let d = crate::demo::backstage(&ms).expect("a speaker's display");
+        // The setup was saved with another of the same model.
+        let mut old = ms[3].key.clone();
+        old.serial = Some(1);
+        p.rekey(&ms[3].key, &old);
+        let d = ProfileDisplay {
+            mirror_of: Some(old),
+            ..d
+        };
+        p.displays.push(d.clone());
+        assert_eq!(p.source_of(&d, &ms, MatchBy::ModelOnly), Some(4));
+    }
+
+    #[test]
     fn two_displays_matched_crosswise_swap_their_keys() {
         let (a, b) = (planned_key(1), planned_key(2));
         let r = IRect::new(0, 0, 1920, 1080);
@@ -1302,6 +1325,15 @@ mod tests {
             ..join.clone()
         };
         assert_eq!(join_differences(&p, &[flat], &ms, by).len(), 1);
+        let hard = Join {
+            fade: false,
+            ..join.clone()
+        };
+        assert_eq!(join_differences(&p, &[hard], &ms, by).len(), 1);
+        // One saved before Fade was there has it on.
+        let mut old: toml::Table = p.to_toml().parse().unwrap();
+        old["joins"][0].as_table_mut().unwrap().remove("fade");
+        assert_eq!(Profile::from_toml(&old.to_string()).unwrap(), p);
         assert_eq!(join_differences(&plain, &[join], &ms, by).len(), 1);
         // A monitor of the pair missing: the profile's join isn't counted.
         assert!(p.joins_for(&ms[..1], by).is_empty());

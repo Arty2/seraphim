@@ -206,6 +206,7 @@ mod tests {
             "panic",
             "pattern 1 grid",
             "mask V1 16:9",
+            "timer A 5",
             "media 2 4",
             "media 2 pause",
             "media 2 seek 1:30",

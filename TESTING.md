@@ -51,8 +51,9 @@ the log. Settings → Debug leaves out names, serials, ids and paths, so it's sa
 
 ### Demo mode (try this first)
 
-`seraphim.exe --demo` opens Seraphim with four made-up displays (a portrait one, the
-operator's, and two projectors for the audience on the right), drawn desktops instead of live previews,
+`seraphim.exe --demo` opens Seraphim with four made-up displays (two
+projectors for the audience joined into one screen; the operator's and the speaker's under them), a duplicate of the speaker's
+that isn't connected, two virtual screens (the foyer's, and a tablet with no device on it) and a remote control, drawn desktops instead of live previews,
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
@@ -264,7 +265,7 @@ Tick what works; note what doesn't.
 ### Test now: v0.5.5, PJLink in the app (needs the projector on the network)
 
 - [ ] **Connect**: select the projector's display, Inspector → PJLink: address, password,
-      Connect. The tab gets a green open lock; model, name, serial, class and hours show.
+      Connect. The tab gets a link icon, in its label's color (none when it refuses the password); model, name, serial, class and hours show.
       Hover the serial: does it say it's the same as the display's? Restart Seraphim: still
       connected, nothing asked. A wrong password says so and isn't kept.
 - [ ] **Credential Manager** (Windows Credentials) lists "Seraphim projector …" with no
@@ -430,13 +431,14 @@ Needs a phone or tablet on the PC's network; two are better.
       it reconnects. The same after the PC sleeps.
 - [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.
       Settings → Remote: Off, On and Last State at start; another Port moves the address.
-- [ ] **Virtual screen**: Devices → Add Virtual Screen. V1 is on the canvas right of the
-      displays, dashed. Click it: the Show panel sets its timer; a Watch device on V1 shows
+- [ ] **Virtual screen**: Devices → Add Virtual Screen. A is on the canvas right of the displays. Until
+      a device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
+      its border is solid and A is in a square with a cut corner. Click it: the Show panel sets its timer; a Watch device on A shows
       it and no display does. Portrait turns it. Following display 2, it shows what 2 does and
       the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
       choose a screen.
 - [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
-      `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer V1 5` starts its countdown; `state` lists it under
+      `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer A 5` (or `V1`) starts its countdown; `state` lists it under
       `virtual_screens`.
 
 ### Earlier: main after the Show panel rework and the waiting music (PRs #11 and #12)
@@ -674,8 +676,8 @@ screens, Identify side by side) need a second extended screen.
       a line saying why, and Apply puts it back. Again, but restart the PC instead: the earlier
       layout and resolution are back by themselves.
 - [ ] **Keep lasts**: Apply, Keep: no flicker on Keep, and the setup is still there after a restart.
-- [ ] **Audio**: the volume is a field (drag, type, ▾ presets, double-click 100 %), on
-      the canvas, the soundboard (right-click for presets) and a video; Mute fades out,
+- [ ] **Audio**: the volume is a field in the same type (drag it left or right, or click
+      to type) on the canvas, the soundboard and a video, with no menu; Mute fades out,
       unmute fades back in to the level before.
 - [ ] **Soundboard**: Ctrl+1 … 9; a 12th file (`12 …`) adds buttons up to it plus one
       empty; digits show only while Ctrl is held; an empty slot asks for a file.
@@ -1013,16 +1015,27 @@ Apply for these (see "Apply" below for that).
 
 ### Joined displays (new; needs two displays side by side with the same height)
 Two identical displays or projectors next to each other (or one above the other, the same
-width). Demo mode has no such pair. Nothing here changes Windows' display settings.
+width). Demo mode has a pair, drawn (two projectors, 192 px of overlap). Nothing here changes Windows' display settings.
 - [ ] **Join**: select one, Inspector → Mode → Join With lists only the display touching
-      it (others don't fit: say if one you expected is missing); pick it. Both tiles say
-      "JOINED @ n", a dashed seam between them. The bottom bar says the profile has
+      it (others don't fit: say if one you expected is missing); pick it. A dashed seam shows
+      between them, with no label. The bottom bar says the profile has
       unsaved changes; Save keeps the join; quitting asks first. Restart: still joined.
       Join With → None splits; load the saved profile: joined again.
 - [ ] **Windows**: a window on either half, right-click → Maximize (or double-click it on
       the preview): it covers both screens, not the taskbar; again: back where it was.
       Right-click a joined display's number → Bring All Windows Here: windows from other
       displays land on the pair; Minimize All / Restore All take both halves.
+- [ ] **Maximize across** (Settings → Application → Maximize across Joined Displays, on): on
+      either half, maximize Notepad, a browser and File Explorer with their own button, a
+      double-click on the title bar and Win+Up: each covers both halves, no strip of it on
+      the display beside the pair. Its own Restore: back at its old place and size, also
+      when it came from another display (Win+Shift+arrow, or maximized after a drag).
+      Minimize and bring it back: across again. F11 in the browser: say what it does. Drag
+      its title bar down: it comes off as usual. A window run as administrator stays on one
+      half. Off: Windows' own maximize, one half. With Overlap Desktop on, it stops at the
+      picture's far edge, and nothing is lost in the strip.
+      With a window across both, move or resize the taskbar, then unplug one half and plug it
+      back in: across again each time.
 - [ ] **One picture**: Color Bars, Grid on one half: both halves show their
       part of one picture, lines meeting at the seam. A countdown with a message: one
       clock centred across both, the message under it; the tiles and widget show each
@@ -1033,6 +1046,9 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       line up across the seam, their corner in the middle of the pair, and a black-to-white
       ramp runs across the overlap on both projectors. `seraphim-cli screenshot` of each
       half shows its share, the ramp on both.
+- [ ] **Fade** (with an Overlap): one projector in standby over PJLink, or its display asleep:
+      on the canvas the other's picture fades out over the overlap, also when Windows no longer
+      lists the one that's off. Both on: no fade. The screens themselves never change.
 - [ ] **Seam Line**: on: a dashed white/black line on both screens at the seam, above a
       pattern, under a blackout; off: gone. Not in screenshots or screen recordings.
       With an overlap: two lines on each screen, at the overlap's two edges; on the
@@ -1193,9 +1209,9 @@ request #3, in rough order of risk.
 - [ ] **Sync pattern** (*Test patterns*): the rate matches the display's refresh, the
       hand moves smoothly, missed frames stay near 0 when nothing else is busy.
 - [ ] **Docks and dongles** (*Displays*): a display on a USB dock (DisplayLink), a
-      USB-C / Thunderbolt dock or a DisplayPort-to-HDMI adapter has a cut-corner number
-      box, and Specs → Connection → Through names the dock or adapter; displays plugged
-      straight in keep the square box. Note what each of yours shows.
+      USB-C / Thunderbolt dock or a DisplayPort-to-HDMI adapter is named in
+      Specs → Connection → Through. The number box is square for all of them. Note what each
+      of yours shows.
 - [ ] **Mouse between screens** (*Find My Mouse*): with two displays offset (one lower,
       or a smaller one beside a bigger one) and Settings → Shortcuts → Mouse Between
       Screens on Carry across, push the pointer sideways past the end of the shorter
@@ -1265,7 +1281,7 @@ request #3, in rough order of risk.
       it (right, then left), else inside the tile on a dark band. Nothing overlaps.
 - [ ] Numbers are centred in their boxes; the ☐ / ★ is centred on the name.
 - [ ] The subtitle's baseline sits on the number box's bottom edge.
-- [ ] Duplicates: the cable runs behind tiles and number boxes; in Physical units the
+- [ ] Duplicates: a card by their source's labels, with no line to it; in Physical units the
       duplicate's real size shows as a dashed outline over its source.
 - [ ] Interactive on: one line "Drag to move / Click to focus / Double-Click to maximize"
       top-left, fading out after 5 s; it comes back only when Interactive is switched on
@@ -1292,13 +1308,13 @@ request #3, in rough order of risk.
 
 ### Duplicating (read-only)
 - [ ] Win+P → Duplicate (or duplicate one display in Windows Settings): the duplicate
-      shows as a bordered header above its source, with a cable (behind the tiles) between
-      badges; the source header reads "Name · DUPLICATE @ N"; Table's Duplicate column
+      shows as a bordered header above its source, or under its labels, with no line to it;
+      it reads "Duplicates N"; Table's Duplicate column
       shows N; Identify shows both numbers side by side. In Physical units the
       duplicate's real size is a dashed outline over its source.
 
 ### Audio
-- [ ] Volume slider, the "65 %" menu and arrow keys (Shift for 10 %) change Windows' volume;
+- [ ] Dragging or typing the volume, and the arrow keys (Shift for 10 %) change Windows' volume;
       the Windows flyout, and the volume keys while another app is in front, update
       Seraphim at once.
 - [ ] With Seraphim in front, the keyboard's Volume Up / Down move its volume 1 % (Shift:
@@ -1448,7 +1464,7 @@ request #3, in rough order of risk.
       (audience) one is whole on all sides.
 - [ ] A setup's projector that's off: Power On in the middle of its tile turns it on, then
       the tile counts the time. A display put in Standby (Inspector) that still answers has it
-      too, over its dimmed preview. Double-clicking Power On doesn't leave the widget.
+      too, on a tile with only its border. Double-clicking Power On doesn't leave the widget.
 - [ ] The widget at the top of a screen, the pointer pushed against the screen's top edge over
       it: its frame and buttons don't flicker, and go once the pointer leaves.
 - [ ] Quit from widget mode, restart: the full window's size and place are restored.
@@ -1549,8 +1565,14 @@ request #3, in rough order of risk.
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
       `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
       "built" and the date, and the build; it has a HOW TO USE section.
-- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): four displays, left to right a portrait one, the main one and two projectors; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): CONTROL, EPSON L and EPSON R joined, CONTROL and CONFIDENCE (with a timer) under the middle of them, BACKSTAGE dashed under CONFIDENCE, REMOTE under CONTROL, and at the right A, FOYER, and TABLET, dashed; both projectors red (audience); the ꙮ all in the Live color; no Main Display switch on A; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
+- [ ] EPSON R starts off, dashed, with the disconnected icon for its number: the canvas's grid shows through it, with Power On in its middle, and EPSON L's
+      picture fades out over the overlap. Inspector → Mode → Fade off: no fade; on again.
+      Click Power On: a count for 6 s, then both pictures whole. PJLink tab → Standby: off again.
+- [ ] Drag the video player from the main display to a projector and double-click it (Interactive
+      on): its film fills both projectors, no taskbar, and shows on the foyer's screen and, under
+      the timer, the speaker's. Again: back as it was. The same on the main display.
 
 ### Blackout
 - [ ] Eye on a canvas header (or inspector, table, widget): that display goes black; clicks

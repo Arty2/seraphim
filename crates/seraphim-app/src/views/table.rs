@@ -772,7 +772,6 @@ fn cells(
             egui::FontId::new(13.0, theme::semibold()),
             fill,
             stroke,
-            false,
         );
         if resp.clicked() {
             out.push(Command::Select(m.key.clone()));

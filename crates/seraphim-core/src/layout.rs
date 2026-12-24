@@ -709,9 +709,30 @@ pub fn measured(mm: f64, unit: MeasureUnits) -> f64 {
     }
 }
 
+/// How many dashes a line `len` long takes, how long each is and from one's start to the
+/// next's: the first starts at one end, the last stops at the other. `None` for no line.
+pub fn dashes(len: f32, dash: f32, gap: f32) -> Option<(usize, f32, f32)> {
+    if len <= 0.0 {
+        return None;
+    }
+    let n = ((len + gap) / (dash + gap)).round().max(1.0);
+    let scale = len / (n * dash + (n - 1.0) * gap);
+    Some((n as usize, dash * scale, (dash + gap) * scale))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edge_starts_and_ends_with_a_dash() {
+        for len in [3.0, 10.0, 57.3, 354.0, 1920.5] {
+            let (n, dash, step) = dashes(len, 6.0, 4.0).unwrap();
+            let end = (n - 1) as f32 * step + dash;
+            assert!((end - len).abs() < 0.01, "{len}: {end}");
+        }
+        assert_eq!(dashes(0.0, 6.0, 4.0), None);
+    }
 
     #[test]
     fn a_row_of_boxes_never_overlaps_or_leaves_it() {

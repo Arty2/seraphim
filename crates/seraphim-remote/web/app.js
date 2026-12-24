@@ -490,7 +490,10 @@ function updateControl() {
     b.setAttribute("aria-selected", s.key === chosen);
     b.disabled = !s.open;
     const n = document.createElement("b");
-    n.textContent = s.key;
+    // A virtual screen is called by a letter: V1 is A.
+    const remote = /^V(\d+)$/.exec(s.key);
+    n.textContent = remote ? String.fromCharCode(64 + Number(remote[1])) : s.key;
+    n.classList.toggle("letter", !!remote);
     const name = document.createElement("span");
     name.textContent = s.name;
     b.append(n, name);
