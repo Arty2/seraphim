@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use seraphim_core::model::IRect;
-use seraphim_core::remote::live::{BITRATE, FPS, KEY_EVERY, fitted, nv12};
+use seraphim_core::remote::live::{BITRATE, FPS, KEY_EVERY, Nv12, fitted};
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MSH264EncoderMFT, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVLowLatencyMode, ICodecAPI,
     IMFMediaType, IMFSample, IMFTransform, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AVG_BITRATE,
@@ -142,6 +142,7 @@ fn run(
         cursor: true,
     }]);
     let mut seen = Seen::default();
+    let mut nv12 = Nv12::default();
     let mut frame = Vec::new();
     let began = Instant::now();
     let step = Duration::from_secs(1) / FPS;
@@ -149,7 +150,7 @@ fn run(
     let mut count = 0i64;
     while !stop.load(Ordering::Relaxed) {
         if seen.update(&capture, &gdi_name) {
-            nv12(&seen.rgba, seen.size, size, &mut frame);
+            nv12.convert(&seen.rgba, seen.size, size, &mut frame);
         }
         if !frame.is_empty() {
             for encoded in encoder
@@ -345,11 +346,12 @@ mod tests {
             return;
         };
         let mut writer = Writer::new(size);
+        let mut nv12 = Nv12::default();
         let mut pieces = Vec::new();
         let mut frame = Vec::new();
         for n in 0..i64::from(KEY_EVERY) + 10 {
             let rgba = [n as u8, 90, 200, 255].repeat(640 * 360);
-            nv12(&rgba, size, size, &mut frame);
+            nv12.convert(&rgba, size, size, &mut frame);
             for encoded in encoder.encode(&frame, n).unwrap() {
                 pieces.extend(writer.picture(&encoded));
             }

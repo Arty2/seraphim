@@ -1363,6 +1363,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fast_image_resize"
+version = "6.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f056f6b866ac980e0ebf973c6579170fa03285cb79d448435bd4d8fa2a74b511"
+dependencies = [
+ "cfg-if",
+ "document-features",
+ "num-traits",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3846,6 +3858,7 @@ version = "0.5.10"
 dependencies = [
  "base64",
  "crc32fast",
+ "fast_image_resize",
  "md-5",
  "miniz_oxide 0.8.9",
  "p256",
@@ -3858,6 +3871,7 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 1.2.2+spec-1.1.0",
  "x509-cert",
+ "yuv",
 ]
 
 [[package]]
@@ -5659,6 +5673,15 @@ name = "xmlwriter"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
+
+[[package]]
+name = "yuv"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "617aa725cf8a3c24f6d1664de9f8f778335e82c07f3e6ecf5630cb7bf2df8810"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "zbus"

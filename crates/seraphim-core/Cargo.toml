@@ -27,6 +27,10 @@ miniz_oxide = "0.8"
 crc32fast = "1"
 # PJLink's password answer (`pjlink::digest`): MD5 is what the protocol specifies.
 md-5 = { version = "0.10", default-features = false }
+# The live picture for devices (`remote::live`): made smaller, and into a video encoder's
+# colors, with the processor's vector instructions. Pure Rust.
+fast_image_resize = "6.2"
+yuv = "0.8"
 
 [dev-dependencies]
 proptest = "1"
