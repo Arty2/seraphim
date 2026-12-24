@@ -17,7 +17,10 @@
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
+use seraphim_core::backoff::Backoff;
+use seraphim_core::locks::lock;
 use seraphim_core::model::IRect;
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
@@ -46,14 +49,14 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, LWA_ALPHA, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
-    SetWindowDisplayAffinity, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WM_DESTROY,
-    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
+    SetTimer, SetWindowDisplayAffinity, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WM_DESTROY,
+    WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{IInspectable, Interface, factory, w};
 
-use crate::capture::{FORMAT, Gpu, lock};
+use crate::capture::{DEVICE_CHECK, FORMAT, Gpu, device_backoff};
 
 /// One joined pair's overlapped desktop: where the two screens are, and the copies to make
 /// (`seraphim_core::join::Span::desktop_copies`).
@@ -149,8 +152,51 @@ struct Composition {
     _visual: IDCompositionVisual,
 }
 
-/// The window thread: the window, its swap chain, both captures, then its message loop
-/// until closed.
+/// All that a graphics device makes the picture with: made again when the driver drops it.
+struct Picture {
+    gpu: Arc<Gpu>,
+    _composition: Composition,
+    sessions: Vec<(GraphicsCaptureSession, Direct3D11CaptureFramePool)>,
+}
+
+impl Picture {
+    /// Shows the (black) picture in `hwnd` and starts both captures into it.
+    fn start(spec: OverlapSpec, hwnd: HWND, borderless: bool) -> Result<Self, String> {
+        let gpu = Arc::new(Gpu::new().map_err(|e| format!("no D3D11 device: {e}"))?);
+        let size = (spec.follow.w.max(1) as u32, spec.follow.h.max(1) as u32);
+        let composition =
+            show_swap_chain(&gpu, hwnd, size.0, size.1).map_err(|e| format!("swap chain: {e}"))?;
+        // From here on, dropping it closes what had started.
+        let mut picture = Self {
+            gpu,
+            _composition: composition,
+            sessions: Vec::with_capacity(2),
+        };
+        for (screen, copy) in [(spec.lead, spec.copies[0]), (spec.follow, spec.copies[1])] {
+            let job = Job {
+                gpu: Arc::clone(&picture.gpu),
+                from: copy.0,
+                to: copy.1,
+                size,
+            };
+            let started =
+                start_capture(screen, borderless, job).map_err(|e| format!("capture: {e}"))?;
+            picture.sessions.push(started);
+        }
+        Ok(picture)
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        for (s, p) in &self.sessions {
+            close(s, p);
+        }
+        *lock(&self.gpu.overlap) = None;
+    }
+}
+
+/// The window thread: the window, its picture, then its message loop until closed.
 fn run(spec: OverlapSpec, started: &std::sync::mpsc::Sender<Result<isize, String>>) {
     // SAFETY: initialises WinRT for this thread only (the frame handlers run on the
     // thread pool).
@@ -158,24 +204,9 @@ fn run(spec: OverlapSpec, started: &std::sync::mpsc::Sender<Result<isize, String
         let _ = started.send(Err(format!("RoInitialize: {e}")));
         return;
     }
-    let gpu = match Gpu::new() {
-        Ok(g) => Arc::new(g),
-        Err(e) => {
-            let _ = started.send(Err(format!("no D3D11 device: {e}")));
-            return;
-        }
-    };
     let Some(hwnd) = create_window(spec.follow) else {
         let _ = started.send(Err("window not created".into()));
         return;
-    };
-    let (w, h) = (spec.follow.w.max(1) as u32, spec.follow.h.max(1) as u32);
-    let _composition = match show_swap_chain(&gpu, hwnd, w, h) {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = started.send(Err(format!("swap chain: {e}")));
-            return;
-        }
     };
     // The same one-time permission the previews ask for: without it Windows draws a
     // yellow border round each captured screen.
@@ -184,37 +215,79 @@ fn run(spec: OverlapSpec, started: &std::sync::mpsc::Sender<Result<isize, String
             .and_then(|op| op.join())
             .map(|s| s == AppCapabilityAccessStatus::Allowed)
             .unwrap_or(false);
-    let mut sessions = Vec::with_capacity(2);
-    for (screen, copy) in [(spec.lead, spec.copies[0]), (spec.follow, spec.copies[1])] {
-        let job = Job {
-            gpu: Arc::clone(&gpu),
-            from: copy.0,
-            to: copy.1,
-            size: (w, h),
-        };
-        match start_capture(screen, borderless, job) {
-            Ok(s) => sessions.push(s),
-            Err(e) => {
-                for (s, p) in &sessions {
-                    close(s, p);
-                }
-                let _ = started.send(Err(format!("capture: {e}")));
-                return;
-            }
+    let mut picture = match Picture::start(spec, hwnd, borderless) {
+        Ok(p) => Some(p),
+        Err(why) => {
+            let _ = started.send(Err(why));
+            return;
         }
-    }
+    };
     let _ = started.send(Ok(hwnd.0 as isize));
+    let mut backoff = device_backoff();
+    look_again(hwnd, DEVICE_CHECK);
     let mut msg = MSG::default();
     // SAFETY: this thread's message loop.
-    unsafe {
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            DispatchMessageW(&msg);
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+        if msg.message == WM_TIMER && msg.hwnd == hwnd && msg.wParam.0 == DEVICE_TIMER {
+            look_again(
+                hwnd,
+                keep(&mut picture, spec, hwnd, borderless, &mut backoff),
+            );
+            continue;
+        }
+        // SAFETY: as above.
+        unsafe { DispatchMessageW(&msg) };
+    }
+}
+
+/// The timer that has [`keep`] look at the graphics device.
+const DEVICE_TIMER: usize = 1;
+
+/// Sets [`DEVICE_TIMER`] to go off after `wait`, in place of when it would have.
+fn look_again(hwnd: HWND, wait: Duration) {
+    // SAFETY: a timer on this thread's own window; it goes with the window.
+    let _ = unsafe { SetTimer(Some(hwnd), DEVICE_TIMER, wait.as_millis() as u32, None) };
+}
+
+/// Makes the picture again once the driver has dropped its device, hidden meanwhile (the
+/// desktop as Windows has it beats a frozen copy). How long until the next look.
+fn keep(
+    picture: &mut Option<Picture>,
+    spec: OverlapSpec,
+    hwnd: HWND,
+    borderless: bool,
+    backoff: &mut Backoff,
+) -> Duration {
+    // The first failure of a recovery is a warning; the next ones, every few seconds, aren't.
+    let first = picture.is_some();
+    if let Some(p) = picture {
+        let Some(why) = p.gpu.lost() else {
+            return DEVICE_CHECK;
+        };
+        tracing::warn!(error = %why, "overlapped desktop: the graphics device is gone; making another");
+        // SAFETY: this thread's own window.
+        let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+        // Before another is made: a window takes one composition at a time.
+        *picture = None;
+    }
+    match Picture::start(spec, hwnd, borderless) {
+        Ok(p) => {
+            *picture = Some(p);
+            backoff.worked();
+            // SAFETY: this thread's own window; it keeps its place among the overlays.
+            let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+            tracing::info!("overlapped desktop: back after the graphics device was made again");
+            DEVICE_CHECK
+        }
+        Err(why) => {
+            if first {
+                tracing::warn!(error = %why, "overlapped desktop: not back yet");
+            } else {
+                tracing::debug!(error = %why, "overlapped desktop: not back yet");
+            }
+            backoff.failed()
         }
     }
-    for (s, p) in &sessions {
-        close(s, p);
-    }
-    *lock(&gpu.overlap) = None;
 }
 
 /// Makes the canvas and the swap chain, shows the swap chain in `hwnd` through
