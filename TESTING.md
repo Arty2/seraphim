@@ -218,6 +218,29 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: v0.5.7, Standby / Power On and a device's name
+
+- [ ] **A display with DDC/CI power**: select it. Standby and a power icon are at the top right
+      of the Inspector, with no eye or Show square; the label and the icon are level. Click it
+      (not on your only display): it asks, then the display sleeps. If Windows still lists the
+      display, the button says Power On and wakes it. On the main display it is grey, and says why.
+- [ ] **A display without it** (a laptop's own): nothing there, and its name has the room.
+- [ ] **A disconnected display**: the screen-off icon is in its number square; a click takes it
+      out of the setup, and Undo brings it back.
+- [ ] **A device's name**: with Companion's module, once it sends one: Devices lists it so.
+
+### Test now: v0.5.7, after the code reviews (the projector on the network)
+
+- [ ] **Blackout, then on**: black out the projector's display with the projector in standby,
+      and switch it on with its remote: the shutter closes once it's warm.
+- [ ] **Duplicated main display**: duplicate the main display on the projector: Standby can be
+      clicked, and the other display stays on. Extended, on the main display, it is grey.
+- [ ] **On with Setup, refused**: pick a setup Windows won't take: the projector stays off.
+- [ ] **Matching**: match a planned display with the projector's, don't apply, connect its
+      projector: one entry in the setup, not two, and the Queue no longer has the match.
+- [ ] **Table**: with the Inspector open beside it, double-click a name and type: it stays.
+      Double-click the small layout: the canvas opens with the Inspector, displays movable.
+
 ### Test now: v0.5.5, PJLink in the app (needs the projector on the network)
 
 - [ ] **Connect**: select the projector's display, Inspector → PJLink: address, password,
@@ -226,9 +249,8 @@ Tick what works; note what doesn't.
       connected, nothing asked. A wrong password says so and isn't kept.
 - [ ] **Credential Manager** (Windows Credentials) lists "Seraphim projector …" with no
       address or serial in it. Forget (two clicks) removes it.
-- [ ] **Standby** (Power in the PJLink tab, or the red button when hovering the number square
-      in the Inspector): asks first, then "Cooling down…"; the
-      display becomes a DISCONNECTED outline with a power button.
+- [ ] **Standby** (Power in the PJLink tab, or Standby at the top of the Inspector): asks first, then "Cooling down…"; the
+      display becomes a dashed outline with Power On in its middle.
 - [ ] **On** from that button: yellow, WARMING UP with the time, for about a minute; then
       the display is back.
 - [ ] **Blackout**: hold the projector's eye to fade: the shutter closes once it's black, and

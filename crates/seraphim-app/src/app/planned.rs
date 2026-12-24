@@ -57,6 +57,7 @@ impl SeraphimApp {
         tracing::info!(w = at.w, h = at.h, "anticipated monitor queued");
         let d = ProfileDisplay::planned(key.clone(), &name, in_profile, size_mm);
         self.staging.edit(|s| s.plan(d));
+        self.planned_now.push(key.clone());
         self.selected = Some(key);
     }
 
@@ -117,6 +118,21 @@ impl SeraphimApp {
         }
         self.forget_projector(key);
         self.settings.monitors.remove(&key.id());
+    }
+
+    /// On exit: the displays planned in this run that no setup got, taken back or never
+    /// applied, go with what was set for them, a projector's password too. Until then Undo
+    /// may bring them back.
+    pub(super) fn drop_unsaved_planned(&mut self) {
+        for key in std::mem::take(&mut self.planned_now) {
+            let kept = (self.profiles.iter())
+                .flat_map(|p| &p.displays)
+                .any(|d| d.key == key);
+            if !kept && self.settings.monitors.contains_key(&key.id()) {
+                self.forget_projector(&key);
+                self.settings.monitors.remove(&key.id());
+            }
+        }
     }
 
     /// Every planned display's key, in any setup, staged, or only remembered: what's set
@@ -221,6 +237,7 @@ impl SeraphimApp {
             return;
         }
         for (placeholder, real) in matched {
+            self.rekey_connecting(placeholder, real);
             let (from, to) = (placeholder.id(), real.id());
             // With Sync Settings on, what was set up for the anticipated one gives way to
             // what the others have, but for its blackout.

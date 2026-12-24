@@ -70,6 +70,12 @@ behind it: a timer only the speaker sees, or a copy of a display for another roo
 goes through the internet. Browsers show a security warning the first time, because
 Seraphim uses its own certificate; Devices has its fingerprint to compare.
 
+A Stream Deck can run the show too, through
+[Bitfocus Companion](https://bitfocus.io/companion): its
+[Seraphim module](https://github.com/Arty2/companion-module-seraphim) joins with the PIN as a
+device does. It's early and not yet tried with Seraphim on Windows. To write a program of your
+own, see [the Devices protocol](./docs/devices-protocol.md).
+
 ### Play sound cues
 
 The soundboard plays your sounds and playlists from <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd>,
@@ -95,7 +101,8 @@ with <kbd>Undo</kbd> and <kbd>Redo</kbd>, then applied with <kbd>Apply</kbd>. Ea
 countdown unless you choose to keep it. Setups save every display's settings, and find each one by its serial
 number whichever port it's on. Two displays or projectors can be joined into one screen,
 with an overlap for projectors that blend their edges. Displays that answer DDC/CI
-can be put in standby, woken, or switched to another input from the Inspector.
+can be switched to another input from the Inspector, or put in standby and woken with the
+button at its top.
 
 ### Switch projectors on and off
 
@@ -107,8 +114,8 @@ most makers support (Epson, Panasonic, Sony, NEC, Sharp and others).
 2. Select its display in Seraphim, and in the Inspector's PJLink tab enter the projector's
    address and PJLink password.
 
-The tab then has its power switch and says its model, serial number and light-source hours.
-A projector that's off keeps its place on the canvas, with a power button there too. With
+The tab then says its model, serial number and light-source hours, and <kbd>Standby</kbd> is at the top
+of the Inspector. A projector that's off keeps its place on the canvas, with <kbd>Power On</kbd> in it. With
 **On with Setup**, loading a setup switches it on. It takes about a minute to warm up.
 
 A blackout also closes its shutter (A/V mute, its picture and sound) once the screen has faded

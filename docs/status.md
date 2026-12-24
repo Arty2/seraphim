@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.5.6, unreleased: the Table's Inspector, small layout and Add Planned Display row** (core
+**v0.5.7, for the pre-release `v0.5.7-beta`: the Table's Inspector, small layout and Add Planned Display row** (core
 and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**; mockup
 `design/mockups/table-inspector.html`). Next: TESTING.md, the Table lines.
 - The Table opens the Inspector, open or closed apart from Layout's (`ui.table_inspector`;
@@ -16,8 +16,29 @@ and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`*
 - Its last row adds a planned display to the current setup (`add_planned`, queued; Manage
   Setups' button is gone).
 - The panic button is in the Table's Audio bar, always shown; Stop is above the waiting music.
+- Standby / Power On (`views/power.rs`, mockup `power-label.html`; **not seen running**): a label
+  and icon in the Inspector's header (no eye or Show square there), over PJLink or DDC/CI
+  (`ddc::power_toggle`), and in the middle of an off projector's outline. The number square of
+  every disconnected display takes it out of the setup. Next: `--demo`, scenes 26 to 29.
+- Companion, phases 2 and 3 ([companion.md](proposals/companion.md)): `/join` takes a `name`;
+  the protocol is in [devices-protocol.md](devices-protocol.md), its example requests in
+  `web/vectors.json`. Next: phase 1, the module with the app on Windows; it doesn't send
+  `name` yet.
 
-**v0.5.6, unreleased: three DDC/CI fixes found by comparing with PowerToys' Power Display**
+**v0.5.7: fixes from three code reviews of v0.5.5 to v0.5.7** (core tests on Linux, clippy for
+Windows; **not run on Windows, in `--demo` or with a projector**). Next: TESTING.md, "after
+the code reviews".
+- `core/projector.rs`: following a switch outlasts silence once the projector has answered, and
+  odd answers once it took the order; a mute is tried until it's done or taken back. Left: a
+  projector switched off and on during a blackout, after it was muted, isn't muted again.
+- `Profile::rekey` swaps two keys instead of making a duplicate; `settle_match` carries out a
+  queued match when its projector is connected.
+- `apply_staged` says whether the layout is as staged; On with Setup waits for it.
+- Planned displays that no setup got are forgotten on exit, their projector password too
+  (`drop_unsaved_planned`).
+- A DDC/CI write that finds the monitor gone midway is tried again (`Written::NotThere`).
+
+**v0.5.7: three DDC/CI fixes found by comparing with PowerToys' Power Display**
 (core tests on Linux, clippy for Windows; **not run on Windows**). Next: TESTING.md,
 "DDC/CI", the two reconnect and layout checks, and the `--ignored` test in `win/ddc.rs`.
 - A loaded setup's brightness and contrast wait up to a minute for a display that hasn't

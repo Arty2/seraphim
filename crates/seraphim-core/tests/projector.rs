@@ -35,11 +35,13 @@ impl Vault for Memory {
     }
 }
 
-/// What the fake does with one `POWR` line; `Silent` answers nothing and hangs up.
+/// What the fake does with one `POWR` line; `Silent` answers nothing and hangs up, `Odd`
+/// answers something else.
 #[derive(Clone, Copy)]
 enum Act {
     Say(&'static str),
     Silent,
+    Odd,
 }
 
 /// What a fake was sent (`POWR` and `AVMT` lines only), in order.
@@ -48,6 +50,12 @@ type Heard = Arc<Mutex<Vec<String>>>;
 /// A projector that answers each `POWR` line with the next of `script`, the last one over
 /// and over. Returns its address and what it hears.
 fn serve(password: bool, script: &[Act]) -> (String, Heard) {
+    // A/V mute refused while busy the first time, as Epson's are.
+    serve_busy(password, script, 1)
+}
+
+/// As [`serve`], refusing A/V mute the first `busy` times.
+fn serve_busy(password: bool, script: &[Act], busy: usize) -> (String, Heard) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let heard = Heard::default();
@@ -92,14 +100,17 @@ fn serve(password: bool, script: &[Act]) -> (String, Heard) {
                         match act {
                             Act::Say(s) => s,
                             Act::Silent => break,
+                            Act::Odd => {
+                                let _ = stream.write_all(b"what?\r");
+                                break;
+                            }
                         }
                     }
-                    // A/V mute: refused while busy the first time, as Epson's are.
                     "%1AVMT" => {
                         let mut log = log.lock().unwrap();
                         log.push(line.clone());
                         let tries = log.iter().filter(|l| l.contains("AVMT")).count();
-                        if tries == 1 { "ERR3" } else { "OK" }
+                        if tries <= busy { "ERR3" } else { "OK" }
                     }
                     "%1CLSS" => "2",
                     "%1INF1" => "EPSON",
@@ -546,4 +557,61 @@ fn on_while_its_warming_up_already_outlasts_its_silence() {
     p.power(&address, Target::On).unwrap();
     let s = until(&p, &address, settled);
     assert_eq!((s.power, s.failure), (Some(Power::On), None));
+}
+
+/// Switched on by its remote just before: `ERR3`, then silent for a while.
+#[test]
+fn standby_while_it_warms_up_by_itself_outlasts_its_silence() {
+    use Act::{Say, Silent};
+    let script = [
+        Say("ERR3"),
+        Say("3"),
+        Silent,
+        Silent,
+        Silent,
+        Say("OK"),
+        Say("2"),
+        Say("0"),
+    ];
+    let (address, _) = serve(true, &script);
+    let mut p = projectors(&knowing(&address), quick());
+    p.power(&address, Target::Standby).unwrap();
+    let s = until(&p, &address, settled);
+    assert_eq!((s.power, s.failure), (Some(Power::Standby), None));
+}
+
+#[test]
+fn one_odd_answer_doesnt_end_a_switch_it_took() {
+    use Act::{Odd, Say};
+    let (address, _) = serve(true, &[Say("OK"), Say("3"), Odd, Say("3"), Say("1")]);
+    let mut p = projectors(&knowing(&address), quick());
+    p.power(&address, Target::On).unwrap();
+    let s = until(&p, &address, settled);
+    assert_eq!((s.power, s.failure), (Some(Power::On), None));
+}
+
+#[test]
+fn the_same_order_twice_is_sent_once() {
+    use Act::Say;
+    let (address, heard) = serve(true, &[Say("OK"), Say("3"), Say("3"), Say("3"), Say("1")]);
+    let mut p = projectors(&knowing(&address), quick());
+    // Two displays of one projector.
+    p.power(&address, Target::On).unwrap();
+    p.power(&address, Target::On).unwrap();
+    until(&p, &address, |s| s.power == Some(Power::On) && settled(s));
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard.iter().filter(|l| *l == "%1POWR 1").count(), 1);
+}
+
+#[test]
+fn a_blackout_is_still_muted_after_a_long_warm_up() {
+    // Busy for more tries than are made one after the other.
+    let (address, _) = serve_busy(true, &[Act::Say("3")], 9);
+    let timing = Timing {
+        limit: Duration::from_millis(60),
+        ..quick()
+    };
+    let mut p = projectors(&knowing(&address), timing);
+    p.mute(&address, true).unwrap();
+    until(&p, &address, |s| s.muted == Some(true));
 }

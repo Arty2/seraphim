@@ -13,7 +13,6 @@ use seraphim_core::patterns::Pattern;
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::theme;
 
-pub const SWATCH: f32 = 28.0;
 /// A timer's icon on the swatch, as a share of its side: large enough to read at a
 /// glance (the mockup's 21 of 26 px).
 const TIMER_ICON_SHARE: f32 = 0.8;
@@ -37,7 +36,6 @@ const NOISE_TEXTURE: usize = 512;
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum SwatchAt {
     Canvas,
-    Inspector,
     Table,
     Widget,
 }

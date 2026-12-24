@@ -207,6 +207,10 @@ fn layout_corner(ui: &mut Ui, app: &SeraphimApp, area: Rect, out: &mut Vec<Comma
     }
     if to_canvas {
         out.push(Command::ToggleView);
+        // To move displays there, its Inspector has to be open: closed, it's read-only.
+        if !app.settings.ui.inspector {
+            out.push(Command::ToggleInspector);
+        }
     }
 }
 
@@ -600,9 +604,11 @@ fn column_widths(
 
 /// The name cell: the title and, after it, the text--wrap button that edits it in place
 /// (no box, an accent underline; Enter keeps it, Esc cancels, empty goes back to the
-/// model), shared with the Inspector's header.
+/// model), as in the Inspector's header.
 fn name_cell(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
-    let edit_id = egui::Id::unique(("nickname_edit", &m.key));
+    // Its own: shared, the Inspector's field beside it and this one would take the focus
+    // from each other.
+    let edit_id = egui::Id::unique(("table nickname_edit", &m.key));
     let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
     let font = egui::FontId::new(14.0, theme::semibold());
     ui.add_space(7.0);

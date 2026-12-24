@@ -587,15 +587,20 @@ impl Profile {
     }
 
     /// Gives the profile's `old` display the key it has now, wherever the profile names it:
-    /// matched by its model or after a change of port, it had another.
+    /// matched by its model or after a change of port, it had another. One that has the key
+    /// already takes `old` in exchange, so no two end up with the same.
     pub fn rekey(&mut self, old: &MonitorKey, new: &MonitorKey) {
         let keys = self
             .displays
             .iter_mut()
             .flat_map(|d| std::iter::once(&mut d.key).chain(d.mirror_of.as_mut()))
             .chain(self.joins.iter_mut().flat_map(|j| [&mut j.a, &mut j.b]));
-        for k in keys.filter(|k| *k == old) {
-            *k = new.clone();
+        for k in keys {
+            if k == old {
+                *k = new.clone();
+            } else if k == new {
+                *k = old.clone();
+            }
         }
     }
 
@@ -1103,6 +1108,21 @@ mod tests {
         let duplicates = p.disconnected_duplicates(&[], MatchBy::default());
         assert_eq!(duplicates.len(), 1);
         assert_eq!(duplicates[0].name, "B");
+    }
+
+    #[test]
+    fn two_displays_matched_crosswise_swap_their_keys() {
+        let (a, b) = (planned_key(1), planned_key(2));
+        let r = IRect::new(0, 0, 1920, 1080);
+        let mut p = Profile::from_current("Hall", &[]);
+        for (k, name) in [(&a, "A"), (&b, "B")] {
+            p.displays
+                .push(ProfileDisplay::planned(k.clone(), name, r, None));
+        }
+        p.joins.push(crate::join::Join::new(a.clone(), b.clone()));
+        p.rekey(&a, &b);
+        assert_eq!((&p.displays[0].key, &p.displays[1].key), (&b, &a));
+        assert_eq!((&p.joins[0].a, &p.joins[0].b), (&b, &a));
     }
 
     #[test]

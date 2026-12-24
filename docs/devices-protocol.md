@@ -1,0 +1,126 @@
+# The Devices protocol
+
+What Seraphim's Devices server says and takes, for a program that joins as a device
+([Companion's module](proposals/companion.md) is one). Seraphim's own page
+(`crates/seraphim-remote/web/`) uses the same. The code is
+`crates/seraphim-remote/src/serve.rs`; the types are in `seraphim-core`,
+`remote/state.rs` and `control.rs`, and their doc comments say what each field is.
+
+## Connecting
+
+HTTPS (TLS 1.2) on port 7420, or the one set in Seraphim. The certificate is Seraphim's own,
+so no authority vouches for it: check its SHA-256 fingerprint against the one Devices shows,
+or keep the one met on joining and refuse any other. There is one address per network the PC
+is on, and Devices has to be on.
+
+One address may have 16 connections open at once. A request's headers and its body may each be
+8 KB.
+
+A `POST` needs `Content-Type: application/json`. An `Origin` header, if sent, has to be the
+server's own address. Otherwise the answer is 403.
+
+## Joining
+
+`POST /join`
+
+```json
+{ "pin": "1234", "remember": true, "name": "Companion" }
+```
+
+- `remember` (optional): the device gets in again after Seraphim restarts, without the PIN.
+- `name` (optional, since v0.5.7): what Devices lists it as, at most 40 characters. Without
+  one the name comes from the `User-Agent`. Older versions ignore it. It's only for the first
+  time: a device that joins again keeps the name it has, which may have been changed on the PC.
+
+| Answer | Means |
+|---|---|
+| 200 | In. `Set-Cookie: seraphim=<token>` is the device's way in: send it back as `Cookie` with every request, and keep it as you would a password |
+| 400 | Not JSON of this shape |
+| 403 `{"wait": 0}` | A wrong PIN; `wait`: seconds before the next try is looked at. A 403 without JSON is about the headers, above |
+| 429 `{"wait": 20}` | Too soon after wrong ones; the PIN wasn't looked at |
+| 503 `{"full": true}` | The list of devices is full |
+
+A device joins as **Watch**: it's told of one screen, and can ask for nothing. Someone at the PC
+makes it **Control**.
+
+`GET /me` answers 200 while the token is good, else 401. `POST /remember` with `{"on": false}`
+changes `remember`, and `POST /leave` with `{}` ends the session and forgets the device.
+
+A device that isn't remembered is forgotten after 30 minutes away.
+
+## Events
+
+`GET /events` is a stream of server-sent events, open for as long as the device stays. The
+device counts as connected while it has one open.
+
+| Event | Data |
+|---|---|
+| `state` | Everything the device may know, whole, on connecting and after each change |
+| `ping` | `{}`, after 5 seconds with nothing else. Take three missed ones for a lost connection |
+| `gone` | `{}`: disconnected on the PC. The token no longer works |
+
+`state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch` or `control`),
+`remembered` and `flash`, a count that goes up when the PC asks the device to show which one it
+is. `show` is `remote::state::State`:
+
+- `version`: see [Versions](#versions). **0 is a server the app hasn't told of the show yet: wait
+  for the next event.**
+- `screens`: each has a `key` (a display's number, or `V1` for a virtual screen), which is how
+  requests name it. One with `open: false` isn't the audience's: a device is told that it's
+  there and nothing else, and can't change it.
+- In a screen, `live` is what it shows; `staged` says which sections wait in Preview, and `own`
+  what they hold. `blackout` is black whatever `live` says.
+- A clock isn't sent every second: work it out from `clock`, `utc_offset_secs` and the PC's time.
+
+`GET /time` gives the PC's clock, `{"ms": 1766527200000}` since 1970, to measure how far off your
+own is. `GET /picture/<id>`, `/video/<id>` and `/live/<id>` are the stills, video files and live
+desktop that `state` names, for as long as it does.
+
+## Requests
+
+`POST /do`, for a Control device: `version` 1, `command`, and what the command takes, as
+`seraphim-cli` sends them inside the PC.
+
+```json
+{ "version": 1, "command": "timer", "target": { "number": 1 }, "timer": { "do": "start", "secs": 900 } }
+```
+
+`target` is one screen: `{ "number": 1 }` or `{ "id": "V1" }`. `all`, `audience` and `focused` are
+refused. `hold: true`, where a command takes it, leaves the section in Preview or Live as it is;
+without it the change goes Live.
+
+`requests` in [`vectors.json`](../crates/seraphim-remote/web/vectors.json) has an example of each,
+with why it's `refused`, or `null` when it's allowed. Allowed: `timer`, `blackout`,
+`blackout_others`, `live`, `clear`, `pattern`, `mask`, `media`, `media_set`, `sync_screens`,
+`preview`, `panic`, `sound`, `music`, `music_shuffle`, `cue`, `volume`, `mute`. Nothing that
+changes the displays, their setups or Seraphim's settings.
+
+| Answer | Means |
+|---|---|
+| 200 | The app answered. Look at `ok`: `false` comes with `error`, a kind (`not_found` or `failed`) and why |
+| 400 | Not a request, or another `version` |
+| 401 | The token isn't good (any more) |
+| 403 | Refused: a Watch device, a request devices may not make, a value out of range, or a screen that isn't open |
+| 503 | No answer from the app within 2 seconds, or it's closing. It won't be carried out later |
+
+Refusals that `vectors.json` can't show depend on the show: a screen with `open: false`;
+`sync_screens` while any screen isn't open; `panic` while no display is marked for the audience
+and any screen isn't open.
+
+The reasons are for a log. They may be worded differently in another version.
+
+## Versions
+
+The state and the requests each have a version, both 1 now. Within one:
+
+- a field, an event, a command or a value may be **added**. Skip what you don't know, and take a
+  missing field as its default;
+- one that's **removed**, or means something else, makes a new version. A reader that meets a
+  state with a higher version than it knows should say it needs updating, not guess.
+
+## Checking a reader
+
+`vectors.json` is written by the app's own code (`crates/seraphim-remote/tests/vectors.rs`):
+timers' faces, masks, what a screen shows, what's typed for a timer or a shape, and the requests.
+`cargo run -p seraphim-remote --example demo` runs a server with a made-up show, without
+Windows.

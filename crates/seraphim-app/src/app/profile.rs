@@ -229,6 +229,30 @@ impl SeraphimApp {
         }
     }
 
+    /// Carries out at once, in the current setup, the match staged for `real`, a connected
+    /// monitor taking over an anticipated one. Whether there was one and it's saved.
+    pub(super) fn settle_match(&mut self, real: &seraphim_core::model::MonitorKey) -> bool {
+        let Some(mut p) = self.active_profile().cloned() else {
+            return false;
+        };
+        let Some((placeholder, planned)) = self.staging.take_match(real) else {
+            return false;
+        };
+        let t = ForSetup {
+            planned: planned.into_iter().collect(),
+            matched: vec![(placeholder, real.clone())],
+            ..ForSetup::default()
+        };
+        p.displays.extend(t.planned.iter().cloned());
+        Self::carry_out(&mut p, &t, self.monitors());
+        if !self.store_profile(p) {
+            self.restage(t);
+            return false;
+        }
+        self.hand_over_matched(&t.matched);
+        true
+    }
+
     /// Carries out in `p` what's staged for its monitors that aren't connected: takes out
     /// the forgotten ones, writes the settings prepared for them, moves those to move
     /// (with their mirrors), and turns each matched anticipated monitor into the
@@ -553,6 +577,7 @@ impl SeraphimApp {
 
 /// What's staged for the current setup's monitors that aren't connected, taken off the
 /// staging to be written in the setup (Apply, Save).
+#[derive(Default)]
 pub(super) struct ForSetup {
     forgotten: Vec<seraphim_core::model::MonitorKey>,
     moves: Vec<(seraphim_core::model::MonitorKey, (i32, i32))>,

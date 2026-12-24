@@ -44,8 +44,8 @@ These replace what "Decided" says where they differ:
 - The lock shows only once connected (green, open). The password's name in Credential Manager
   is a hash of the **address**, so two displays can be the same projector.
 - Power is a **switch at the top of the PJLink tab**, not a dropdown under Hardware. While the
-  projector is off, a yellow power button is in its number square, on the canvas and in the
-  Inspector; while it's on, hovering the Inspector's square shows a red one, for standby.
+  projector is off, a yellow **Power On** (label, then icon) is in the middle of its outline and in the
+  Inspector's header; while it's on, the header says **Standby** (`design/mockups/power-label.html`).
   Standby always asks. While it switches, a row says "Warming up… 0:23"; the outline says so
   in place of DISCONNECTED. No bar.
 - **A/V mute follows the blackout** (`AVMT 31` / `30`): once the screen is all black (at the end
@@ -54,7 +54,8 @@ These replace what "Decided" says where they differ:
   Seraphim quits, by the next run after a crash (`projector_muted`, set until the projector
   says its picture is back), and before Forget; if the
   projector won't, the tab says so. While it's on and the projector is the sound output,
-  the sound button shows muted. Not tried on the real projector.
+  the sound button shows muted. One that's off or warming up is muted once it can be, if the
+  blackout is still there. Not tried on the real projector.
 - Standby's dialog is its title and buttons only. The setup hints and the note on Credential
   Manager are in the README, not the tab. The password is typed in plain sight: only the
   operator sees the window. **Projector Name** is the one set in the projector itself.
@@ -120,8 +121,8 @@ PJLink tab says so.
    checkbox under the Power row.
 4. **Standby asks with PR #37's dialog; Power On doesn't ask.** Standby goes through the
    same Turn Off? dialog and Settings → Safety → Confirm Before Turning a Monitor Off as a
-   DDC/CI monitor's; it is greyed out while the projector is the main display or the only
-   one. Power On loses nothing, so it has no confirmation. While warming up, the square
+   DDC/CI monitor's; it is greyed out while the projector is the main display (unless
+   one that stays on duplicates it) or the only one. Power On loses nothing, so it has no confirmation. While warming up, the square
    and the outline's dashes turn yellow, and the outline shows a bar (it only says busy:
    projectors don't report progress) with the time since the click; the tile returns when
    Windows sees the display.

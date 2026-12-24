@@ -474,7 +474,7 @@ fn read(t: &DdcTarget, memory: &mut Memory, guard: &Guard) -> Option<DdcState> {
 enum Written {
     Taken,
     Refused,
-    /// The monitor isn't where it was listed; nothing was sent.
+    /// The monitor isn't where it was listed, or left it: it took nothing.
     NotThere,
 }
 
@@ -496,6 +496,10 @@ fn write(t: &DdcTarget, code: u8, value: u32) -> Written {
         }
         Ok(())
     });
+    // The layout changed under the write: tried again where the monitor is then.
+    if sent == Err(Fault::Gone) {
+        return Written::NotThere;
+    }
     if let Err(why) = sent {
         tracing::warn!(code, ?why, "DDC/CI: the monitor didn't take a new value");
         return Written::Refused;
