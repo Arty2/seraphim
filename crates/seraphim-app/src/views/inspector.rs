@@ -439,7 +439,7 @@ pub(crate) fn sub_font() -> egui::FontId {
 /// The header's height: the badge row and the connection line under it.
 const HEADER_H: f32 = 80.0;
 
-/// Settings · Specs · PJLink (with a link before it while a projector lets Seraphim in), and Copy
+/// Settings · Specs · PJLink (with a link after it while a projector lets Seraphim in), and Copy
 /// on the first two, the projector's power button on the third.
 fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
@@ -478,7 +478,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         };
         ui.painter().galley(
             Align2::LEFT_CENTER
-                .anchor_size(pos2(r.left() + TAB_PAD + icon_w, r.center().y), g.size())
+                .anchor_size(pos2(r.left() + TAB_PAD, r.center().y), g.size())
                 .min,
             g,
             color,
@@ -488,7 +488,7 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             Icon::Link.paint(
                 ui,
                 Rect::from_min_size(
-                    pos2(r.left() + TAB_PAD, r.center().y - side / 2.0),
+                    pos2(r.right() - TAB_PAD - side, r.center().y - side / 2.0),
                     egui::Vec2::splat(side),
                 ),
                 color,
@@ -520,9 +520,11 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         } else {
             app.i18n.t("copy-specs-tip")
         };
-        let r = Rect::from_min_size(
-            pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
-            vec2(84.0, 32.0),
+        // Its icon right under the header's power icon.
+        let icon_x = row.right() - HEADER_INSET - theme::ICON / 2.0;
+        let r = Rect::from_center_size(
+            pos2(icon_x, row.top() + 20.0),
+            egui::Vec2::splat(theme::BUTTON_H),
         );
         // Copies as Markdown in one click: a quiet button, no menu of formats. A check
         // mark and Copied for a moment after.
@@ -584,7 +586,7 @@ pub(crate) const MARK_GAP: f32 = 6.0;
 /// A tab's padding either side of its label.
 const TAB_PAD: f32 = 10.0;
 
-/// Between the PJLink tab's lock and its label.
+/// Between the PJLink tab's label and its link icon.
 const TAB_ICON_GAP: f32 = 5.0;
 
 /// How long Copy says Copied, with a check mark, after a click.
