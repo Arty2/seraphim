@@ -439,7 +439,12 @@ impl std::fmt::Debug for LiveOut {
 impl Drop for Server {
     /// Every device is cut off, and the port is free again when this returns.
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::Relaxed);
+        {
+            // Under the lock the waiting threads look at it with: else one could look just
+            // before, start waiting just after, and miss the word.
+            let _held = self.shared.lock();
+            self.shared.stop.store(true, Ordering::Relaxed)
+        };
         self.shared.changed.notify_all();
         self.shared.lives.wake();
         for (_, socket) in self.shared.lock().sockets.values() {
@@ -479,7 +484,7 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
             continue;
         }
         let Some(slot) = Slot::take(shared, from.ip(), &socket) else {
-            tracing::debug!("remote: too many connections; one let go");
+            tracing::debug!("remote: too many connections, or stopping; one let go");
             continue;
         };
         let spawned = std::thread::Builder::new()
@@ -510,6 +515,10 @@ impl Slot {
     fn take(shared: &Arc<Shared>, from: IpAddr, socket: &TcpStream) -> Option<Self> {
         let copy = socket.try_clone().ok()?;
         let mut i = shared.lock();
+        // The server's `drop` has cut the others off by now: this one would stay.
+        if shared.stopping() {
+            return None;
+        }
         let same = i.sockets.values().filter(|(ip, _)| *ip == from).count();
         if i.sockets.len() >= MAX_CONNECTIONS || same >= MAX_FROM_ONE {
             return None;

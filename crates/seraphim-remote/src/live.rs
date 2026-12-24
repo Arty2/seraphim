@@ -91,6 +91,9 @@ impl Lives {
 
     /// Lets every device waiting look again: the server stops.
     pub(crate) fn wake(&self) {
+        // Taken and let go: a thread that looked before the server's stop was set is
+        // waiting by now, so it hears this.
+        drop(self.lock());
         self.changed.notify_all();
     }
 
