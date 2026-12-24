@@ -104,11 +104,11 @@ pub(super) fn tile(
         p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
         // The demo draws the desktop it copies; what a device would show of a real one's
         // isn't captured here.
-        if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| !own) {
-            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            p.image(tex.id(), r, uv, Color32::WHITE);
-        }
         if !app.virtual_black(v) {
+            if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| !own) {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                p.image(tex.id(), r, uv, Color32::WHITE);
+            }
             let live = app.show.live(app.show.source(&v.id()));
             super::layers::paint_screen(ui, app, m, &live, r, true);
         }

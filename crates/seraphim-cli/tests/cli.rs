@@ -51,10 +51,11 @@ fn displays_lists_the_demo_setup() {
         assert!(m["mode"]["width"].as_u64().unwrap() > 0);
         assert!(m["mode"]["refresh_hz"].as_f64().unwrap() > 0.0);
     }
-    // The demo's left projector hangs off a USB-C to HDMI dongle.
-    let projector = list.iter().find(|m| m["number"] == 2).unwrap();
-    assert_eq!(projector["through"]["kind"], "converter");
-    assert_eq!(projector["through"]["display_input"], "hdmi");
+    // Neither projector is behind an adapter.
+    for number in [2, 3] {
+        let projector = list.iter().find(|m| m["number"] == number).unwrap();
+        assert!(projector["through"].is_null(), "display {number}");
+    }
     // One monitor hangs off a USB dock, by name; the primary is direct.
     assert!(list.iter().any(|m| {
         m["through"]["kind"] == "usb-graphics"
@@ -63,6 +64,31 @@ fn displays_lists_the_demo_setup() {
                 .is_some_and(|d| !d.is_empty())
     }));
     assert!(primary[0]["through"].is_null());
+}
+
+#[test]
+fn displays_name_a_dongle() {
+    /// The demo's displays, the left projector on a USB-C to HDMI dongle: the computer
+    /// sends DisplayPort, and its EDID is its HDMI input's.
+    struct Dongle;
+    impl Source for Dongle {
+        fn monitors(&self) -> Result<Vec<Monitor>, String> {
+            let mut ms = seraphim_core::demo::monitors();
+            let hdmi = ms.iter().find(|m| m.number == 3).unwrap().edid.clone();
+            let left = ms.iter_mut().find(|m| m.number == 2).unwrap();
+            left.output = seraphim_core::model::OutputTech::DisplayPortUsb;
+            left.edid = hdmi;
+            Ok(ms)
+        }
+        fn validate(&self, _: &[(TargetRef, MonitorSetup)]) -> Result<(), ValidateError> {
+            Ok(())
+        }
+    }
+    let v = run(&Command::Monitors { ddc: false }, &Dongle, None).unwrap();
+    let list = v["displays"].as_array().unwrap();
+    let projector = list.iter().find(|m| m["number"] == 2).unwrap();
+    assert_eq!(projector["through"]["kind"], "converter");
+    assert_eq!(projector["through"]["display_input"], "hdmi");
 }
 
 #[test]
@@ -430,6 +456,18 @@ fn watch_show_tells_changes_but_not_ticking_digits() {
     assert_eq!(
         table(&lines[3]),
         "1  blackout, timer 9:56, media\nfocus  1 timer\n\n"
+    );
+}
+
+#[test]
+fn a_virtual_screen_has_one_name_in_the_show_table() {
+    let v = serde_json::json!({ "event": "show", "data": {
+        "screens": [],
+        "virtual_screens": [{ "id": "V2", "letter": "B", "mask": true }],
+        "show_panel": { "display": "V2", "section": "timer" } } });
+    assert_eq!(
+        seraphim_cli::table::render(&Command::WatchShow, &v),
+        "B  mask\nfocus  B timer\n\n"
     );
 }
 

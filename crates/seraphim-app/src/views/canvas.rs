@@ -1126,6 +1126,55 @@ pub(crate) fn seam_fade(
     Some(mesh)
 }
 
+/// A joined display's picture in `r` (with none, `fill`), its own opacity going where
+/// `fade` ([`seam_fade`]) covers it: for a widget with nothing behind it to fade into.
+pub(crate) fn faded_out(
+    tex: Option<egui::TextureId>,
+    fill: Color32,
+    r: Rect,
+    fade: &egui::Mesh,
+) -> egui::Mesh {
+    let strip = fade.calc_bounds();
+    // The strip is along one edge of the tile: the rest is on the side with more room.
+    let [left, top] = [strip.left() - r.left(), strip.top() - r.top()];
+    let [right, bottom] = [r.right() - strip.right(), r.bottom() - strip.bottom()];
+    let mut rest = r;
+    if left.max(right) >= top.max(bottom) {
+        if left >= right {
+            rest.max.x = strip.left();
+        } else {
+            rest.min.x = strip.right();
+        }
+    } else if top >= bottom {
+        rest.max.y = strip.top();
+    } else {
+        rest.min.y = strip.bottom();
+    }
+    let color = tex.map_or(fill, |_| Color32::WHITE);
+    let mut mesh = tex.map_or_else(egui::Mesh::default, egui::Mesh::with_texture);
+    let corners = [
+        rest.left_top(),
+        rest.right_top(),
+        rest.right_bottom(),
+        rest.left_bottom(),
+    ];
+    let covered = fade.vertices.iter().map(|v| (v.pos, v.color.a()));
+    for (pos, over) in corners.into_iter().map(|c| (c, 0)).chain(covered) {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos,
+            uv: tex.map_or(egui::epaint::WHITE_UV, |_| {
+                ((pos - r.min) / r.size()).to_pos2()
+            }),
+            color: color.gamma_multiply_u8(u8::MAX - over),
+        });
+    }
+    for first in [0, 4] {
+        mesh.add_triangle(first, first + 1, first + 2);
+        mesh.add_triangle(first, first + 2, first + 3);
+    }
+    mesh
+}
+
 /// The colour of a tile's border ([`tile_border`]).
 fn border_color(app: &SeraphimApp, m: &Monitor) -> Color32 {
     let audience = app.is_audience(&m.key);
@@ -1531,7 +1580,9 @@ fn tile(
     // Blacked out: the preview still shows what's under the overlay, dimmed, in step
     // with the screen's fade.
     let level = app.blackout_level(&m.gdi_name);
-    if level > 0.0 {
+    if off {
+        // Nothing to dim.
+    } else if level > 0.0 {
         if level < 1.0 {
             ui.ctx().request_repaint();
         }
@@ -1558,11 +1609,11 @@ fn tile(
         ui.painter()
             .rect_filled(band.intersect(inner), CornerRadius::ZERO, backdrop);
     }
-    if same_shape {
+    if same_shape && !off {
         super::find_mouse::paint(ui, app, now, inner);
         super::find_mouse::pointer(ui, app, now, inner);
     }
-    if app.identify_demo {
+    if app.identify_demo && !off {
         identify_mark(ui, m, inner);
     }
 

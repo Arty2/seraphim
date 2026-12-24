@@ -80,7 +80,13 @@ fn show(v: &Value) -> String {
     }
     let panel = &v["data"]["show_panel"];
     if panel["section"].is_string() {
-        let (which, section) = (text(&panel["display"]), text(&panel["section"]));
+        // The Show panel has a virtual screen's id: called by its letter, as its line is.
+        let display = &panel["display"];
+        let which = v["data"]["virtual_screens"]
+            .as_array()
+            .and_then(|all| all.iter().find(|s| &s["id"] == display))
+            .map_or(display, |s| &s["letter"]);
+        let (which, section) = (text(which), text(&panel["section"]));
         let _ = writeln!(out, "focus  {which} {section}");
     }
     out.push('\n');

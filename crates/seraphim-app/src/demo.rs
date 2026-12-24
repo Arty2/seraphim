@@ -344,12 +344,15 @@ fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
     }
     // The remote screens that follow a display, or the pair it's in, whole.
     let mut remote: Vec<(String, ColorImage)> = Vec::new();
+    // Those that follow none now, whose last picture goes.
+    let mut alone: Vec<String> = Vec::new();
     for (v, m) in app.virtual_monitors(&[]) {
         let followed = v.follows.as_deref();
         let Some(source) = monitors
             .iter()
             .find(|m| Some(m.key.id()) == followed.map(String::from))
         else {
+            alone.push(m.gdi_name);
             continue;
         };
         let picture = if in_pair(source) || source.number == 2 {
@@ -362,6 +365,9 @@ fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
         if let Some(picture) = picture {
             remote.push((m.gdi_name.clone(), desktop(&m, &[], film, Some(picture))));
         }
+    }
+    for name in alone {
+        app.previews.drop_still(&name);
     }
     for (name, image) in remote {
         let tex = ctx.load_texture(format!("demo {name}"), image, TextureOptions::LINEAR);

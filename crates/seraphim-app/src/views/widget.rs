@@ -24,6 +24,8 @@ use crate::widgets::Btn;
 use crate::{previews, theme};
 
 const BG: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
+/// Behind a tile's picture, until there's one.
+const BOX_FILL: Color32 = Color32::from_rgb(0x26, 0x26, 0x2a);
 const BADGE: f32 = 20.0;
 /// The band at the top the buttons show on while hovered, kept clear of the tiles.
 pub const CONTROLS_H: f32 = 44.0;
@@ -228,24 +230,37 @@ fn tiles(
         let p = ui.painter();
         // One that's off shows nothing, not even a box.
         let off = app.is_off(m);
-        if !off {
-            p.rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
-        }
-        if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| !off) {
-            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            p.image(tex.id(), r, uv, Color32::WHITE);
+        let tex = app.previews.texture(&m.gdi_name).filter(|_| !off);
+        let fade = super::canvas::seam_fade(app, &with_gone, m, r, BG);
+        // See-through, there's no color behind to fade into: the picture itself goes.
+        let see_through = app.widget_see_through();
+        if let Some(fade) = fade.as_ref().filter(|_| see_through) {
+            p.add(super::canvas::faded_out(
+                tex.map(|t| t.id()),
+                BOX_FILL,
+                r,
+                fade,
+            ));
+        } else if !off {
+            p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
+            if let Some(tex) = tex {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                p.image(tex.id(), r, uv, Color32::WHITE);
+            }
         }
         // What the screen shows over its desktop, then the widget itself, outlined where
         // it sits, as the canvas shows the full window.
-        super::layers::paint(ui, app, m, r);
-        super::canvas::self_marker(ui, app, m, r);
-        super::find_mouse::paint(ui, app, m, r);
-        super::find_mouse::pointer(ui, app, m, r);
+        if !off {
+            super::layers::paint(ui, app, m, r);
+            super::canvas::self_marker(ui, app, m, r);
+            super::find_mouse::paint(ui, app, m, r);
+            super::find_mouse::pointer(ui, app, m, r);
+        }
         if interactive && !off && app.previews.texture(&m.gdi_name).is_some() {
             super::canvas::interactive(ui, app, m, r, &map, true, out);
         }
         let level = app.blackout_level(&m.gdi_name);
-        if level > 0.0 {
+        if level > 0.0 && !off {
             if level < 1.0 {
                 ui.ctx().request_repaint();
             }
@@ -255,7 +270,7 @@ fn tiles(
                 Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
             );
         }
-        if let Some(fade) = super::canvas::seam_fade(app, &with_gone, m, r, BG) {
+        if let Some(fade) = fade.filter(|_| !see_through) {
             ui.painter().add(egui::Shape::mesh(fade));
         }
         power_on(ui, app, m, clear_of(r, row, inside), false, out);
