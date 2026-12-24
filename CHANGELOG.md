@@ -11,6 +11,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - After the graphics driver restarts or is updated, previews and the overlapped desktop of joined displays come back by themselves
 - If Seraphim crashes while Find My Mouse shows its big arrow, the pointer comes back
 - mpv always closes with Seraphim, also after a crash
+- Devices: a display's live picture or a video no longer stays frozen after the Wi-Fi drops for a moment, and a slow device catches up sooner
 - `seraphim-cli` can reach Seraphim again after another program held its connection without reading the reply
 
 ## v0.5.8 · 2026-12-24

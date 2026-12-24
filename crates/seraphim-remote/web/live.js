@@ -8,6 +8,11 @@ const Source = globalThis.ManagedMediaSource ?? globalThis.MediaSource;
 
 /** It's asked for again this long after it ended or didn't come. */
 const RETRY_MS = 1500;
+/** Sooner when it had played this long: a display changed, say, and its film starts over. */
+const AGAIN = { after: 5000, ms: 200 };
+/** Nothing for this long is a lost link, which the browser may never say: the PC sends
+    pictures all the time. The first takes longer than live.rs's WAIT at most. */
+const QUIET_MS = { first: 15000, next: 5000 };
 /** Seconds behind the newest picture: further, it jumps there; further than `late`, it
     plays a little faster. */
 const BEHIND = { far: 1, late: 0.3, at: 0.1, faster: 1.1 };
@@ -32,6 +37,11 @@ export class Desktop {
     this.shows = false;
     this.screen = null;
     addEventListener("pointerdown", () => this.video?.play().catch(() => {}));
+    // Out of sight it isn't asked for: the PC encodes it only while it's watched.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.stop();
+      this.changed();
+    });
     new ResizeObserver(() => this.screen && this.place()).observe(this.svg);
   }
 
@@ -58,7 +68,7 @@ export class Desktop {
   /** Shows `screen`'s desktop while there's one to show; whether it's in the picture. */
   follow(screen) {
     const id = screen?.desktop;
-    if (!id) {
+    if (!id || document.hidden) {
       this.stop();
       return false;
     }
@@ -76,10 +86,23 @@ export class Desktop {
   async start() {
     const going = new AbortController();
     this.going = going;
+    const { signal } = going;
     let url = null;
+    let began = null;
+    let quiet = 0;
+    const heard = (ms) => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => going.abort(), ms);
+    };
+    // What the page waits for of the browser: one thing at a time, by one listener each,
+    // however long it plays. Once stopped it may never come: the wait ends then, too.
+    let waits = null;
+    const settled = () => new Promise((done, bad) => { waits = { done, bad }; });
+    signal.addEventListener("abort", () => waits?.bad(signal.reason), { once: true });
+    heard(QUIET_MS.first);
     try {
       if (!Source) throw new Unplayable();
-      const r = await fetch(`/live/${this.id}`, { signal: going.signal });
+      const r = await fetch(`/live/${this.id}`, { signal });
       if (!r.ok) throw new Error(r.status);
       const kind = r.headers.get("Content-Type");
       if (!Source.isTypeSupported(kind)) throw new Unplayable();
@@ -90,6 +113,8 @@ export class Desktop {
       // An iPhone plays one of these only when it can't go to a TV.
       video.disableRemotePlayback = true;
       video.addEventListener("loadeddata", () => {
+        if (this.video !== video) return;
+        began = performance.now();
         this.shows = true;
         this.box.hidden = false;
         this.place();
@@ -97,23 +122,21 @@ export class Desktop {
       });
       this.video = video;
       this.box.append(video);
-      const opened = new Promise((done) => { source.addEventListener("sourceopen", done, { once: true }); });
+      const opened = settled();
+      source.addEventListener("sourceopen", () => waits.done(), { once: true });
       video.src = url;
       await opened;
       const buffer = source.addSourceBuffer(kind);
-      // One listener each, however long it plays.
-      let waits = null;
-      buffer.addEventListener("updateend", () => waits?.done());
-      buffer.addEventListener("error", () => waits?.bad(new Unplayable()));
-      const settled = () => new Promise((done, bad) => { waits = { done, bad }; });
+      buffer.addEventListener("updateend", () => waits.done());
+      buffer.addEventListener("error", () => waits.bad(new Unplayable()));
       const reader = r.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();
-        if (done || going.signal.aborted) break;
+        if (done || signal.aborted) break;
+        heard(QUIET_MS.next);
         const added = settled();
         buffer.appendBuffer(value);
         await added;
-        if (going.signal.aborted) break;
         this.keepUp(video, buffer);
         const from = buffer.buffered.length ? buffer.buffered.start(0) : 0;
         if (video.currentTime - from > KEPT.behind + KEPT.more) {
@@ -123,9 +146,10 @@ export class Desktop {
         }
       }
     } catch (e) {
-      if (going.signal.aborted) return;
-      this.failed = e instanceof Unplayable;
+      // Not when it has played: then it can, and one piece was bad.
+      if (this.going === going) this.failed = e instanceof Unplayable && began === null;
     } finally {
+      clearTimeout(quiet);
       if (url) URL.revokeObjectURL(url);
       going.abort();
     }
@@ -134,7 +158,8 @@ export class Desktop {
     this.clear();
     this.changed();
     if (this.failed) return;
-    this.retry = setTimeout(() => this.id && this.start(), RETRY_MS);
+    const played = began !== null && performance.now() - began > AGAIN.after;
+    this.retry = setTimeout(() => this.id && this.start(), played ? AGAIN.ms : RETRY_MS);
   }
 
   /** Stays near the newest picture. */

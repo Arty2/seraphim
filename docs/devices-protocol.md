@@ -74,7 +74,8 @@ is. `show` is `remote::state::State`:
 
 `GET /time` gives the PC's clock, `{"ms": 1766527200000}` since 1970, to measure how far off your
 own is. `GET /picture/<id>`, `/video/<id>` and `/live/<id>` are the stills, video files and live
-desktop that `state` names, for as long as it does.
+desktop that `state` names, for as long as it does. A video answers `Range`, and `If-Range` with its
+`ETag`. A live desktop sends pictures all the time: nothing for a few seconds is a lost link.
 
 ## Requests
 

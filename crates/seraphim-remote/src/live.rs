@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use seraphim_core::remote::live::Piece;
+use seraphim_core::remote::live::{FPS, Piece};
 
 use crate::http::{Request, Response, write_open_head};
 use crate::serve::{device, shown};
@@ -25,6 +25,11 @@ const WAIT: Duration = Duration::from_secs(10);
 const CHECK_EVERY: Duration = Duration::from_millis(250);
 /// How long one write may wait: a device further behind is let go, and asks again.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How many pictures behind the newest a device may be before it skips to the last that
+/// stands on its own: half a second, about what the page plays off by going faster
+/// (`web/live.js`, `BEHIND`). Fewer skips on every hiccup; more leaves a slow device late.
+const LATE: u64 = FPS as u64 / 2;
 
 /// What the app and the devices share of the live pictures.
 #[derive(Default)]
@@ -79,6 +84,17 @@ impl Live {
             self.key = self.first + self.pieces.len() as u64;
         }
         self.pieces.push(piece.bytes.into());
+    }
+
+    /// Where a device that wants piece `next` goes on from: there, or, too far behind, from
+    /// the last that stands on its own.
+    fn from(&self, next: u64) -> u64 {
+        let newest = self.first + self.pieces.len() as u64;
+        if next < self.first || (next < self.key && newest - next > LATE) {
+            self.key
+        } else {
+            next
+        }
     }
 }
 
@@ -227,8 +243,7 @@ pub(crate) fn send(
                 if l.run != run {
                     return Some(None);
                 }
-                // Too far behind: on from the last that stands on its own.
-                let from = if next < l.first { l.key } else { next };
+                let from = l.from(next);
                 let new = l.pieces.get((from - l.first) as usize..)?;
                 (!new.is_empty()).then(|| Some((from, new.to_vec())))
             })
@@ -281,6 +296,24 @@ mod tests {
         l.add(piece(5, true, true));
         assert_eq!((l.first, l.key, l.pieces.len()), (5, 5, 1));
         assert_ne!(l.run, run);
+    }
+
+    #[test]
+    fn a_late_device_skips_to_the_last_that_stands_alone() {
+        let mut l = Live::default();
+        l.add(piece(0, true, true));
+        for n in 1..=LATE {
+            l.add(piece(n as u8, false, false));
+        }
+        // Late, but nothing newer stands on its own.
+        assert_eq!(l.from(0), 0);
+        l.add(piece(0, true, false));
+        assert_eq!(l.from(0), l.key);
+        // A little behind: it finishes the run of pictures it's in.
+        assert_eq!(l.from(l.key - 1), l.key - 1);
+        assert_eq!(l.from(l.key + 1), l.key + 1);
+        l.add(piece(0, true, false));
+        assert_eq!(l.from(0), l.key);
     }
 
     #[test]

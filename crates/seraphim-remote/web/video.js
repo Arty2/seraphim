@@ -6,6 +6,9 @@ import { chase, ground, lay, playedAt } from "./face.js";
 
 /** A video that stopped coming is asked for again after this. */
 const RETRY_MS = 3000;
+/** One that should play but got nothing for this long: the link went without a word, and
+    the browser may wait for ever. */
+const STUCK_MS = 10000;
 /** Safari may refuse to stream from Seraphim's own certificate, though the page may read
     the file: up to this size it's read whole and played from here. */
 const WHOLE_MOST = 256 * 1024 * 1024;
@@ -72,6 +75,10 @@ export class Player {
       this.seekTook = Math.min(SEEK_MOST_MS, performance.now() - this.seekStarted);
     });
     v.addEventListener("error", () => this.broke());
+    this.heard = 0;
+    for (const e of ["progress", "timeupdate", "seeked"]) {
+      v.addEventListener(e, () => { this.heard = performance.now(); });
+    }
     // Where even a silent video waits for a press (an iPhone saving its battery).
     addEventListener("pointerdown", () => this.last && this.play());
     new ResizeObserver(() => this.last && this.place()).observe(this.svg);
@@ -95,8 +102,11 @@ export class Player {
     this.id = id;
     this.failed = false;
     clearTimeout(this.retry);
+    this.reading?.abort();
+    this.reading = null;
     if (this.whole) URL.revokeObjectURL(this.whole);
     this.whole = null;
+    this.heard = performance.now();
     this.seekTook = 0;
     if (id) {
       this.video.src = `/video/${id}`;
@@ -134,8 +144,13 @@ export class Player {
       if (this.id !== id) return;
       if (!r.ok) return again();
       if (SAFARI && !this.whole && code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && size <= WHOLE_MOST) {
-        const blob = await (await fetch(`/video/${id}`)).blob();
-        if (this.id !== id) return;
+        this.reading = new AbortController();
+        const { signal } = this.reading;
+        const file = await fetch(`/video/${id}`, { signal });
+        // Its answer isn't the video, but why there's none.
+        if (!file.ok) return again();
+        const blob = await file.blob();
+        if (signal.aborted) return;
         this.whole = URL.createObjectURL(blob);
         this.video.src = this.whole;
         return;
@@ -145,6 +160,19 @@ export class Player {
       return;
     }
     this.fail();
+  }
+
+  /** Asks for it again when it waits for bytes that don't come. */
+  unstick(media) {
+    const v = this.video;
+    const waits = v.networkState === v.NETWORK_LOADING && v.readyState < v.HAVE_FUTURE_DATA;
+    if (media.paused || !waits) {
+      this.heard = performance.now();
+    } else if (performance.now() - this.heard > STUCK_MS) {
+      const { id } = this;
+      this.id = null;
+      this.load(id);
+    }
   }
 
   setSound(on) {
@@ -193,6 +221,7 @@ export class Player {
       if (this.shows) this.place();
       return this.shows;
     }
+    this.unstick(media);
     this.loudness();
     v.loop = media.looping;
     if (v.readyState >= v.HAVE_METADATA) this.keepUp(media, now);

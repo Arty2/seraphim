@@ -21,6 +21,19 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
+**Streaming to devices, three reviews** (in v0.5.10; remote tests on Linux, the page in Chromium with the
+demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
+or on a phone, tablet or TV**).
+- A link lost without a word is noticed and asked for again: the live desktop (`QUIET_MS` in
+  `web/live.js`), and a video that waits for bytes (`STUCK_MS` in `web/video.js`; seen for one lost before
+  its first byte, not for one lost while it plays).
+- A late device skips to the newest picture that stands on its own (`LATE` in `remote/src/live.rs`).
+- A hidden page lets go of the live desktop, so the PC stops encoding it.
+- Safari's whole-file way no longer takes an error's text for the video, and stops reading when
+  another is shown: not tried in Safari.
+- Videos have an `ETag` and answer `If-Range`: one replaced under its name isn't mixed with the old.
+- Next: TESTING.md, the live desktop and a video on a real phone, with its Wi-Fi off and on again.
+
 **`--demo` shows a small hall** (v0.5.9, only built for testing; in v0.5.10-beta; core and CLI tests on Linux, clippy for
 Windows; a CI build filmed under Wine): a portrait display, the operator's (primary), and two 4K projectors for the audience,
 on one baseline. It has no duplicate, laptop panel or ultrawide any more: stage Duplicate in

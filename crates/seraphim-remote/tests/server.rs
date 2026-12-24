@@ -657,6 +657,31 @@ fn a_video_goes_in_parts_to_a_device_whose_screen_shows_it() {
 }
 
 #[test]
+fn a_video_replaced_under_its_name_isnt_mixed_with_the_one_before() {
+    let clip = Clip::new("replaced.mp4", b"0123456789");
+    let s = start();
+    s.set_videos(HashMap::from([("abc".to_owned(), clip.0.clone())]));
+    s.publish(plays("abc"));
+    let cookie = join(&s);
+    let tag = |a: &Answer| {
+        let line = a.head.lines().find_map(|l| l.strip_prefix("ETag: "));
+        line.expect("a tag").to_owned()
+    };
+    let first = tag(&get(&s, "/video/abc", &cookie));
+    let on_from = |tag: &str| {
+        let range = format!("bytes=4-\r\nIf-Range: {tag}");
+        get_part(&s, "/video/abc", &cookie, &range)
+    };
+    let a = on_from(&first);
+    assert_eq!((a.status, a.body.as_str()), (206, "456789"));
+    std::fs::write(&clip.0, b"another film").unwrap();
+    // The rest of the old one is asked for: the new one comes, whole.
+    let a = on_from(&first);
+    assert_eq!((a.status, a.body.as_str()), (200, "another film"));
+    assert_ne!(tag(&a), first);
+}
+
+#[test]
 fn a_video_taken_off_its_screen_stops_going_out() {
     // More than the socket's buffers hold, so it's still being sent.
     const LONG: usize = 64 * 1024 * 1024;
