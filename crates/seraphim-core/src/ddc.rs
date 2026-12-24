@@ -35,9 +35,11 @@ pub fn power_name(v: u16) -> Option<&'static str> {
     })
 }
 
-/// Whether a power mode (VCP 0xD6 value) is a known one other than on.
-pub fn is_power_off(v: u16) -> bool {
-    v & 0xFF != POWER_ON && power_name(v).is_some()
+/// Whether a power mode (VCP 0xD6 value) is one the monitor wakes from when told to:
+/// standby, suspend or off (DPM). Not off as by its button, nor one it made up.
+pub fn is_asleep(v: u16) -> bool {
+    let mode = v & 0xFF;
+    mode != POWER_ON && POWER_MODES.contains(&mode)
 }
 
 /// The power modes to offer a monitor.
@@ -49,6 +51,16 @@ pub fn power_choices(listed: &[u16]) -> Vec<u16> {
         .into_iter()
         .filter(|&v| listed.is_empty() || v == POWER_ON || listed.contains(&v))
         .collect()
+}
+
+/// The power mode one button switches to from `current`: on from any other mode, else the
+/// lightest sleep the display lists (`listed` as in [`power_choices`]), if it lists one.
+pub fn power_toggle(current: u16, listed: &[u16]) -> Option<u16> {
+    // The high byte isn't part of the mode, as in `power_name`.
+    if current & 0xFF != POWER_ON {
+        return Some(POWER_ON);
+    }
+    power_choices(listed).into_iter().find(|&v| v != POWER_ON)
 }
 
 /// A continuous VCP value and its maximum.
@@ -333,9 +345,20 @@ mod tests {
         assert_eq!(power_choices(&[4]), vec![1, 4]);
         assert_eq!(power_name(5), Some("power-off"));
         assert_eq!(power_name(9), None);
-        // An unknown mode isn't taken for off.
-        let off: Vec<u16> = (0..=9).filter(|&v| is_power_off(v)).collect();
-        assert_eq!(off, vec![2, 3, 4, 5]);
+        // Neither the hard off nor an unknown mode can be woken from.
+        let asleep: Vec<u16> = (0..=9).filter(|&v| is_asleep(v)).collect();
+        assert_eq!(asleep, vec![2, 3, 4]);
+        assert!(is_asleep(0x0104) && !is_asleep(0x0101));
+    }
+
+    #[test]
+    fn power_toggles_between_on_and_the_lightest_sleep() {
+        assert_eq!(power_toggle(1, &[]), Some(2));
+        assert_eq!(power_toggle(1, &[1, 4, 5]), Some(4));
+        // Only the hard off besides: software couldn't wake it, so no button.
+        assert_eq!(power_toggle(1, &[1, 5]), None);
+        assert_eq!(power_toggle(4, &[1, 4]), Some(1));
+        assert_eq!(power_toggle(0x0101, &[1, 4]), Some(4));
     }
 
     #[test]

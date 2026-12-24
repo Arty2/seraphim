@@ -12,6 +12,7 @@ pub mod layers;
 pub mod measure;
 pub mod pattern_window;
 pub mod patterns;
+pub mod power;
 pub mod prepare;
 pub mod projector;
 pub mod sound_popup;

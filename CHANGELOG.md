@@ -2,17 +2,28 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.6 · unreleased
+## v0.5.8 · unreleased
 
 ### New
-- Table: the Inspector opens beside it too (Ctrl+J, or its button above Mute); a small layout of the displays (click one for its row, double-click for the canvas); Add Planned Display is its last row, no longer in Manage Setups; the panic button is at the left of the sound controls, and Stop is right above the waiting music
-- Widget: a display that's off has a power button in its number square, which turns it on: a projector over PJLink, another display over DDC/CI
+- Widget: a display that's off has Power On in the middle of its tile, for projectors (PJLink) and displays that can be woken over DDC/CI
 
 ### Fixed
 - Widget: the number, eye and Show square of a display under another go below it, no longer over the other's picture; borders no longer overlap; the shadow and border stay away until it's hovered, pinned too
+
+## v0.5.7 · 2026-12-23
+
+### New
+- Table: the Inspector opens beside it too (Ctrl+J, or its button above Mute); a small layout of the displays (click one for its row, double-click for the canvas); Add Planned Display is its last row, no longer in Manage Setups; the panic button is at the left of the sound controls, and Stop is right above the waiting music
+- Standby and Power On are a labelled button at the top of the Inspector, for projectors (PJLink) and displays that can do it over DDC/CI, in place of the eye and the Show square. On the canvas, a projector that's off says Power On where DISCONNECTED was, and its number square takes it out of the setup again
+- A program that joins as a device, such as the Bitfocus Companion module for a Stream Deck, can say its name, so Devices doesn't list it as Device. What such a program sends and gets is written down in `docs/devices-protocol.md` on GitHub
+
+### Fixed
 - A setup's brightness and contrast are set again when one of its displays reconnects, as soon as the display answers
 - While the layout changes, a new brightness, contrast, input or power mode can't reach another display than the one it's for
 - Displays that write their list of controls in capitals or with spaces show their inputs
+- Projectors: a switch no longer reports a failure while the projector is only slow to answer; one switched on during a blackout goes dark too; On with Setup waits when Windows refuses the setup's changes; and a projector connected to a display you're matching with a planned one, or that gets another port meanwhile, stays connected to it
+- Standby works on the main display when another one that stays on duplicates it
+- Table: a nickname can be typed with the Inspector open beside it
 
 ## v0.5.5 · 2026-12-23
 

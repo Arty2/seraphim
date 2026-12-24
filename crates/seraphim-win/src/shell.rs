@@ -1,7 +1,7 @@
 //! Window styling and shell calls: DWM corners, capture exclusion, topmost, message boxes,
 //! opening links.
 
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
     DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
@@ -10,10 +10,10 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK, MessageBoxW,
-    SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
-    WS_CAPTION, WS_POPUP, WS_THICKFRAME,
+    GWL_STYLE, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK,
+    MessageBoxW, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_CAPTION, WS_POPUP, WS_THICKFRAME, WindowFromPoint,
 };
 use windows::core::{HSTRING, w};
 
@@ -99,6 +99,13 @@ pub fn set_frame_shown(h: Hwnd, shown: bool) {
     if let Err(e) = r {
         tracing::warn!(shown, error = %e, "the window's frame wasn't worked out again");
     }
+}
+
+/// Whether the window is the one under the pointer, its frame included.
+pub fn under_pointer(h: Hwnd) -> bool {
+    let mut p = POINT::default();
+    // SAFETY: plain Win32 calls; `p` outlives the first, which writes it.
+    unsafe { GetCursorPos(&raw mut p).is_ok() && WindowFromPoint(p) == hwnd(h) }
 }
 
 /// Hides the window from all screen capture, including Seraphim's own previews
@@ -514,8 +521,6 @@ pub fn set_per_monitor_dpi_aware() {
 
 /// The mouse pointer's position in desktop pixels.
 pub fn cursor_pos() -> Option<(i32, i32)> {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let mut p = POINT::default();
     // SAFETY: out-pointer to a POINT.
     unsafe { GetCursorPos(&mut p) }.ok()?;

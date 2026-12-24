@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Envelope, Reply, VERSION};
 use seraphim_core::remote::Refused;
-use seraphim_core::remote::devices::{DeviceId, Role, TokenHash, name_from_agent};
+use seraphim_core::remote::devices::{DeviceId, Role, TokenHash, name_from_agent, says_something};
 use seraphim_core::remote::state::State;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -267,6 +267,9 @@ struct Join {
     pin: String,
     #[serde(default)]
     remember: bool,
+    /// What a device that isn't a browser calls itself (docs/devices-protocol.md).
+    #[serde(default)]
+    name: Option<String>,
 }
 
 /// The answer to a wrong PIN, or to any while its address has to wait.
@@ -310,7 +313,8 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
         }
         return renewed(shared, r, id, Response::json(200, &json!({})));
     }
-    let name = name_from_agent(r.header("user-agent").unwrap_or_default());
+    let own = asked.name.as_deref().filter(|n| says_something(n));
+    let name = own.unwrap_or_else(|| name_from_agent(r.header("user-agent").unwrap_or_default()));
     let joined = shared.change(|i| {
         i.unsaved |= asked.remember;
         let streams = &i.streams;

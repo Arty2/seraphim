@@ -207,13 +207,20 @@ impl SeraphimApp {
                         self.set_ddc_choice(&key, code, value);
                     }
                     Some(Confirm::ProjectorStandby(key)) if go => {
-                        self.power_projector(&key, seraphim_core::projector::Target::Standby);
+                        // Asked a while ago: it may be the main display by now.
+                        let m = self.monitors().iter().find(|m| m.key == key);
+                        if m.is_none_or(|m| self.standby_allowed(m)) {
+                            let to = seraphim_core::projector::Target::Standby;
+                            self.power_projector(&key, to);
+                        }
                     }
                     #[cfg(feature = "apply")]
                     Some(Confirm::Apply) if go => {
                         self.forget_staged();
-                        self.apply_staged(true);
-                        self.switch_on_waiting();
+                        // Refused, the setup's projectors wait with its changes.
+                        if self.apply_staged(true) {
+                            self.switch_on_waiting();
+                        }
                     }
                     _ => {}
                 }
@@ -1019,8 +1026,10 @@ impl SeraphimApp {
             Command::Apply => {
                 self.undo_into_history = 0;
                 self.forget_staged();
-                self.apply_staged(true);
-                self.switch_on_waiting();
+                // Refused, the setup's projectors wait with its changes.
+                if self.apply_staged(true) {
+                    self.switch_on_waiting();
+                }
             }
             #[cfg(not(feature = "apply"))]
             Command::Apply => {

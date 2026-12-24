@@ -495,6 +495,8 @@ pub struct SeraphimApp {
     /// Connected monitors already tried against the current setup's anticipated ones
     /// (matched, asked about, or fitting none), so each is tried once while connected.
     planned_seen: Vec<MonitorKey>,
+    /// The displays planned in this run, to clean up after on exit.
+    planned_now: Vec<MonitorKey>,
     /// Connected monitors whose settings saved while they weren't connected were staged,
     /// so it happens once while connected (even if the setup can't be saved after).
     prepared_seen: Vec<MonitorKey>,
@@ -1128,6 +1130,7 @@ impl SeraphimApp {
             widget_resizing: None,
             widget_pos: None,
             planned_seen: Vec::new(),
+            planned_now: Vec::new(),
             prepared_seen: Vec::new(),
             planned_choice: None,
             widget_framed: None,
@@ -1975,6 +1978,9 @@ impl SeraphimApp {
     }
 }
 
+/// Between looks at whether the pointer has left the widget's frame.
+const FRAME_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
+
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
@@ -2384,6 +2390,16 @@ impl eframe::App for SeraphimApp {
         if self.widget.is_some() {
             let was_hovered = self.widget_hovered;
             self.widget_hovered = ctx.input(|i| i.pointer.hover_pos().is_some());
+            // Shown, its frame takes the top row of pixels from the client area: a pointer
+            // there has left egui, but not the widget, whose frame would come and go under
+            // it. Looked at again, as nothing says when it leaves from there.
+            if was_hovered
+                && !self.widget_hovered
+                && self.hwnd.is_some_and(seraphim_win::shell::under_pointer)
+            {
+                self.widget_hovered = true;
+                ctx.request_repaint_after(FRAME_LOOK);
+            }
             if was_hovered && self.widget_see_through() {
                 self.widget_under_panel(&ctx);
             }
@@ -2509,6 +2525,9 @@ impl eframe::App for SeraphimApp {
             std::mem::take(&mut self.camera_effects),
             std::time::Duration::from_secs(2),
         );
+        if !self.handed_over {
+            self.drop_unsaved_planned();
+        }
         // Overlays never outlive Seraphim, nor do the projectors' closed shutters.
         self.unmute_projectors();
         self.blackouts.clear();

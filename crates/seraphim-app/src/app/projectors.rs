@@ -112,14 +112,18 @@ impl SeraphimApp {
             .map(|c| c.address.as_str())
     }
 
-    /// Whether the projector showing this display can go to standby: not when it shows the
-    /// main display, nor every one, which would leave nothing to work on.
+    /// Whether this display (with every other its projector shows) can go to standby: not
+    /// when it's the main one, unless one that stays on duplicates it, nor when it's the
+    /// last, which would leave nothing to work on.
     pub fn standby_allowed(&self, m: &Monitor) -> bool {
         let address = self.projector_address(&m.key);
         let (off, left): (Vec<&Monitor>, Vec<&Monitor>) = self.monitors().iter().partition(|c| {
             c.key == m.key || (address.is_some() && self.projector_address(&c.key) == address)
         });
-        off.is_empty() || (!off.iter().any(|m| m.primary) && !left.is_empty())
+        // Windows has either of a duplicated pair as the source, and that one as primary.
+        let still_seen = |p: &Monitor| (left.iter()).any(|l| l.shown_number() == p.shown_number());
+        off.is_empty()
+            || (!left.is_empty() && off.iter().filter(|m| m.primary).all(|p| still_seen(p)))
     }
 
     /// Whether the current setup switches this display on with it; `None` when it isn't
@@ -195,6 +199,13 @@ impl SeraphimApp {
                 });
             }
             Err(e) => log(Err(e)),
+        }
+    }
+
+    /// The display being connected has another key now: its projector goes to that one.
+    pub(super) fn rekey_connecting(&mut self, from: &MonitorKey, to: &MonitorKey) {
+        for c in self.linked.connecting.iter_mut().filter(|c| &c.key == from) {
+            c.key = to.clone();
         }
     }
 
@@ -293,6 +304,17 @@ impl SeraphimApp {
                 new.then(|| (was.key.clone(), m.key.clone()))
             })
             .collect();
+        // One being connected too.
+        let connecting: Vec<_> = (self.linked.connecting.iter())
+            .filter_map(|c| {
+                let was = self.monitors().iter().find(|was| was.key == c.key)?;
+                let m = seraphim_core::model::follow(was, now)?;
+                Some((c.key.clone(), m.key.clone()))
+            })
+            .collect();
+        for (from, to) in connecting {
+            self.rekey_connecting(&from, &to);
+        }
         for (from, to) in moved {
             // The setups too: once it's off, it's found by the key they have.
             let has = |p: &&seraphim_core::profiles::Profile| {
@@ -421,8 +443,10 @@ impl SeraphimApp {
     }
 
     /// Before Seraphim ends, and its blackouts with it: the pictures back on. One that
-    /// doesn't answer in time is tried again by the next run.
+    /// doesn't answer in time is tried again by the next run. Handed over to an updated
+    /// copy, they're that one's, which may have its blackouts back already.
     pub(super) fn unmute_projectors(&mut self) {
+        let handed_over = self.handed_over;
         let mut muted: Vec<String> = self
             .settings
             .monitors
@@ -436,7 +460,7 @@ impl SeraphimApp {
             return;
         };
         projectors.finish_forgetting(UNMUTE_WAIT);
-        if muted.is_empty() {
+        if muted.is_empty() || handed_over {
             return;
         }
         if projectors.unmute_all(&muted, UNMUTE_WAIT) {
@@ -500,6 +524,11 @@ impl SeraphimApp {
     /// displays are saved as one.
     fn keep_in_setup(&mut self, key: &MonitorKey) {
         self.save_setup_if_none();
+        // Taking over a planned display, still in the Queue: done now, as the match goes
+        // with the display.
+        if self.settle_match(key) {
+            return;
+        }
         let Some(p) = self.active_profile() else {
             return;
         };
@@ -549,24 +578,29 @@ impl SeraphimApp {
             .find(|p| p.name == name)
             .map(|p| p.to_switch_on(self.monitors(), self.settings.profiles.match_by))
             .unwrap_or_default();
+        // One projector may show more than one of them.
+        let mut told: Vec<String> = Vec::new();
         for key in keys {
-            let on = self
-                .projector_address(&key)
-                .and_then(|a| self.projector_status(a))
-                .and_then(|s| {
-                    s.switching()
-                        .map(|(t, _)| t.power())
-                        .or_else(|| s.power_now())
-                })
-                == Some(Target::On.power());
+            let Some(address) = self.projector_address(&key).map(str::to_owned) else {
+                continue;
+            };
+            if told.contains(&address) {
+                continue;
+            }
+            let on = self.projector_status(&address).and_then(|s| {
+                s.switching()
+                    .map(|(t, _)| t.power())
+                    .or_else(|| s.power_now())
+            }) == Some(Target::On.power());
             if !on {
                 self.power_projector(&key, Target::On);
             }
+            told.push(address);
         }
     }
 
-    /// Each frame: takes in what the projectors said, and asks the one whose Inspector is
-    /// open how it is.
+    /// Each frame: takes in what the projectors said, and asks those on screen (the
+    /// Inspector's, the widget's) how they are.
     pub(super) fn update_projectors(&mut self, ctx: &Context) {
         let seen = &mut self.linked.seen;
         if let Some(s) = self.linked.projectors.as_ref().and_then(|p| p.newer(seen)) {
@@ -578,18 +612,23 @@ impl SeraphimApp {
             self.staging.take_picked();
         }
         self.mute_with_blackouts();
-        let shown = self.settings.ui.inspector_open()
-            && self.widget.is_none()
-            && !self.hidden
-            && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        let address = self
-            .selected
-            .as_ref()
-            .filter(|_| shown)
-            .and_then(|k| self.projector_address(k))
-            .map(str::to_owned);
+        let visible = !self.hidden && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        // The widget says which connected ones are off; the Inspector, how its own is.
+        let keys: Vec<&MonitorKey> = if !visible {
+            Vec::new()
+        } else if self.widget.is_some() {
+            let tiles = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+            tiles.map(|m| &m.key).collect()
+        } else {
+            let open = self.settings.ui.inspector_open();
+            self.selected.iter().filter(|_| open).collect()
+        };
+        let watched: Vec<String> = (keys.into_iter())
+            .filter_map(|k| self.projector_address(k).map(str::to_owned))
+            .collect();
         if let Some(p) = &mut self.linked.projectors {
-            log(p.watch(address.as_deref()));
+            let watched: Vec<&str> = watched.iter().map(String::as_str).collect();
+            log(p.watch(&watched));
         } else {
             for s in self.linked.state.values_mut() {
                 if let Some((target, since)) = s.switching()

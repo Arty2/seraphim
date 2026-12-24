@@ -2,8 +2,7 @@
 //! with no taskbar button. On hover, Show (the Show panel, floating beside it) and
 //! Interactive sit top-left; Pin and "exit widget mode" top-right, on a band kept clear
 //! of the tiles. Each tile has its number, its Show square and, on hover, its eye, above
-//! it or where its neighbours leave room; a display that's off has a power button in its
-//! number's place. An audience screen's tile has a red border. With Interactive on, the
+//! it or where its neighbours leave room; one that's off has Power On in its middle. An audience screen's tile has a red border. With Interactive on, the
 //! previews work as on the canvas: hover outlines a window, click focuses, drag moves
 //! (onto another tile: sends it there), double-click maximizes. Drag the background to
 //! move the widget; double-click it or use the tray icon to return to the full window.
@@ -213,6 +212,7 @@ fn tiles(
         let inside = slot.header == Slot::Inside;
         if seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some() {
             gone_tile(ui, app, m, r, out);
+            power_on(ui, app, m, clear_of(r, row, inside), true, out);
             badge_row(ui, app, m, row, inside, hovered, out);
             continue;
         }
@@ -252,6 +252,7 @@ fn tiles(
         };
         ui.painter()
             .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
+        power_on(ui, app, m, clear_of(r, row, inside), false, out);
         badge_row(ui, app, m, row, inside, hovered, out);
     }
     if interactive {
@@ -276,7 +277,58 @@ fn row_at(r: Rect, slot: Slot) -> Rect {
     Rect::from_min_size(min, vec2(w.max(BADGE), BADGE))
 }
 
-/// A tile's badge row: its number (or its power button while it's off) at the left; at
+/// The tile `r` less its badge row, when that's `inside` it.
+fn clear_of(r: Rect, row: Rect, inside: bool) -> Rect {
+    if inside {
+        Rect::from_min_max(pos2(r.left(), row.bottom().min(r.bottom())), r.max)
+    } else {
+        r
+    }
+}
+
+/// How much a connected display's preview is dimmed under Power On.
+const OFF_DIM: u8 = 150;
+/// How wide clicks are taken round Power On: wider than its label.
+const POWER_W: f32 = 140.0;
+/// How long after a click there more are taken, seconds: as long as a double-click.
+const POWER_HOLD: f64 = 0.6;
+
+/// Power On in the middle of `room`, the tile of a display that's off, or how long a
+/// projector has been on its way.
+fn power_on(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    room: Rect,
+    gone: bool,
+    out: &mut Vec<Command>,
+) {
+    let button = super::power::PowerButton::waking(app, m, gone);
+    let id = Id::unique(("widget_power", &m.key));
+    let held = id.with("held");
+    let now = ui.input(|i| i.time);
+    let clicked: Option<f64> = ui.data(|d| d.get_temp(held));
+    // A double-click's second click, with the button gone or busy by then: not the
+    // background's, which would leave the widget.
+    if button.is_some() || clicked.is_some_and(|at| now - at < POWER_HOLD) {
+        let at = Rect::from_center_size(room.center(), vec2(POWER_W, BADGE));
+        ui.interact(at.intersect(room), held, Sense::click());
+    }
+    let Some(button) = button else {
+        return;
+    };
+    if !gone {
+        ui.painter()
+            .rect_filled(room, CornerRadius::ZERO, Color32::from_black_alpha(OFF_DIM));
+    }
+    let before = out.len();
+    button.show_centred(ui, room, id, out);
+    if out.len() > before {
+        ui.data_mut(|d| d.insert_temp(held, now));
+    }
+}
+
+/// A tile's badge row: its number at the left; at
 /// the right the Show square (what the screen shows; a click opens the Show panel for
 /// it), where there's room for all three, and the eye, on hover or always while it's on
 /// (mockup 10).
@@ -295,7 +347,7 @@ fn badge_row(
             .rect_filled(row, CornerRadius::ZERO, Color32::from_black_alpha(150));
     }
     let badge = Rect::from_min_size(row.min, vec2(BADGE, BADGE));
-    number_or_power(ui, app, m, badge, out);
+    number(ui, app, m, badge);
     if app.is_duplicate(m) {
         return;
     }
@@ -318,73 +370,17 @@ fn badge_row(
     }
 }
 
-/// The number square, in `badge`; while the display is off, a button there that turns it
-/// on: a projector over PJLink, another display over DDC/CI. Only on: standby is asked
-/// first, and the widget has no room for the question.
-fn number_or_power(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    m: &Monitor,
-    badge: Rect,
-    out: &mut Vec<Command>,
-) {
-    let fill = Color32::from_rgb(0x33, 0x33, 0x33);
-    let line = Color32::from_rgb(0x4a, 0x4a, 0x4a);
+/// The number square, in `badge`; the screen-off mark for a display that isn't connected.
+fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
     let gone = seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some();
-    let projector = super::projector::offers_power_on(app, m, gone);
-    let off = cfg!(feature = "apply")
-        && !gone
-        && app.projector_address(&m.key).is_none()
-        && app
-            .ddc_of(m)
-            .and_then(|d| d.power)
-            .is_some_and(seraphim_core::ddc::is_power_off);
-    if projector || off {
-        ui.painter().rect_filled(badge, CornerRadius::ZERO, fill);
-        ui.painter().rect_stroke(
-            badge,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, line),
-            StrokeKind::Inside,
-        );
-    }
-    if projector {
-        super::projector::power_square(ui, app, badge, &m.key, out);
-        return;
-    }
-    if off {
-        let resp = ui
-            .interact(badge, Id::unique(("widget_power", &m.key)), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(format!(
-                "{}\n{}",
-                crate::specs::title(m),
-                app.i18n.t("display-power-on-tip")
-            ));
-        let color = if resp.hovered() {
-            theme::TEXT
-        } else {
-            theme::WARNING
-        };
-        let at = Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON));
-        Icon::Power.paint(ui, at, color);
-        if resp.clicked() {
-            out.push(Command::SetDdcChoice(
-                m.key.clone(),
-                seraphim_core::ddc::POWER_VCP,
-                seraphim_core::ddc::POWER_ON,
-            ));
-        }
-        return;
-    }
     let link = m.link();
     crate::widgets::number_badge(
         ui,
         badge,
         m.number,
         egui::FontId::new(11.0, theme::semibold()),
-        fill,
-        line,
+        Color32::from_rgb(0x33, 0x33, 0x33),
+        Color32::from_rgb(0x4a, 0x4a, 0x4a),
         !gone && link.is_dock_or_adapter(),
     );
     if gone {
@@ -399,30 +395,26 @@ fn number_or_power(
 }
 
 /// A disconnected monitor's tile: an opaque dark box (never see-through, whatever the
-/// widget's setting) with a dashed outline; a projector on its way on says how long it's
-/// been. Its badge row is drawn after it, as every tile's.
+/// widget's setting) with a dashed outline, yellow while a projector is on its way on. Its
+/// badge row is drawn after it, as every tile's.
 fn gone_tile(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, r: Rect, out: &mut Vec<Command>) {
     ui.painter()
         .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
     let warming = app
         .projector_address(&m.key)
         .and_then(|a| app.projector_status(a))
-        .and_then(|s| super::projector::progress(&app.i18n, s));
-    // Its 1-point line half in: inside the tile, as the others' borders.
-    let edge = r.shrink(0.5);
-    if let Some(text) = warming {
-        let word = text.to_uppercase();
-        super::canvas::outline_word(ui, edge, &word, false, theme::WARNING, 0.0);
+        .is_some_and(|s| s.switching().is_some());
+    let color = if warming {
+        theme::WARNING
+    } else if app.is_audience(&m.key) {
+        theme::DANGER
+    } else if app.selected.as_ref() == Some(&m.key) {
+        theme::accent()
     } else {
-        let color = if app.is_audience(&m.key) {
-            theme::DANGER
-        } else if app.selected.as_ref() == Some(&m.key) {
-            theme::accent()
-        } else {
-            theme::TEXT3
-        };
-        super::canvas::dashed_rect(ui, edge, color);
-    }
+        theme::TEXT3
+    };
+    // Its 1-point line half in: inside the tile, as the others' borders.
+    super::canvas::dashed_rect(ui, r.shrink(0.5), color);
     let resp = ui
         .interact(r, Id::unique(("widget_gone", &m.key)), Sense::click())
         .on_hover_text(format!(
