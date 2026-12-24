@@ -391,20 +391,7 @@ impl<'a> Btn<'a> {
         let radius = CornerRadius::same(theme::BUTTON_RADIUS);
         p.rect_filled(rect, radius, fill);
         if self.unavailable {
-            let r = rect.shrink(0.5);
-            let corners = [
-                r.left_top(),
-                r.right_top(),
-                r.right_bottom(),
-                r.left_bottom(),
-                r.left_top(),
-            ];
-            p.extend(egui::Shape::dashed_line(
-                &corners,
-                Stroke::new(1.0, stroke),
-                4.0,
-                3.0,
-            ));
+            dashed_outline(p, rect.shrink(0.5), Stroke::new(1.0, stroke), 4.0, 3.0);
         } else if stroke != Color32::TRANSPARENT {
             p.rect_stroke(rect, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
         }
@@ -1372,16 +1359,7 @@ pub fn mini_layout(ui: &Ui, screens: &[MiniScreen], rect: Rect) -> Vec<Rect> {
                 },
             );
             if d.missing {
-                let corners = [
-                    r.left_top(),
-                    r.right_top(),
-                    r.right_bottom(),
-                    r.left_bottom(),
-                    r.left_top(),
-                ];
-                ui.painter().extend(egui::Shape::dashed_line(
-                    &corners, stroke, MINI_DASH, MINI_GAP,
-                ));
+                dashed_outline(ui.painter(), r, stroke, MINI_DASH, MINI_GAP);
             } else {
                 ui.painter()
                     .rect_filled(r, radius, Color32::from_rgb(0x33, 0x33, 0x33));
@@ -1568,6 +1546,39 @@ pub enum LiveMark {
     Live,
     /// Held on Stage, not on the screen: marked with a dashed accent outline.
     Waiting,
+}
+
+/// Outlines `r` in dashes of about `dash` points, `gap` apart, that meet at its corners.
+pub fn dashed_outline(p: &egui::Painter, r: Rect, stroke: Stroke, dash: f32, gap: f32) {
+    for edge in [
+        [r.left_top(), r.right_top()],
+        [r.right_top(), r.right_bottom()],
+        [r.left_bottom(), r.right_bottom()],
+        [r.left_top(), r.left_bottom()],
+    ] {
+        dashed_edge(p, edge, stroke, dash, gap);
+    }
+}
+
+/// One edge of such an outline: a whole dash at both of its ends, and what's between
+/// stretched to fit.
+pub fn dashed_edge(
+    p: &egui::Painter,
+    [a, b]: [egui::Pos2; 2],
+    stroke: Stroke,
+    dash: f32,
+    gap: f32,
+) {
+    let Some((n, dash, step)) = seraphim_core::layout::dashes((b - a).length(), dash, gap) else {
+        return;
+    };
+    let along = (b - a).normalized();
+    for i in 0..n {
+        let from = a + along * (i as f32 * step);
+        // Lines are drawn on whole pixels, their last one left out: the corner's, here.
+        let cap = if i + 1 == n { stroke.width / 2.0 } else { 0.0 };
+        p.line_segment([from, from + along * (dash + cap)], stroke);
+    }
 }
 
 /// Outlines `r` for what's chosen in a section: solid red while Live, dashed accent

@@ -1453,30 +1453,20 @@ fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
     );
 }
 
+/// The dashes of tiles' borders, and the gaps between them, about.
+const DASH: f32 = 6.0;
+const DASH_GAP: f32 = 4.0;
+
 /// A seam line on a joined tile: its border's colour and width, in dashes.
 fn seam(ui: &Ui, line: [egui::Pos2; 2], color: Color32) {
-    ui.painter().extend(egui::Shape::dashed_line(
-        &line,
-        Stroke::new(TILE_BORDER, color),
-        6.0,
-        4.0,
-    ));
+    let stroke = Stroke::new(TILE_BORDER, color);
+    crate::widgets::dashed_edge(ui.painter(), line, stroke, DASH, DASH_GAP);
 }
 
 /// A rectangle outlined in dashes.
 pub(crate) fn dashed_rect(ui: &Ui, r: Rect, color: Color32) {
     let stroke = Stroke::new(TILE_BORDER, color);
-    let corners = [
-        r.left_top(),
-        r.right_top(),
-        r.right_bottom(),
-        r.left_bottom(),
-        r.left_top(),
-    ];
-    for pair in corners.windows(2) {
-        ui.painter()
-            .extend(egui::Shape::dashed_line(pair, stroke, 6.0, 4.0));
-    }
+    crate::widgets::dashed_outline(ui.painter(), r, stroke, DASH, DASH_GAP);
 }
 
 /// Sets the last `n` of `world`, the virtual screens, right of the rest and one under the
@@ -2891,7 +2881,10 @@ pub(super) fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Co
 
 /// A dashed (or `dotted`) outline.
 fn outline(ui: &Ui, r: Rect, dotted: bool, color: Color32) {
-    let p = ui.painter();
+    if !dotted {
+        dashed_rect(ui, r, color);
+        return;
+    }
     let c = [
         r.left_top(),
         r.right_top(),
@@ -2899,16 +2892,8 @@ fn outline(ui: &Ui, r: Rect, dotted: bool, color: Color32) {
         r.left_bottom(),
         r.left_top(),
     ];
-    if dotted {
-        p.extend(egui::Shape::dotted_line(&c, color, MOVED_DOT_GAP, 1.0));
-    } else {
-        p.extend(egui::Shape::dashed_line(
-            &c,
-            Stroke::new(TILE_BORDER, color),
-            6.0,
-            4.0,
-        ));
-    }
+    let dots = egui::Shape::dotted_line(&c, color, MOVED_DOT_GAP, 1.0);
+    ui.painter().extend(dots);
 }
 
 /// Points between a MOVED outline's dots: sparse, against DISCONNECTED's dashes.
