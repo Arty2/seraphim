@@ -5,25 +5,48 @@
 
 use std::ops::Range;
 
+use crate::settings::ScreenResolution;
+use fast_image_resize::images::{Image, ImageRef};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use yuv::{
+    BufferStoreMut, YuvBiPlanarImageMut, YuvConversionMode, YuvRange, YuvStandardMatrix,
+    rgba_to_yuv_nv12,
+};
+
 /// Pictures a second.
 pub const FPS: u32 = 30;
 /// A picture that starts afresh comes this often, in pictures: a device that joins, or
 /// one that fell behind, goes on from the last one.
 pub const KEY_EVERY: u32 = 2 * FPS;
-/// The most a picture is sent as, longer and shorter side, pixels. Windows encodes it on
-/// the processor, beside the show.
-const MOST: (u32, u32) = (1280, 720);
-/// Bits a second.
-pub const BITRATE: u32 = 4_000_000;
 /// MP4's clock, ticks a second: divides evenly by [`FPS`].
 const TICKS: u32 = 90_000;
 
-/// The size a `w` × `h` screen is sent at: its shape, within [`MOST`], never larger than
+impl ScreenResolution {
+    /// The longer and the shorter side, pixels. No more than 1080p: Windows encodes the
+    /// desktop on the processor, beside the show.
+    pub const fn sides(self) -> (u32, u32) {
+        match self {
+            Self::P720 => (1280, 720),
+            Self::P1080 => (1920, 1080),
+        }
+    }
+
+    /// Bits a second: about as many a pixel.
+    pub const fn bitrate(self) -> u32 {
+        match self {
+            Self::P720 => 4_000_000,
+            Self::P1080 => 8_000_000,
+        }
+    }
+}
+
+/// The size a `w` × `h` screen is sent at: its shape, within `most`, never larger than
 /// it is, both sides even as H.264 needs them.
-pub fn fitted(w: u32, h: u32) -> (u32, u32) {
+pub fn fitted(w: u32, h: u32, most: ScreenResolution) -> (u32, u32) {
+    let most = most.sides();
     let (long, short) = (f64::from(w.max(h).max(1)), f64::from(w.min(h).max(1)));
-    let k = (f64::from(MOST.0) / long)
-        .min(f64::from(MOST.1) / short)
+    let k = (f64::from(most.0) / long)
+        .min(f64::from(most.1) / short)
         .min(1.0);
     let even = |side: u32| {
         let halves = (f64::from(side) * k / 2.0).round() as u32;
@@ -32,70 +55,71 @@ pub fn fitted(w: u32, h: u32) -> (u32, u32) {
     (even(w), even(h))
 }
 
-/// Where each of `to` pixels lies among `from`: the two around it, and how much of the
-/// second, of 256.
-fn samples(from: u32, to: u32) -> Vec<(usize, usize, i32)> {
-    let last = from.saturating_sub(1) as usize;
-    (0..to)
-        .map(|i| {
-            let at = (f64::from(i) + 0.5) * f64::from(from) / f64::from(to) - 0.5;
-            let at = at.max(0.0);
-            let first = (at as usize).min(last);
-            (first, (first + 1).min(last), (at.fract() * 256.0) as i32)
-        })
-        .collect()
+/// Makes RGBA pictures into NV12 ones of another size, in BT.709's colors (limited range).
+///
+/// Kept from one picture to the next: it reuses its memory.
+#[derive(Debug, Default)]
+pub struct Nv12 {
+    resizer: Resizer,
+    /// The picture in its new size, still RGBA.
+    small: Vec<u8>,
 }
 
-/// An RGBA picture as NV12 of another size, in BT.709's colors (limited range).
-///
-/// `out` is made to fit. A picture with fewer bytes than its size says gives black.
-pub fn nv12(rgba: &[u8], (w, h): (u32, u32), (tw, th): (u32, u32), out: &mut Vec<u8>) {
-    let (tw_, th_) = (tw as usize, th as usize);
-    let luma = tw_ * th_;
-    out.clear();
-    out.resize(luma, 16);
-    out.resize(luma + luma / 2, 128);
-    let stride = w as usize * 4;
-    if w == 0 || h == 0 || rgba.len() < stride * h as usize {
-        return;
+impl Nv12 {
+    /// `rgba`, `from` in size, as NV12 of size `to` (both sides even, as [`fitted`] gives).
+    ///
+    /// `out` is made to fit. A picture with fewer bytes than its size says gives black.
+    pub fn convert(&mut self, rgba: &[u8], from: (u32, u32), to: (u32, u32), out: &mut Vec<u8>) {
+        let luma = to.0 as usize * to.1 as usize;
+        out.resize(luma + luma / 2, 0);
+        if self.try_convert(rgba, from, to, out).is_none() {
+            let (y, uv) = out.split_at_mut(luma);
+            y.fill(16);
+            uv.fill(128);
+        }
     }
-    let (xs, ys) = (samples(w, tw), samples(h, th));
-    let (ys_out, uv_out) = out.split_at_mut(luma);
-    // Two rows of the new picture at a time: they share a row of colors.
-    let mut sums = vec![[0i32; 3]; tw_ / 2];
-    for (y, &(y0, y1, fy)) in ys.iter().enumerate() {
-        if y % 2 == 0 {
-            sums.fill([0; 3]);
-        }
-        let (above, below) = (
-            &rgba[y0 * stride..][..stride],
-            &rgba[y1 * stride..][..stride],
-        );
-        let row = &mut ys_out[y * tw_..][..tw_];
-        for (x, (&(x0, x1, fx), luma)) in xs.iter().zip(row).enumerate() {
-            let mut p = [0i32; 3];
-            for (c, p) in p.iter_mut().enumerate() {
-                let at = |line: &[u8], x: usize| i32::from(line[x * 4 + c]);
-                let top = at(above, x0) * (256 - fx) + at(above, x1) * fx;
-                let bottom = at(below, x0) * (256 - fx) + at(below, x1) * fx;
-                *p = (top * (256 - fy) + bottom * fy + (1 << 15)) >> 16;
-            }
-            let [r, g, b] = p;
-            *luma = (16 + ((47 * r + 157 * g + 16 * b + 128) >> 8)) as u8;
-            if let Some(s) = sums.get_mut(x / 2) {
-                for (s, p) in s.iter_mut().zip(p) {
-                    *s += p;
-                }
-            }
-        }
-        if y % 2 == 1 {
-            let row = &mut uv_out[y / 2 * tw_..][..tw_];
-            for (&[r, g, b], uv) in sums.iter().zip(row.chunks_exact_mut(2)) {
-                // Sums of four, so shifted by two more.
-                uv[0] = (128 + ((-26 * r - 86 * g + 112 * b + 512) >> 10)) as u8;
-                uv[1] = (128 + ((112 * r - 102 * g - 10 * b + 512) >> 10)) as u8;
-            }
-        }
+
+    fn try_convert(
+        &mut self,
+        rgba: &[u8],
+        (w, h): (u32, u32),
+        (tw, th): (u32, u32),
+        out: &mut [u8],
+    ) -> Option<()> {
+        let bytes = |w: u32, h: u32| w as usize * h as usize * 4;
+        let rgba = rgba.get(..bytes(w, h)).filter(|b| !b.is_empty())?;
+        let small = if (w, h) == (tw, th) {
+            rgba
+        } else {
+            self.small.resize(bytes(tw, th), 0);
+            let from = ImageRef::new(w, h, rgba, PixelType::U8x4).ok()?;
+            let mut to = Image::from_slice_u8(tw, th, &mut self.small, PixelType::U8x4).ok()?;
+            // Every source pixel counts, however much smaller it gets. The pictures are
+            // opaque.
+            let how = ResizeOptions::new()
+                .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+                .use_alpha(false);
+            self.resizer.resize(&from, &mut to, &how).ok()?;
+            &self.small
+        };
+        let (y, uv) = out.split_at_mut(tw as usize * th as usize);
+        let mut planes = YuvBiPlanarImageMut {
+            y_plane: BufferStoreMut::Borrowed(y),
+            y_stride: tw,
+            uv_plane: BufferStoreMut::Borrowed(uv),
+            uv_stride: tw,
+            width: tw,
+            height: th,
+        };
+        rgba_to_yuv_nv12(
+            &mut planes,
+            small,
+            tw * 4,
+            YuvRange::Limited,
+            YuvStandardMatrix::Bt709,
+            YuvConversionMode::Balanced,
+        )
+        .ok()
     }
 }
 
@@ -345,6 +369,7 @@ mod tests {
 
     #[test]
     fn a_screen_is_sent_in_its_shape_and_never_larger() {
+        use ScreenResolution::{P720, P1080};
         for (screen, sent) in [
             ((1920, 1080), (1280, 720)),
             ((3840, 2160), (1280, 720)),
@@ -354,9 +379,16 @@ mod tests {
             ((3440, 1440), (1280, 536)),
             ((800, 601), (800, 600)),
         ] {
-            assert_eq!(fitted(screen.0, screen.1), sent, "{screen:?}");
+            assert_eq!(fitted(screen.0, screen.1, P720), sent, "{screen:?}");
         }
-        assert_eq!(fitted(0, 0), (2, 2));
+        for (screen, sent) in [
+            ((3840, 2160), (1920, 1080)),
+            ((1200, 1920), (1080, 1728)),
+            ((1280, 720), (1280, 720)),
+        ] {
+            assert_eq!(fitted(screen.0, screen.1, P1080), sent, "{screen:?}");
+        }
+        assert_eq!(fitted(0, 0, P720), (2, 2));
     }
 
     #[test]
@@ -370,7 +402,7 @@ mod tests {
             ([0, 0, 255], [32, 240, 118]),
         ] {
             let px = [rgb[0], rgb[1], rgb[2], 255].repeat(6 * 4);
-            nv12(&px, (6, 4), (4, 2), &mut out);
+            Nv12::default().convert(&px, (6, 4), (4, 2), &mut out);
             assert_eq!(out.len(), 4 * 2 * 3 / 2);
             let got = [out[0], out[8], out[9]];
             for (g, y) in got.iter().zip(yuv) {
@@ -387,10 +419,18 @@ mod tests {
             .flat_map(|x| [if x < 8 { 0 } else { 255 }; 4])
             .collect();
         let mut out = Vec::new();
-        nv12(&row.repeat(8), (16, 8), (8, 4), &mut out);
-        assert_eq!(out[..8], [16, 16, 16, 16, 235, 235, 235, 235]);
-        nv12(&row, (16, 8), (8, 4), &mut out);
-        assert!(out[..32].iter().all(|y| *y == 16));
+        let mut nv12 = Nv12::default();
+        nv12.convert(&row.repeat(8), (16, 8), (8, 4), &mut out);
+        // Black and white meet in the middle, where a pixel each side may take of the other.
+        for line in out[..32].chunks_exact(8) {
+            assert_eq!((&line[..3], &line[5..]), (&[16; 3][..], &[235; 3][..]));
+            assert!(line[3] < 60 && line[4] > 190, "{line:?}");
+        }
+        // The same size: its pixels as they are.
+        nv12.convert(&row.repeat(8), (16, 8), (16, 8), &mut out);
+        assert_eq!(out[..16], [[16; 8], [235; 8]].concat());
+        nv12.convert(&row, (16, 8), (8, 4), &mut out);
+        assert!(out[..32].iter().all(|y| *y == 16) && out[32..].iter().all(|c| *c == 128));
     }
 
     const SEQUENCE: &[u8] = &[0x67, 0x42, 0xC0, 0x1F, 1, 2];

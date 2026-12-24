@@ -10,9 +10,11 @@
 
 use egui::{Rect, Ui, vec2};
 use seraphim_core::model::Monitor;
+use seraphim_core::settings::ImageFit;
 use seraphim_core::show::{Screen, Section};
 
 use crate::app::{Command, ScreenEdit, SeraphimApp};
+use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::LiveMark;
 
@@ -31,6 +33,13 @@ use timer::{clock_section, timer_keys};
 
 /// The content's width: four pattern tiles across. The panel is always this wide.
 const WIDTH: f32 = 4.0 * 84.0;
+
+/// How a picture may fill a screen, in the order they're shown (Tile is the media's only).
+pub(super) const FITS: [(ImageFit, Icon, &str); 3] = [
+    (ImageFit::Fit, Icon::CenterToFit, "fit-fit"),
+    (ImageFit::Cover, Icon::FitToHeight, "fit-cover"),
+    (ImageFit::Stretch, Icon::Maximize, "fit-stretch"),
+];
 
 /// The panel's width, with its padding. The sections' scroll bar floats in the right
 /// padding, so everything lines up on both sides.

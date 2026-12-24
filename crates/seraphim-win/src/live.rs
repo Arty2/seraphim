@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use seraphim_core::model::IRect;
-use seraphim_core::remote::live::{BITRATE, FPS, KEY_EVERY, fitted, nv12};
+use seraphim_core::remote::live::{FPS, KEY_EVERY, Nv12, fitted};
+use seraphim_core::settings::ScreenResolution;
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MSH264EncoderMFT, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVLowLatencyMode, ICodecAPI,
     IMFMediaType, IMFSample, IMFTransform, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AVG_BITRATE,
@@ -53,8 +54,8 @@ impl std::fmt::Debug for LiveDisplay {
 }
 
 impl LiveDisplay {
-    /// Starts sending the display `gdi_name` at `rect`: `picture` gets each encoded one
-    /// (H.264, Annex B) with its size, on a thread of its own.
+    /// Starts sending the display `gdi_name` at `rect`, at most `most` large: `picture` gets
+    /// each encoded one (H.264, Annex B) with its size, on a thread of its own.
     ///
     /// # Errors
     ///
@@ -62,6 +63,7 @@ impl LiveDisplay {
     pub fn start(
         gdi_name: String,
         rect: IRect,
+        most: ScreenResolution,
         picture: impl FnMut(&[u8], (u32, u32)) + Send + 'static,
     ) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
@@ -70,7 +72,7 @@ impl LiveDisplay {
         std::thread::Builder::new()
             .name("live-display".into())
             .spawn(move || {
-                if let Err(e) = run(gdi_name, rect, &stop_, picture) {
+                if let Err(e) = run(gdi_name, rect, most, &stop_, picture) {
                     tracing::warn!(error = %e, "live picture stopped");
                     failed_.store(true, Ordering::Relaxed);
                 }
@@ -126,13 +128,14 @@ impl Seen {
 fn run(
     gdi_name: String,
     rect: IRect,
+    most: ScreenResolution,
     stop: &AtomicBool,
     mut picture: impl FnMut(&[u8], (u32, u32)),
 ) -> std::io::Result<()> {
     let _com = Com::start();
     let _mf = Mf::start();
-    let size = fitted(rect.w.unsigned_abs(), rect.h.unsigned_abs());
-    let encoder = Encoder::new(size).map_err(std::io::Error::other)?;
+    let size = fitted(rect.w.unsigned_abs(), rect.h.unsigned_abs(), most);
+    let encoder = Encoder::new(size, most.bitrate()).map_err(std::io::Error::other)?;
     let capture = Capture::start(|| ())?;
     capture.set_targets(vec![Target {
         gdi_name: gdi_name.clone(),
@@ -142,6 +145,7 @@ fn run(
         cursor: true,
     }]);
     let mut seen = Seen::default();
+    let mut nv12 = Nv12::default();
     let mut frame = Vec::new();
     let began = Instant::now();
     let step = Duration::from_secs(1) / FPS;
@@ -149,7 +153,7 @@ fn run(
     let mut count = 0i64;
     while !stop.load(Ordering::Relaxed) {
         if seen.update(&capture, &gdi_name) {
-            nv12(&seen.rgba, seen.size, size, &mut frame);
+            nv12.convert(&seen.rgba, seen.size, size, &mut frame);
         }
         if !frame.is_empty() {
             for encoded in encoder
@@ -204,7 +208,7 @@ fn video_type(size: (u32, u32), format: &windows::core::GUID) -> Result<IMFMedia
 }
 
 impl Encoder {
-    fn new(size: (u32, u32)) -> Result<Self> {
+    fn new(size: (u32, u32), bitrate: u32) -> Result<Self> {
         // SAFETY: COM is started on this thread; plain calls on the encoder made here.
         unsafe {
             let transform: IMFTransform =
@@ -222,7 +226,7 @@ impl Encoder {
                 }
             }
             let out = video_type(size, &MFVideoFormat_H264)?;
-            out.SetUINT32(&MF_MT_AVG_BITRATE, BITRATE)?;
+            out.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
             // Every device plays it, and its pictures come in the order they show.
             out.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Base.0 as u32)?;
             transform.SetOutputType(0, &out, 0)?;
@@ -340,16 +344,23 @@ mod tests {
         let _com = Com::start();
         let _mf = Mf::start();
         let size = (640, 360);
-        let Ok(encoder) = Encoder::new(size) else {
+        let Ok(encoder) = Encoder::new(size, ScreenResolution::P720.bitrate()) else {
             eprintln!("no H.264 encoder here");
             return;
         };
+        // The largest it's asked for, and on its side.
+        let most = ScreenResolution::P1080;
+        let (long, short) = most.sides();
+        for size in [(long, short), (short, long)] {
+            Encoder::new(size, most.bitrate()).unwrap();
+        }
         let mut writer = Writer::new(size);
+        let mut nv12 = Nv12::default();
         let mut pieces = Vec::new();
         let mut frame = Vec::new();
         for n in 0..i64::from(KEY_EVERY) + 10 {
             let rgba = [n as u8, 90, 200, 255].repeat(640 * 360);
-            nv12(&rgba, size, size, &mut frame);
+            nv12.convert(&rgba, size, size, &mut frame);
             for encoded in encoder.encode(&frame, n).unwrap() {
                 pieces.extend(writer.picture(&encoded));
             }

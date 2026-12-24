@@ -1,10 +1,11 @@
 //! A video file sent to a device that plays it itself: the part its browser asks for, in
 //! pieces, for as long as the device's screen shows it.
 
+use std::fs::Metadata;
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::net::TcpStream;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use seraphim_core::remote::devices::DeviceId;
 use seraphim_core::remote::videos::{Part, mime, part};
@@ -30,6 +31,13 @@ fn file(shared: &Shared, device: DeviceId, id: &str) -> Option<PathBuf> {
         .and_then(|_| i.videos.get(id).cloned())
 }
 
+/// Tells one state of a file from another by its length and when it was changed: a browser
+/// that has a part doesn't go on with a file put in its place.
+fn tag(m: &Metadata) -> Option<String> {
+    let changed = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(format!("\"{:x}-{:x}\"", m.len(), changed.as_nanos()))
+}
+
 /// Answers a request for a video; whether the connection can take another.
 ///
 /// # Errors
@@ -52,8 +60,8 @@ pub(crate) fn send(
         return refuse(to, 404);
     };
     let opened = std::fs::File::open(&path).and_then(|f| Ok((f.metadata()?, f)));
-    let (mut file_, length) = match opened {
-        Ok((m, f)) if m.is_file() => (f, m.len()),
+    let (mut file_, length, tag) = match opened {
+        Ok((m, f)) if m.is_file() => (f, m.len(), tag(&m)),
         Ok(_) => return refuse(to, 404),
         Err(e) => {
             // The kind only: the message could name the file.
@@ -61,12 +69,18 @@ pub(crate) fn send(
             return refuse(to, 404);
         }
     };
-    let whole = ("Accept-Ranges", "bytes".to_owned());
-    let (status, bytes, extra) = match part(r.header("range"), length) {
-        Part::Whole => (200, 0..length, vec![whole]),
+    // The rest of another file isn't the rest of this one: it's sent whole.
+    let same = r
+        .header("if-range")
+        .is_none_or(|t| Some(t) == tag.as_deref());
+    let mut extra = vec![("Accept-Ranges", "bytes".to_owned())];
+    extra.extend(tag.map(|t| ("ETag", t)));
+    let (status, bytes) = match part(r.header("range").filter(|_| same), length) {
+        Part::Whole => (200, 0..length),
         Part::Bytes(b) => {
             let of = format!("bytes {}-{}/{length}", b.start, b.end - 1);
-            (206, b, vec![whole, ("Content-Range", of)])
+            extra.push(("Content-Range", of));
+            (206, b)
         }
         Part::Outside => {
             Response::status(416)

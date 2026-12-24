@@ -71,11 +71,15 @@ is. `show` is `remote::state::State`:
   there and nothing else, and can't change it.
 - In a screen, `live` is what it shows; `staged` says which sections wait in Preview, and `own`
   what they hold. `blackout` is black whatever `live` says.
+- A virtual screen may say `fit` (`cover` or `stretch`; the whole picture, with bars, when it
+  isn't there) for a device of another shape and for the desktop in it, and `turned_deg` (90,
+  180 or 270) for how far to turn the picture clockwise. A display never does.
 - A clock isn't sent every second: work it out from `clock`, `utc_offset_secs` and the PC's time.
 
 `GET /time` gives the PC's clock, `{"ms": 1766527200000}` since 1970, to measure how far off your
 own is. `GET /picture/<id>`, `/video/<id>` and `/live/<id>` are the stills, video files and live
-desktop that `state` names, for as long as it does.
+desktop that `state` names, for as long as it does. A video answers `Range`, and `If-Range` with its
+`ETag`. A live desktop sends pictures all the time: nothing for a few seconds is a lost link.
 
 ## Requests
 

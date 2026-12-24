@@ -227,6 +227,7 @@ impl SeraphimApp {
                     }
                     #[cfg(feature = "apply")]
                     Some(Confirm::Apply) if go => {
+                        self.undo_into_history = 0;
                         self.forget_staged();
                         // Refused, the setup's projectors wait with its changes.
                         if self.apply_staged(true) {

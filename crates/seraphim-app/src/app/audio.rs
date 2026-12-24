@@ -12,6 +12,9 @@ use seraphim_core::settings::LoopMode;
 use super::media::file_name_of;
 use super::{Command, SeraphimApp};
 
+/// How often the waiting music is looked at with no equalizer in sight.
+const MUSIC_LOOK: Duration = Duration::from_millis(500);
+
 impl SeraphimApp {
     /// The soundboard button whose sound plays now.
     pub fn sound_playing(&self) -> Option<usize> {
@@ -437,7 +440,12 @@ impl SeraphimApp {
         }
         if self.music.is_some() || self.music_leaving.is_some() {
             // The button's equalizer moves, and the end of a fade is noticed.
-            ctx.request_repaint_after(crate::views::audio::EQUALIZER_FRAME);
+            let unseen = self.hidden || ctx.input(|i| i.viewport().minimized == Some(true));
+            ctx.request_repaint_after(if unseen {
+                MUSIC_LOOK
+            } else {
+                crate::views::audio::EQUALIZER_FRAME
+            });
         }
     }
 

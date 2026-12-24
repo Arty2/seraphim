@@ -12,7 +12,9 @@ use seraphim_core::settings::ImageFit;
 use seraphim_core::show::{Screen, Section};
 
 use super::header::section_head;
-use super::{WIDTH, edit, fit_image, frame, mark_of, media_ground, placeholder, screen_image};
+use super::{
+    FITS, WIDTH, edit, fit_image, frame, mark_of, media_ground, placeholder, screen_image,
+};
 
 /// The gap between the Media places (and the pattern tiles, which line up with them).
 pub(super) const RECENT_GAP: f32 = 8.0;
@@ -266,12 +268,8 @@ pub(super) fn media_section(
     // others (square, icon only) and the ground's black / white leave.
     ui.horizontal(|ui| {
         let fit = app.settings.test_pattern.fit;
-        let fits = [
-            (ImageFit::Fit, Icon::CenterToFit, "fit-fit"),
-            (ImageFit::Cover, Icon::FitToHeight, "fit-cover"),
-            (ImageFit::Stretch, Icon::Maximize, "fit-stretch"),
-            (ImageFit::Tile, Icon::Grid, "fit-tile"),
-        ];
+        let [a, b, c] = FITS;
+        let fits = [a, b, c, (ImageFit::Tile, Icon::Grid, "fit-tile")];
         let gap = ui.spacing().item_spacing.x;
         // The fits not chosen, and the ground's color at the end.
         let others = fits.len() as f32;

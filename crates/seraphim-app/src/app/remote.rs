@@ -17,6 +17,7 @@ use seraphim_core::remote::state::{
     VERSION,
 };
 use seraphim_core::remote::videos::{self, Counted, Playing};
+use seraphim_core::settings::ScreenResolution;
 use seraphim_remote::{DeviceView, Server};
 
 use super::SeraphimApp;
@@ -464,6 +465,8 @@ impl SeraphimApp {
             s.copy_of = self
                 .followed(v)
                 .map(|d| (d.rect.w.unsigned_abs(), d.rect.h.unsigned_abs()));
+            s.fit = v.fit;
+            s.turned_deg = v.turned_deg;
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
             s.open = self.show.is_open_to_devices(&id);
@@ -585,21 +588,40 @@ impl SeraphimApp {
             return None;
         }
         let there = self.monitors().iter().any(|m| m.key.id() == source);
+        // Each size is a film of its own; screens that share both share it.
+        let size = match self.sent_at(&s.id) {
+            ScreenResolution::P720 => "",
+            ScreenResolution::P1080 => " 1080p",
+        };
         (s.audience && there && s.shows_desktop())
-            .then(|| videos::id(&self.remote.salt, &format!("desktop {source}")))
+            .then(|| videos::id(&self.remote.salt, &format!("desktop {source}{size}")))
+    }
+
+    /// How large the desktop is sent for screen `id`: a virtual one's resolution.
+    fn sent_at(&self, id: &str) -> ScreenResolution {
+        self.show
+            .virtual_screen(id)
+            .map_or(ScreenResolution::P720, |v| v.resolution())
     }
 
     /// The displays whose desktops `state` says devices may have.
     fn live_sources(&self, state: &State) -> HashMap<String, super::live::Source> {
-        self.monitors()
+        // By screen, not by display: a virtual one may follow a duplicate, which isn't told.
+        state
+            .screens
             .iter()
-            .filter(|m| m.mirror_of.is_none())
-            .filter_map(|m| {
-                let id = m.key.id();
-                let s = state.screens.iter().find(|s| s.id == id)?;
-                Some((s.desktop.clone()?, (m.gdi_name.clone(), m.rect)))
+            .filter_map(|s| {
+                let desktop = s.desktop.clone()?;
+                let source = self.show.source(&s.id);
+                let m = self.monitors().iter().find(|m| m.key.id() == source)?;
+                Some((desktop, (m.gdi_name.clone(), m.rect, self.sent_at(&s.id))))
             })
             .collect()
+    }
+
+    /// Whether what screen `id` shows plays: not a display's that isn't connected.
+    fn plays_media(&self, id: &str) -> bool {
+        self.timer_screens().iter().any(|(_, s)| s == id)
     }
 
     /// The files of the videos the screens show, for the devices that play them.
@@ -619,8 +641,6 @@ impl SeraphimApp {
 
     /// Goes on counting where the virtual screens' own videos are.
     fn count_videos(&mut self, ctx: &Context) {
-        // In the tray nothing else takes them in.
-        self.take_lengths();
         let now = now_ms();
         let shown: Vec<(String, String, String, Playing)> = self
             .own_virtuals()
@@ -796,7 +816,10 @@ impl Tell for Told<'_> {
         MediaState {
             kind: media_kind(name),
             picture: self.app.remote.still_of(name),
-            video: on_air.then(|| self.app.remote.video_id(name)).flatten(),
+            // Only one that plays: a virtual screen may follow a display that's away.
+            video: (on_air && self.app.plays_media(self.id))
+                .then(|| self.app.remote.video_id(name))
+                .flatten(),
             size: self
                 .app
                 .recent_size(name)

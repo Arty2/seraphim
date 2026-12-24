@@ -412,6 +412,10 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .chain(held_at.iter().copied())
         .collect();
     let virtuals = app.virtual_monitors(&displays);
+    let virtual_tiles: Vec<IRect> = virtuals
+        .iter()
+        .map(|(v, m)| IRect::new(m.rect.x, m.rect.y, v.tile().0, v.tile().1))
+        .collect();
     let (world, max_scale) = match app.settings.ui.canvas_units {
         CanvasUnits::Pixels => (
             monitors
@@ -425,7 +429,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .chain(before.iter().map(|r| RectF::from(*r)))
                 .chain(gone.iter().map(|(_, r)| RectF::from(*r)))
                 .chain(held_at.iter().map(|r| RectF::from(*r)))
-                .chain(virtuals.iter().map(|(_, m)| RectF::from(m.rect)))
+                .chain(virtual_tiles.iter().map(|r| RectF::from(*r)))
                 .collect::<Vec<_>>(),
             0.3,
         ),
@@ -441,7 +445,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 // An anticipated monitor drawn in Physical keeps its size.
                 .chain(gone.iter().map(|(d, r)| (*r, d.size_mm)))
                 .chain(held_at.iter().zip(&held).map(|(r, m)| (*r, m.size_mm())))
-                .chain(virtuals.iter().map(|(_, m)| (m.rect, None)))
+                .chain(virtual_tiles.iter().map(|r| (*r, None)))
                 .collect();
             let mut world = layout::physical(&input);
             let desktop: Vec<IRect> = input.iter().map(|(r, _)| *r).collect();

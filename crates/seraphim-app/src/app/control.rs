@@ -825,6 +825,11 @@ impl SeraphimApp {
                     }
                     None => None,
                 };
+                if let Some(name) = &name
+                    && gdis.iter().any(|g| !self.can_show(g, name))
+                {
+                    return Reply::failed("that media's file isn't there");
+                }
                 // Live, as Alt+1 … Alt+4 do; off takes it off the screen (what waits in
                 // Next too). A remote's stays where the section is (`hold`).
                 for g in gdis {
@@ -1149,6 +1154,9 @@ impl SeraphimApp {
                 s["letter"] = json!(v.letter());
                 s["name"] = json!(v.name);
                 s["portrait"] = json!(v.portrait);
+                s["resolution"] = json!(v.resolution());
+                s["fit"] = json!(v.fit);
+                s["turned_deg"] = json!(v.turned_deg);
                 s["follows"] = json!(v.follows);
                 s["blackout"] = json!(self.virtual_black(v));
                 s

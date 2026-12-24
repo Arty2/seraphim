@@ -433,6 +433,11 @@ Needs a phone or tablet on the PC's network; two are better.
       it and no display does. Portrait turns it. Following display 2, it shows what 2 does and
       the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
       choose a screen.
+- [ ] **Virtual screen's picture**: A follows an audience display with nothing over its desktop. 1080p
+      is sharper on the device than 720p, and the picture comes back by itself after the change (watch
+      the processor and the Wi-Fi). Fit, Cover and Stretch on a phone and a 16:10 tablet, and on
+      a display that isn't 16:9. The turn button: 90° to 270° on a TV on its side, then 0°. All of
+      it is there after a restart, and the settings fit in the Inspector and under Devices.
 - [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
       `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer A 5` (or `V1`) starts its countdown; `state` lists it under
       `virtual_screens`.

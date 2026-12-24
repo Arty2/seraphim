@@ -104,7 +104,8 @@ can't, the end isn't noted, and turning Loop off after the first round ends it.
 desktop, the state names a live picture of it, by an id that tells nothing. While a device
 watches it, `seraphim-win/src/live.rs` captures the display (Seraphim's output windows
 aren't in captures, so what's sent is what's beneath them) and Windows' own H.264 encoder
-makes 30 pictures a second, at most 1280 × 720 and about 4 Mbit/s a device. `core/remote/live.rs`
+makes 30 pictures a second, at most 1280 × 720 and about 4 Mbit/s a device, or 1920 × 1080
+and 8 for a virtual screen set to 1080p (`ScreenResolution`). `core/remote/live.rs`
 writes them as fragmented MP4, the server hands them on, and `web/live.js` plays them
 through Media Source Extensions (`ManagedMediaSource` on an iPhone) behind the drawn
 screen. When a timer, media, a pattern or black covers the desktop, it stops being sent.
@@ -121,9 +122,11 @@ screen. When a timer, media, a pattern or black covers the desktop, it stops bei
    timer and messages the audience doesn't see comes first: it needs only what the
    remote's first release draws. Video with sound for an overflow room comes next. A
    feed for a stream operator (NDI) isn't scheduled.
-2. **A virtual screen is 16:9, landscape or portrait.** Set when it's made: 1920 × 1080
-   by default, or 1080 × 1920 turned. Every device watching it shows the same picture,
-   fitted with bars where its shape differs, as Seraphim's own tile does.
+2. **A virtual screen is 16:9, landscape or portrait, 720p or 1080p.** A copy of a display is
+   720p until 1080p is chosen, as its desktop is sent as video; one with a show of its own is
+   1080p. Every device watching it shows the same picture: with bars where its shape differs,
+   or cropped (Cover) or stretched, as chosen for the screen; the same goes for the desktop in
+   a copy. Devices may also turn it by quarters, for a TV mounted on its side.
 3. **The viewer is the remote's Watch role**, and only the PC chooses which screen a
    Watch device shows (remote-control.md, decision 5): a display marked for the audience,
    or a virtual screen. A virtual screen that follows a display goes as that one does.

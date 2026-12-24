@@ -1392,7 +1392,6 @@ impl SeraphimApp {
         self.usage.as_ref()?.latest()
     }
 
-    /// Running with `--demo`.
     /// Whether the pointer is over the widget, its frame included.
     pub fn widget_hovered(&self) -> bool {
         self.widget_hovered
@@ -1407,6 +1406,7 @@ impl SeraphimApp {
             && !self.widget_hovered
     }
 
+    /// Running with `--demo`.
     pub fn is_demo(&self) -> bool {
         self.startup.demo.is_some()
     }
@@ -2139,6 +2139,10 @@ impl eframe::App for SeraphimApp {
             // The panel isn't drawn, so it can't tell that the pointer left.
             self.focus.pointer(None, remote::now_ms());
         }
+        // Here, not in `ui`: a playlist goes on in the tray too.
+        self.sound_events();
+        self.sound_lengths_step(ctx);
+        self.music_step(ctx);
         self.control_requests(ctx);
         if self.show.set_warning(self.settings.show.warning_secs()) {
             for g in self.outputs.keys().cloned().collect::<Vec<_>>() {
@@ -2359,9 +2363,6 @@ impl eframe::App for SeraphimApp {
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
-        self.sound_events();
-        self.sound_lengths_step(&ctx);
-        self.music_step(&ctx);
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
         // Ctrl+Shift+1 … 9 (back, or stop), Ctrl+0 (the waiting music, on or off),
         // Ctrl+Shift+0 (stop all, fading).

@@ -100,6 +100,7 @@ impl SeraphimApp {
         // At once: no fade for FTB to show.
         self.black_fades.remove(&gdi);
         if self.blackouts.remove(&gdi).is_some() {
+            self.black_lifted(&gdi);
             tracing::info!("blackout off: {gdi}");
         } else if self.task_manager {
             tracing::info!("blackout refused while Task Manager is open");
@@ -144,6 +145,7 @@ impl SeraphimApp {
         let ms = self.settings.test_pattern.fade_ms;
         let till = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms));
         if let Some(b) = self.blackouts.remove(&gdi) {
+            self.black_lifted(&gdi);
             if let Some(b) = b {
                 b.fade(0, ms);
                 self.fading_out
@@ -283,7 +285,16 @@ impl SeraphimApp {
             return false;
         };
         self.show.update(id, |s| s.blackout = !s.blackout);
+        if !self.show.screen(id).blackout {
+            self.black_lifted(gdi);
+        }
         true
+    }
+
+    /// Screen `gdi`'s black is gone, whatever lifted it: one of your own put up later
+    /// isn't Stop's, for Play to lift.
+    fn black_lifted(&mut self, gdi: &str) {
+        self.stop_blackouts.retain(|g| g != gdi);
     }
 
     pub fn is_blacked_out(&self, gdi: &str) -> bool {

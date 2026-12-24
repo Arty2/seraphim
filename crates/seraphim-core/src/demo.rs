@@ -230,10 +230,11 @@ pub fn remote_screens(monitors: &[Monitor]) -> [crate::virtuals::VirtualScreen; 
     let screen = |number, name: &str, of: u32| crate::virtuals::VirtualScreen {
         number,
         name: name.to_owned(),
-        portrait: false,
         follows: (monitors.iter())
             .find(|m| m.number == of)
             .map(|m| m.key.id()),
+        resolution: Some(crate::settings::ScreenResolution::P1080),
+        ..Default::default()
     };
     [screen(FOYER, "FOYER", 2), screen(2, "TABLET", SPEAKER)]
 }

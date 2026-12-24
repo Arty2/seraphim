@@ -843,11 +843,23 @@ impl SeraphimApp {
         }
     }
 
+    /// Whether `name` can be used: a link or camera, or a file that's there.
+    fn media_there(&self, name: &str) -> bool {
+        Self::media_name_ok(name)
+            && (self.media_path(name).is_file() || seraphim_core::video::is_stream(name))
+    }
+
+    /// Whether screen `gdi` can be given media `name`: it has it, or it's there to be
+    /// used. Else what it has already would go Live instead.
+    pub fn can_show(&self, gdi: &str, name: &str) -> bool {
+        self.screen_id(gdi)
+            .is_some_and(|id| self.media_set(&id).name == name)
+            || self.media_there(name)
+    }
+
     /// Uses a picture or video from the recent list, where it is.
     pub(super) fn use_recent_image(&mut self, ctx: &Context, name: &str) {
-        if !Self::media_name_ok(name)
-            || !(self.media_path(name).is_file() || seraphim_core::video::is_stream(name))
-        {
+        if !self.media_there(name) {
             return;
         }
         // A video or a link wants mpv: if it isn't found, look again (it may have just been

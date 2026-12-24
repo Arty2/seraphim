@@ -21,6 +21,43 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
+**Virtual screens: resolution, fit and turn** (in v0.5.12; core and remote tests on Linux, the page in
+Chromium at every fit and turn, clippy for Windows; **not run on Windows: neither the settings' look nor
+the encoder at 1080p**). Next: TESTING.md, "Virtual screen's picture".
+- `VirtualScreen::resolution`, `fit`, `turned_deg`; the page's part is `dressStage` in `web/video.js`.
+- A 720p and a 1080p device on one display are two films, each captured and encoded.
+- Only for virtual screens: a device put on a display itself gets 720p, whole and upright.
+
+**Streaming to devices, three reviews** (in v0.5.12; remote tests on Linux, the page in Chromium with the
+demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
+or on a phone, tablet or TV**).
+- A link lost without a word is noticed and asked for again: the live desktop (`QUIET_MS` in
+  `web/live.js`), and a video that waits for bytes (`STUCK_MS` in `web/video.js`; seen for one lost before
+  its first byte, not for one lost while it plays).
+- A late device skips to the newest picture that stands on its own (`LATE` in `remote/src/live.rs`).
+- A hidden page lets go of the live desktop, so the PC stops encoding it.
+- Safari's whole-file way no longer takes an error's text for the video, and stops reading when
+  another is shown: not tried in Safari.
+- Videos have an `ETag` and answer `If-Range`: one replaced under its name isn't mixed with the old.
+- Pictures for the encoder are resized by `fast_image_resize` and turned to NV12 by `yuv`
+  (`Nv12` in `core/remote/live.rs`): about 3 ms instead of 6 for 1080p to 720p, on Linux.
+- Next: TESTING.md, the live desktop and a video on a real phone, with its Wi-Fi off and on again.
+
+**The app and the devices' page, three more reviews** (in v0.5.12; the page in Chromium against the old
+one, core, remote and CLI tests on Linux, clippy for Windows; **the app's part has no test and wasn't run
+on Windows**).
+- Sounds go on in the tray and minimized: playlists, loops, the waiting music's ducking
+  (`sound_events`, `sound_lengths_step`, `music_step` are in `logic`, not `ui`).
+- A virtual screen that follows a duplicate gets its live desktop; one that follows a display
+  that's away no longer asks for a video that isn't served.
+- Media whose file isn't there is refused (`can_show`); before, the screen's last media went Live.
+- Play lifts only the black Stop made, also after the panic button or Blackout Others.
+- Apply from its question starts Undo at the newest History entry, as plain Apply does.
+- The page: a screen's button isn't replaced under a finger, one event stream however often it starts.
+- Not read: views (but for the devices' and virtual screens'), core `layout` and `settings`, win `display`, `apply`,
+  `pattern`.
+- Next: a playlist started from a phone with Seraphim in the tray; `seraphim-cli media 1 2` with that file moved away.
+
 **v0.5.11, for the pre-release `v0.5.11-beta`: `--demo` shows a hall, and apps' maximize fills
 a joined pair** (core and CLI tests on Linux,
 clippy for Windows, `--demo --screenshots` of a debug build under Wine; **not run on
