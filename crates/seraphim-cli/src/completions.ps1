@@ -10,17 +10,22 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
     $skip = $false
     foreach ($w in $all) {
         if ($skip) { $skip = $false; continue }
-        if ($w -in '--data', '--format') { $skip = $true; continue }
+        if ($w -in '--data', '--format', '--timeout') { $skip = $true; continue }
         if ($w -like '--*') { continue }
         $words += $w
     }
     $onOff = 'on', 'off', 'toggle'
-    $displays = {
-        $m = & $exe displays 2>$null | ConvertFrom-Json
-        @($m.displays | ForEach-Object { "$($_.number)" }) + 'all', 'audience', 'focused'
+    # The demo's own displays while completing for it.
+    $demo = @($all | Where-Object { $_ -eq '--demo' } | Select-Object -First 1)
+    # Display numbers, then the virtual screens' letters (while Seraphim runs).
+    $screens = {
+        $m = & $exe @demo displays 2>$null | ConvertFrom-Json
+        $s = & $exe @demo state 2>$null | ConvertFrom-Json
+        @($m.displays | ForEach-Object { "$($_.number)" }) + @($s.data.virtual_screens | ForEach-Object { $_.letter } | Where-Object { $_ })
     }
+    $displays = { @(& $screens) + 'all', 'audience', 'focused' }
     $profiles = {
-        $p = & $exe profiles 2>$null | ConvertFrom-Json
+        $p = & $exe @demo profiles 2>$null | ConvertFrom-Json
         # A profile's name is data (profiles can be imported): anything but plain letters,
         # digits, dots, dashes and underscores goes in single quotes, its own doubled, so
         # a completed name is never run as code (PowerShell takes curly quotes as quotes too).
@@ -78,7 +83,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         }
         'focus' {
             $to = 'timer', 'media', 'mask', 'pattern', 'next', 'back', 'off'
-            if ($n -eq 1) { @(& $displays | Where-Object { $_ -match '^\d+$' }) + $to }
+            if ($n -eq 1) { @(& $screens) + $to }
             elseif ($n -eq 2 -and $words[1] -notin $to) { $to }
         }
         'cue' { if ($n -eq 1) { 'heads-up', 'times-up', 'fade-out' } elseif ($n -eq 2) { $onOff } }
@@ -102,7 +107,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         'window' { if ($n -eq 1) { 'show', 'hide', 'widget' } }
         'setting' {
             if ($n -eq 1) {
-                'hide_from_capture', 'check_updates', 'update_channel', 'start_with_windows',
+                'hide_from_capture', 'maximize_across', 'check_updates', 'update_channel', 'start_with_windows',
                 'remember_geometry', 'widget_transparent', 'fade_ms', 'keep_awake', 'timer_warning_min'
             } elseif ($n -eq 2) {
                 switch ($words[1]) {

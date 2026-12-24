@@ -6,7 +6,7 @@
 //! asks Windows whether it *would* accept a setup), and no files written or renamed.
 //!
 //! The output is a contract for scripts and agents: every reply is one JSON object with
-//! `"version": 1`; errors go to stderr as `{"version":1,"error":{"code":…,"message":…}}`
+//! `"version": 2`; errors go to stderr as `{"version":2,"error":{"code":…,"message":…}}`
 //! with the exit codes in [`CliError::exit_code`].
 
 use std::collections::HashMap;
@@ -172,6 +172,8 @@ Options:
   --wait        update: wait (up to 5 minutes) until the new version answers
   --password-stdin, --timeout <s>
                 projector (above); --wait also follows its on and standby
+  --            Words only from here on, for one that starts with a dash:
+                timer 1 message -- \"- 5 min left -\"
 
 Exit codes: 0 ok, 2 usage, 3 not found, 4 failed, 5 Windows would refuse the setup.
 A failed projector command prints its transcript with the error.";
@@ -359,9 +361,12 @@ impl Args {
         let mut wait = false;
         let mut timeout = None;
         let mut words = Vec::new();
+        let mut only_words = false;
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
             match a.as_str() {
+                _ if only_words => words.push(a),
+                "--" => only_words = true,
                 "--demo" => demo = true,
                 "--pretty" => pretty = true,
                 "--ddc" => ddc = true,
@@ -450,8 +455,6 @@ impl Args {
                 }
                 if let seraphim_core::control::Request::Focus { front: f, .. } = &mut request {
                     *f = front;
-                } else if front {
-                    return Err(CliError::Usage("--front goes with focus".into()));
                 }
                 Command::Control {
                     request,
@@ -504,6 +507,16 @@ impl Args {
                 "--wait goes with update, or projector on or standby".into(),
             ));
         }
+        let is_focus = matches!(
+            command,
+            Command::Control {
+                request: seraphim_core::control::Request::Focus { .. },
+                ..
+            }
+        );
+        if front && !is_focus {
+            return Err(CliError::Usage("--front goes with focus".into()));
+        }
         if replace && !is_screenshot {
             return Err(CliError::Usage("--replace goes with screenshot".into()));
         }
@@ -525,6 +538,7 @@ pub const COMMANDS: &[&str] = &[
     "queue",
     "validate",
     "edid",
+    "projector",
     "version",
     "completions",
     "help",
@@ -624,6 +638,11 @@ fn control(
             Ok(true) => source
                 .control(&line)
                 .ok_or_else(|| CliError::Failed("Seraphim started but didn't answer".into()))?,
+            Ok(false) if source.can_start() => {
+                return Err(CliError::Failed(
+                    "Seraphim is running but didn't answer".into(),
+                ));
+            }
             Ok(false) => return Err(CliError::NotFound("Seraphim isn't running".into())),
             Err(e) => {
                 return Err(CliError::NotFound(format!(
@@ -657,7 +676,7 @@ const WAIT_STEP: std::time::Duration = std::time::Duration::from_secs(2);
 /// `latest` (the old one quits and the installer starts the new one; in between nothing
 /// answers). A release's tag and the version it reports may differ only by a test
 /// suffix (`v0.4.15-beta`, `v0.4.15`). The `update` reply comes back with
-/// `"installed": true`.
+/// `"installed": true`. It ends early when the running one says its update failed.
 fn wait_for(source: &dyn Source, latest: &str, mut reply: Value) -> Result<Value, CliError> {
     use seraphim_core::control::{Envelope, Request, VERSION as WIRE};
     let line = serde_json::to_string(&Envelope {
@@ -670,13 +689,20 @@ fn wait_for(source: &dyn Source, latest: &str, mut reply: Value) -> Result<Value
     let steps = WAIT_FOR_UPDATE.as_secs() / WAIT_STEP.as_secs();
     for _ in 0..steps {
         source.pause(WAIT_STEP);
-        let running = source
+        let state = source
             .control(&line)
             .and_then(|a| serde_json::from_str::<Value>(&a).ok())
-            .and_then(|v| v["data"]["version"].as_str().map(str::to_owned));
-        if running.is_some_and(|r| !seraphim_core::update::is_newer(latest, &r)) {
-            reply["data"]["installed"] = json!(true);
-            return Ok(reply);
+            .unwrap_or_default();
+        if let Some(running) = state["data"]["version"].as_str() {
+            if !seraphim_core::update::is_newer(latest, running) {
+                reply["data"]["installed"] = json!(true);
+                return Ok(reply);
+            }
+            if state["data"]["update"]["step"] == "failed" {
+                return Err(CliError::Failed(format!(
+                    "the update to {latest} failed, and {running} still runs: Settings > About says why"
+                )));
+            }
         }
         if std::time::Instant::now() >= deadline {
             break;

@@ -9,7 +9,18 @@ use seraphim_cli::{Args, CliError, Command, Format, Source, USAGE};
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(a) => a,
-        Err(e) => return fail(&e, Out::default()),
+        // Not read as a whole: what it asks of the format still counts.
+        Err(e) => {
+            let words: Vec<String> = std::env::args().skip(1).collect();
+            let table = words.windows(2).any(|w| w == ["--format", "table"]);
+            return fail(
+                &e,
+                Out {
+                    pretty: words.iter().any(|w| w == "--pretty"),
+                    format: if table { Format::Table } else { Format::Json },
+                },
+            );
+        }
     };
     let out = Out {
         pretty: args.pretty,

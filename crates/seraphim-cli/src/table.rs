@@ -27,10 +27,10 @@ pub fn render(command: &Command, v: &Value) -> String {
             ..
         } => cameras(v),
         Command::Control {
-            request: seraphim_core::control::Request::Setting { value: None, .. },
+            request: seraphim_core::control::Request::State,
             ..
-        } => settings(v),
-        Command::Control { .. } => "Done.\n".to_owned(),
+        } => state(v),
+        Command::Control { .. } => told(v),
         Command::Projector(_) => projector(v),
         // A script, printed as it is (its own text, with its lines).
         Command::Completions => v["script"].as_str().unwrap_or_default().to_owned(),
@@ -42,13 +42,34 @@ pub fn render(command: &Command, v: &Value) -> String {
     }
 }
 
-/// `watch show`: a line for each screen with what it shows, then a blank one.
+/// `state`: a line for each screen with what it shows, then what else there is to tell.
+fn state(v: &Value) -> String {
+    let mut out = screens(v);
+    let d = &v["data"];
+    if let Some(n) = d["queued"].as_u64().filter(|n| *n > 0) {
+        let _ = writeln!(out, "queued  {n}");
+    }
+    if !d["sounds"]["playing"].is_null() {
+        let _ = writeln!(out, "sound  {}", text(&d["sounds"]["playing"]));
+    }
+    if d["music"]["playing"] == true {
+        out.push_str("music  playing\n");
+    }
+    out
+}
+
+/// `watch show`: the screens at each change, then a blank line.
 fn show(v: &Value) -> String {
     match v["event"].as_str() {
         Some("show") => {}
         Some("not_running") => return "Seraphim isn't running.\n".to_owned(),
         _ => return format!("error: {}\n", text(&v["message"])),
     }
+    screens(v) + "\n"
+}
+
+/// A `state` reply's screens, one a line, and the Show panel's focus.
+fn screens(v: &Value) -> String {
     let mut out = String::new();
     for list in ["screens", "virtual_screens"] {
         for s in v["data"][list].as_array().into_iter().flatten() {
@@ -89,18 +110,18 @@ fn show(v: &Value) -> String {
         let (which, section) = (text(which), text(&panel["section"]));
         let _ = writeln!(out, "focus  {which} {section}");
     }
-    out.push('\n');
     out
 }
 
-/// `setting`: one `name  value` a line.
-fn settings(v: &Value) -> String {
+/// What Seraphim answered, one `name  value` a line (`setting`, `update`), or that it's
+/// done.
+fn told(v: &Value) -> String {
     let Some(map) = v["data"].as_object() else {
         return "Done.\n".to_owned();
     };
     let wide = map.keys().map(String::len).max().unwrap_or(0);
     map.iter()
-        .map(|(k, v)| format!("{k:wide$}  {}\n", text(v)))
+        .map(|(k, v)| format!("{k:wide$}  {}\n", flat(v)))
         .collect()
 }
 
@@ -402,7 +423,7 @@ fn edid(v: &Value) -> String {
     let mut out = format!("Display {} ({})\n", text(&v["number"]), text(&v["id"]));
     if let Some(d) = v["decoded"].as_object() {
         for (k, x) in d {
-            let _ = writeln!(out, "  {k}: {}", text(x));
+            let _ = writeln!(out, "  {k}: {}", flat(x));
         }
     }
     if let Some(hex) = v["hex"].as_str() {

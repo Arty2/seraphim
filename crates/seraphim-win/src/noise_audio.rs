@@ -2,12 +2,13 @@
 //! mode), one for every screen showing Noise.
 //!
 //! Each output window showing Noise holds a [`Hiss`]; the stream plays while any is
-//! held and stops with the last. Nothing in it is timed: it's only kept full.
+//! held and stops with the last. Nothing in it is timed: it's only kept full. When its
+//! device goes (or there's none yet), it starts again on the current default one.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
@@ -32,6 +33,8 @@ const TOP_UP: Duration = Duration::from_millis(20);
 /// The hiss rises from silence over this many samples (20 ms), so it doesn't start
 /// with a pop.
 const FADE_IN: u32 = RATE / 50;
+/// How long after a stream ended (its device went) the next is tried.
+const RETRY: Duration = Duration::from_secs(1);
 
 /// The running stream and how many windows hold it.
 struct Shared {
@@ -54,17 +57,11 @@ impl std::fmt::Debug for Hiss {
 }
 
 impl Hiss {
-    /// Holds the hiss, starting it if it isn't playing (or its stream ended, its
-    /// device gone: then on the current default device).
+    /// Holds the hiss, starting it if it isn't playing.
     pub fn hold() -> Self {
         let mut s = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
         s.holders += 1;
-        if s.stream
-            .as_ref()
-            .is_none_or(|st| !st.alive.load(Ordering::SeqCst))
-        {
-            // The old one (ended) goes first; its thread has already finished.
-            s.stream = None;
+        if s.stream.is_none() {
             s.stream = Stream::start();
         }
         Self(())
@@ -90,8 +87,6 @@ impl Drop for Hiss {
 /// The stream's thread; dropping it stops it.
 struct Stream {
     stop: Arc<AtomicBool>,
-    /// Cleared when the stream ends by itself.
-    alive: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -99,20 +94,28 @@ impl Stream {
     /// `None` when the thread can't start; a stream that can't open is logged.
     fn start() -> Option<Self> {
         let stop = Arc::new(AtomicBool::new(false));
-        let alive = Arc::new(AtomicBool::new(true));
-        let (flag, living) = (Arc::clone(&stop), Arc::clone(&alive));
+        let flag = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
             .name("noise-hiss".into())
             .spawn(move || {
-                if let Err(e) = run(&flag) {
-                    tracing::warn!(error = %e, "noise pattern: the hiss stream ended");
+                let mut last = None;
+                while let Err(e) = run(&flag) {
+                    // Said once, not each second of a PC with no sound output.
+                    if last.replace(e.code()) != Some(e.code()) {
+                        tracing::warn!(error = %e, "noise pattern: the hiss stream ended");
+                    }
+                    let until = Instant::now() + RETRY;
+                    while Instant::now() < until {
+                        if flag.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        std::thread::sleep(TOP_UP);
+                    }
                 }
-                living.store(false, Ordering::SeqCst);
             })
             .ok()?;
         Some(Self {
             stop,
-            alive,
             thread: Some(thread),
         })
     }

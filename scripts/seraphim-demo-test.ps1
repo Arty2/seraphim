@@ -125,7 +125,7 @@ function Invoke-Cli {
     $psi.Arguments = ($all | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    # seraphim-cli writes UTF-8; read as the console's code page, … and non-ASCII names break.
+    # seraphim-cli writes UTF-8; read as the console's code page, ... and non-ASCII names break.
     $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
     $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     $psi.UseShellExecute = $false
@@ -470,16 +470,16 @@ try {
         if ([bool]$Before.demo -eq $Demo) { $true } else { "demo is $($Before.demo)" }
     }
     Check 'state has every field scripts read (screens, sounds, music, waiting)' {
-        $missing = @('screens', 'sounds', 'music', 'sync_offset_ms', 'media') | Where-Object { -not $Before.PSObject.Properties[$_] }
+        $missing = @(@('version', 'update', 'show_panel', 'screens', 'virtual_screens', 'sounds', 'music', 'sync_offset_ms', 'sync_screens', 'preview_on', 'queued', 'media') | Where-Object { -not $Before.PSObject.Properties[$_] })
         $s = @($Before.screens)[0]
-        $missing += @('preview', 'waiting', 'blackout', 'pattern', 'clock', 'message', 'mask', 'audience') | Where-Object { -not $s.PSObject.Properties[$_] }
+        $missing += @('preview', 'waiting', 'blackout', 'pattern', 'clock', 'message', 'mask', 'media', 'media_info', 'audience', 'primary') | Where-Object { -not $s.PSObject.Properties[$_] }
         if ($missing) { "missing: $($missing -join ', ')" } else { $true }
     }
 
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'blackout others', 'pattern', 'media', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'panic', 'blackout others', 'pattern', 'media', 'mask', 'clear', 'cue', 'volume', 'mute', 'sync settings', 'focus', 'maximize_across', 'watch show', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'displays as a table: a line per display' {
@@ -533,6 +533,64 @@ try {
         if ($j.event -ne 'displays') { return "event '$($j.event)'" }
         if (@($j.displays).Count -lt @($Before.screens).Count) { return 'fewer displays than screens' }
         $true
+    }
+    Check 'watch show tells the show at once' {
+        $line = Invoke-CliFirstLine @('watch', 'show') 15
+        if (-not $line) { return 'no line within 15 s' }
+        $j = $line | ConvertFrom-Json
+        if ($j.event -ne 'show') { return "event '$($j.event)'" }
+        if (@($j.data.screens).Count -eq @($Before.screens).Count) { $true } else { 'not every screen' }
+    }
+    Check 'state as a table: a line per screen' {
+        $r = Invoke-Cli @('--format', 'table', 'state')
+        if ($r.Code -ne 0) { return "exit $($r.Code)" }
+        $rows = @($r.Out -split "`r?`n" | Where-Object { $_ -match '^(\d+|[A-P])  ' })
+        $want = @($Before.screens).Count + @($Before.virtual_screens | Where-Object { $_ }).Count
+        if ($rows.Count -eq $want) { $true } else { "$($rows.Count) lines for $want screens" }
+    }
+    Check 'setting reads every setting, and one by its name' {
+        $all = Invoke-Cli @('setting')
+        if ($all.Code -ne 0) { return "exit $($all.Code): $($all.Error)" }
+        $missing = @('hide_from_capture', 'maximize_across', 'check_updates', 'update_channel', 'start_with_windows', 'remember_geometry', 'widget_transparent', 'fade_ms', 'timer_warning_min', 'keep_awake') | Where-Object { -not $all.Json.data.PSObject.Properties[$_] }
+        if ($missing) { return "missing: $($missing -join ', ')" }
+        $one = Invoke-Cli @('setting', 'fade_ms')
+        if ($one.Json.data.fade_ms -eq $all.Json.data.fade_ms) { $true } else { 'fade_ms differs' }
+    }
+    Check 'completions powershell is a script PowerShell can read' {
+        $r = Invoke-Cli @('completions', 'powershell')
+        if ($r.Code -ne 0) { return "exit $($r.Code)" }
+        $null = [scriptblock]::Create($r.Out)
+        if ($r.Out -match 'Register-ArgumentCompleter') { $true } else { 'no completer in it' }
+    }
+    Check 'no command at all prints the help' {
+        $r = Invoke-Cli @()
+        if ($r.Code -eq 0 -and $r.Out -match 'Usage: seraphim-cli') { $true } else { "exit $($r.Code)" }
+    }
+    # Words the CLI turns away by itself: none reaches Seraphim, a projector or the network.
+    foreach ($bad in @(
+        @('setting', 'no_such_setting'), @('displays', '--front'), @('state', '--replace'), @('state', '--wait'),
+        @('displays', '--start'), @('profiles', '--ddc'), @('--format', 'xml', 'displays'), @('completions', 'bash'),
+        @('projector'), @('projector', '192.168.1.40', 'dance'), @('mask', '1', '0:0'),
+        @('media', '1', 'fit', 'sideways'), @('media', '1', 'size', '5000'), @('media', '1', 'seek', '1:75'),
+        @('volume', '101'), @('brightness', '1', '101'), @('cue', 'lunch'), @('window', 'sideways'),
+        @('focus', 'all', 'timer'), @('clear', '1', 'clock'), @('timer', '1', 'message', '- a dash first')
+    )) {
+        Check "'$($bad -join ' ')' is a usage error (exit 2)" {
+            $r = Invoke-Cli $bad
+            if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
+    }
+    Check 'projector: an address off the local network is refused, nothing sent (exit 2)' {
+        $r = Invoke-Cli @('projector', '8.8.8.8')
+        if ($r.Code -eq 2) { $true } else { "exit $($r.Code): $($r.Error)" }
+    }
+    Check 'a near miss says what was meant' {
+        $r = Invoke-Cli @('projecter')
+        if ($r.Code -eq 2 -and $r.Error -match 'did you mean projector') { $true } else { "exit $($r.Code): $($r.Error)" }
+    }
+    Check 'an error as a table is a plain line' {
+        $r = Invoke-Cli @('--format', 'table', 'dance')
+        if ($r.Error -eq 'error: unknown command dance') { $true } else { $r.Error }
     }
     if (-not $Demo) {
         Check 'displays --ddc answers (brightness and contrast where DDC/CI works)' {
@@ -785,6 +843,156 @@ try {
         Check 'sync offset 0.9 is refused (exit 2)' {
             $r = Invoke-Cli @('sync', 'offset', '0.9')
             if ($r.Code -eq 2) { $true } else { "exit $($r.Code)" }
+        }
+
+        # The commands that change the whole of Seraphim, or screens other than the ones
+        # tested on: the demo's only.
+        Check 'panic on blacks out the audience screens only; off brings them back' {
+            $marked = @((Get-State).screens | Where-Object { $_.audience } | ForEach-Object { [int]$_.number })
+            Invoke-Cli @('panic', 'on') | Out-Null
+            $black = @((Get-State).screens | Where-Object { $_.blackout } | ForEach-Object { [int]$_.number })
+            Invoke-Cli @('panic', 'off') | Out-Null
+            $left = @((Get-State).screens | Where-Object { $_.blackout })
+            if ($marked.Count -eq 0) { return 'the demo marks no audience screen' }
+            if (($black -join ',') -ne ($marked -join ',')) { return "black: $($black -join ','), marked: $($marked -join ',')" }
+            if ($left.Count -eq 0) { $true } else { 'still black after off' }
+        }
+        Check "mask $A 2.39:1, its bars white, then off" {
+            foreach ($w in @(@('mask', "$A", '2.39:1'), @('mask', "$A", 'white', 'on'), @('mask', "$A", 'white', 'off'))) {
+                $r = Invoke-Cli $w
+                if ($r.Code -ne 0) { return "$($w -join ' '): exit $($r.Code)" }
+            }
+            if (-not (Get-Screen (Get-State) $A).mask) { return 'no mask' }
+            Invoke-Cli @('mask', "$A", 'off') | Out-Null
+            if ((Get-Screen (Get-State) $A).mask) { 'still masked' } else { $true }
+        }
+        Check "clear $A one section, then all of them; a blackout stays" {
+            Invoke-Cli @('pattern', "$A", 'grid') | Out-Null
+            Invoke-Cli @('timer', "$A", 'message', 'Hello') | Out-Null
+            Invoke-Cli @('blackout', "$A", 'on') | Out-Null
+            Invoke-Cli @('clear', "$A", 'pattern') | Out-Null
+            $s = Get-Screen (Get-State) $A
+            if ($s.pattern) { return 'the pattern stayed' }
+            if ($s.message -ne 'Hello') { return 'the message went with the pattern' }
+            Invoke-Cli @('clear', "$A") | Out-Null
+            $s = Get-Screen (Get-State) $A
+            Invoke-Cli @('blackout', "$A", 'off') | Out-Null
+            if ($s.message) { return 'the message stayed' }
+            if ($s.blackout) { $true } else { 'the blackout went too' }
+        }
+        Check 'a message that starts with a dash, after --' {
+            $r = Invoke-Cli @('timer', "$A", 'message', '--', '- 5 min left -')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $m = (Get-Screen (Get-State) $A).message
+            Invoke-Cli @('timer', "$A", 'message') | Out-Null
+            if ($m -eq '- 5 min left -') { $true } else { "message is '$m'" }
+        }
+        Check 'media settings are taken; pause and seek need a video (exit 4)' {
+            foreach ($w in @(@('media', "$A", 'fit', 'cover'), @('media', "$A", 'size', '50'), @('media', "$A", 'size', '100'), @('media', "$A", 'loop', 'on'), @('media', "$A", 'mute', 'off'), @('media', "$A", 'volume', '80'), @('media', "$A", 'white', 'on'), @('media', "$A", 'white', 'off'))) {
+                $r = Invoke-Cli $w
+                if ($r.Code -ne 0) { return "$($w -join ' '): exit $($r.Code): $($r.Error)" }
+            }
+            foreach ($w in @(@('media', "$A", 'pause'), @('media', "$A", 'play'), @('media', "$A", 'seek', '1:30'))) {
+                $r = Invoke-Cli $w
+                if ($r.Code -ne 4) { return "$($w -join ' ') with no video: exit $($r.Code)" }
+            }
+            $true
+        }
+        Check 'virtual screens: a letter, a picture of their own size, and the show they follow' {
+            $v = @((Get-State).virtual_screens)
+            if (($v | ForEach-Object { $_.letter }) -join '' -ne 'AB') { return "letters $(($v | ForEach-Object { $_.letter }) -join ',')" }
+            $missing = @('id', 'name', 'portrait', 'resolution', 'fit', 'turned_deg', 'follows', 'blackout') | Where-Object { -not $v[1].PSObject.Properties[$_] }
+            if ($missing) { return "missing: $($missing -join ', ')" }
+            if ($v[1].resolution -ne '1080p' -or $v[1].fit -ne 'fit' -or $v[1].turned_deg -ne 0) { return "$($v[1].resolution), $($v[1].fit), $($v[1].turned_deg)" }
+            $true
+        }
+        Check 'a virtual screen by its letter (either case) or id is the display it follows' {
+            $of = (Get-State).virtual_screens[1].follows
+            $r = Invoke-Cli @('timer', 'B', '5')
+            if ($r.Code -ne 0) { return "timer B 5: exit $($r.Code): $($r.Error)" }
+            $st = Get-State
+            $s = $st.screens | Where-Object { $_.id -eq $of }
+            if ($s.clock.mode.secs -ne 300) { return "the display it follows has $($s.clock.mode.secs) s" }
+            if ($st.virtual_screens[1].clock.mode.secs -ne 300) { return 'B does not tell the same clock' }
+            Invoke-Cli @('blackout', 'b', 'on') | Out-Null
+            $on = (Get-State).virtual_screens[1].blackout
+            Invoke-Cli @('blackout', 'V2', 'off') | Out-Null
+            if (-not $on) { return 'b on: not black' }
+            if ((Get-State).virtual_screens[1].blackout) { 'V2 off: still black' } else { $true }
+        }
+        Check 'a letter with no virtual screen is not found (exit 3), and named as typed' {
+            $r = Invoke-Cli @('timer', 'P', '5')
+            if ($r.Code -eq 3 -and $r.Error -match 'no display P') { $true } else { "exit $($r.Code): $($r.Error)" }
+        }
+        Check 'a screenshot of a virtual screen; one of all, or not a .png, is refused (exit 4)' {
+            $file = Join-Path $Out 'screen-B-virtual.png'
+            $r = Invoke-Cli @('screenshot', 'B', $file)
+            if ($r.Code -ne 0 -or -not (Test-Path $file)) { return "exit $($r.Code): $($r.Error)" }
+            $all = (Invoke-Cli @('screenshot', 'all', (Join-Path $Out 'all.png'))).Code
+            $jpg = (Invoke-Cli @('screenshot', "$A", (Join-Path $Out 'one.jpg'))).Code
+            if ($all -eq 4 -and $jpg -eq 4) { $true } else { "all: exit $all, jpg: exit $jpg" }
+        }
+        Check 'the Show panel''s focus: to a section, on, off; Live and Preview by it' {
+            $r = Invoke-Cli @('focus', "$A", 'timer')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $p = (Get-State).show_panel
+            if (-not $p -or $p.section -ne 'timer') { return "the focus is on '$($p.section)'" }
+            Invoke-Cli @('live', 'focused', 'off') | Out-Null
+            $s = Get-Screen (Get-State) ([int]$p.display)
+            if (@($s.preview) -notcontains 'timer') { return 'live focused off: the timer is not in Preview' }
+            Invoke-Cli @('live', 'focused', 'on') | Out-Null
+            Invoke-Cli @('focus', 'next') | Out-Null
+            $next = (Get-State).show_panel.section
+            if (-not $next -or $next -eq 'timer') { return "next: the focus is on '$next'" }
+            Invoke-Cli @('focus', 'off') | Out-Null
+            if ((Get-State).show_panel.section) { return 'off: still on a section' }
+            $r = Invoke-Cli @('clear', 'focused')
+            if ($r.Code -eq 3) { $true } else { "clear focused with no focus: exit $($r.Code)" }
+        }
+        Check 'setting maximize_across off, then on; a wrong value is refused (exit 4)' {
+            foreach ($to in 'off', 'on') {
+                Invoke-Cli @('setting', 'maximize_across', $to) | Out-Null
+                $now = (Invoke-Cli @('setting', 'maximize_across')).Json.data.maximize_across
+                if ($now -ne ($to -eq 'on')) { return "${to}: reads $now" }
+            }
+            $r = Invoke-Cli @('setting', 'fade_ms', '7')
+            if ($r.Code -eq 4) { $true } else { "fade_ms 7: exit $($r.Code)" }
+        }
+        Check 'brightness and contrast: taken where DDC/CI answers, refused elsewhere (exit 4)' {
+            foreach ($w in @(@('brightness', '1', '40'), @('contrast', '1', '70%'))) {
+                $r = Invoke-Cli $w
+                if ($r.Code -ne 0) { return "$($w -join ' '): exit $($r.Code): $($r.Error)" }
+            }
+            $r = Invoke-Cli @('brightness', '2', '40')
+            if ($r.Code -eq 4) { $true } else { "the projector: exit $($r.Code)" }
+        }
+        Check 'volume, mute, cue, identify and window are taken' {
+            foreach ($w in @(@('volume', '30'), @('mute', 'on'), @('mute', 'off'), @('cue', 'heads-up', 'off'), @('cue', 'heads-up', 'on'), @('cue', 'times-up', 'on'), @('cue', 'fade-out', 'off'), @('identify', 'on'), @('identify', 'off'), @('window', 'widget'), @('window', 'show'))) {
+                $r = Invoke-Cli $w
+                if ($r.Code -ne 0) { return "$($w -join ' '): exit $($r.Code): $($r.Error)" }
+            }
+            $r = Invoke-Cli @('window', 'hide')
+            if ($r.Code -eq 4) { $true } else { "window hide with no tray icon: exit $($r.Code)" }
+        }
+        Check 'profile load finds the demo''s setup whatever its capitals; reset queue empties the Queue' {
+            $r = Invoke-Cli @('profile', 'load', 'HALL')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            Invoke-Cli @('reset', 'queue') | Out-Null
+            $n = (Get-State).queued
+            if ($n -eq 0) { $true } else { "$n change(s) still queued" }
+        }
+        # Last of these: every display takes this one's sections, the speaker's timer gone.
+        Check "sync settings $A on: every display takes its pattern; off: each keeps it" {
+            Invoke-Cli @('pattern', "$A", 'gray') | Out-Null
+            Invoke-Cli @('sync', 'settings', "$A", 'on') | Out-Null
+            $st = Get-State
+            Invoke-Cli @('sync', 'settings', "$A", 'off') | Out-Null
+            $off = Get-State
+            Invoke-Cli @('pattern', 'all', 'none') | Out-Null
+            if (-not $st.sync_screens) { return 'sync_screens is off' }
+            $other = @($st.screens | Where-Object { $_.pattern -ne 'gray' })
+            if ($other.Count -gt 0) { return "screen $($other[0].number) shows '$($other[0].pattern)'" }
+            if ($off.sync_screens) { 'still on' } else { $true }
         }
     }
 
@@ -1138,6 +1346,33 @@ Check 'every screen touched is back as it was' {
 
 # Demo: close it, then let the app save its own views (it walks them and quits).
 if ($Demo -and $Started) {
+    if ($CanRun) {
+        Check 'restart: this copy quits and a new one answers' {
+            $r = Invoke-Cli @('restart')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            if (-not $Started.WaitForExit(15000)) { return 'still running after 15 s' }
+            # The new copy: from this folder, started during this run.
+            $new = $null
+            $until = (Get-Date).AddSeconds($StartTimeoutSec)
+            while (-not $new -and (Get-Date) -lt $until) {
+                $new = Get-Process -Name 'seraphim' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $App -and $_.StartTime -ge $RunStart } | Select-Object -First 1
+                if (-not $new) { Start-Sleep -Milliseconds 200 }
+            }
+            if (-not $new) { return 'no new copy' }
+            $script:Started = $new
+            $DemoPids.Add($new.Id)
+            if (Wait-ForApp) { $true } else { 'the new copy does not answer' }
+        }
+        Check 'quit: it quits, and nothing starts it again but a new start' {
+            $r = Invoke-Cli @('quit')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            if (-not $Started.WaitForExit(15000)) { return 'still running after 15 s' }
+            # The demo's CLI starts nothing, with --start neither.
+            $state = (Invoke-Cli @('state')).Code
+            $panic = (Invoke-Cli @('panic', 'on', '--start')).Code
+            if ($state -eq 3 -and $panic -eq 3) { $true } else { "exit $state, $panic after it quit" }
+        }
+    }
     Stop-Process -Id $Started.Id -ErrorAction SilentlyContinue
     $views = Join-Path $Out 'views'
     $walk = Start-Process -FilePath $App -ArgumentList '--screenshots', "`"$views`"" -PassThru -Wait
@@ -1301,7 +1536,7 @@ foreach ($item in @(
     'DDC/CI (real mode, a monitor that answers): Inspector > Monitor hardware has Input and Power dropdowns; Off or another input asks first; On wakes it from Standby.',
     'A disconnected monitor''s dashed number square is empty; the status bar reads the missing monitor in yellow with a warning sign.',
     'Waiting music: pieces are at 90, 110, 120 or 124 BPM (the popup''s four words end with it).',
-    'Settings > Shortcuts: each key cap is as tall as the + button, its keys and × (on hover) in its middle; the label, + and caps are level in their rows.',
+    'Settings > Shortcuts: each key cap is as tall as the + button, its keys and x (on hover) in its middle; the label, + and caps are level in their rows.',
     'A beta build''s fresh install shows the CPU and memory lines in the toolbar.',
     'Find My Mouse with Seraphim minimized: the big arrow covers the real pointer (no small arrow shows inside it); when it fades the pointer is back as it was, your own cursor scheme included.',
     'Widget: CPU and memory sit right after the frame-rate button; the take-out-of-profile button over a disconnected monitor has no background, hovered or not.',
