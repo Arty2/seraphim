@@ -36,11 +36,12 @@ labels clear of other displays, not of their labels: in the demo, in pixels, dis
 were drawn over display 2's. Now they go inside display 4. Next: `--demo`, the canvas in
 pixels, in a window about 1300 × 720 points. Left: a duplicate's floating box isn't counted.
 
-**CI does the same work once** (`scripts/ci-plan.sh`, its rules in `ci-plan.test.sh`, replayed
-on the last 12 merges; **the beta and merge paths haven't run on GitHub yet**). A beta takes
+**CI does the same work once** (`scripts/ci-plan.sh`, its rules in `ci-plan.test.sh`). The beta
+and merge paths have run on GitHub (2026-12-24, v0.5.10-beta and the merge of PR #59): both
+took an earlier pass and skipped Check. A beta takes
 the pull request's pass, or waits for it, and is refused from a branch behind main; marking
 ready builds only a commit without a build; main is checked only when a merge or push made
-files that haven't passed. Look at the Plan job's summary on the next beta and merge.
+files that haven't passed.
 
 **v0.5.8, for the pre-release `v0.5.8-beta`: the widget's badges, borders, Power On and frame**
 (core tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**). Next:
