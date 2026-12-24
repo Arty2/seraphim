@@ -221,6 +221,17 @@ pub enum Failure {
     StillMuted,
 }
 
+impl Failure {
+    /// Whether the projector answers and lets Seraphim in all the same: only an order
+    /// failed.
+    pub fn is_of_order(&self) -> bool {
+        matches!(
+            self,
+            Self::Rejected(_) | Self::TookTooLong(_) | Self::StillMuted
+        )
+    }
+}
+
 impl From<pjlink::Error> for Failure {
     fn from(e: pjlink::Error) -> Self {
         match e {
@@ -644,7 +655,7 @@ enum Waited {
 impl Worker {
     fn run(mut self) {
         // Asked again only after an order when it refused the password: some projectors
-        // lock out who keeps trying.
+        // lock out who keeps trying. Letting go of it and watching it again is no order.
         let mut poll = true;
         loop {
             let msg = match self.next.take() {
@@ -681,7 +692,9 @@ impl Worker {
             match msg {
                 Msg::Watch(on) => {
                     self.watched = on;
-                    poll = !on || self.look();
+                    if on && (poll || !self.refused()) {
+                        poll = self.look();
+                    }
                 }
                 Msg::Connect { password, ticket } => {
                     // One typed wrong says nothing of the one stored.
@@ -716,6 +729,14 @@ impl Worker {
 
     fn update(&self, change: impl FnOnce(&mut Status)) {
         self.shared.update(&self.address, change);
+    }
+
+    /// Whether it refused the stored password when last asked.
+    fn refused(&self) -> bool {
+        let states = self.shared.states.lock();
+        let states = states.unwrap_or_else(PoisonError::into_inner);
+        let failure = states.get(&self.address).and_then(|s| s.failure.as_ref());
+        failure == Some(&Failure::Refused)
     }
 
     /// The stored password.

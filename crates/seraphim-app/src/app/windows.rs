@@ -133,7 +133,7 @@ impl SeraphimApp {
                     .map(|m| m.rect);
                 if let Some(screen) = screen {
                     self.demo_restore.insert(hwnd, self.windows[i].rect);
-                    self.windows[i].rect = crate::demo::work_area(screen);
+                    self.windows[i].rect = crate::demo::maximized_area(hwnd, screen);
                     self.windows[i].maximized = true;
                 }
             }

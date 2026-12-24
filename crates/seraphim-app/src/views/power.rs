@@ -1,4 +1,4 @@
-//! Standby / Power On as a label and its icon: in the Inspector's header, and in place of
+//! Standby / Power On: the icon alone in the Inspector's header; as a label and its icon in place of
 //! DISCONNECTED on a projector's outline (design/mockups/power-label.html), and in the
 //! widget, over the tile of a display that's off. Over PJLink
 //! for a display linked to its projector, else over DDC/CI.
@@ -24,8 +24,34 @@ pub(crate) struct PowerButton {
     color: Color32,
     hover: Color32,
     tip: String,
+    now: Now,
+    /// The label is how long it's been switching.
+    timed: bool,
     /// `None`: it can't be clicked now.
     command: Option<Command>,
+}
+
+/// What the display is doing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Now {
+    On,
+    Off,
+    WarmingUp,
+    CoolingDown,
+    /// It hasn't said lately.
+    Unknown,
+}
+
+impl Now {
+    fn of(status: Option<&Status>) -> Self {
+        match status.and_then(Status::power_now) {
+            Some(Power::On) => Self::On,
+            Some(Power::Standby) => Self::Off,
+            Some(Power::WarmingUp) => Self::WarmingUp,
+            Some(Power::Cooling) => Self::CoolingDown,
+            None => Self::Unknown,
+        }
+    }
 }
 
 impl PowerButton {
@@ -42,7 +68,10 @@ impl PowerButton {
         let command = turn
             .can
             .then(|| Command::PowerProjector(m.key.clone(), turn.target));
-        Some(Self::new(app, turn.target == Target::On, turn.tip, command))
+        Some(Self {
+            now: Now::of(status),
+            ..Self::new(app, turn.target == Target::On, turn.tip, command)
+        })
     }
 
     /// For a display that isn't connected: only a linked projector can be woken then.
@@ -63,6 +92,7 @@ impl PowerButton {
         };
         let command = Command::PowerProjector(key.clone(), Target::On);
         let mut button = Self::new(app, true, tip, Some(command));
+        button.now = Now::of(status);
         if failure.is_some() {
             button.icon = Icon::WarningAlt;
         }
@@ -80,7 +110,8 @@ impl PowerButton {
             return asleep.then(|| Self::over_ddc(app, m)).flatten();
         };
         // One not heard from lately is on, as Windows sees its display: a picture that may
-        // be showing isn't dimmed over an old answer. The widget keeps asking.
+        // be showing isn't dimmed over an old answer. The widget and
+        // the canvas keep asking.
         let status = app.projector_status(address)?;
         let off = status
             .power_now()
@@ -125,6 +156,8 @@ impl PowerButton {
             },
             hover,
             tip,
+            now: if wakes { Now::Off } else { Now::On },
+            timed: false,
             command,
         }
     }
@@ -137,29 +170,41 @@ impl PowerButton {
             color: theme::WARNING,
             hover: theme::WARNING,
             tip: progress(&app.i18n, status)?,
+            now: match status.switching()?.0 {
+                Target::On => Now::WarmingUp,
+                Target::Standby => Now::CoolingDown,
+            },
+            timed: true,
             command: None,
         })
     }
 
-    /// Draws it ending at `right`, centred on `y`; where it starts.
+    /// Draws its icon alone, ending at `right`, centred on `y`, in the colour of what the
+    /// display is doing: Live while it's on, Preview while it warms up (with how long it
+    /// has), white while it's off, grey while it hasn't said. Its label is in the tip. Where it starts.
     pub(crate) fn show_right(
-        self,
+        mut self,
         ui: &Ui,
         right: f32,
         y: f32,
         id: Id,
         out: &mut Vec<Command>,
     ) -> f32 {
-        let label = self.layout(ui);
-        let left = right - width(&label);
-        self.paint(
-            ui,
-            Some(label),
-            pos2(left, y),
-            super::canvas::BADGE,
-            id,
-            out,
-        );
+        self.color = match self.now {
+            // What went wrong last, as on the tile.
+            _ if self.icon == Icon::WarningAlt => theme::WARNING,
+            Now::On => theme::live(),
+            Now::WarmingUp => theme::preview(),
+            Now::Off | Now::CoolingDown => theme::TEXT,
+            Now::Unknown => theme::TEXT3,
+        };
+        self.hover = self.color.gamma_multiply(HOVER_DIM);
+        if !self.timed {
+            self.tip = format!("{}\n{}", self.label, self.tip);
+        }
+        let label = self.timed.then(|| self.layout(ui));
+        let left = right - label.as_ref().map_or(theme::ICON, width);
+        self.paint(ui, label, pos2(left, y), super::canvas::BADGE, id, out);
         left
     }
 
@@ -230,6 +275,9 @@ impl PowerButton {
         }
     }
 }
+
+/// The icon alone is dimmed this much under the pointer: its colour says the state.
+const HOVER_DIM: f32 = 0.75;
 
 /// The label's font: the body's size, as strong as a title.
 fn font() -> egui::FontId {

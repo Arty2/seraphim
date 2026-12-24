@@ -122,6 +122,17 @@ impl SeraphimApp {
                 }
                 self.windows_at = None;
             }
+            // The demo's video player: its full-screen key is its maximize.
+            Command::RunPreferred(hwnd)
+            | Command::Window(hwnd, seraphim_win::winlist::WindowCommand::Keys(_))
+                if self.is_demo() && crate::demo::goes_full_screen(hwnd) =>
+            {
+                let maximize = seraphim_win::winlist::WindowCommand::Maximize;
+                if !self.span_window(hwnd, maximize) {
+                    self.demo_window(hwnd, maximize);
+                }
+                self.windows_at = None;
+            }
             Command::RunPreferred(hwnd)
                 if self
                     .settings
@@ -917,6 +928,11 @@ impl SeraphimApp {
                     j.seam = on;
                 }
                 self.joins_changed(ctx, &key);
+            }
+            Command::SetSeamFade(key, on) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.fade = on;
+                }
             }
             Command::SetDesktopOverlap(key, on) => {
                 if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {

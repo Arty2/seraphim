@@ -21,9 +21,6 @@ const PASSWORD_MAX: usize = 32;
 /// How long Forget waits for its second click.
 const FORGET_SECS: f64 = 3.0;
 
-/// The green of a projector that answers.
-pub(crate) const LINKED: Color32 = theme::PREVIEW_GREEN;
-
 /// What's typed in a display's fields, until it's connected.
 #[derive(Clone, Default)]
 struct Typed {

@@ -1,9 +1,10 @@
-//! Virtual screens: screens with no display behind them, V1, V2…, shown on the remote's
+//! Virtual screens: screens with no display behind them, A, B…, shown on the remote's
 //! Watch devices (docs/proposals/virtual-screens.md).
 //!
 //! In the app one stands as a [`Monitor`] whose key ([`VirtualScreen::key`]) and display
 //! name nothing on the desktop has, as a disconnected display's stand-in: its layers are
-//! kept in the show under its id, and no window opens for it.
+//! kept in the show under its id, and no window opens for it. It's never the main display:
+//! Windows doesn't know of it.
 
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +24,7 @@ pub const MAX_NAME_CHARS: usize = 40;
 /// One virtual screen, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct VirtualScreen {
-    /// Its number, from 1: V1.
+    /// Its number, from 1: people see its [`letter`].
     pub number: u32,
     /// The user's name for it ("Lectern"); empty for none.
     #[serde(default)]
@@ -37,9 +38,24 @@ pub struct VirtualScreen {
     pub follows: Option<String>,
 }
 
-/// `V` and its number: how it's called, and its id in the show.
+/// `V` and its number: its id in the show's file, `state` and the devices' protocol.
+/// People see its [`letter`].
 pub fn id(number: u32) -> String {
     format!("V{number}")
+}
+
+/// How it's called, in the place of a display's number: A for the first.
+pub fn letter(number: u32) -> char {
+    char::from_u32(u32::from('A') + number.clamp(1, MOST) - 1).unwrap_or('A')
+}
+
+/// The id of the virtual screen called `letter`, in either case; `None` when it can't be one.
+pub fn id_of_letter(letter: &str) -> Option<String> {
+    let mut chars = letter.chars();
+    let c = chars.next().filter(|_| chars.next().is_none())?;
+    (1..=MOST)
+        .find(|n| self::letter(*n) == c.to_ascii_uppercase())
+        .map(id)
 }
 
 /// The number of a virtual screen's key, if it's one.
@@ -54,6 +70,11 @@ pub fn number_of(key: &MonitorKey) -> Option<u32> {
 impl VirtualScreen {
     pub fn id(&self) -> String {
         id(self.number)
+    }
+
+    /// Its [`letter`], as text.
+    pub fn letter(&self) -> String {
+        letter(self.number).to_string()
     }
 
     /// Its key in the app: no make, model or serial.
@@ -131,21 +152,26 @@ pub fn tidy(screens: &mut Vec<VirtualScreen>) {
     }
 }
 
-/// Where the canvas has virtual screens of these sizes: one under the other, right of
-/// `displays` with a gap, from their top.
+/// Where the canvas has virtual screens of these sizes: one under the other from the
+/// `displays`' top, right of those level with them, with a gap all round.
 pub fn beside(displays: &[IRect], sizes: &[(i32, i32)]) -> Vec<IRect> {
+    /// Room for the labels between.
     const GAP: i32 = 480;
+    /// Between two of them, both one's size and the next's header.
+    const UNDER: i32 = 600;
+    let mut top = displays.iter().map(|r| r.y).min().unwrap_or(0);
+    let bottom = top + sizes.iter().map(|&(_, h)| h + UNDER).sum::<i32>();
     let left = displays
         .iter()
+        .filter(|r| r.y < bottom)
         .map(|r| r.x + r.w)
         .max()
         .map_or(0, |right| right + GAP);
-    let mut top = displays.iter().map(|r| r.y).min().unwrap_or(0);
     sizes
         .iter()
         .map(|&(w, h)| {
             let r = IRect::new(left, top, w, h);
-            top += h + GAP;
+            top += h + UNDER;
             r
         })
         .collect()
@@ -178,6 +204,19 @@ mod tests {
         assert_eq!(m.nickname.as_deref(), Some("Lectern"));
         assert_eq!(v(1).monitor((0, 0), "Virtual Screen").nickname, None);
         assert_eq!(number_of(&crate::profiles::planned_key(1)), None);
+    }
+
+    #[test]
+    fn each_has_a_letter_that_names_it() {
+        assert_eq!((v(1).letter(), v(2).letter()), ("A".into(), "B".into()));
+        for n in 1..=MOST {
+            let l = v(n).letter();
+            assert_eq!(id_of_letter(&l), Some(id(n)));
+            assert_eq!(id_of_letter(&l.to_lowercase()), Some(id(n)));
+        }
+        for no in ["", "Z", "AB", "1"] {
+            assert_eq!(id_of_letter(no), None, "{no}");
+        }
     }
 
     #[test]
@@ -222,6 +261,11 @@ mod tests {
         assert!(r[0].x > 2560);
         assert_eq!(r[1].x, r[0].x);
         assert!(r[1].y > r[0].y + r[0].h);
+        // One low enough that its labels have room leaves them where they'd be without it.
+        let low = IRect::new(2560, 1700, 1280, 800);
+        let with_low = [displays[0], displays[1], low];
+        assert_eq!(beside(&with_low, &[v(1).size()])[0], r[0]);
+        assert!(beside(&with_low, &[v(1).size(), v(2).size()])[0].x > low.right());
         assert_eq!(
             beside(&[], &[(1920, 1080)])[0],
             IRect::new(0, 0, 1920, 1080)

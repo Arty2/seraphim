@@ -386,6 +386,8 @@ pub enum Command {
     /// A joined pair's overlap or gap applied to the desktop too (the shifted copy), on or
     /// off.
     SetDesktopOverlap(MonitorKey, bool),
+    /// Whether a blended pair's canvas picture fades at the seam while one of them is off.
+    SetSeamFade(MonitorKey, bool),
     /// Removes one staged change (× in the Staged list).
     Unstage(seraphim_core::staging::Change),
     DiscardStaged,
@@ -625,6 +627,16 @@ pub struct SeraphimApp {
         seraphim_win::overlap::OverlapSpec,
         seraphim_win::overlap::OverlapDesktop,
     )>,
+    /// Apps' own maximize taken across joined pairs, with the pairs it watches; `None` with
+    /// the setting off, nothing joined, or in demo mode.
+    maximize_across: Option<(
+        Vec<seraphim_core::join::MaximizeArea>,
+        seraphim_win::maximize::MaximizeAcross,
+    )>,
+    /// The windows the last one took across, for the next: a pair may be gone for a while.
+    maximize_left: Vec<isize>,
+    /// The setting [`Self::refresh_maximize_across`] last worked from.
+    maximize_across_set: bool,
     pub staged_open: bool,
     /// Blackouts fading on or off by GDI name: when the fade started, how long it takes,
     /// and whether it's to black. FTB shows it running.
@@ -683,6 +695,8 @@ pub struct SeraphimApp {
     pub windows: Vec<seraphim_win::winlist::TopWindow>,
     /// Demo mode: a made-up window moved, so the drawn desktops need drawing again.
     demo_redraw: bool,
+    /// Demo mode: which picture of its film the video player shows.
+    pub demo_film: usize,
     windows_at: Option<std::time::Instant>,
     /// `--demo --screenshots`: the walk through the views.
     pub shots: Option<crate::demo::Shots>,
@@ -1262,6 +1276,9 @@ impl SeraphimApp {
             spanned: std::collections::HashMap::new(),
             seams: Vec::new(),
             overlapped: Vec::new(),
+            maximize_across: None,
+            maximize_left: Vec::new(),
+            maximize_across_set: true,
             staged_open: false,
             shots: None,
             demo_focus: None,
@@ -1282,6 +1299,7 @@ impl SeraphimApp {
             windows: Vec::new(),
             windows_at: None,
             demo_redraw: false,
+            demo_film: 0,
             blackouts: std::collections::HashMap::new(),
             fading_out: Vec::new(),
             black_fades: std::collections::HashMap::new(),
@@ -1565,6 +1583,8 @@ impl SeraphimApp {
                 apply_prefs(&self.settings, &mut monitors);
                 // Settings broadcasts arrive often and usually change nothing.
                 if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {
+                    // But a taskbar may have come, gone or moved, which no display tells.
+                    self.refresh_maximize_across();
                     return;
                 }
                 self.follow_projectors(&monitors);
@@ -2008,6 +2028,9 @@ impl eframe::App for SeraphimApp {
         self.music_pieces
             .set_limit(self.settings.safety.music_kept as usize);
         self.capture_setting();
+        if self.maximize_across_set != self.settings.window.maximize_across {
+            self.refresh_maximize_across();
+        }
         self.accent_setting(ctx);
         self.finish_mute(ctx);
         // `--tray`: eframe shows the window after its first frame whatever it was told;
@@ -2024,8 +2047,11 @@ impl eframe::App for SeraphimApp {
             // Seraphim may leave the topmost band now the picture is gone.
             self.restack(ctx);
         }
-        if self.is_demo() && std::mem::take(&mut self.demo_redraw) {
-            crate::demo::redraw(self, ctx);
+        if self.is_demo() {
+            if std::mem::take(&mut self.demo_redraw) {
+                crate::demo::redraw(self, ctx);
+            }
+            crate::demo::play(self, ctx);
         }
         // Coming forward: overlays go back just below Seraphim (another app may have been
         // above them).

@@ -65,7 +65,8 @@ is. `show` is `remote::state::State`:
 
 - `version`: see [Versions](#versions). **0 is a server the app hasn't told of the show yet: wait
   for the next event.**
-- `screens`: each has a `key` (a display's number, or `V1` for a virtual screen), which is how
+- `screens`: each has a `key` (a display's number, or `V1` for a virtual screen, which
+  people see as A, `V2` as B), which is how
   requests name it. One with `open: false` isn't the audience's: a device is told that it's
   there and nothing else, and can't change it.
 - In a screen, `live` is what it shows; `staged` says which sections wait in Preview, and `own`

@@ -381,6 +381,11 @@ fn a_watched_projector_isnt_asked_again_with_a_password_it_refused() {
     until(&p, &address, |s| s.failure == Some(Failure::Refused));
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(heard.lock().unwrap().len(), 1);
+    // The window hidden and shown again.
+    p.watch(&[]).unwrap();
+    p.watch(&[&address]).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(heard.lock().unwrap().len(), 1);
 }
 
 #[test]
@@ -397,7 +402,7 @@ fn an_epson_is_told_by_its_registered_maker_code() {
     let mut projector = ms.iter().find(|m| may_be_epson(m)).unwrap().clone();
     assert_eq!(
         projector.edid.as_ref().unwrap().name.as_deref(),
-        Some("EPSON HALL L")
+        Some("EB-PU1008B")
     );
     assert_eq!(projector.brand(), "Epson");
     assert_eq!(projector.manufacturer(), "Seiko Epson (SEC)");

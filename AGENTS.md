@@ -25,6 +25,7 @@ one-off Windows runner, copied unrenamed into `docs/screenshots/`); new UI is pr
 - Find where to start for common changes in docs/architecture.md, "Where to start".
 - Words: users read **display** for the device (UI, README, CLI, files), never monitor; screen
   is what the audience sees. Code keeps `Monitor` and `show::Screen`; don't rename them.
+- A virtual (remote) screen has a letter in a square with a cut corner, and can never be the main display.
 
 ## Data
 
@@ -38,8 +39,7 @@ one-off Windows runner, copied unrenamed into `docs/screenshots/`); new UI is pr
 
 ## Work
 
-- `git status` first; keep unrelated changes. One bounded task at a time; reproduce a
-  bug in a test before fixing it when you can.
+- `git status` first; keep unrelated changes. One task at a time; reproduce bugs in tests first.
 - Put every question and suggestion to the person in the question tool, never only in a reply.
 - Expected failures return `Result`; no `unwrap`/`expect` on fallible paths outside tests.
 - User-facing text goes in `assets/i18n/en/seraphim.ftl`; error types' `Display` is for

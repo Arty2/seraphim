@@ -67,8 +67,8 @@ This document covers how to build it.
   driver report as supported (CCD target modes / `EnumDisplaySettingsExW`), native marked;
   Refresh Rate lists only the rates valid for the chosen resolution. No custom modes.
 - **Mirror / duplicate:** drag one tile onto another (or a sidebar "Mirror" dropdown)
-  to stage a clone group; the mirroring display's header floats above the source's,
-  linked badge-to-badge by a cable (no stacked tile). Applied with the normal
+  to stage a clone group; the mirroring display's header stands by the source's
+  labels (no stacked tile, no cable). Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
   opens a picker: None, Colour Bars (SMPTE RP 219), White, Black, Grey 50%, Grid,
@@ -243,7 +243,7 @@ the settings keys and `seraphim-cli`'s words keep `profile`.
 - **Loading** stages the display settings. DDC brightness and contrast (and input, if
   stored) apply live after **Keep**.
 - **Import/export:** single-file profile bundles.
-- **Joins:** a profile stores its joined pairs (keys, overlap, seam line). Loading sets them
+- **Joins:** a profile stores its joined pairs (keys, overlap, fade, seam line). Loading sets them
   at once (nothing to apply); a join that differs from the active profile's is an unsaved
   change.
 
@@ -409,12 +409,13 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    toggle as on the canvas and in widget mode.
 6. **Joining displays is Seraphim's own.** Windows has no public API to merge displays
    (that's NVIDIA Mosaic / AMD Eyefinity in the driver), so a join changes nothing in
-   Windows: windows maximize across the pair through Seraphim, and patterns, pictures,
+   Windows: windows maximize across the pair (apps' own maximize too, unless it's
+   switched off in Settings), and patterns, pictures,
    clocks and masks are drawn once and split. Two displays join when they touch along a
    whole edge (same height side by side, or same width stacked). Projector edge blending
    is an **overlap** both screens show; Seraphim does no software blending. Joins are
    saved in profiles only (not `show.json`), and set the Inspector's new MODE section
-   (Duplicate, Join With, Overlap, Seam Line), above Role; the old Mode is now Display.
+   (Duplicate, Join With, Overlap, Fade, Seam Line), above Role; the old Mode is now Display.
    With **Overlap Desktop** the desktop overlaps too, without duplicating windows: the
    following projector shows a live copy of the desktop shifted by the overlap (captured
    and repainted by Seraphim); its far strip goes unseen, as the projectors give it up.

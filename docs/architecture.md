@@ -45,7 +45,7 @@ crates/
 │  ├─ camera_effects.rs  the camera effects by name, a set of them
 │  ├─ duplicate.rs  why a duplicate may not work (other card, USB, rate, HDR, shape)
 │  ├─ join.rs       two monitors joined into one screen: can_join, span (slices, overlap),
-│  │                work area, crop
+│  │                work area, where a maximized window goes across, crop
 │  ├─ history.rs    undo entries, a change not kept yet; seraphim.history.toml
 │  ├─ profiles.rs   ProfileStore (profiles\*.json), matching, import/export bundles
 │  ├─ settings.rs   Settings, seraphim.conf (TOML) read/validate/write; write_atomic
@@ -72,7 +72,7 @@ crates/
 │  ├─ music/        the waiting music, made as it plays (queue.rs: the pieces played and
 │  │                picked ahead, Back and a pick from the popup)
 │  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
-│  ├─ virtuals.rs   virtual screens (V1…): ids, keys, sizes, where the canvas has them
+│  ├─ virtuals.rs   virtual screens (A, B…; V1, V2 in files): ids, keys, sizes, where the canvas has them
 │  ├─ remote/       the remote: PIN and attempts, devices file, state sent to a device,
 │  │                which requests one may send (mod.rs), its stills
 │  │                (picture.rs), the videos devices play (videos.rs), the live
@@ -104,6 +104,7 @@ crates/
 │  │                a silent stream keeps the output awake, a sound's end plays out)
 │  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
 │  ├─ job.rs        programs that end with Seraphim (mpv)
+│  ├─ maximize.rs   apps' own maximize taken across a joined pair (window events)
 │  ├─ winlist.rs    window enumeration, focus, move, window menu commands, keystrokes
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
 │  ├─ update.rs     WinHTTP update check thread; the updater's download
@@ -164,6 +165,8 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    ├─ find-mouse  LL keyboard hook; LL mouse hook only for Shake, while the ring is up, or
    │              while a Ctrl tap is under way (Ctrl+click isn't a tap; a timer drops it);
    │              starts the on-screen arrow (pattern.rs ScreenRing, own thread) when hidden
+   ├─ maximize-across  window events (SetWinEventHook, out of context), only with a joined
+   │              pair and Maximize across Joined Displays on
    ├─ camera-effects  only while a camera with effects on plays: holds it open with them
    ├─ usage       wakes every 2 s; repaints the UI only if the readout changed and is shown
    ├─ control-pipe  one request at a time from seraphim-cli; hands it to the UI thread
@@ -256,7 +259,7 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 - **Mirroring:** CCD paths sharing a source form a clone group
   (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
   gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
-  header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
+  header (bordered box) above the source's header or under its labels, with no line to it; Identify puts mirrored boxes side by side.
   A mirror staged to extend gets its tile back in its staged place, its preview (still the
   source's picture) dimmed and not interactive until Apply; Identify adds a map of the
   staged arrangement under its label (`Staging::extend_maps`), since its own number can't
@@ -268,7 +271,11 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   (`mirror_to_partner`); each output window renders the pair's picture
   (`render_whole` at the span's size) and keeps its slice (`join::crop`), the overlap
   shown on both. Mask bars, tile previews and screenshots use the same slices. Maximize
-  spans the pair's work area (`winlist::place`); the seam lines are `overlay::SeamLine`
+  spans the pair's work area: with Settings → Application → Maximize across Joined
+  Displays on, `win/maximize.rs` hears of any window Windows maximized on one of the two and
+  resizes it across both, still maximized, so the app's own Restore puts it back
+  (`join::MaximizeArea`); with it off, only Maximize in Seraphim does it
+  (`winlist::place`, `app.spanned`). The seam lines are `overlay::SeamLine`
   strips (`Span::seam_lines`: one per screen, or the overlap's two edges on each). A negative `overlap_px` is a **gap** (bezel compensation): the
   picture is wider than the pair and the strip behind the frames is left out.
   Video and the Sync pattern stay per screen.

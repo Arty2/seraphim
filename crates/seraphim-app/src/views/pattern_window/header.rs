@@ -70,10 +70,9 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         let fill = egui::Color32::from_rgb(0x3a, 0x3a, 0x3a);
         let stroke = egui::Color32::from_rgb(0x4a, 0x4a, 0x4a);
         if let Some(v) = app.virtual_of(&m.key) {
-            crate::widgets::text_badge(ui, badge, &v.id(), font, fill, stroke);
+            crate::widgets::letter_badge(ui, badge, &v.letter(), font, fill, stroke);
         } else {
-            let through = m.link().is_dock_or_adapter();
-            crate::widgets::number_badge(ui, badge, m.number, font, fill, stroke, through);
+            crate::widgets::number_badge(ui, badge, m.number, font, fill, stroke);
         }
         let left = badge.right() + BADGE_GAP;
         // The ☐ / ★ just below the badge's top, the name's capitals centred on it.
@@ -139,7 +138,7 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                 // A disconnected monitor has no number: its icon in the icon's place.
                 let title = crate::specs::title(other);
                 let (icon, label) = if let Some(v) = app.virtual_of(&other.key) {
-                    (None, format!("{} · {title}", v.id()))
+                    (None, format!("{} · {title}", v.letter()))
                 } else if other.number == 0 {
                     (Some(Icon::ScreenOff), title)
                 } else {
