@@ -100,6 +100,8 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         // Named one by one, so a new request is refused until someone decides.
         Request::Audience { .. }
         | Request::ProfileLoad { .. }
+        | Request::ProfileSave { .. }
+        | Request::ProfileDelete { .. }
         | Request::Camera { .. }
         | Request::Cameras
         | Request::Reset { .. }
@@ -220,6 +222,8 @@ mod tests {
             "state",
             "setting check_updates off",
             "profile load Stage",
+            "profile save Stage",
+            "profile delete Stage",
             "brightness 1 0",
             "screenshot 1 a.png",
             "window hide",

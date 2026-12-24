@@ -957,17 +957,35 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::ProfileLoad { name } => {
-                // As `queue` finds it: as typed, else whatever its capitals.
-                let found = |same: &dyn Fn(&str) -> bool| {
-                    let p = self.profiles.iter().find(|p| same(&p.name));
-                    p.map(|p| p.name.clone())
-                };
-                let Some(name) =
-                    found(&|n| n == name).or_else(|| found(&|n| n.eq_ignore_ascii_case(&name)))
-                else {
+                let Some(name) = self.profile_named(&name) else {
                     return Reply::not_found(format!("no profile named {name:?}"));
                 };
                 self.dispatch(ctx, Command::SelectProfile(name));
+                Reply::ok()
+            }
+            Request::ProfileSave { name, replace } => {
+                let name = match self.profile_named(&name) {
+                    Some(taken) if !replace => {
+                        return Reply::failed(format!(
+                            "a profile named {taken:?} exists (--replace saves over it)"
+                        ));
+                    }
+                    taken => taken.unwrap_or(name),
+                };
+                if self.save_profile(&name) {
+                    Reply::ok()
+                } else {
+                    Reply::failed("not saved: the log says why")
+                }
+            }
+            Request::ProfileDelete { name } => {
+                let Some(name) = self.profile_named(&name) else {
+                    return Reply::not_found(format!("no profile named {name:?}"));
+                };
+                self.dispatch(ctx, Command::DeleteProfile(name.clone()));
+                if self.profile_named(&name).is_some() {
+                    return Reply::failed("not deleted: the log says why");
+                }
                 Reply::ok()
             }
             Request::State => Reply::with(self.control_state(ctx)),

@@ -131,6 +131,9 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
                                       and throws away what waited in Preview
   profile load <name>                 Stage the setup in Seraphim (as Load Setup)
+  profile save <name>                 Save the displays as they are as a setup, and make it
+                                      the current one; over one of that name with --replace
+  profile delete <name>               Delete the saved setup
   reset [queue|preview|blackouts]     A known start for a script: the Queue emptied,
                                       what waits in Preview thrown away, every blackout
                                       (the panic button's too) lifted; or only the one named
@@ -453,6 +456,11 @@ impl Args {
                     *path = absolute(path)?;
                     *r = replace;
                 }
+                if let seraphim_core::control::Request::ProfileSave { replace: r, .. } =
+                    &mut request
+                {
+                    *r = replace;
+                }
                 if let seraphim_core::control::Request::Focus { front: f, .. } = &mut request {
                     *f = front;
                 }
@@ -517,8 +525,17 @@ impl Args {
         if front && !is_focus {
             return Err(CliError::Usage("--front goes with focus".into()));
         }
-        if replace && !is_screenshot {
-            return Err(CliError::Usage("--replace goes with screenshot".into()));
+        let is_save = matches!(
+            command,
+            Command::Control {
+                request: seraphim_core::control::Request::ProfileSave { .. },
+                ..
+            }
+        );
+        if replace && !is_screenshot && !is_save {
+            return Err(CliError::Usage(
+                "--replace goes with screenshot or profile save".into(),
+            ));
         }
         Ok(Self {
             demo,

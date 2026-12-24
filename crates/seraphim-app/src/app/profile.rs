@@ -349,6 +349,16 @@ impl SeraphimApp {
             .show();
     }
 
+    /// The saved profile `name` means, as `queue` finds it: as typed, else whatever its
+    /// capitals.
+    pub(super) fn profile_named(&self, name: &str) -> Option<String> {
+        let mut all = self.profiles.iter().map(|p| &p.name);
+        all.clone()
+            .find(|n| *n == name)
+            .or_else(|| all.find(|n| n.eq_ignore_ascii_case(name)))
+            .cloned()
+    }
+
     pub(super) fn sort_profiles(&mut self) {
         self.profiles.sort_by_key(|p| p.name.to_lowercase());
     }

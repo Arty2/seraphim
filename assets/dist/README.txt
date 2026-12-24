@@ -54,14 +54,14 @@ seraphim-cli help in a terminal.
 
 TESTING
 -------
-TESTING.md is the checklist. Two scripts run the automatic part of it. Run them in
-PowerShell, from this folder:
+testing\TESTING.md is the checklist. Two scripts beside it run the automatic part. Run
+them in PowerShell, from the testing folder:
 
     .\seraphim-demo-test.ps1     on made-up monitors; nothing on your screens changes
     .\seraphim-real-test.ps1     on your monitors, without asking; puts everything back
 
 When a script ends, it says what to send: a file named
-seraphim_v<version>_<date>_<time>.zip, next to its report folder.
+seraphim_v<version>_<demo or real>_<date>_<time>.zip, in the testing folder.
 Windows blocks scripts that were downloaded. If it refuses to run them, first run these
 two lines in the same PowerShell window:
 
@@ -81,8 +81,8 @@ or, for seraphim.exe itself:
 
     (Get-FileHash .\seraphim.exe -Algorithm SHA256).Hash.ToLower()
 
-The result must be the same as the SHA-256 shown on GitHub (the release's .sha256 file
-and notes, or the build's Summary page).
+The zip's must be the same as the SHA-256 GitHub shows beside it on the release's page,
+under Assets; seraphim.exe's, as the one on the build's Summary page.
 
 CREDITS
 -------

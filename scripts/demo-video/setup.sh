@@ -27,12 +27,15 @@ if [ -d "$TAG" ]; then
 elif [ "$(cat app/.tag 2>/dev/null)" != "$TAG" ]; then
   zip=seraphim-$TAG-windows-x64.zip
   curl -fsSLO "https://github.com/Arty2/seraphim/releases/download/$TAG/$zip"
-  curl -fsSLO "https://github.com/Arty2/seraphim/releases/download/$TAG/$zip.sha256"
-  sha256sum -c "$zip.sha256"
+  # The SHA-256 GitHub reports for the release's zip.
+  sha=$(curl -fsSL "https://api.github.com/repos/Arty2/seraphim/releases/tags/$TAG" |
+    venv/bin/python -c 'import json, sys
+print(next(a["digest"] for a in json.load(sys.stdin)["assets"] if a["name"] == sys.argv[1]).removeprefix("sha256:"))' "$zip")
+  echo "$sha  $zip" | sha256sum -c
   rm -rf app
   unzip -q "$zip" -d app
   echo "$TAG" > app/.tag
-  rm "$zip" "$zip.sha256"
+  rm "$zip"
 fi
 
 if [ ! -f voice-model/model.onnx ]; then

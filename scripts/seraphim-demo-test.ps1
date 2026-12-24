@@ -21,8 +21,8 @@
         run is stopped with Ctrl+C. Display settings are never changed (the CLI can't).
 
     Everything goes in one folder (-Out; by default seraphim-test-<mode>-<date-time> in
-    this script's folder) and, at the end, one zip of it in this script's folder. In the
-    folder:
+    this script's folder) and, at the end, one zip of it in this script's folder; the folder
+    is deleted (unless given with -Out) once the zip is made and opens. In it:
       results.md      the report: every check, passed or failed, and what to look at
       cli-log.txt     every seraphim-cli call and its answer
       state-*.json    what every screen showed before and after
@@ -44,8 +44,8 @@
     Demo or Real.
 
 .PARAMETER Bin
-    The folder with seraphim.exe and seraphim-cli.exe. Default: this script's folder if
-    they're there (the download), else ..\target\release, else ..\target\debug.
+    The folder with seraphim.exe and seraphim-cli.exe. Default: the folder this script's
+    is in (the download) if they're there, or this script's own, else ..\target\release, else ..\target\debug.
 
 .PARAMETER Out
     Where the report goes. Default: seraphim-test-<mode>-<date-time> in this script's
@@ -83,6 +83,7 @@ $TickWaitSec = 2
 
 function Find-Bin {
     $candidates = @(
+        (Join-Path $PSScriptRoot '..'),
         $PSScriptRoot,
         (Join-Path $PSScriptRoot '..\target\release'),
         (Join-Path $PSScriptRoot '..\target\debug')
@@ -99,7 +100,8 @@ function Find-Bin {
 $BinDir = Find-Bin
 $App = if ($BinDir) { Join-Path $BinDir 'seraphim.exe' } else { $null }
 $Cli = if ($BinDir) { Join-Path $BinDir 'seraphim-cli.exe' } else { $null }
-if (-not $Out) {
+$OwnOut = -not $Out
+if ($OwnOut) {
     $Out = Join-Path $PSScriptRoot ("seraphim-test-{0}-{1}" -f $Mode.ToLower(), (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
@@ -234,6 +236,7 @@ public static class SeraphimTestWin32 {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
 
     // Pixels brighter than near-black, every `step`th one across and down (all of the
     // picture, so a 1 px grid line or a clock's digits are found).
@@ -314,24 +317,49 @@ function Test-AllBlack {
     return [SeraphimTestWin32]::CountLit($File, 1) -eq 0
 }
 
-# Seraphim's own window as it looks now (Windows' screenshot of it).
+# Seraphim's main window, found once: later its Show panel may float in one of its own.
+$AppWindow = [IntPtr]::Zero
+function Get-AppWindow {
+    param([System.Diagnostics.Process]$Process)
+    if ($script:AppWindow -eq [IntPtr]::Zero) {
+        $Process.Refresh()
+        $script:AppWindow = $Process.MainWindowHandle
+    }
+    return $script:AppWindow
+}
+
+# The main window's width and height in pixels, or $null.
+function Get-AppSize {
+    param([System.Diagnostics.Process]$Process)
+    $h = Get-AppWindow $Process
+    $r = New-Object SeraphimTestWin32+RECT
+    if ($h -eq [IntPtr]::Zero -or -not [SeraphimTestWin32]::GetWindowRect($h, [ref]$r)) { return $null }
+    return [pscustomobject]@{ W = $r.Right - $r.Left; H = $r.Bottom - $r.Top; X = $r.Left; Y = $r.Top }
+}
+
+# Seraphim's own window as it looks now, whatever covers it: Windows draws the window itself
+# (2 = with what the graphics card drew); where that comes out black, a copy of the screen.
 function Save-AppShot {
     param([System.Diagnostics.Process]$Process, [string]$Name)
-    $Process.Refresh()
-    $h = $Process.MainWindowHandle
-    if ($h -eq [IntPtr]::Zero) { return $null }
-    [SeraphimTestWin32]::SetForegroundWindow($h) | Out-Null
-    Start-Sleep -Milliseconds 400
-    $r = New-Object SeraphimTestWin32+RECT
-    [SeraphimTestWin32]::GetWindowRect($h, [ref]$r) | Out-Null
-    $w = $r.Right - $r.Left; $hgt = $r.Bottom - $r.Top
-    if ($w -le 0 -or $hgt -le 0) { return $null }
-    $bmp = New-Object System.Drawing.Bitmap $w, $hgt
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+    $size = Get-AppSize $Process
+    if (-not $size -or $size.W -le 0 -or $size.H -le 0) { return $null }
+    $h = Get-AppWindow $Process
     $file = Join-Path $Out ("app-{0}.png" -f $Name)
-    $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $bmp.Dispose()
+    $bmp = New-Object System.Drawing.Bitmap $size.W, $size.H
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $dc = $g.GetHdc()
+        try { $drawn = [SeraphimTestWin32]::PrintWindow($h, $dc, 2) } finally { $g.ReleaseHdc($dc) }
+        $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+        if (-not $drawn -or (Test-AllBlack $file)) {
+            [SeraphimTestWin32]::SetForegroundWindow($h) | Out-Null
+            Start-Sleep -Milliseconds 400
+            $g.CopyFromScreen($size.X, $size.Y, 0, 0, $bmp.Size)
+            $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+        }
+    } finally {
+        $g.Dispose(); $bmp.Dispose()
+    }
     return $file
 }
 
@@ -479,7 +507,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'panic', 'blackout others', 'pattern', 'media', 'mask', 'clear', 'cue', 'volume', 'mute', 'sync settings', 'focus', 'maximize_across', 'watch show', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'panic', 'blackout others', 'pattern', 'media', 'mask', 'clear', 'cue', 'volume', 'mute', 'sync settings', 'focus', 'maximize_across', 'watch show', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'profile save', 'profile delete', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'displays as a table: a line per display' {
@@ -508,19 +536,50 @@ try {
         if ($null -eq $r.Json.PSObject.Properties['profiles']) { return 'no profiles field' }
         $true
     }
-    $firstProfile = @((Invoke-Cli @('profiles')).Json.profiles) | Select-Object -First 1
+    # Demo: a setup saved for these checks, and deleted after them. The demo keeps its setups
+    # in a folder of its own, which the CLI is told of.
+    $testSetup = 'Seraphim Test'
+    $setupData = @()
+    if ($Demo) {
+        $setupData = @('--data', (Join-Path $env:TEMP "seraphim-demo-$($Started.Id)"))
+        Check 'profile save keeps the displays as they are; again only with --replace (exit 4)' {
+            $r = Invoke-Cli @('profile', 'save', 'Seraphim Test')
+            if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
+            $r = Invoke-Cli @('profile', 'save', 'Seraphim Test')
+            if ($r.Code -ne 4) { return "a second time: exit $($r.Code)" }
+            $r = Invoke-Cli @('profile', 'save', 'Seraphim Test', '--replace')
+            if ($r.Code -ne 0) { return "--replace: exit $($r.Code): $($r.Error)" }
+            $names = @((Invoke-Cli ($setupData + 'profiles')).Json.profiles | ForEach-Object { $_.name })
+            if ($names -contains $testSetup) { $true } else { "profiles lists: $($names -join ', ')" }
+        }
+    }
+    $saved = @((Invoke-Cli ($setupData + 'profiles')).Json.profiles)
+    $firstProfile = if ($Demo) { $saved | Where-Object { $_.name -eq $testSetup } | Select-Object -First 1 } else { $saved | Select-Object -First 1 }
     if ($firstProfile) {
         $pname = $firstProfile.name
         Check "queue '$pname' says what loading it would change" {
-            $r = Invoke-Cli @('queue', $pname)
+            $r = Invoke-Cli ($setupData + @('queue', $pname))
             if ($r.Code -eq 0) { $true } else { "exit $($r.Code): $($r.Error)" }
         }
         Check "validate '$pname': Windows answers (0 accepted, 5 refused)" {
-            $r = Invoke-Cli @('validate', $pname)
+            $r = Invoke-Cli ($setupData + @('validate', $pname))
             if ($r.Code -in 0, 5) { $true } else { "exit $($r.Code): $($r.Error)" }
         }
-    } else {
+    } elseif (-not $Demo) {
         Skip 'queue and validate a profile' 'no setups saved; save one in Manage Setups to run them'
+    }
+    if ($Demo) {
+        Check 'profile load takes the saved setup; profile delete removes it, once (exit 3)' {
+            $r = Invoke-Cli @('profile', 'load', 'seraphim test')
+            if ($r.Code -ne 0) { return "load: exit $($r.Code): $($r.Error)" }
+            Invoke-Cli @('reset', 'queue') | Out-Null
+            $r = Invoke-Cli @('profile', 'delete', 'Seraphim Test')
+            if ($r.Code -ne 0) { return "delete: exit $($r.Code): $($r.Error)" }
+            $names = @((Invoke-Cli ($setupData + 'profiles')).Json.profiles | ForEach-Object { $_.name })
+            if ($names -contains $testSetup) { return 'still listed' }
+            $r = Invoke-Cli @('profile', 'delete', 'Seraphim Test')
+            if ($r.Code -eq 3) { $true } else { "deleted twice: exit $($r.Code)" }
+        }
     }
     Check 'queue of an unknown profile is not found (exit 3)' {
         $r = Invoke-Cli @('queue', 'no such profile here')
@@ -967,12 +1026,26 @@ try {
             if ($r.Code -eq 4) { $true } else { "the projector: exit $($r.Code)" }
         }
         Check 'volume, mute, cue, identify and window are taken' {
-            foreach ($w in @(@('volume', '30'), @('mute', 'on'), @('mute', 'off'), @('cue', 'heads-up', 'off'), @('cue', 'heads-up', 'on'), @('cue', 'times-up', 'on'), @('cue', 'fade-out', 'off'), @('identify', 'on'), @('identify', 'off'), @('window', 'widget'), @('window', 'show'))) {
+            foreach ($w in @(@('volume', '30'), @('mute', 'on'), @('mute', 'off'), @('cue', 'heads-up', 'off'), @('cue', 'heads-up', 'on'), @('cue', 'times-up', 'on'), @('cue', 'fade-out', 'off'), @('identify', 'on'), @('identify', 'off'))) {
                 $r = Invoke-Cli $w
                 if ($r.Code -ne 0) { return "$($w -join ' '): exit $($r.Code): $($r.Error)" }
             }
             $r = Invoke-Cli @('window', 'hide')
             if ($r.Code -eq 4) { $true } else { "window hide with no tray icon: exit $($r.Code)" }
+        }
+        Check 'the window is as large after the widget as before it' {
+            $was = Get-AppSize $AppProcess
+            $r = Invoke-Cli @('window', 'widget')
+            if ($r.Code -ne 0) { return "widget: exit $($r.Code): $($r.Error)" }
+            Start-Sleep -Seconds 2
+            $widget = Get-AppSize $AppProcess
+            $r = Invoke-Cli @('window', 'show')
+            if ($r.Code -ne 0) { return "show: exit $($r.Code): $($r.Error)" }
+            Start-Sleep -Seconds 2
+            $now = Get-AppSize $AppProcess
+            if (-not $was -or -not $widget -or -not $now) { return 'its window was not found' }
+            if ($widget.W -eq $was.W -and $widget.H -eq $was.H) { return 'the widget is as large as the window' }
+            if ([math]::Abs($now.W - $was.W) -le 2 -and [math]::Abs($now.H - $was.H) -le 2) { $true } else { "$($was.W) x $($was.H) before, $($now.W) x $($now.H) after" }
         }
         Check 'profile load finds the demo''s setup whatever its capitals; reset queue empties the Queue' {
             $r = Invoke-Cli @('profile', 'load', 'HALL')
@@ -1483,7 +1556,7 @@ foreach ($item in @(
     'Sounds play whole: after a quiet minute, the ding on a monitor''s speakers (or a USB or Bluetooth output) is heard from its first strike; at once again, whole.',
     'Snap Layouts: rest the pointer on Seraphim''s Maximize button. The layouts flyout opens, the button looks hovered, and a click still maximizes and restores. Try at 100 %, 150 % and 200 % scaling.',
     'Ctrl+K: the action search opens with the cursor in it; typing narrows the list, up and down pick, Enter runs the action, Esc closes. Try "bo 2", "grid" and a profile''s name.',
-    'Floating Show panel: its title shows the screen number in a box (like [1]), in white, not a colored emoji; with the timer Live, the time comes first.',
+    'Floating Show panel, a countdown running on its screen: it does not flash. Its title shows the screen number in a box (like [1]), in white, not a colored emoji.',
     'Groups (real mode): save a group, change a monitor''s brightness in the Inspector, then load the group. The brightness and contrast go back to what was saved.',
     'Tab moves through the controls in a sensible order with an accent ring round the focused one; Space and Enter press it. Write down the order if it jumps around.',
     'A countdown on a screen keeps counting, and rings its bells, while a file dialog (Choose..., Import...) is open.',
@@ -1556,14 +1629,27 @@ $version = if ($version -and $version.seraphim) { $version.seraphim } else { 'un
 $Zip = Join-Path $PSScriptRoot ("seraphim_v{0}_{1}_{2}.zip" -f $version, $Mode.ToLower(), $RunStart.ToString('yyyy-MM-dd_HH-mm'))
 try {
     Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $Zip -Force
+    # Read back before the folder goes: every file is in it.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
+    try { $zipped = @($archive.Entries | Where-Object { $_.Name }).Count } finally { $archive.Dispose() }
+    $files = @(Get-ChildItem -Path $Out -File -Recurse).Count
+    if ($zipped -ne $files) { throw "$zipped of $files files zipped" }
 } catch {
+    Write-Host "Zipping failed: $($_.Exception.Message)"
     $Zip = $null
+}
+# Only what this run made: its report's folder, and the demo apps' own under %TEMP%. A folder
+# given with -Out may hold other things: it stays.
+if ($Zip -and $OwnOut) { Remove-Item -Path $Out -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($id in $DemoPids) {
+    Remove-Item -Path (Join-Path $env:TEMP "seraphim-demo-$id") -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ''
 Write-Host ("{0} of {1} checks passed, {2} skipped." -f ($Results.Count - $failed.Count - $skipped.Count), ($Results.Count - $skipped.Count), $skipped.Count)
 Write-Host ''
-Write-Host "Everything from this run is in: $Out"
+Write-Host "Everything from this run is in: $(if (Test-Path $Out) { $Out } else { $Zip })"
 Write-Host '  results.md      the report (start here)'
 Write-Host '  cli-log.txt     every seraphim-cli call and its answer'
 Write-Host '  state-*.json    what every screen showed before and after'

@@ -30,6 +30,15 @@ const PREVIOUS_LIST: &str = "previous.txt";
 const UNDOING: &str = "undoing.txt";
 /// The file every release has: a zip without it isn't one.
 pub const APP_EXE: &str = "seraphim.exe";
+/// The folder releases keep the checklist and the test scripts in, and what older ones
+/// had beside the app instead: an update puts new files in place but removes none, so
+/// [`confirm`] takes these away.
+const TESTING: &str = "testing";
+const MOVED_TO_TESTING: [&str; 3] = [
+    "TESTING.md",
+    "seraphim-demo-test.ps1",
+    "seraphim-real-test.ps1",
+];
 const HEADER: &str = "seraphim update";
 
 /// Why an update couldn't be put in place.
@@ -289,13 +298,41 @@ pub fn confirm(app: &Path) -> Result<Option<String>, InstallError> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     }
-    let to = std::fs::read_to_string(&list)
+    let journal = std::fs::read_to_string(&list)
         .ok()
-        .and_then(|t| Journal::parse(&t))
-        .map(|j| j.to);
+        .and_then(|t| Journal::parse(&t));
+    let to = journal.as_ref().map(|j| j.to.clone());
+    // The swap stands whether or not they could be moved.
+    if let Some(j) = journal {
+        let _ = take_away_moved(app, j);
+    }
     remove_file(&dir(app).join(NEXT_TAG))?;
     tidy(&dir(app).join(NEXT));
     Ok(to)
+}
+
+/// Moves the files the new release has in `testing\` instead into `update\previous\`,
+/// listed there first as replaced ones, so [`rollback`] puts them back.
+fn take_away_moved(app: &Path, mut journal: Journal) -> io::Result<()> {
+    let gone: Vec<&str> = MOVED_TO_TESTING
+        .into_iter()
+        .filter(|name| {
+            let new = format!("{TESTING}/{name}");
+            journal.files.iter().any(|(_, p)| *p == new)
+                && !journal.files.iter().any(|(_, p)| p == name)
+                && under(app, name).is_file()
+        })
+        .collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+    journal
+        .files
+        .extend(gone.iter().map(|name| (true, (*name).to_owned())));
+    write_atomic(&dir(app).join(PREVIOUS_LIST), journal.render().as_bytes())?;
+    let previous = dir(app).join(PREVIOUS);
+    gone.iter()
+        .try_for_each(|name| move_file(&under(app, name), &under(&previous, name)))
 }
 
 /// A swap waiting for the new copy to start, if one is.
@@ -458,6 +495,30 @@ mod tests {
             Some("v1 licence")
         );
         assert_eq!(read(&app, "TESTING.md"), None);
+        let _ = std::fs::remove_dir_all(app);
+    }
+
+    #[test]
+    fn files_that_moved_to_testing_leave_the_top_and_come_back() {
+        let app = v1("moved");
+        std::fs::write(app.join("TESTING.md"), "v1 list").unwrap();
+        // Not in this release's folder: left alone.
+        std::fs::write(app.join("seraphim-real-test.ps1"), "v1 script").unwrap();
+        let v2 = [
+            file("seraphim.exe", "v2 exe"),
+            file("testing/TESTING.md", "v2 list"),
+        ];
+        stage(&app, &v2, "v2").unwrap();
+        swap(&app, "v1").unwrap();
+        assert_eq!(read(&app, "TESTING.md").as_deref(), Some("v1 list"));
+        assert_eq!(confirm(&app).unwrap().as_deref(), Some("v2"));
+        assert_eq!(read(&app, "TESTING.md"), None);
+        assert_eq!(read(&app, "testing/TESTING.md").as_deref(), Some("v2 list"));
+        assert!(read(&app, "seraphim-real-test.ps1").is_some());
+        assert_eq!(rollback(&app).unwrap(), "v1");
+        assert_eq!(read(&app, "TESTING.md").as_deref(), Some("v1 list"));
+        assert_eq!(read(&app, "testing/TESTING.md"), None);
+        assert_eq!(read(&app, "seraphim.exe").as_deref(), Some("v1 exe"));
         let _ = std::fs::remove_dir_all(app);
     }
 

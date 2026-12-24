@@ -45,7 +45,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         }
         { $_ -in 'queue', 'validate' } { if ($n -eq 1) { & $profiles } }
         'watch' { if ($n -eq 1) { 'show' } }
-        'profile' { if ($n -eq 1) { 'load' } elseif ($n -eq 2) { & $profiles } }
+        'profile' { if ($n -eq 1) { 'load', 'save', 'delete' } elseif ($n -eq 2) { & $profiles } }
         'edid' { if ($n -eq 1) { & $displays | Where-Object { $_ -match '^\d+$' } } }
         'projector' {
             if ($n -eq 2) { 'probe', 'status', 'on', 'standby', 'send' }

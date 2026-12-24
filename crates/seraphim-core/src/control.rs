@@ -357,6 +357,15 @@ pub enum Request {
     ProfileLoad {
         name: String,
     },
+    /// Saves the current setup as `name`; over one of that name only with `replace`.
+    ProfileSave {
+        name: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        replace: bool,
+    },
+    ProfileDelete {
+        name: String,
+    },
     /// Puts a section (or every one, `None`) Live, or in Preview (`Off`: the screen keeps what it shows).
     Live {
         target: Target,
@@ -515,6 +524,7 @@ impl Request {
             | Self::UpdateCheck { install: false }
             | Self::Quit
             | Self::Clear { .. }
+            | Self::ProfileDelete { .. }
             | Self::Focus { .. }
             | Self::Volume { .. }
             | Self::Mute { .. }
@@ -550,6 +560,7 @@ impl Request {
             ),
             Self::Audience { .. }
             | Self::ProfileLoad { .. }
+            | Self::ProfileSave { .. }
             | Self::SyncOffset { .. }
             | Self::Camera { .. }
             | Self::MusicShuffle
@@ -943,6 +954,16 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["profile", "load", name] => Ok(Request::ProfileLoad {
             name: (*name).to_owned(),
         }),
+        ["profile", "save" | "delete", name] if name.trim().is_empty() => {
+            Err("a setup needs a name".into())
+        }
+        ["profile", "save", name] => Ok(Request::ProfileSave {
+            name: name.trim().to_owned(),
+            replace: false,
+        }),
+        ["profile", "delete", name] => Ok(Request::ProfileDelete {
+            name: (*name).to_owned(),
+        }),
         ["state"] => Ok(Request::State),
         ["restart"] => Ok(Request::Restart),
         ["quit"] => Ok(Request::Quit),
@@ -1169,6 +1190,7 @@ mod tests {
             "sound 0 play",
             "audience 1 off",
             "profile load Desk",
+            "profile save Desk",
             "sync offset 0.1",
             "restart",
             "update",
@@ -1183,6 +1205,7 @@ mod tests {
             "panic off",
             "blackout 1 off",
             "blackout others 1 off",
+            "profile delete Desk",
             "pattern 1 none",
             "media 1 off",
             "cameras",

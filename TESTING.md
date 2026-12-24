@@ -30,13 +30,12 @@ What the build can and can't change on your PC:
    **Run workflow** → branch `main` → **Run workflow**. Wait about 15 minutes for both
    jobs (Check, Build x64) to get a green tick, then open the run.
    - Or tag a test release instead (`git tag v0.1.0-rc.1 && git push --tags`): the same
-     build, published as a GitHub Release with the zip, its `.sha256` and
-     `SHA256SUMS.txt`.
+     build, published as a GitHub Release with the zip.
 2. Under **Artifacts** at the bottom of the run, download
    `seraphim-dev-<commit>-windows-x64`. It's a zip of the app's folder (nothing zipped
    inside it).    (CI builds x64 only; on an ARM64 PC, build locally, section 1.)
 3. Extract it anywhere. Inside: `seraphim.exe`, `seraphim-cli.exe`,
-   `seraphim.exe--demo.bat`, `README.txt`, `TESTING.md` and `licenses\`. Check
+   `seraphim.exe--demo.bat`, `README.txt`, `testing\` (this list and the test scripts) and `licenses\`. Check
    `seraphim.exe`'s hash against the run's **Summary** page (*Verifying a download*
    below).
 4. Run `seraphim.exe--demo.bat` first (demo mode, below), then `seraphim.exe`. Windows
@@ -66,24 +65,22 @@ Black menu, and the panel floating (drawn inside the main window).
 ### Verifying a download
 
 Each build prints the SHA-256 of `seraphim.exe` (and of the release zip) in the run's
-**Summary** page. A release has a `.sha256` file next to its zip and lists the hashes in
-its notes and in `SHA256SUMS.txt`; no hash files are inside the download. The folder's
+**Summary** page. A release has no hash files: GitHub shows the zip's SHA-256 beside it, under
+Assets, which is also what the updater checks. The folder's
 README.txt has the project page, version, release date and build, and how to verify. In
 PowerShell:
 
 ```powershell
 (Get-FileHash .\seraphim.exe -Algorithm SHA256).Hash.ToLower()          # a run's artifact
 (Get-FileHash .\seraphim-v0.1.0-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
-Get-Content .\seraphim-v0.1.0-windows-x64.zip.sha256   # or the line in SHA256SUMS.txt
 ```
 
-The two must match exactly. Compare against the hash shown on GitHub (run summary or
-release notes), not only the file that came with the download. Once the repository is
+It must match the one on GitHub (the run's summary, or the release's Assets). Once the repository is
 public, builds also carry a signed provenance attestation:
 `gh attestation verify .\<file>.zip --repo Arty2/seraphim`.
 
 Artifacts are kept for 90 days. A version tag (`git tag v0.1.0 && git push --tags`) builds
-and publishes the zips and `SHA256SUMS.txt` as a GitHub Release. Pull requests and pushes to `main` run only the
+and publishes the zips as a GitHub Release. Pull requests and pushes to `main` run only the
 checks (format, clippy, tests, `cargo deny`), without building the exe.
 
 The **hardware tests** (section 2) and quick rebuilds after changes still need the local
@@ -481,7 +478,7 @@ from the Actions run of main's latest commit):
 Report each item fine or what's wrong; the rest of the lists can wait.
 
 ### Automated run (first)
-`scripts\seraphim-demo-test.ps1` drives Seraphim through `seraphim-cli`, checks every answer,
+`seraphim-demo-test.ps1` (in the download's `testing\`, in `scripts\` here) drives Seraphim through `seraphim-cli`, checks every answer,
 saves screenshots of what needs a look, and writes `results.md`:
 - `.\seraphim-demo-test.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
   changes) and also saves each of the app's views.
@@ -494,7 +491,8 @@ folder, or `-Out <folder>`): the report, a log of every CLI call, the state befo
 after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). Nothing
 fails the run as a whole: a failed check, a missing `seraphim.exe` or an app that doesn't
 answer is a failed line in the report, the rest still runs, and the report and zip are
-always made (exit code 0). A check left out on purpose (on a real screen with something
+always made (exit code 0). Once the zip is made and opens, the folder goes; if zipping
+failed, it stays. A check left out on purpose (on a real screen with something
 waiting in Preview, which it would replace) is marked skipped, not failed. At the end it
 zips the folder as `seraphim_v<version>_<demo|real>_<YYYY-MM-DD>_<HH-MM>.zip` in the
 script's folder and prints what to collect; if a check failed, the window then waits for
@@ -506,7 +504,8 @@ What the scripts check, so the lists below leave it out: Seraphim starts and ans
 `version`, `displays` and `state` agree, and `state` has every field; the CLI on its own:
 `help` lists every command, `displays` as a table, `edid` (decoded, checksum right, the
 same by number and by id; an unknown display refused), `profiles`, `queue` and `validate`
-of the first saved profile (skipped with none; an unknown one refused), `watch`'s first
+of the first saved profile (in demo mode one saved for it, loaded and then deleted; on
+real displays skipped with none; an unknown one refused), `watch`'s first
 line, and in real mode `displays --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; ChArUco about a third lit; Black all black; `red`, not a pattern,
@@ -526,7 +525,7 @@ screen touched is put back (Preview included, each section's switch too; on a re
 in a command line end with exit code 2, an address outside the local network refused for `projector`.
 In demo mode only: panic, `mask`, `clear`, a message that starts with a dash (after `--`), the media's
 settings, the virtual screens by letter and by id, screenshots of a virtual screen, of all and as JPG,
-`focus`, `maximize_across`, brightness and contrast, volume, mute, `cue`, `identify`, `window`,
+`focus`, `maximize_across`, brightness and contrast, volume, mute, `cue`, `identify`, `window` (back at its size after the widget),
 `profile load`, `reset queue`, Sync Settings, and last `restart` and `quit`. Then go through
 the sections below for what they can't reach.
 

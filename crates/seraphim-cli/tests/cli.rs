@@ -710,6 +710,24 @@ fn state_and_screenshot() {
     assert!(replace_of(&["screenshot", "2", "shot.png", "--replace"]));
     assert!(replace_of(&["--replace", "screenshot", "2", "shot.png"]));
     assert_eq!(args(&["state", "--replace"]).unwrap_err().exit_code(), 2);
+    let saves_over = |a: &[&str]| match args(a).unwrap().command {
+        Command::Control {
+            request: seraphim_core::control::Request::ProfileSave { name, replace },
+            ..
+        } => (name, replace),
+        c => panic!("{c:?}"),
+    };
+    assert_eq!(
+        saves_over(&["profile", "save", "Desk"]),
+        ("Desk".into(), false)
+    );
+    assert_eq!(
+        saves_over(&["profile", "save", "Desk", "--replace"]),
+        ("Desk".into(), true)
+    );
+    for bad in [&["profile", "save", " "][..], &["profile", "delete"]] {
+        assert_eq!(args(bad).unwrap_err().exit_code(), 2, "{bad:?}");
+    }
 
     // Without a running app: not found, exit 3; a missing file name: usage, exit 2.
     let e = run(&args(&["state"]).unwrap().command, &Demo, None).unwrap_err();
