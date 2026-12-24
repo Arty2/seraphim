@@ -73,7 +73,9 @@ is. `show` is `remote::state::State`:
   what they hold. `blackout` is black whatever `live` says.
 - A virtual screen may say `fit` (`cover` or `stretch`; the whole picture, with bars, when it
   isn't there) for a device of another shape and for the desktop in it, and `turned_deg` (90,
-  180 or 270) for how far to turn the picture clockwise. A display never does.
+  180 or 270) for how it stands, clockwise. At 90 and 270 its picture is upright, taller than
+  wide: turn it by as much on a device wider than tall, by 90 less on one held upright. A
+  display never says it.
 - A clock isn't sent every second: work it out from `clock`, `utc_offset_secs` and the PC's time.
 
 `GET /time` gives the PC's clock, `{"ms": 1766527200000}` since 1970, to measure how far off your

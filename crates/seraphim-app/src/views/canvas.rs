@@ -15,7 +15,9 @@ use egui::{
 };
 use seraphim_core::layout::{self, Bands, Labels, RectF, Slot};
 use seraphim_core::model::{IRect, Monitor, MonitorKey};
+use seraphim_core::remote::devices::Reached;
 use seraphim_core::settings::{CanvasUnits, MeasureUnits};
+use seraphim_core::virtuals::VirtualScreen;
 
 use crate::app::{Command, Displays, SeraphimApp};
 use crate::icons::Icon;
@@ -30,7 +32,7 @@ pub(super) const SPEC_GAP: f32 = 7.0;
 /// Below this tile width the header collapses to the number badge (tooltip has the name).
 const COMPACT_W: f32 = 110.0;
 /// Fill of a monitor box while there's no live preview.
-const BOX_FILL: egui::Color32 = egui::Color32::from_rgb(0x26, 0x26, 0x2a);
+pub(super) const BOX_FILL: egui::Color32 = egui::Color32::from_rgb(0x26, 0x26, 0x2a);
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     CentralPanel::no_frame()
@@ -417,7 +419,17 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .chain(gone.iter().map(|(_, r)| *r))
         .chain(held_at.iter().copied())
         .collect();
-    let virtuals = app.virtual_monitors(&displays);
+    // One that duplicates a display with a tile stands by it, as Windows' duplicates do.
+    let duplicated = |v: &VirtualScreen| {
+        let id = v.follows.as_deref()?;
+        let source = all.iter().find(|m| m.key.id() == id)?;
+        let tile = source.mirror_of.unwrap_or(source.number);
+        monitors.iter().position(|t| t.number == tile)
+    };
+    let virtual_duplicates: Vec<(usize, &VirtualScreen)> = (app.show.virtual_screens.iter())
+        .filter_map(|v| Some((duplicated(v)?, v)))
+        .collect();
+    let virtuals = app.virtual_monitors_where(&displays, |v| duplicated(v).is_none());
     let virtual_tiles: Vec<IRect> = virtuals
         .iter()
         .map(|(v, m)| IRect::new(m.rect.x, m.rect.y, v.tile().0, v.tile().1))
@@ -479,7 +491,10 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // tile right above it: its labels are at its bottom.
     let sources = || {
         let gone = gone_duplicates.iter().map(|&(si, _)| si);
-        duplicates.iter().map(|&(si, _)| si).chain(gone)
+        let virtuals = virtual_duplicates.iter().map(|&(si, _)| si);
+        (duplicates.iter().map(|&(si, _)| si))
+            .chain(gone)
+            .chain(virtuals)
     };
     // The devices that control the show have a card like those, under the main display.
     let controllers = views::virtual_screens::controllers(app);
@@ -906,9 +921,16 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .map(|&(_, di)| &all[di])
         .zip(boxes.by_ref())
         .collect();
-    let gone_floating: Vec<_> = gone_duplicates.iter().map(|&(_, d)| d).zip(boxes).collect();
+    let gone_floating: Vec<_> = (gone_duplicates.iter().map(|&(_, d)| d))
+        .zip(boxes.by_ref())
+        .collect();
+    let virtual_floating: Vec<_> = (virtual_duplicates.iter().map(|&(_, v)| v))
+        .zip(boxes)
+        .collect();
     let cards = floating.iter().map(|(_, f)| f.tile);
-    in_the_way.extend(cards.chain(gone_floating.iter().map(|(_, f)| f.tile)));
+    let gone_cards = gone_floating.iter().map(|(_, f)| f.tile);
+    let virtual_cards = virtual_floating.iter().map(|(_, f)| f.tile);
+    in_the_way.extend(cards.chain(gone_cards).chain(virtual_cards));
     let controller_card = main.map(|i| {
         // Beside the sound's link, when that comes up here.
         let w = (rects[i].width() - views::audio::ARROW_ROOM)
@@ -1065,6 +1087,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     for (d, f) in &gone_floating {
         gone_floating_header(ui, app, d, f, out);
+    }
+    for (v, f) in &virtual_floating {
+        views::virtual_screens::card(ui, app, v, f.tile, f.header, out);
     }
     if let Some(s) = audio {
         if let Some(tip) = arrow {
@@ -1615,8 +1640,8 @@ fn floating_header(
     header(ui, app, m, f.header, selected, None, out);
 }
 
-/// The connected devices that control the show, by name.
-fn controller_header(ui: &Ui, app: &SeraphimApp, names: &[String], f: &Floating) {
+/// The connected devices that control the show: their names, and where they are.
+fn controller_header(ui: &Ui, app: &SeraphimApp, devices: &[(String, Reached)], f: &Floating) {
     let p = ui.painter();
     p.rect_filled(f.tile, CornerRadius::ZERO, BOX_FILL);
     p.rect_stroke(
@@ -1625,7 +1650,10 @@ fn controller_header(ui: &Ui, app: &SeraphimApp, names: &[String], f: &Floating)
         Stroke::new(TILE_BORDER, theme::LINE2),
         StrokeKind::Inside,
     );
+    let names: Vec<&str> = devices.iter().map(|(name, _)| name.as_str()).collect();
     let names = names.join(", ");
+    let at: Vec<Reached> = devices.iter().map(|(_, r)| *r).collect();
+    let what = views::virtual_screens::reached_line(&at);
     let tip = format!("{names}\n{}", app.i18n.t("devices-control-tip"));
     ui.interact(f.tile, Id::unique("controllers"), Sense::hover())
         .on_hover_text(tip);
@@ -1640,7 +1668,6 @@ fn controller_header(ui: &Ui, app: &SeraphimApp, names: &[String], f: &Floating)
         return;
     }
     let title = truncated(ui, &names, theme::title(), theme::TEXT, w);
-    let what = app.i18n.t("remote-control");
     let under = truncated(ui, &what, theme::small(), theme::TEXT3, w);
     let title_h = title.size().y;
     let top = f.header.center().y - (title_h + under.size().y) / 2.0;

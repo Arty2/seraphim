@@ -466,7 +466,7 @@ impl SeraphimApp {
                 .followed(v)
                 .map(|d| (d.rect.w.unsigned_abs(), d.rect.h.unsigned_abs()));
             s.fit = v.fit;
-            s.turned_deg = v.turned_deg;
+            s.turned_deg = u32::from(v.rotation.degrees());
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
             s.open = self.show.is_open_to_devices(&id);

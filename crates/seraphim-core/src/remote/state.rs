@@ -197,7 +197,8 @@ pub struct ScreenState {
     /// screen's; `fit` when it isn't told.
     #[serde(default = "whole", skip_serializing_if = "is_whole")]
     pub fit: ImageFit,
-    /// How far a device turns the picture clockwise, degrees in quarters.
+    /// How a virtual screen stands, clockwise: 90 or 270 is upright, its longer side too. A
+    /// device lying on its side turns the picture by it.
     #[serde(default, skip_serializing_if = "is_upright")]
     pub turned_deg: u32,
     pub audience: bool,

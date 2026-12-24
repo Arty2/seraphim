@@ -2783,7 +2783,7 @@ mod tests {
         assert_eq!(show.add_virtual(), Some(2));
         show.update("V1", |s| s.message = "Wrap up".into());
         show.virtual_screens[1].name = "Overflow".into();
-        show.virtual_screens[1].portrait = true;
+        show.virtual_screens[1].rotation = crate::model::Rotation::PortraitFlipped;
         show.virtual_screens[1].follows = Some("A".into());
         let dir = std::env::temp_dir().join(format!("seraphim-show-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

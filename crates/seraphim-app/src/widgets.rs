@@ -1831,10 +1831,10 @@ fn paint_remote_square(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
 }
 
 /// A virtual screen's square while no device shows it: the disconnected-screen icon.
-pub fn remote_off_badge(ui: &Ui, rect: Rect, stroke: Color32) {
+pub fn remote_off_badge(ui: &Ui, rect: Rect, stroke: Color32, color: Color32) {
     paint_remote_square(ui, rect, Color32::TRANSPARENT, stroke);
     let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
-    Icon::ScreenOff.paint(ui, icon, theme::GONE);
+    Icon::ScreenOff.paint(ui, icon, color);
 }
 
 /// The square of the devices that control the show, as a virtual screen's.

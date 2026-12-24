@@ -1,7 +1,7 @@
 //! Virtual screens in the app: where they stand on the canvas, whose show each has, and
 //! their settings (`seraphim_core::virtuals`, docs/proposals/virtual-screens.md).
 
-use seraphim_core::model::{IRect, Monitor, MonitorKey};
+use seraphim_core::model::{IRect, Monitor, MonitorKey, Rotation};
 use seraphim_core::profiles::STAND_IN;
 use seraphim_core::settings::{ImageFit, ScreenResolution};
 use seraphim_core::virtuals::{self, VirtualScreen};
@@ -13,11 +13,9 @@ use super::SeraphimApp;
 pub enum Edit {
     Add,
     Name(u32, String),
-    Portrait(u32, bool),
+    Rotation(u32, Rotation),
     Resolution(u32, ScreenResolution),
     Fit(u32, ImageFit),
-    /// Another quarter clockwise, on the devices.
-    Turn(u32),
     /// A live copy of the display with this id in the show, or a show of its own.
     Follow(u32, Option<String>),
     Remove(u32),
@@ -32,8 +30,18 @@ impl SeraphimApp {
     /// The virtual screens as displays, right of `displays`: where the canvas has each, at
     /// [`VirtualScreen::tile`]'s size there.
     pub fn virtual_monitors(&self, displays: &[IRect]) -> Vec<(&VirtualScreen, Monitor)> {
-        let all = &self.show.virtual_screens;
-        let sizes: Vec<_> = all.iter().map(VirtualScreen::tile).collect();
+        self.virtual_monitors_where(displays, |_| true)
+    }
+
+    /// As [`Self::virtual_monitors`], those that are `wanted` only.
+    pub fn virtual_monitors_where(
+        &self,
+        displays: &[IRect],
+        wanted: impl Fn(&VirtualScreen) -> bool,
+    ) -> Vec<(&VirtualScreen, Monitor)> {
+        let all = self.show.virtual_screens.iter().filter(|v| wanted(v));
+        let all: Vec<_> = all.collect();
+        let sizes: Vec<_> = all.iter().map(|v| v.tile()).collect();
         let unnamed = self.i18n.t("virtual-screen");
         virtuals::beside(displays, &sizes)
             .into_iter()
@@ -134,10 +142,9 @@ impl SeraphimApp {
                 self.show.add_virtual();
             }
             Edit::Name(n, name) => find(list, n, &|v| name.trim().clone_into(&mut v.name)),
-            Edit::Portrait(n, on) => find(list, n, &|v| v.portrait = on),
+            Edit::Rotation(n, r) => find(list, n, &|v| v.rotation = r),
             Edit::Resolution(n, r) => find(list, n, &|v| v.resolution = Some(r)),
             Edit::Fit(n, f) => find(list, n, &|v| v.fit = f),
-            Edit::Turn(n) => find(list, n, &VirtualScreen::turn),
             Edit::Follow(n, id) => {
                 find(list, n, &|v| v.follows.clone_from(&id));
                 if id.is_some() {

@@ -970,7 +970,8 @@ monitor-has-speakers-tip = Has speakers, but isn't the current sound output
 
 ## Duplicating
 
-# Under a display's name, and in the Inspector, in the accent. $n: a number or a letter.
+# Under a display's name, and in the Inspector, in the accent. $n: a display's number, or its
+# name while it isn't connected.
 mirror-of = Duplicate of { $n }
 joined-with = Joined with { $n }
 k-mirror = Duplicate
@@ -1125,7 +1126,6 @@ devices-none = Scan the code with a phone's camera, or type the address in a bro
 devices-watch = Watch
 devices-watch-tip = It shows one audience screen or virtual screen, full size, with the desktop where nothing covers it
 devices-control = Control
-remote-control = Remote Control
 devices-control-tip = It controls the timer, the message, the media and blackouts of the audience and virtual screens, and the sounds
 devices-screen-tip = Show { $screen } on this device
 devices-screen-off-tip = { $screen } isn't for devices: the audience doesn't see it. Click the mark before its name to change that.
@@ -1138,18 +1138,11 @@ virtual-add = Add Virtual Screen
 virtual-add-tip = A screen with no display behind it, for devices to show: a timer for the speaker, or a copy of a display for another room
 virtual-open-tip = Set up what it shows in the Show panel
 virtual-remove-tip = Remove this virtual screen and what it shows
-virtual-own = Own Show
-virtual-own-tip = It has its own timer and message, which the displays don't show
-virtual-follow-tip = Follow { $screen }: a live copy of its timer, message and blackout
-virtual-follows = Mirrors { $screen }
-virtual-follows-tip = A live copy: the Show panel changes the display it mirrors
-virtual-landscape = Landscape
-virtual-portrait = Portrait
-virtual-turn-tip = Turns the picture a quarter clockwise on the devices, for one mounted on its side
-virtual-resolution-tip = Its size, and how sharp the desktop it mirrors is sent: 1080p takes about twice the Wi-Fi and processor of 720p
-virtual-fit-tip = { $fit }: how the picture fills a device of another shape
+virtual-follows-tip = A live copy: the Show panel changes the display it duplicates
+virtual-resolution-tip = Its size, and how sharp the desktop it duplicates is sent: 1080p takes about twice the Wi-Fi and processor of 720p
+virtual-fit = Fit
+virtual-fit-tip = How the picture fills a device of another shape
 virtual-watching = { $count } watching
-virtual-note = Choose which device shows it under Devices, in the Show panel's title bar.
 set-remote-start = At Start
 set-remote-start-sub = Whether devices can join as soon as Seraphim starts. Last State: as it was when Seraphim quit.
 set-remote-port = Port

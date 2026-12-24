@@ -448,14 +448,18 @@ Needs a phone or tablet on the PC's network; two are better.
       Settings → Remote: Off, On and Last State at start; another Port moves the address.
 - [ ] **Virtual screen**: Devices → Add Virtual Screen. A is on the canvas right of the displays. Until
       a device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
-      its border is solid and A is in a square with a cut corner. Click it: the Show panel sets its timer; a Watch device on A shows
-      it and no display does. Portrait turns it. Following display 2, it shows what 2 does and
-      the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
-      choose a screen.
-- [ ] **Virtual screen's picture**: A follows an audience display with nothing over its desktop. 1080p
+      its border is solid, A is in a square with a cut corner, and the device's browser and address
+      are under its name. Click it: the Show panel sets its timer; a Watch device on A shows
+      it and no display does. Its Inspector looks as a display's:
+      rename it with the pencil; Join With is greyed out. Duplicate display 2: it shows what 2
+      does, stands above or below 2 on the canvas, says Duplicate of 2, and the Show panel opens on 2. Restart: it's still there. Close the device's page,
+      then click the disconnected icon in A's square: A is gone. Two devices on one screen: the
+      first's address and +1. A phone with Control: its browser and address are on its card.
+- [ ] **Virtual screen's picture**: A duplicates an audience display with nothing over its desktop. 1080p
       is sharper on the device than 720p, and the picture comes back by itself after the change (watch
       the processor and the Wi-Fi). Fit, Cover and Stretch on a phone and a 16:10 tablet, and on
-      a display that isn't 16:9. The turn button: 90° to 270° on a TV on its side, then 0°. All of
+      a display that isn't 16:9. Orientation: Portrait and Portrait (Flipped) turn
+      it on a TV on its side, and are upright on a phone held upright; Landscape (Flipped) is upside down. All of
       it is there after a restart, and the settings fit in the Inspector and under Devices.
 - [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
       `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer A 5` (or `V1`) starts its countdown; `state` lists it under
@@ -1483,8 +1487,9 @@ request #3, in rough order of risk.
       double-click to maximize. Dragging the background still moves the widget.
 - [ ] Pointer away from the widget: no shadow, no border, no line along its top, square
       corners; hovered, they come back. The same after Pin on and off, a drag, a resize, and
-      with Transparent Until Hovered on (restart first): the desktop shows between the tiles.
-      Back in the full window: border, shadow, rounded corners, resizing and Maximize as before.
+      with Transparent Until Hovered on (restart first): the desktop shows between the tiles,
+      and as the pointer leaves the background goes at once, never square-cornered first (leave by
+      the top edge too). Back in the full window: border, shadow, rounded corners, resizing and Maximize as before.
 - [ ] A display under another (Windows' display settings): its number, eye and Show square are
       below its tile, not on the one above. Touching tiles' borders don't overlap, a red
       (audience) one is whole on all sides.

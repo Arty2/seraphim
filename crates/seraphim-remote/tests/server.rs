@@ -442,6 +442,8 @@ fn a_device_that_goes_is_not_connected() {
     let mut e = Events::open(&s, &cookie);
     e.until("event: state");
     assert!(s.devices()[0].connected);
+    let at = s.devices()[0].reached.unwrap();
+    assert!(at.address.is_loopback());
     e.0.shutdown(Shutdown::Both).unwrap();
     // It's noticed when something is next written to it.
     let mut n = 0;
@@ -450,6 +452,7 @@ fn a_device_that_goes_is_not_connected() {
         s.publish(show(&n.to_string()));
         !s.devices()[0].connected
     });
+    assert_eq!(s.devices()[0].reached, None, "forgotten with it");
 }
 
 #[test]

@@ -960,9 +960,9 @@ try {
         Check 'virtual screens: a letter, a picture of their own size, and the show they follow' {
             $v = @((Get-State).virtual_screens)
             if (($v | ForEach-Object { $_.letter }) -join '' -ne 'AB') { return "letters $(($v | ForEach-Object { $_.letter }) -join ',')" }
-            $missing = @('id', 'name', 'portrait', 'resolution', 'fit', 'turned_deg', 'follows', 'blackout') | Where-Object { -not $v[1].PSObject.Properties[$_] }
+            $missing = @('id', 'name', 'orientation', 'resolution', 'fit', 'follows', 'blackout') | Where-Object { -not $v[1].PSObject.Properties[$_] }
             if ($missing) { return "missing: $($missing -join ', ')" }
-            if ($v[1].resolution -ne '1080p' -or $v[1].fit -ne 'fit' -or $v[1].turned_deg -ne 0) { return "$($v[1].resolution), $($v[1].fit), $($v[1].turned_deg)" }
+            if ($v[1].resolution -ne '1080p' -or $v[1].fit -ne 'fit' -or $v[1].orientation -ne 'landscape') { return "$($v[1].resolution), $($v[1].fit), $($v[1].orientation)" }
             $true
         }
         Check 'a virtual screen by its letter (either case) or id is the display it follows' {

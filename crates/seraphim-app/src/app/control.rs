@@ -1185,10 +1185,9 @@ impl SeraphimApp {
                 s["id"] = json!(id);
                 s["letter"] = json!(v.letter());
                 s["name"] = json!(v.name);
-                s["portrait"] = json!(v.portrait);
+                s["orientation"] = json!(v.rotation);
                 s["resolution"] = json!(v.resolution());
                 s["fit"] = json!(v.fit);
-                s["turned_deg"] = json!(v.turned_deg);
                 s["follows"] = json!(v.follows);
                 s["blackout"] = json!(self.virtual_black(v));
                 s

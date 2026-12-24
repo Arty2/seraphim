@@ -46,7 +46,10 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         // ▾, Pin and Dock; Close when floating, after the name.
         let buttons = 4.0 + f32::from(u8::from(close));
         let title = crate::specs::title(m);
-        let identity = crate::specs::identity(m, app.brand(m));
+        let identity = app.virtual_of(&m.key).map_or_else(
+            || crate::specs::identity(m, app.brand(m)),
+            |v| crate::views::virtual_screens::shown_by(app, v),
+        );
         let title_font = theme::title();
         // Only as wide as the name (or what it is) needs, so ▾ follows it rather than
         // sitting with Pin and Dock, where it would read as a window control.

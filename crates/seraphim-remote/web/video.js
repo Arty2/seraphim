@@ -31,11 +31,14 @@ export function silentVideo() {
 }
 
 /** How `screen` fills the whole of `stage`, which fills `room`: as the PC says for a
-    virtual screen, turned for a device mounted on its side. */
+    virtual screen. One that stands upright is turned on a device lying on its side, as a
+    display's is; on one held upright it's upright already. */
 export function dressStage(stage, room, screen) {
   const svg = stage.querySelector("svg");
   const fit = screen?.fit ?? "fit";
-  const turn = screen?.turned_deg ?? 0;
+  const stands = screen?.turned_deg ?? 0;
+  const held = stands % 180 && room.clientHeight > room.clientWidth;
+  const turn = held ? stands - 90 : stands;
   const [w, h] = turn % 180 ? [room.clientHeight, room.clientWidth] : [room.clientWidth, room.clientHeight];
   svg.dataset.fit = fit;
   svg.setAttribute("preserveAspectRatio", { cover: "xMidYMid slice", stretch: "none" }[fit] ?? "xMidYMid meet");

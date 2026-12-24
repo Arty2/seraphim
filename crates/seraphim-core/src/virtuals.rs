@@ -21,30 +21,63 @@ pub const MAX_NAME_CHARS: usize = 40;
 
 /// One virtual screen, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Saved")]
 pub struct VirtualScreen {
     /// Its number, from 1: people see its [`letter`].
     pub number: u32,
     /// The user's name for it ("Lectern"); empty for none.
-    #[serde(default)]
     pub name: String,
-    /// Its longer side upright.
-    #[serde(default)]
-    pub portrait: bool,
+    /// How it stands, as a display's in Windows: upright, the devices that show it lying on
+    /// their side turn its picture ([`Rotation::degrees`]).
+    pub rotation: Rotation,
     /// The display it's a live copy of, by its id in the show; `None` for a show of its
     /// own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub follows: Option<String>,
     /// `None` until it's chosen: [`Self::resolution`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub resolution: Option<ScreenResolution>,
-    /// How its picture fills a device of another shape, and the desktop it mirrors fills it.
-    /// Never Tile.
-    #[serde(default = "whole")]
+    /// How its picture fills a device of another shape, and the desktop it duplicates fills
+    /// it. Never Tile.
     pub fit: ImageFit,
-    /// How far devices turn its picture clockwise, degrees in quarters: for one mounted on
-    /// its side.
+}
+
+/// [`VirtualScreen`] as it's read: up to v0.5.12 it was upright or not (`portrait`), with
+/// quarter turns of the picture (`turned_deg`) beside.
+#[derive(Deserialize)]
+struct Saved {
+    number: u32,
     #[serde(default)]
-    pub turned_deg: u32,
+    name: String,
+    rotation: Option<Rotation>,
+    #[serde(default)]
+    portrait: bool,
+    #[serde(default)]
+    turned_deg: u32,
+    follows: Option<String>,
+    resolution: Option<ScreenResolution>,
+    #[serde(default = "whole")]
+    fit: ImageFit,
+}
+
+impl From<Saved> for VirtualScreen {
+    fn from(s: Saved) -> Self {
+        let flipped = s.turned_deg % 360 >= 180;
+        let before = match (s.portrait, flipped) {
+            (false, false) => Rotation::Landscape,
+            (true, false) => Rotation::Portrait,
+            (false, true) => Rotation::LandscapeFlipped,
+            (true, true) => Rotation::PortraitFlipped,
+        };
+        Self {
+            number: s.number,
+            name: s.name,
+            rotation: s.rotation.unwrap_or(before),
+            follows: s.follows,
+            resolution: s.resolution,
+            fit: s.fit,
+        }
+    }
 }
 
 /// Every virtual screen's fit at first: all of it, with bars.
@@ -57,11 +90,10 @@ impl Default for VirtualScreen {
         Self {
             number: 0,
             name: String::new(),
-            portrait: false,
+            rotation: Rotation::default(),
             follows: None,
             resolution: None,
             fit: whole(),
-            turned_deg: 0,
         }
     }
 }
@@ -133,28 +165,24 @@ impl VirtualScreen {
 
     /// Width and height, pixels: 16:9.
     pub fn size(&self) -> (i32, i32) {
-        self.sides(self.resolution())
+        self.size_at(self.resolution())
     }
 
     /// How large the canvas draws it, in the displays' pixels: the same at any resolution,
     /// so its labels keep their room.
     pub fn tile(&self) -> (i32, i32) {
-        self.sides(ScreenResolution::P1080)
+        self.size_at(ScreenResolution::P1080)
     }
 
-    fn sides(&self, at: ScreenResolution) -> (i32, i32) {
+    /// Its size at a resolution, as it stands.
+    pub fn size_at(&self, at: ScreenResolution) -> (i32, i32) {
         let (long, short) = at.sides();
         let (long, short) = (long.cast_signed(), short.cast_signed());
-        if self.portrait {
+        if self.rotation.is_portrait() {
             (short, long)
         } else {
             (long, short)
         }
-    }
-
-    /// Turns its picture on the devices another quarter clockwise.
-    pub fn turn(&mut self) {
-        self.turned_deg = (self.turned_deg + 90) % 360;
     }
 
     /// It as a display at `at` (its top left corner), called `unnamed` when it has no
@@ -199,7 +227,7 @@ pub fn next_number(screens: &[VirtualScreen]) -> Option<u32> {
 }
 
 /// What's read from a file made usable: numbers in range and each once, in order; none
-/// follows another virtual screen; turned by quarters, never tiled.
+/// follows another virtual screen; never tiled.
 pub fn tidy(screens: &mut Vec<VirtualScreen>) {
     screens.sort_by_key(|s| s.number);
     screens.dedup_by_key(|s| s.number);
@@ -209,7 +237,6 @@ pub fn tidy(screens: &mut Vec<VirtualScreen>) {
         if s.follows.as_deref().is_some_and(crate::remote::is_virtual) {
             s.follows = None;
         }
-        s.turned_deg = s.turned_deg % 360 / 90 * 90;
         if s.fit == ImageFit::Tile {
             s.fit = whole();
         }
@@ -256,7 +283,7 @@ mod tests {
     fn its_key_display_name_and_show_id_agree() {
         let s = VirtualScreen {
             name: "Lectern".into(),
-            portrait: true,
+            rotation: Rotation::Portrait,
             ..v(12)
         };
         assert_eq!(s.key().id(), "V12");
@@ -305,7 +332,6 @@ mod tests {
                 follows: Some("DEL-1".into()),
                 name: format!(" {}", "x".repeat(200)),
                 fit: ImageFit::Tile,
-                turned_deg: 460,
                 ..v(1)
             },
         ];
@@ -314,7 +340,7 @@ mod tests {
         assert_eq!(list[0].follows.as_deref(), Some("DEL-1"));
         assert_eq!(list[0].name.chars().count(), MAX_NAME_CHARS);
         assert_eq!(list[1].follows, None);
-        assert_eq!((list[0].fit, list[0].turned_deg), (ImageFit::Fit, 90));
+        assert_eq!(list[0].fit, ImageFit::Fit);
     }
 
     #[test]
@@ -323,7 +349,7 @@ mod tests {
         assert_eq!(own.size(), (1920, 1080));
         let mut copy = VirtualScreen {
             follows: Some("DEL-1".into()),
-            portrait: true,
+            rotation: Rotation::Portrait,
             ..v(2)
         };
         assert_eq!(copy.size(), (720, 1280));
@@ -333,13 +359,29 @@ mod tests {
     }
 
     #[test]
-    fn four_quarters_turn_it_back() {
-        let mut s = v(1);
-        let turns = [0; 4].map(|_: u32| {
-            s.turn();
-            s.turned_deg
-        });
-        assert_eq!(turns, [90, 180, 270, 0]);
+    fn how_it_stands_is_kept_and_read_from_older_files() {
+        for r in [
+            Rotation::Landscape,
+            Rotation::Portrait,
+            Rotation::LandscapeFlipped,
+            Rotation::PortraitFlipped,
+        ] {
+            let s = VirtualScreen {
+                rotation: r,
+                ..v(1)
+            };
+            let text = toml::to_string(&s).unwrap();
+            assert_eq!(toml::from_str::<VirtualScreen>(&text).unwrap(), s);
+        }
+        let old = |portrait: bool, turned: u32| {
+            let text = format!("number = 1\nportrait = {portrait}\nturned_deg = {turned}");
+            toml::from_str::<VirtualScreen>(&text).unwrap().rotation
+        };
+        assert_eq!(old(false, 0), Rotation::Landscape);
+        assert_eq!(old(false, 180), Rotation::LandscapeFlipped);
+        assert_eq!(old(true, 0), Rotation::Portrait);
+        assert_eq!(old(true, 90), Rotation::Portrait);
+        assert_eq!(old(true, 270), Rotation::PortraitFlipped);
     }
 
     #[test]

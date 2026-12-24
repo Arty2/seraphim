@@ -354,37 +354,6 @@ fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
         }
         images.push((m, desktop(m, &app.windows, film, whole.as_ref())));
     }
-    // The remote screens that follow a display, or the pair it's in, whole.
-    let mut remote: Vec<(String, ColorImage)> = Vec::new();
-    // Those that follow none now, whose last picture goes.
-    let mut alone: Vec<String> = Vec::new();
-    for (v, m) in app.virtual_monitors(&[]) {
-        let followed = v.follows.as_deref();
-        let Some(source) = monitors
-            .iter()
-            .find(|m| Some(m.key.id()) == followed.map(String::from))
-        else {
-            alone.push(m.gdi_name);
-            continue;
-        };
-        let picture = if in_pair(source) || source.number == 2 {
-            whole.as_ref()
-        } else {
-            let mut drawn = images.iter();
-            drawn.find(|(o, _)| o.key == source.key).map(|(_, i)| i)
-        };
-        // With only the film's redrawn, one without it has no new picture.
-        if let Some(picture) = picture {
-            remote.push((m.gdi_name.clone(), desktop(&m, &[], film, Some(picture))));
-        }
-    }
-    for name in alone {
-        app.previews.drop_still(&name);
-    }
-    for (name, image) in remote {
-        let tex = ctx.load_texture(format!("demo {name}"), image, TextureOptions::LINEAR);
-        app.previews.set_still(&name, tex);
-    }
     for (m, image) in images {
         // Light or dark under Seraphim's window there, so its marker stands out.
         if let Some(w) = me.and_then(|w| crate::previews::intersect(w, m.rect)) {

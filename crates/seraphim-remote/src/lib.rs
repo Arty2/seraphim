@@ -25,7 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use seraphim_core::control::{Reply, Request};
-use seraphim_core::remote::devices::{DeviceId, Devices, Role};
+use seraphim_core::remote::devices::{DeviceId, Devices, Reached, Role};
 use seraphim_core::remote::live::Piece;
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::{Attempts, Pin};
@@ -115,6 +115,8 @@ pub struct DeviceView {
     pub connected: bool,
     /// Unix seconds.
     pub last_seen: i64,
+    /// While it's connected.
+    pub reached: Option<Reached>,
 }
 
 struct Inner {
@@ -132,6 +134,8 @@ struct Inner {
     attempts: Attempts,
     /// Event streams open, by device.
     streams: HashMap<DeviceId, usize>,
+    /// Where the connected ones are.
+    reached: HashMap<DeviceId, Reached>,
     /// How often each device was asked to flash.
     flashes: HashMap<DeviceId, u32>,
     /// Every open socket, to close them all when the server stops.
@@ -235,6 +239,7 @@ impl Server {
                 pin,
                 attempts: Attempts::default(),
                 streams: HashMap::new(),
+                reached: HashMap::new(),
                 flashes: HashMap::new(),
                 sockets: HashMap::new(),
                 next_socket: 0,
@@ -359,6 +364,7 @@ impl Server {
                 remembered: d.remembered,
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,
+                reached: i.reached.get(&id).copied(),
             })
             .collect()
     }

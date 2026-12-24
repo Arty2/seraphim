@@ -4,6 +4,8 @@
 //! The monitors carry synthetic EDIDs so the Specs tab has something to show. Fictional
 //! models, fixed serials.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use crate::audio::{AudioOutput, AudioState, OutputKind};
 use crate::ddc::{DdcState, Vcp};
 use crate::edid;
@@ -12,6 +14,7 @@ use crate::model::{
     ColorEncoding, ColorState, IRect, Mode, Monitor, MonitorKey, OutputTech, Rotation, TargetRef,
     assign_mirrors,
 };
+use crate::remote::devices::Reached;
 
 /// The scales the demo monitors offer.
 const SCALE_STEPS_DEMO: [u16; 5] = [100, 125, 150, 175, 200];
@@ -241,6 +244,18 @@ pub fn remote_screens(monitors: &[Monitor]) -> [crate::virtuals::VirtualScreen; 
 
 /// The device that controls the show.
 pub const CONTROLLER: &str = "REMOTE";
+
+/// Where the device that controls the show is.
+pub const CONTROLLING: Reached = Reached {
+    browser: Some("Safari"),
+    address: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42)),
+};
+
+/// Where the one that shows the foyer's is.
+pub const WATCHING: Reached = Reached {
+    browser: Some("Chrome"),
+    address: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 41)),
+};
 
 /// The foyer's number: the remote screen that a device shows.
 pub const FOYER: u32 = 1;

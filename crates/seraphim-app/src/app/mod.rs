@@ -508,6 +508,8 @@ pub struct SeraphimApp {
     pub planned_choice: Option<(MonitorKey, Vec<MonitorKey>)>,
     /// Whether the widget's border and shadow are shown now (`None`: not set yet).
     widget_framed: Option<bool>,
+    /// Frames drawn see-through since the pointer left the widget, its frame still there.
+    widget_cleared: u32,
     pub profiles: Vec<Profile>,
     profile_store: ProfileStore,
     /// When `seraphim.conf.toml` was last written.
@@ -1151,6 +1153,7 @@ impl SeraphimApp {
             prepared_seen: Vec::new(),
             planned_choice: None,
             widget_framed: None,
+            widget_cleared: 0,
             // The demo fills this in right after.
             displays: if demo || watcher.is_some() {
                 Displays::Reading
@@ -2019,7 +2022,12 @@ impl SeraphimApp {
 }
 
 /// Between looks at whether the pointer has left the widget's frame.
-const FRAME_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
+const FRAME_LOOK: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// See-through frames drawn before the widget's border, shadow and round corners go. Windows
+/// takes those off at once, but shows a drawn frame only up to two later: taken off first,
+/// they'd leave the old background there, square, until then.
+const CLEARED_FRAMES: u32 = 3;
 
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
@@ -2451,7 +2459,14 @@ impl eframe::App for SeraphimApp {
                 self.widget_under_panel(&ctx);
             }
             // Its border and shadow only while hovered (or held, as when resizing).
-            let framed = self.widget_hovered || ctx.input(|i| i.pointer.any_down());
+            let mut framed = self.widget_hovered || ctx.input(|i| i.pointer.any_down());
+            if framed || self.widget_framed != Some(true) || !self.widget_see_through() {
+                self.widget_cleared = 0;
+            } else if self.widget_cleared < CLEARED_FRAMES {
+                self.widget_cleared += 1;
+                framed = true;
+                ctx.request_repaint();
+            }
             if let Some(h) = self.hwnd
                 && self.widget_framed != Some(framed)
             {
