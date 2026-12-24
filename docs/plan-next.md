@@ -324,8 +324,8 @@ the notes below are the starting point it answered.
 
 ## 3. Rust review of 2026-12-23: what's left
 
-The recovery work and the small fixes are built in v0.5.9 (status.md); what each needs on
-Windows is in TESTING.md, "v0.5.9, recovery".
+The recovery work and the small fixes are built in v0.5.10 (status.md); what each needs on
+Windows is in TESTING.md, "v0.5.10, recovery".
 
 ### Long functions, as they're next worked on
 No rewrite for its own sake: split one when a change goes there anyway, by area, with

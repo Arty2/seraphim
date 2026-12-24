@@ -218,7 +218,7 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### Test now: v0.5.9, recovery
+### Test now: v0.5.10, recovery
 
 - [ ] **Graphics driver reset**: with previews on, press Win+Ctrl+Shift+B: within a few seconds
       they move again. Again with a joined pair and Overlap Desktop on: the projector shows the

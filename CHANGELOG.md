@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.9 · unreleased
+## v0.5.10 · unreleased
 
 ### New
 - Demo mode shows a small hall: a portrait display, the main one, and two projectors for the audience on the right

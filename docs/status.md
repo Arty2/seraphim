@@ -5,9 +5,9 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.5.9, for the pre-release `v0.5.9-beta`: recovery, from the Rust review** (core and remote
+**v0.5.10, for the pre-release `v0.5.10-beta`: recovery, from the Rust review** (core and remote
 tests on Linux, clippy for Windows; the pipe and job tests run in CI on Windows; **not run on
-Windows by a person**). Next: TESTING.md, "v0.5.9, recovery".
+Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
 - The pointer comes back when Seraphim crashes with Find My Mouse's big arrow up
   (`pattern::show_cursor_after_crash`, from the panic hook, the crash filter and a thread that
   waits for the filter), and isn't hidden for an arrow dismissed already.
@@ -21,7 +21,7 @@ Windows by a person**). Next: TESTING.md, "v0.5.9, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
-**`--demo` shows a small hall** (v0.5.9, unreleased; core and CLI tests on Linux, clippy for
+**`--demo` shows a small hall** (v0.5.9, only built for testing; in v0.5.10-beta; core and CLI tests on Linux, clippy for
 Windows; a CI build filmed under Wine): a portrait display, the operator's (primary), and two 4K projectors for the audience,
 on one baseline. It has no duplicate, laptop panel or ultrawide any more: stage Duplicate in
 the Inspector to see one. Left: the README's pictures still show the old five displays.
