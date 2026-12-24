@@ -360,6 +360,36 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
     args
 }
 
+/// What yt-dlp is started with to download into the folder `dir`; `--` and the link follow.
+///
+/// The folder is in the file name's template, not given with `-P`: yt-dlp reads a
+/// `yt-dlp.conf` it finds in the `-P` folder, and one can run any command (`--exec`).
+/// It reads the current folder's too, so start it in its own.
+pub fn download_args(dir: &std::path::Path) -> Vec<String> {
+    // In a template a percent sign is written twice.
+    let dir = dir.to_string_lossy().replace('%', "%%");
+    let template = std::path::Path::new(&dir).join("%(title).80B.%(ext)s");
+    [
+        "--no-playlist",
+        "--no-progress",
+        "--quiet",
+        "--no-warnings",
+        "--no-simulate",
+        "--windows-filenames",
+        // The printed path in UTF-8 (read as such), not the console's code page, so a
+        // title outside it still names the file that was made.
+        "--encoding",
+        "utf-8",
+        "--print",
+        "after_move:filepath",
+        "-o",
+    ]
+    .map(str::to_owned)
+    .into_iter()
+    .chain([template.to_string_lossy().into_owned()])
+    .collect()
+}
+
 /// The loudest a video plays, percent of its own level: mpv's `--volume-max` (its own
 /// limit too), the top of Settings' video volume.
 pub const VOLUME_MAX: u32 = 200;
@@ -705,6 +735,22 @@ mod tests {
         // The same name beats one it's part of.
         let names: Vec<String> = ["Cam", "Cam 2"].map(str::to_owned).to_vec();
         assert_eq!(find_camera(&names, Some("cam")), Ok("Cam"));
+    }
+
+    #[test]
+    fn a_download_gives_no_folder_to_read_a_config_from() {
+        let dir = std::path::Path::new("media").join("50% %(id)s");
+        let args = download_args(&dir);
+        assert!(
+            !args.iter().any(|a| a.starts_with("-P") || a == "--paths"),
+            "{args:?}"
+        );
+        let at = args.iter().position(|a| a == "-o").unwrap();
+        let expected = std::path::Path::new("media")
+            .join("50%% %%(id)s")
+            .join("%(title).80B.%(ext)s");
+        assert_eq!(args[at + 1], expected.to_string_lossy());
+        assert_eq!(args.len(), at + 2, "the template is the last");
     }
 
     #[test]

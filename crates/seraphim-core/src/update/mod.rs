@@ -207,8 +207,14 @@ pub fn download(
     }
     let answer = fetch(Fetch::Attestations(attestations_path(REPO, &zip.sha256)))
         .map_err(Refusal::Network)?;
-    attest::verify(&String::from_utf8_lossy(&answer), &zip.sha256, REPO)
-        .map_err(Refusal::Attestation)?;
+    // By the name the tag gives, not only the one listed: an older zip is another version.
+    attest::verify(
+        &String::from_utf8_lossy(&answer),
+        &zip.sha256,
+        &zip_name(&release.tag),
+        REPO,
+    )
+    .map_err(Refusal::Attestation)?;
     let files = unzip::read(&data).map_err(Refusal::Zip)?;
     install::stage(app, &files, &release.tag).map_err(Refusal::Install)?;
     Ok(release.tag.clone())

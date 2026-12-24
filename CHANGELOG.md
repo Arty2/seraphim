@@ -15,6 +15,9 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Playlists, loops and the waiting music go on while Seraphim is in the tray or minimized
 - Media whose file is missing no longer puts the screen's last media Live instead; `seraphim-cli media` says the file isn't there
 - Devices: a virtual screen that follows a duplicate display shows its live picture, not black
+- Security: the updater refuses an older version offered as a newer one
+- Security: a yt-dlp settings file (`yt-dlp.conf`) lying in the folder Seraphim was started from, or among downloaded videos, is no longer used; it could run any program
+- The log no longer holds a setup's name, or the path of a file or folder that couldn't be opened
 - `seraphim-cli` can reach Seraphim again after another program held its connection without reading the reply
 
 ## v0.5.8 · 2026-12-24

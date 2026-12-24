@@ -21,6 +21,8 @@ name: CI
 # .sha256 next to its zip and SHA256SUMS.txt; on a public repository builds carry a signed
 # provenance attestation. A run's artifact is the plain folder (no zip inside a zip).
 # Pushes to other branches run nothing.
+# Actions are pinned to commits (scripts/gates.sh checks). To move one to a newer version:
+# git ls-remote --tags https://github.com/<owner>/<name>, taking the ^{} line if there is one.
 
 on:
   push:
@@ -69,7 +71,7 @@ jobs:
       check: ${{ steps.plan.outputs.check }}
       build: ${{ steps.plan.outputs.build }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           sparse-checkout: scripts
       - run: bash scripts/ci-plan.test.sh
@@ -93,7 +95,7 @@ jobs:
     if: needs.plan.outputs.check == 'true'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # The toolchain, components and targets in rust-toolchain.toml.
       # The project's rules a linter can't check (scripts/gates.sh); seconds, so first.
       - run: bash scripts/gates.sh
@@ -105,7 +107,7 @@ jobs:
       - run: pwsh -NoProfile -File scripts/lint-ps1.ps1
         shell: pwsh
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Apply is on by default; keep a build without it compiling too (a plain check: the
@@ -114,7 +116,7 @@ jobs:
       - run: cargo test --workspace --locked
       # The remote page's timer face against the app's own (Node is on the runner).
       - run: node --test crates/seraphim-remote/web/face.test.mjs
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-deny
       # Known vulnerabilities (RustSec, as cargo-audit), no network crates (PLAN.md §11.1)
@@ -143,10 +145,10 @@ jobs:
           - arch: x64
             target: x86_64-pc-windows-msvc
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - run: rustup toolchain install
       - run: rustup target add ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
       # Apply is in every build (the app's default feature).
@@ -240,7 +242,7 @@ jobs:
       - name: Attest build provenance
         if: ${{ !github.event.repository.private }}
         continue-on-error: ${{ env.RELEASE_TAG == '' }}
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
           subject-path: |
             dist/${{ env.name }}.zip
@@ -248,7 +250,7 @@ jobs:
 
       # Symbols for crash reports (not in the download): with seraphim.pdb next to
       # seraphim.exe, a report's backtrace shows function names and lines.
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: symbols-${{ env.name }}
           path: |
@@ -257,7 +259,7 @@ jobs:
           if-no-files-found: warn
 
       # The folder itself: GitHub's download is a zip of these files, nothing nested.
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         id: upload
         with:
           name: ${{ env.name }}
@@ -265,7 +267,7 @@ jobs:
           if-no-files-found: error
 
       # The release zip and its hash, for the release job only.
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: env.RELEASE_TAG != ''
         with:
           name: release-${{ env.name }}
@@ -295,11 +297,11 @@ jobs:
       contents: write
     steps:
       # Only the changelog, for the notes: checked out first, as a checkout empties the folder.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           sparse-checkout: CHANGELOG.md
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: dist
           pattern: release-*

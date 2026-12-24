@@ -651,13 +651,15 @@ unsafe fn duration(reader: &IMFSourceReader) -> Option<f64> {
 /// when it's negative) as RGBA.
 fn bgrx_to_rgba(bytes: &[u8], w: u32, h: u32, stride: i32) -> Option<Picture> {
     let row = stride.unsigned_abs() as usize;
-    if row < (w * 4) as usize || bytes.len() < row * h as usize {
+    // Not in u32, where a size the file made up could wrap round and pass.
+    let line_len = (w as usize).checked_mul(4)?;
+    if row < line_len || bytes.len() < row.checked_mul(h as usize)? {
         return None;
     }
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    let mut rgba = Vec::with_capacity(line_len * h as usize);
     for y in 0..h as usize {
         let src_y = if stride < 0 { h as usize - 1 - y } else { y };
-        let line = &bytes[src_y * row..src_y * row + (w * 4) as usize];
+        let line = &bytes[src_y * row..src_y * row + line_len];
         for px in line.chunks_exact(4) {
             rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
         }
@@ -882,4 +884,19 @@ fn camera_devices() -> Vec<(String, windows::Win32::Media::MediaFoundation::IMFA
         CoTaskMemFree(Some(devices.cast()));
     };
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_smaller_than_it_says_is_refused() {
+        // Four times this width wraps round to 4 in 32 bits.
+        let w = u32::MAX / 4 + 2;
+        assert!(bgrx_to_rgba(&[0; 4], w, 1, 4).is_none());
+        assert!(bgrx_to_rgba(&[0; 7], 1, 2, 4).is_none());
+        let p = bgrx_to_rgba(&[3, 2, 1, 0], 1, 1, 4).unwrap();
+        assert_eq!(p.rgba, [1, 2, 3, 255]);
+    }
 }

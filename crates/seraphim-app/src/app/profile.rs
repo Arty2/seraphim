@@ -406,8 +406,9 @@ impl SeraphimApp {
         // stay with the show.
         let joins = p.joins_for(monitors, by);
         tracing::info!(
-            "profile {name} staged: {} change(s), {missing} display(s) missing",
-            self.staging.changes(monitors).len()
+            changes = self.staging.changes(monitors).len(),
+            missing,
+            "profile staged"
         );
         // Brightness and contrast aren't display settings Apply sets: like joins, they
         // take effect at once, or as soon as the display answers (one that just connected

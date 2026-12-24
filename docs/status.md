@@ -21,6 +21,24 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
+**Two security audits** (in v0.5.10; one of what comes from outside: the remote, the updater, PJLink,
+pipes, links; one of what's local: FFI, files, child processes, logs, CI, dependencies. Core,
+remote and CLI tests on Linux, clippy for Windows; **not run on Windows**). Fixed:
+- The updater ties the attestation to the version: its subject must be named as the release's
+  zip (`names_the_file` in `core/update/attest.rs`), so an old attested zip can't pass as new.
+- yt-dlp read a `yt-dlp.conf` from the current folder and from the download folder, and one can
+  run commands (seen with yt-dlp 2026.12.12 on Linux, as is that the new arguments stop it). mpv
+  and yt-dlp start in their own folder (`in_own_folder` in `win/video.rs`), and the download
+  folder is in the file name's template (`core/video.rs`, `download_args`), not in `-P`.
+- CI's actions are pinned to commits; `scripts/gates.sh` checks.
+- The log no longer holds a setup's name, an undone change's description, the path of a file or
+  folder that couldn't be opened, or a monitor's device path (this one only at debug level).
+- A video frame's size is checked without wrapping round (`bgrx_to_rgba`).
+- SECURITY.md says what Seraphim does today. `cargo deny` found nothing.
+- Known and kept: the PIN has four digits, so it rests on its waits and on new devices only
+  watching; PJLink isn't encrypted.
+- Next: TESTING.md, "Links after the security audit"; the next update from a release.
+
 **Streaming to devices, three reviews** (in v0.5.10; remote tests on Linux, the page in Chromium with the
 demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
 or on a phone, tablet or TV**).

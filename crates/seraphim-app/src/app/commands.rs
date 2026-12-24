@@ -1000,10 +1000,8 @@ impl SeraphimApp {
                 if let Some(e) = self.history.iter().nth(n) {
                     let before = e.before.clone();
                     let missing = self.staging.edit(|s| s.stage_setup(&before));
-                    tracing::info!(
-                        "undo staged: {} ({missing} display(s) missing)",
-                        e.description
-                    );
+                    // Not its description, which can name a profile or a display.
+                    tracing::info!(missing, "undo staged");
                     self.staged_profile = None;
                     self.history_open = false;
                     self.staged_open = true;

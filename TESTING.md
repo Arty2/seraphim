@@ -230,6 +230,10 @@ Tick what works; note what doesn't.
       pointer is there.
 - [ ] **mpv after a crash**: play a video with mpv, end `seraphim.exe` in Task Manager: no
       `mpv.exe` is left. A video that ends or is changed still closes its mpv.
+- [ ] **Links after the security audit**: play a link with mpv and download one: both work, also
+      with yt-dlp beside Seraphim and mpv elsewhere on PATH, and with Seraphim started from a
+      terminal in another folder. Put a `yt-dlp.conf` holding `--exec "before_dl:calc"` in that
+      folder and in the `images` folder: no calculator opens.
 - [ ] **px / cm**: the button at the canvas's top left is as square as the Inspector's at the top
       right, its text in the middle, in px, cm and in.
 - [ ] **HDR and scale**: change each and Apply: as before.
