@@ -223,6 +223,10 @@ choice!(
     default Cover
 );
 choice!(
+    /// A virtual screen's resolution, and the most a desktop is sent to devices at.
+    ScreenResolution { P720 = "720p", P1080 = "1080p" } default P720
+);
+choice!(
     /// Settings → Mouse → Find My Mouse → Double-Tap Ctrl: which Ctrl, tapped twice, shows the
     /// ring.
     FindMouseCtrl {

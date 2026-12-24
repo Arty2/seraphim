@@ -21,6 +21,13 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
+**Virtual screens: resolution, fit and turn** (in v0.5.11; core and remote tests on Linux, the page in
+Chromium at every fit and turn, clippy for Windows; **not run on Windows: neither the settings' look nor
+the encoder at 1080p**). Next: TESTING.md, "Virtual screen's picture".
+- `VirtualScreen::resolution`, `fit`, `turned_deg`; the page's part is `dressStage` in `web/video.js`.
+- A 720p and a 1080p device on one display are two films, each captured and encoded.
+- Only for virtual screens: a device put on a display itself gets 720p, whole and upright.
+
 **Streaming to devices, three reviews** (in v0.5.11; remote tests on Linux, the page in Chromium with the
 demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
 or on a phone, tablet or TV**).

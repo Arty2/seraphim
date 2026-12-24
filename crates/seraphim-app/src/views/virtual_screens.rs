@@ -4,6 +4,7 @@
 use egui::{Align, Align2, Color32, CornerRadius, Id, Layout, Rect, Sense, Ui, pos2, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::remote::devices::Role;
+use seraphim_core::settings::ScreenResolution;
 use seraphim_core::virtuals::{MAX_NAME_CHARS, VirtualScreen};
 
 use super::canvas::{BADGE, EYE_GAP, EYE_MARGIN, HEADER_GAP, HEADER_H, MARKER_DROP, SPEC_GAP};
@@ -16,7 +17,7 @@ use crate::widgets::{Btn, Kind};
 /// The letter's side on a tile, as a display's number square.
 const NUMBER: f32 = 30.0;
 /// How tall their list under Devices gets before it scrolls: two of them.
-const LIST_MAX: f32 = 230.0;
+const LIST_MAX: f32 = 300.0;
 
 /// Whose show it has: "Own Show", or "Follows 2" (the display's name when it isn't
 /// connected).
@@ -266,7 +267,7 @@ fn header(
 }
 
 /// One virtual screen's settings: its letter (a click opens the Show panel on it), name
-/// and removal; whose show it has; its shape.
+/// and removal; whose show it has; its shape and turn; its resolution and fit.
 pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let n = v.number;
@@ -323,7 +324,7 @@ pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec
                 }
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (portrait, label) in [(false, "virtual-landscape"), (true, "virtual-portrait")] {
                 if Btn::text(&t(label))
                     .on(v.portrait == portrait)
@@ -331,6 +332,44 @@ pub fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec
                     .clicked()
                 {
                     edit(out, Edit::Portrait(n, portrait));
+                }
+            }
+            let turned = format!("{}°", v.turned_deg);
+            if Btn::new(Icon::RotateClockwise, &turned)
+                .on(v.turned_deg != 0)
+                .tip(&t("virtual-turn-tip"))
+                .show(ui)
+                .clicked()
+            {
+                edit(out, Edit::Turn(n));
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (r, label) in [
+                (ScreenResolution::P720, "720p"),
+                (ScreenResolution::P1080, "1080p"),
+            ] {
+                if Btn::text(label)
+                    .on(v.resolution() == r)
+                    .tip(&t("virtual-resolution-tip"))
+                    .show(ui)
+                    .clicked()
+                {
+                    edit(out, Edit::Resolution(n, r));
+                }
+            }
+            for (f, icon, label) in super::pattern_window::FITS {
+                let name = t(label);
+                let tip = app
+                    .i18n
+                    .t_args("virtual-fit-tip", &[("fit", name.as_str().into())]);
+                let btn = if v.fit == f {
+                    Btn::new(icon, &name)
+                } else {
+                    Btn::icon(icon)
+                };
+                if btn.on(v.fit == f).tip(&tip).show(ui).clicked() {
+                    edit(out, Edit::Fit(n, f));
                 }
             }
         });

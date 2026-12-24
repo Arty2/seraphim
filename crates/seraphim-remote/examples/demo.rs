@@ -5,7 +5,9 @@
 //! prints the link to open; the video is the second place's, played by the devices; the
 //! raw H.264 (with access unit delimiters) stands for the desktop, live. Typed here,
 //! `watch`, `control`, `flash` and `off` act on every device, `shut` closes every
-//! screen to them (and opens them again); `stop` ends it.
+//! screen to them (and opens them again), `lectern` puts them on the virtual screen; `fit`,
+//! `fit cover`, `fit stretch`, `turn` and `mirror` (the desktop) change that one; `stop`
+//! ends it.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Read};
@@ -175,6 +177,11 @@ struct Demo {
     desktop: bool,
     /// No screen is for devices.
     shut: bool,
+    /// How the virtual screen's picture fills a device, how far it's turned there, and
+    /// whether it mirrors the desktop.
+    fit: ImageFit,
+    turned_deg: u32,
+    mirrors: bool,
 }
 
 fn now() -> Now {
@@ -253,6 +260,9 @@ impl Demo {
             sounds,
             desktop: false,
             shut: false,
+            fit: ImageFit::Fit,
+            turned_deg: 0,
+            mirrors: false,
             state: State {
                 version: VERSION,
                 preview_on: true,
@@ -290,6 +300,11 @@ impl Demo {
                         ScreenState::new(key.clone(), key, (*name).into(), *size, s, &self.stills);
                     out.audience = i > 0 && i != VIRTUAL;
                     out.open = i > 0 && !self.shut;
+                    if i == VIRTUAL {
+                        out.fit = self.fit;
+                        out.turned_deg = self.turned_deg;
+                        out.audience = self.mirrors;
+                    }
                     out.desktop = (self.desktop && out.audience && out.shows_desktop())
                         .then(|| DESKTOP_ID.into());
                     out
@@ -596,12 +611,18 @@ fn main() -> std::io::Result<()> {
                     "control" => server.set_role(d.id, Role::Control),
                     "flash" => server.flash(d.id),
                     "off" => server.disconnect(d.id),
+                    "lectern" => server.set_screen(d.id, Some("V1".into())),
                     _ => {}
                 }
             }
             match line.trim() {
                 "stop" => return Ok(()),
                 "shut" => demo.shut = !demo.shut,
+                "fit" => demo.fit = ImageFit::Fit,
+                "fit cover" => demo.fit = ImageFit::Cover,
+                "fit stretch" => demo.fit = ImageFit::Stretch,
+                "turn" => demo.turned_deg = (demo.turned_deg + 90) % 360,
+                "mirror" => demo.mirrors = !demo.mirrors,
                 _ => {}
             }
         }

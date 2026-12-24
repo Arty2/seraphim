@@ -11,17 +11,16 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Virtual screens have a letter in a square with a cut corner, A, B…, instead of V1, V2, and are dashed until a device shows them. `seraphim-cli` takes either: `timer A 5`. Docks and adapters no longer cut a number's corner
 - Canvas: duplicates stand by the display they copy, with no line, also while disconnected; a device that controls the show has a card under the main display
 - Inspector: the power button is an icon at the nickname, in the Live color while the display is on, Preview's while it warms up and white while it's off
+- Virtual screens: 720p or 1080p for the desktop they mirror; Fit, Cover or Stretch for devices of another shape; and a quarter turn at a time, for a TV mounted on its side
 - Volumes are one field, dragged or typed, without the presets menu. The whole logo has the Live color while something is live
 
 ### Fixed
 - After the graphics driver restarts or is updated, previews and the overlapped desktop of joined displays come back by themselves
-- If Seraphim crashes while Find My Mouse shows its big arrow, the pointer comes back
+- After a crash, the pointer comes back if Find My Mouse's big arrow was up, and mpv closes too
 - With displays joined, making the window very small, or leaving the widget, could crash Seraphim
-- mpv always closes with Seraphim, also after a crash
-- Devices: a display's live picture or a video no longer stays frozen after the Wi-Fi drops for a moment, and a slow device catches up sooner
+- Devices: a display's live picture or a video no longer stays frozen after the Wi-Fi drops for a moment, and a slow device catches up sooner. A virtual screen that mirrors a duplicate shows its live picture, not black
 - Playlists, loops and the waiting music go on while Seraphim is in the tray or minimized
 - Media whose file is missing no longer puts the screen's last media Live instead; `seraphim-cli media` says the file isn't there
-- Devices: a virtual screen that follows a duplicate display shows its live picture, not black
 - `seraphim-cli` can reach Seraphim again after another program held its connection without reading the reply
 
 ## v0.5.8 · 2026-12-24

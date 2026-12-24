@@ -30,16 +30,34 @@ export function silentVideo() {
   return v;
 }
 
+/** How `screen` fills the whole of `stage`, which fills `room`: as the PC says for a
+    virtual screen, turned for a device mounted on its side. */
+export function dressStage(stage, room, screen) {
+  const svg = stage.querySelector("svg");
+  const fit = screen?.fit ?? "fit";
+  const turn = screen?.turned_deg ?? 0;
+  const [w, h] = turn % 180 ? [room.clientHeight, room.clientWidth] : [room.clientWidth, room.clientHeight];
+  svg.dataset.fit = fit;
+  svg.setAttribute("preserveAspectRatio", { cover: "xMidYMid slice", stretch: "none" }[fit] ?? "xMidYMid meet");
+  Object.assign(stage.style, turn
+    ? { width: `${w}px`, height: `${h}px`, transform: `rotate(${turn}deg)` }
+    : { width: "", height: "", transform: "" });
+}
+
 /** Puts `box` where `screen` is within its drawing `svg`; how many page pixels one of the
-    screen's is. */
+    screen's is, across and down. */
 export function placeBox(box, svg, { width: w, height: h }, background) {
   const [cw, ch] = [svg.clientWidth, svg.clientHeight];
-  const k = Math.min(cw / w, ch / h);
+  let [kx, ky] = [cw / w, ch / h];
+  if (svg.dataset.fit !== "stretch") {
+    kx = svg.dataset.fit === "cover" ? Math.max(kx, ky) : Math.min(kx, ky);
+    ky = kx;
+  }
   Object.assign(box.style, {
-    left: `${(cw - w * k) / 2}px`, top: `${(ch - h * k) / 2}px`,
-    width: `${w * k}px`, height: `${h * k}px`, background,
+    left: `${(cw - w * kx) / 2}px`, top: `${(ch - h * ky) / 2}px`,
+    width: `${w * kx}px`, height: `${h * ky}px`, background,
   });
-  return k;
+  return [kx, ky];
 }
 
 export class Player {
@@ -266,11 +284,11 @@ export class Player {
     const v = this.video;
     const size = media.size ?? [v.videoWidth, v.videoHeight];
     const at = lay({ ...media, size }, w, h, screen.copy_of);
-    const k = placeBox(this.box, this.svg, screen, ground(screen.live));
+    const [kx, ky] = placeBox(this.box, this.svg, screen, ground(screen.live));
     Object.assign(v.style, {
       width: `${size[0]}px`, height: `${size[1]}px`,
-      transform: `translate(${(at.x + at.w / 2) * k}px, ${(at.y + at.h / 2) * k}px) `
-        + `scale(${at.sx * k}, ${at.sy * k}) rotate(${media.rotation_deg}deg) ${FLIPS[media.flip] ?? ""} `
+      transform: `translate(${(at.x + at.w / 2) * kx}px, ${(at.y + at.h / 2) * ky}px) `
+        + `scale(${at.sx * kx}, ${at.sy * ky}) rotate(${media.rotation_deg}deg) ${FLIPS[media.flip] ?? ""} `
         + "translate(-50%, -50%)",
     });
   }
