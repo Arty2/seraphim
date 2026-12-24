@@ -258,7 +258,8 @@ fn look_again(hwnd: HWND, wait: Duration) {
 }
 
 /// Makes the picture when there's none, or again once the driver has dropped its device,
-/// hidden meanwhile (the desktop as Windows has it beats a frozen copy). How long until the next look.
+/// hidden meanwhile (the desktop as Windows has it beats a frozen copy). Returns how long
+/// until the next look.
 fn keep(
     picture: &mut Option<Picture>,
     spec: OverlapSpec,

@@ -293,7 +293,11 @@ impl Previews<'_> {
             match msg {
                 Ok(Msg::Targets(t)) => {
                     self.wanted = t;
-                    self.start_missing();
+                    // Right after a driver reset or a display change Windows may not let a
+                    // screen be captured yet, and the app sends its targets only once.
+                    if !self.start_missing() && self.retry.is_none() {
+                        self.try_later();
+                    }
                 }
                 Ok(Msg::Restart) => {
                     self.wanted.clear();
@@ -348,9 +352,14 @@ impl Previews<'_> {
             self.retry = None;
             self.told = false;
         } else {
-            self.retry = Some(Instant::now() + self.backoff.failed());
-            self.told = true;
+            self.try_later();
         }
+    }
+
+    /// Something didn't start, and the log says so: tries again after a while.
+    fn try_later(&mut self) {
+        self.retry = Some(Instant::now() + self.backoff.failed());
+        self.told = true;
     }
 
     /// Has a session for each wanted target and no other; false when one didn't start.
