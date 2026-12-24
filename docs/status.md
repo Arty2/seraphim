@@ -40,7 +40,8 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   the setup too; the devices that control the show, a card under the main display.
 - The sound's link leaves the button and meets the tile upright, with smooth corners
   (`audio::link`), with an open arrowhead. Volumes are one field (`widgets::volume_field`),
-  with no presets. The ꙮ is all in the Live color while something is live.
+  with no presets. The ꙮ is all in the Live color while something is live,
+  on a virtual screen too.
 - Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
   when maximized or double-clicked. Scenes 28 to 32 show the rest.
 - One projector starts in standby, linked over PJLink, with Power On on its tile. The canvas

@@ -287,14 +287,17 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 }
 
 /// The ꙮ logo, as big as on the tiles' previews: all of it in the Live colour while any
-/// screen shows something (a pattern, media, the timer, a message, a mask or black), so
+/// screen, a virtual one too, shows something (a pattern, media, the timer, a message, a mask or black), so
 /// it's seen with the Show panel closed; then a click opens the Show panel on the first of
 /// them. Otherwise the text's colour, and not a button.
 fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let live: Vec<&seraphim_core::model::Monitor> = app
-        .monitors()
-        .iter()
-        .filter(|m| !app.show.live(&m.key.id()).is_clear())
+    let displays = app.monitors().iter().map(|m| (m.key.clone(), m.key.id()));
+    let virtuals =
+        (app.show.virtual_screens.iter()).map(|v| (v.key(), app.show.source(&v.id()).to_owned()));
+    let live: Vec<seraphim_core::model::MonitorKey> = displays
+        .chain(virtuals)
+        .filter(|(_, shows)| !app.show.live(shows).is_clear())
+        .map(|(key, _)| key)
         .collect();
     let sense = if live.is_empty() {
         Sense::hover()
@@ -320,7 +323,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         )
         .on_hover_cursor(CursorIcon::PointingHand);
     if resp.clicked() {
-        out.push(Command::OpenPatternWindow(Some(first.key.clone())));
+        out.push(Command::OpenPatternWindow(Some(first.clone())));
     }
 }
 
