@@ -7,6 +7,7 @@ use egui::{
 };
 use seraphim_core::edid::hex_dump;
 use seraphim_core::model::Monitor;
+use seraphim_core::projector::Failure;
 use seraphim_core::settings::InspectorTab;
 
 use crate::app::{Command, SeraphimApp};
@@ -459,7 +460,9 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             && app
                 .projector_address(&m.key)
                 .and_then(|a| app.projector_status(a))
-                .is_some_and(|s| s.report.is_some() && s.failure.is_none());
+                .is_some_and(|s| {
+                    s.report.is_some() && s.failure.as_ref().is_none_or(Failure::is_of_order)
+                });
         let icon_w = if linked {
             theme::ICON_SMALL + TAB_ICON_GAP
         } else {

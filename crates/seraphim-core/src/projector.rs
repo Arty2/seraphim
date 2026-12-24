@@ -221,6 +221,17 @@ pub enum Failure {
     StillMuted,
 }
 
+impl Failure {
+    /// Whether the projector answers and lets Seraphim in all the same: only an order
+    /// failed.
+    pub fn is_of_order(&self) -> bool {
+        matches!(
+            self,
+            Self::Rejected(_) | Self::TookTooLong(_) | Self::StillMuted
+        )
+    }
+}
+
 impl From<pjlink::Error> for Failure {
     fn from(e: pjlink::Error) -> Self {
         match e {

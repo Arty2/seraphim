@@ -202,11 +202,11 @@ impl SeraphimApp {
         {
             return;
         }
-        self.maximize_across = None;
+        let before = (self.maximize_across.take()).map_or_else(Vec::new, |(_, w)| w.stop());
         if pairs.is_empty() {
             return;
         }
-        match seraphim_win::maximize::MaximizeAcross::start(pairs.clone()) {
+        match seraphim_win::maximize::MaximizeAcross::start(pairs.clone(), before) {
             Ok(w) => self.maximize_across = Some((pairs, w)),
             Err(e) => tracing::error!(error = %e, "maximize across joined displays not started"),
         }

@@ -808,7 +808,16 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .map(|(r, l)| place_labels(*r, *l, preview))
         .collect();
     // With the disconnected ones where they'd be: a projector in standby is one of them.
-    let with_gone: Vec<Monitor> = (all.iter().cloned())
+    // One that just left still counts, and the others as they stood beside it.
+    let at_place = |m: &Monitor, rect: IRect| Monitor { rect, ..m.clone() };
+    let with_gone: Vec<Monitor> = all
+        .iter()
+        .map(|m| {
+            let (kx, ky) = kept_shift(m);
+            let r = m.rect;
+            at_place(m, IRect::new(r.x + kx, r.y + ky, r.w, r.h))
+        })
+        .chain(held.iter().zip(&held_at).map(|(m, r)| at_place(m, *r)))
         .chain(gone.iter().map(|(d, at)| d.stand_in(*at)))
         .collect();
     for ((m, r), at) in monitors.iter().zip(&rects).zip(&mut placed) {

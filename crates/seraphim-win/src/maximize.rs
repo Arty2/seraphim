@@ -55,7 +55,8 @@ thread_local! {
 /// cover a pair stay as they are.
 pub struct MaximizeAcross {
     thread_id: u32,
-    thread: Option<JoinHandle<()>>,
+    /// It ends with the windows it took across.
+    thread: Option<JoinHandle<Vec<isize>>>,
 }
 
 impl std::fmt::Debug for MaximizeAcross {
@@ -65,15 +66,17 @@ impl std::fmt::Debug for MaximizeAcross {
 }
 
 impl MaximizeAcross {
-    /// Watches for windows maximized on one of `pairs`.
+    /// Watches for windows maximized on one of `pairs`. Those an earlier watcher took across
+    /// (`before`, from [`Self::stop`]) go across again if Windows has put them back on one
+    /// screen, as it does when a taskbar or a display changes.
     ///
     /// # Errors
     /// When the thread can't start or Windows refuses the hook.
-    pub fn start(pairs: Vec<MaximizeArea>) -> Result<Self, MaximizeError> {
+    pub fn start(pairs: Vec<MaximizeArea>, before: Vec<isize>) -> Result<Self, MaximizeError> {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("maximize-across".into())
-            .spawn(move || run(pairs, &tx))?;
+            .spawn(move || run(pairs, before, &tx))?;
         match rx.recv() {
             Ok(Some(thread_id)) => Ok(Self {
                 thread_id,
@@ -90,18 +93,35 @@ impl MaximizeAcross {
     }
 }
 
-impl Drop for MaximizeAcross {
-    fn drop(&mut self) {
+impl MaximizeAcross {
+    /// Ends it; the windows it took across, for the next one.
+    pub fn stop(mut self) -> Vec<isize> {
+        self.end()
+    }
+
+    fn end(&mut self) -> Vec<isize> {
+        let Some(thread) = self.thread.take() else {
+            return Vec::new();
+        };
         // SAFETY: posting to a thread with a message queue; harmless if it's gone.
         let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        thread.join().unwrap_or_default()
+    }
+}
+
+impl Drop for MaximizeAcross {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
 /// The watching thread: `started` hears its id, or `None` when Windows refused the hook.
-fn run(pairs: Vec<MaximizeArea>, started: &mpsc::Sender<Option<u32>>) {
+/// The windows it took across, those of `before` still so among them.
+fn run(
+    pairs: Vec<MaximizeArea>,
+    before: Vec<isize>,
+    started: &mpsc::Sender<Option<u32>>,
+) -> Vec<isize> {
     WATCH.with_borrow_mut(|w| w.pairs = pairs);
     // SAFETY: the hook is set, called and removed on this thread, which pumps messages
     // (out-of-context events are delivered through its message loop).
@@ -120,14 +140,18 @@ fn run(pairs: Vec<MaximizeArea>, started: &mpsc::Sender<Option<u32>>) {
         );
         if hook.is_invalid() {
             let _ = started.send(None);
-            return;
+            return Vec::new();
         }
         let _ = started.send(Some(GetCurrentThreadId()));
+        for id in before {
+            take_across(HWND(id as *mut std::ffi::c_void));
+        }
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             DispatchMessageW(&msg);
         }
         let _ = UnhookWinEvent(hook);
     }
+    WATCH.with_borrow(|w| w.done.keys().copied().collect())
 }
 
 /// Something moved or changed size: the pointer and controls too, left out first.
@@ -147,6 +171,11 @@ unsafe extern "system" fn moved(
     if unsafe { GetAncestor(hwnd, GA_ROOT) } != hwnd {
         return;
     }
+    take_across(hwnd);
+}
+
+/// Takes `hwnd` across its pair, if it's maximized on one and wasn't already.
+fn take_across(hwnd: HWND) {
     // Not borrowed while Windows is asked to move it: a call may let another event in.
     if let Some(to) = WATCH.with_borrow_mut(|w| w.across(hwnd)) {
         place(hwnd, to);
