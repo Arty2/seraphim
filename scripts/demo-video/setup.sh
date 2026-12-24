@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Gets everything the demo video needs, on Ubuntu 24.04 as root: Wine and the other
 # programs, the released app, the voice. Safe to run again.
-#   setup.sh [release tag, as v0.5.8-beta]
+#   setup.sh <release tag, as v0.5.8-beta | folder of an unpacked build, with seraphim.exe>
 # Everything goes in $DEMO_WORK (default ~/.cache/seraphim-demo-video), outside the repository.
 set -euo pipefail
 
-TAG=${1:-v0.5.8-beta}
+TAG=${1:?a release tag, or the folder of an unpacked build}
+[ -d "$TAG" ] && TAG=$(cd "$TAG" && pwd)
 export DEMO_WORK=${DEMO_WORK:-$HOME/.cache/seraphim-demo-video}
 MODELS=https://github.com/k2-fsa/sherpa-onnx/releases/download
 VOICE_SHA=60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4
@@ -19,7 +20,11 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wine wine64 xvfb mesa-vulk
 [ -x venv/bin/python ] || python3 -m venv venv
 venv/bin/pip -q install numpy scipy pillow python-xlib cairosvg soundfile sherpa-onnx
 
-if [ "$(cat app/.tag 2>/dev/null)" != "$TAG" ]; then
+if [ -d "$TAG" ]; then
+  [ -f "$TAG/seraphim.exe" ] || { echo "no seraphim.exe in $TAG"; exit 1; }
+  rm -rf app
+  cp -r "$TAG" app
+elif [ "$(cat app/.tag 2>/dev/null)" != "$TAG" ]; then
   zip=seraphim-$TAG-windows-x64.zip
   curl -fsSLO "https://github.com/Arty2/seraphim/releases/download/$TAG/$zip"
   curl -fsSLO "https://github.com/Arty2/seraphim/releases/download/$TAG/$zip.sha256"
