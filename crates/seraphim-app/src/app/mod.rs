@@ -386,6 +386,8 @@ pub enum Command {
     /// A joined pair's overlap or gap applied to the desktop too (the shifted copy), on or
     /// off.
     SetDesktopOverlap(MonitorKey, bool),
+    /// Whether a blended pair's canvas picture fades at the seam while one of them is off.
+    SetSeamFade(MonitorKey, bool),
     /// Removes one staged change (× in the Staged list).
     Unstage(seraphim_core::staging::Change),
     DiscardStaged,
@@ -1578,6 +1580,8 @@ impl SeraphimApp {
                 apply_prefs(&self.settings, &mut monitors);
                 // Settings broadcasts arrive often and usually change nothing.
                 if matches!(&self.displays, Displays::Ready(prev) if *prev == monitors) {
+                    // But a taskbar may have come, gone or moved, which no display tells.
+                    self.refresh_maximize_across();
                     return;
                 }
                 self.follow_projectors(&monitors);

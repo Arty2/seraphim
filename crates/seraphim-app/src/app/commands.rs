@@ -929,6 +929,11 @@ impl SeraphimApp {
                 }
                 self.joins_changed(ctx, &key);
             }
+            Command::SetSeamFade(key, on) => {
+                if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
+                    j.fade = on;
+                }
+            }
             Command::SetDesktopOverlap(key, on) => {
                 if let Some(j) = self.joins.iter_mut().find(|j| j.has(&key)) {
                     j.desktop = on;

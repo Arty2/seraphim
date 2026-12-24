@@ -6,7 +6,8 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - Joined displays: an app's own maximize button now fills both. Restoring puts the window back where it was. Settings → Application → Maximize across Joined Displays turns it off; `seraphim-cli setting maximize_across` too
-- Demo mode shows a small hall: the main display, two projectors joined into one screen for the audience, and the speaker's display under them with what the audience sees and the timer. Its video player plays a film, and fills the screen when maximized
+- Demo mode shows a small hall: the operator's display, two projectors joined into one screen for the audience, the speaker's display with the timer and the foyer's, both showing what the audience sees. One projector starts off, to be switched on from the canvas. The video player plays a film, and fills the screen when maximized
+- Canvas: a display that's off has Power On in the middle of its tile and no picture, in the widget too. While one of two overlapping projectors is off, the other's picture fades out over the overlap; Fade, under Overlap, turns that off. The seam is a thin dashed line in the border's color
 
 ### Fixed
 - After the graphics driver restarts or is updated, previews and the overlapped desktop of joined displays come back by themselves

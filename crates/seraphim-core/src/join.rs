@@ -40,6 +40,15 @@ pub struct Join {
     /// Its far strip is then unseen (an overlap) or black (a gap). Off by default.
     #[serde(default)]
     pub desktop: bool,
+    /// On the canvas, while one of the two is off: the other's picture fades out over the
+    /// overlap, as the projectors' own edge blending has it. Only drawn there.
+    #[serde(default = "on")]
+    pub fade: bool,
+}
+
+/// What a join saved before it had the setting gets.
+fn on() -> bool {
+    true
 }
 
 impl Join {
@@ -51,6 +60,7 @@ impl Join {
             overlap_px: 0,
             seam: false,
             desktop: false,
+            fade: true,
         }
     }
 
@@ -168,6 +178,21 @@ impl Span {
             Axis::Across => IRect::new(from, 0, width, len),
             Axis::Down => IRect::new(0, from, len, width),
         }
+    }
+
+    /// The overlap's strip on `key`'s screen, in its own pixels, where its picture fades
+    /// out when the pair is blended, and whether it's darkest at the strip's far end
+    /// (right or bottom: the leading screen). `None` without an overlap.
+    pub fn blended_strip(&self, key: &MonitorKey) -> Option<(IRect, bool)> {
+        let o = self.overlap_px;
+        let leads = &self.slices[0].0 == key;
+        let r = self.slice(key).filter(|_| o > 0)?;
+        let from = |len: i32| if leads { len - o } else { 0 };
+        let strip = match self.axis {
+            Axis::Across => IRect::new(from(r.w), 0, o, r.h),
+            Axis::Down => IRect::new(0, from(r.h), r.w, o),
+        };
+        Some((strip, leads))
     }
 
     /// Where the seam lines go on each screen, in its own pixels (from its top-left
@@ -386,6 +411,16 @@ impl MaximizeArea {
         self.screens.iter().find(|(s, _)| s.contains(cx, cy))
     }
 
+    /// Which of the two screens a maximized window at `r` fills by itself (0 the left or
+    /// upper one), or `None` when it's across both, or elsewhere.
+    pub fn half_of(&self, r: IRect) -> Option<usize> {
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        let near = |a: i32, b: i32| (a - b).abs() <= 2 * FRAME_MAX;
+        self.screens
+            .iter()
+            .position(|(s, w)| s.contains(cx, cy) && near(r.w, w.w) && near(r.h, w.h))
+    }
+
     /// Where a window Windows just maximized at `r` goes to cover the pair.
     ///
     /// Its frame hangs past the new edges as it did past the old ones, except onto another
@@ -550,6 +585,30 @@ mod tests {
         assert_eq!(blend.seam(), IRect::new(1536, 0, 384, 1080));
         // The desktop rectangle doesn't shrink: Windows has no overlap.
         assert_eq!(blend.desktop, plain.desktop);
+    }
+
+    #[test]
+    fn a_blended_pair_fades_towards_each_others_edge() {
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        assert_eq!(span(&j, &ms).unwrap().blended_strip(&ms[0].key), None);
+        j.overlap_px = 384;
+        let s = span(&j, &ms).unwrap();
+        let strip = |x| IRect::new(x, 0, 384, 1080);
+        assert_eq!(s.blended_strip(&ms[0].key), Some((strip(1536), true)));
+        assert_eq!(s.blended_strip(&ms[1].key), Some((strip(0), false)));
+        // A gap has nothing to blend.
+        j.overlap_px = -40;
+        assert_eq!(span(&j, &ms).unwrap().blended_strip(&ms[0].key), None);
+        // One above the other: the lower one's strip is along its top.
+        let ms = [mon(1, 0, 0, 1920, 1080), mon(2, 0, 1080, 1920, 1080)];
+        let mut j = Join::new(ms[0].key.clone(), ms[1].key.clone());
+        j.overlap_px = 100;
+        let s = span(&j, &ms).unwrap();
+        assert_eq!(
+            s.blended_strip(&ms[1].key),
+            Some((IRect::new(0, 0, 1920, 100), false))
+        );
     }
 
     #[test]
@@ -769,8 +828,12 @@ mod tests {
         // Full screen over the taskbar, or on another screen: left alone.
         assert_eq!(pair.across(left), None);
         assert_eq!(pair.across(IRect::new(-8, -8, 1936, 1048)), None);
-        // What's across already is still on the pair.
+        // What's across already is still on the pair, and on neither half alone.
         assert!(pair.holds(across));
+        assert_eq!(pair.half_of(across), None);
+        assert_eq!(pair.half_of(IRect::new(1912, -8, 1936, 1048)), Some(0));
+        assert_eq!(pair.half_of(bar(right)), Some(1));
+        assert_eq!(pair.half_of(IRect::new(-8, -8, 1936, 1048)), None);
     }
 
     #[test]

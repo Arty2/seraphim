@@ -821,7 +821,7 @@ fn mirror_source(
 }
 
 /// The joins that differ between the profile (for the connected monitors) and `joins`:
-/// each pair only one side has, or that both have with another overlap or seam setting.
+/// each pair only one side has, or that both have with another setting.
 fn join_differences(
     profile: &Profile,
     joins: &[Join],
@@ -836,6 +836,7 @@ fn join_differences(
                 && x.overlap_px == y.overlap_px
                 && x.seam == y.seam
                 && x.desktop == y.desktop
+                && x.fade == y.fade
         })
     };
     let number = |k: &MonitorKey| {
@@ -1302,6 +1303,15 @@ mod tests {
             ..join.clone()
         };
         assert_eq!(join_differences(&p, &[flat], &ms, by).len(), 1);
+        let hard = Join {
+            fade: false,
+            ..join.clone()
+        };
+        assert_eq!(join_differences(&p, &[hard], &ms, by).len(), 1);
+        // One saved before Fade was there has it on.
+        let mut old: toml::Table = p.to_toml().parse().unwrap();
+        old["joins"][0].as_table_mut().unwrap().remove("fade");
+        assert_eq!(Profile::from_toml(&old.to_string()).unwrap(), p);
         assert_eq!(join_differences(&plain, &[join], &ms, by).len(), 1);
         // A monitor of the pair missing: the profile's join isn't counted.
         assert!(p.joins_for(&ms[..1], by).is_empty());

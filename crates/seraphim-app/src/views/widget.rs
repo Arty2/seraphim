@@ -225,7 +225,9 @@ fn tiles(
         tile_px.insert(m.gdi_name.clone(), (r.width() * ppp).round() as u32);
         let p = ui.painter();
         p.rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
-        if let Some(tex) = app.previews.texture(&m.gdi_name) {
+        // One that's off shows nothing.
+        let off = app.is_off(m);
+        if let Some(tex) = app.previews.texture(&m.gdi_name).filter(|_| !off) {
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(tex.id(), r, uv, Color32::WHITE);
         }
@@ -235,7 +237,7 @@ fn tiles(
         super::canvas::self_marker(ui, app, m, r);
         super::find_mouse::paint(ui, app, m, r);
         super::find_mouse::pointer(ui, app, m, r);
-        if interactive && app.previews.texture(&m.gdi_name).is_some() {
+        if interactive && !off && app.previews.texture(&m.gdi_name).is_some() {
             super::canvas::interactive(ui, app, m, r, &map, true, out);
         }
         let level = app.blackout_level(&m.gdi_name);
@@ -249,6 +251,7 @@ fn tiles(
                 Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
             );
         }
+        super::canvas::seam_fade(ui, app, app.monitors(), m, r);
         power_on(ui, app, m, clear_of(r, row, inside), false, out);
         // An audience screen's red (tally) border. Inside the tile: tiles touch, and
         // outside it would run over the neighbour's.
@@ -292,8 +295,6 @@ fn clear_of(r: Rect, row: Rect, inside: bool) -> Rect {
     }
 }
 
-/// How much a connected display's preview is dimmed under Power On.
-const OFF_DIM: u8 = 150;
 /// How wide clicks are taken round Power On: wider than its label.
 const POWER_W: f32 = 140.0;
 /// How long after a click there more are taken, seconds: as long as a double-click.
@@ -301,7 +302,7 @@ const POWER_HOLD: f64 = 0.6;
 
 /// Power On in the middle of `room`, the tile of a display that's off, or how long a
 /// projector has been on its way. Nothing where that has no room.
-fn power_on(
+pub(super) fn power_on(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
@@ -330,7 +331,7 @@ fn power_on(
     };
     if !gone {
         ui.painter()
-            .rect_filled(room, CornerRadius::ZERO, Color32::from_black_alpha(OFF_DIM));
+            .rect_filled(room, CornerRadius::ZERO, Color32::BLACK);
     }
     let before = out.len();
     button.show_centred(ui, room, height, id, out);

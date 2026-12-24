@@ -13,9 +13,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use egui::{Color32, ColorImage, Context, TextureOptions};
-use seraphim_core::demo::SPEAKER;
+use seraphim_core::demo::{OFF_AT_START, SPEAKER, copies_the_hall};
 use seraphim_core::join::{Span, join_of, span};
-use seraphim_core::model::{IRect, Monitor, Rotation};
+use seraphim_core::model::{IRect, Monitor, MonitorKey, Rotation};
+use seraphim_core::pjlink::Power;
 use seraphim_core::settings::{CanvasUnits, InspectorTab, SettingsSection, View};
 use seraphim_core::show::{ClockMode, Section};
 
@@ -35,9 +36,20 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     let ddc = seraphim_core::demo::ddc(&monitors).into_iter().collect();
     app.windows = windows(&monitors);
     app.joins = seraphim_core::demo::joins(&monitors);
+    for m in &monitors {
+        let prefs = app.settings.monitors.entry(m.key.id()).or_default();
+        prefs.nickname.clone_from(&m.nickname);
+    }
     app.set_demo_state(monitors, audio, ddc);
     app.open_show_at_start();
     speaker_timer(app, ctx);
+    // One projector is off, with Power On on its tile; the screenshots start with it on.
+    if let Some(key) = second_projector(app) {
+        app.link_projector(&key, PROJECTOR_OFF_AT);
+    }
+    let shots = (app.startup.demo.as_ref()).is_some_and(|d| d.screenshots.is_some());
+    let power = if shots { Power::On } else { Power::Standby };
+    app.set_projector_status(PROJECTOR_OFF_AT, projector(power));
     redraw(app, ctx);
     let walk = app
         .startup
@@ -59,7 +71,7 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
 }
 
 /// What the demo's projectors say about themselves.
-pub fn projector(power: seraphim_core::pjlink::Power) -> seraphim_core::projector::Status {
+pub fn projector(power: Power) -> seraphim_core::projector::Status {
     seraphim_core::projector::Status {
         power: Some(power),
         heard: Some(std::time::Instant::now()),
@@ -76,15 +88,24 @@ pub fn projector(power: seraphim_core::pjlink::Power) -> seraphim_core::projecto
     }
 }
 
-/// The addresses the screenshots' projectors are at: the connected one, and the one off.
+/// The addresses the projectors are at: the left one, linked in the screenshots, and the
+/// right one, off when the demo starts.
 const PROJECTOR_AT: &str = "192.168.1.40";
 const PROJECTOR_OFF_AT: &str = "192.168.1.41";
 
 /// The key of the demo's first projector.
-fn projector_key(app: &SeraphimApp) -> Option<seraphim_core::model::MonitorKey> {
+fn projector_key(app: &SeraphimApp) -> Option<MonitorKey> {
     app.monitors()
         .iter()
         .find(|m| seraphim_core::projector::may_be_epson(m))
+        .map(|m| m.key.clone())
+}
+
+/// The key of the one that's off at the start.
+fn second_projector(app: &SeraphimApp) -> Option<MonitorKey> {
+    app.monitors()
+        .iter()
+        .find(|m| m.number == OFF_AT_START)
         .map(|m| m.key.clone())
 }
 
@@ -93,36 +114,33 @@ fn projector_key(app: &SeraphimApp) -> Option<seraphim_core::model::MonitorKey> 
 enum Kind {
     Browser,
     CodeEditor,
-    Spreadsheet,
-    Notepad,
+    Slides,
+    Explorer,
     MediaPlayer,
     Seraphim,
-    Explorer,
 }
 
 impl Kind {
-    /// The order windows are handed out in, two to a monitor, so neighbours differ: the
-    /// video player starts in front on the operator's.
+    /// Those with windows, by which a window's handle says its kind ([`Kind::from_hwnd`]).
+    ///
     /// Seraphim isn't one: its own window is marked on the primary monitor's tile
     /// ([`self_rect`]), as on a live preview.
-    const ALL: [Kind; 6] = [
+    const ALL: [Kind; 5] = [
         Kind::Browser,
         Kind::MediaPlayer,
-        Kind::Spreadsheet,
-        Kind::Explorer,
-        Kind::Notepad,
+        Kind::Slides,
         Kind::CodeEditor,
+        Kind::Explorer,
     ];
 
     fn title(self) -> &'static str {
         match self {
             Kind::Browser => "Rehearsal schedule - Browser",
             Kind::CodeEditor => "seraphim.show.toml - Code",
-            Kind::Spreadsheet => "Cue list.xlsx - Excel",
-            Kind::Notepad => "Notes.txt - Notepad",
+            Kind::Slides => "Opening night.pptx - PowerPoint",
+            Kind::Explorer => "Show files - File Explorer",
             Kind::MediaPlayer => "Opening.mp4 - Media Player",
             Kind::Seraphim => "Seraphim",
-            Kind::Explorer => "Show files - File Explorer",
         }
     }
 
@@ -130,11 +148,10 @@ impl Kind {
         match self {
             Kind::Browser => "msedge.exe",
             Kind::CodeEditor => "code.exe",
-            Kind::Spreadsheet => "excel.exe",
-            Kind::Notepad => "notepad.exe",
+            Kind::Slides => "powerpnt.exe",
+            Kind::Explorer => "explorer.exe",
             Kind::MediaPlayer => "microsoft.media.player.exe",
             Kind::Seraphim => "seraphim.exe",
-            Kind::Explorer => "explorer.exe",
         }
     }
 
@@ -143,11 +160,10 @@ impl Kind {
         match self {
             Kind::Browser => [0x1b, 0x9d, 0xe2],
             Kind::CodeEditor => [0x23, 0x7c, 0xc4],
-            Kind::Spreadsheet => [0x1d, 0x6f, 0x42],
-            Kind::Notepad => [0x5b, 0xa3, 0xd8],
+            Kind::Slides => [0xc4, 0x3e, 0x1c],
+            Kind::Explorer => [0xf6, 0xc3, 0x43],
             Kind::MediaPlayer => [0xf2, 0x6b, 0x3a],
             Kind::Seraphim => [0x2b, 0x2b, 0x2b],
-            Kind::Explorer => [0xf6, 0xc3, 0x43],
         }
     }
 
@@ -171,47 +187,43 @@ const SELF_SHARE: (i32, i32) = (46, 56);
 /// Made-up window handles carry their kind: handle / this, round the kinds.
 const WINDOW_STRIDE: usize = 100;
 
-/// The drawn desktops' windows, as Interactive mode sees them (front ones first).
-fn window_fractions(portrait: bool) -> [(f32, f32, f32, f32); 2] {
-    if portrait {
-        [(0.08, 0.06, 0.92, 0.48), (0.12, 0.54, 0.88, 0.88)]
-    } else {
-        [(0.06, 0.08, 0.58, 0.78), (0.46, 0.22, 0.94, 0.86)]
+/// The windows on monitor `number`, the front one first: each its kind, and its left, top,
+/// right and bottom as shares of the screen.
+///
+/// The operator's has the video player, the code editor and File Explorer; the left projector the slides
+/// and a browser, clear of the strip it shares with the right one, which has none.
+fn windows_on(number: u32) -> &'static [(Kind, [f32; 4])] {
+    match number {
+        1 => &[
+            (Kind::MediaPlayer, [0.50, 0.34, 0.96, 0.90]),
+            (Kind::CodeEditor, [0.07, 0.24, 0.56, 0.88]),
+            (Kind::Explorer, [0.40, 0.05, 0.86, 0.56]),
+        ],
+        2 => &[
+            (Kind::Slides, [0.32, 0.20, 0.88, 0.86]),
+            (Kind::Browser, [0.05, 0.08, 0.52, 0.72]),
+        ],
+        _ => &[],
     }
 }
 
+/// The drawn desktops' windows, as Interactive mode sees them (front ones first).
 fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
     let mut out = Vec::new();
-    let mut next = 0usize;
-    // None on the speaker's, which shows what the audience sees.
-    let with_windows = |m: &&Monitor| m.mirror_of.is_none() && m.number != SPEAKER;
-    for m in monitors.iter().filter(with_windows) {
-        let fr = window_fractions(m.rect.h > m.rect.w);
-        let kinds = [next, next + 1];
-        next += 2;
-        // The second window is drawn on top.
-        for i in [1usize, 0] {
-            let (x0, y0, x1, y1) = fr[i];
+    for m in monitors {
+        for &(kind, [x0, y0, x1, y1]) in windows_on(m.number) {
+            let k = Kind::ALL.iter().position(|a| *a == kind).unwrap_or(0);
             let r = &m.rect;
-            let k = kinds[i] % Kind::ALL.len();
-            let kind = Kind::ALL[k];
-            // Round the kinds again: told apart by a number, as Windows' own copies are.
-            let round = kinds[i] / Kind::ALL.len();
-            let title = if round == 0 {
-                kind.title().to_owned()
-            } else {
-                let (name, app_name) = kind.title().split_once(" - ").unwrap_or((kind.title(), ""));
-                format!("{name} ({}) - {app_name}", round + 1)
-            };
+            let at = |share: f32, len: i32| (share * len as f32) as i32;
             out.push(seraphim_win::winlist::TopWindow {
                 // Unique, and its kind recoverable ([`Kind::from_hwnd`]).
-                hwnd: (kinds[i] * WINDOW_STRIDE + m.number as usize) as isize,
-                title,
+                hwnd: (k * WINDOW_STRIDE + m.number as usize) as isize,
+                title: kind.title().to_owned(),
                 rect: IRect::new(
-                    r.x + (x0 * r.w as f32) as i32,
-                    r.y + (y0 * r.h as f32) as i32,
-                    ((x1 - x0) * r.w as f32) as i32,
-                    ((y1 - y0) * r.h as f32) as i32,
+                    r.x + at(x0, r.w),
+                    r.y + at(y0, r.h),
+                    at(x1 - x0, r.w),
+                    at(y1 - y0, r.h),
                 ),
                 maximized: false,
                 elevated: false,
@@ -266,7 +278,7 @@ pub fn play(app: &mut SeraphimApp, ctx: &Context) {
 }
 
 /// Draws the made-up desktops, or with `film_only` those the video player is on: a joined
-/// pair's together, and the speaker's copy of it.
+/// pair's together, and the copies of it.
 fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
     let monitors: Vec<Monitor> = app
         .monitors()
@@ -292,7 +304,7 @@ fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
     let film = app.demo_film;
     let mut images: Vec<(&Monitor, ColorImage)> = Vec::with_capacity(monitors.len());
     for m in &monitors {
-        let copies_hall = m.number == SPEAKER && hall.is_some();
+        let copies_hall = copies_the_hall(m.number) && hall.is_some();
         let due = has_film(m.rect) || (hall_film && (copies_hall || in_pair(m)));
         if !copies_hall && (!film_only || due) {
             images.push((m, desktop(m, &app.windows, film, None)));
@@ -310,18 +322,19 @@ fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
             images[follow].1 = shown;
         }
     }
-    if let Some(m) = monitors.iter().find(|m| m.number == SPEAKER)
-        && (!film_only || hall_film || has_film(m.rect))
-    {
-        let whole = match &pair {
-            Some(p) => at(&images, p, 0)
-                .zip(at(&images, p, 1))
-                .map(|(a, b)| whole_picture(p, &images[a].1, &images[b].1)),
-            None => images
-                .iter()
-                .find(|(o, _)| o.number == 2)
-                .map(|(_, i)| i.clone()),
-        };
+    let whole = match &pair {
+        Some(p) => at(&images, p, 0)
+            .zip(at(&images, p, 1))
+            .map(|(a, b)| whole_picture(p, &images[a].1, &images[b].1)),
+        None => images
+            .iter()
+            .find(|(o, _)| o.number == 2)
+            .map(|(_, i)| i.clone()),
+    };
+    for m in monitors.iter().filter(|m| copies_the_hall(m.number)) {
+        if film_only && !hall_film && !has_film(m.rect) {
+            continue;
+        }
         images.push((m, desktop(m, &app.windows, film, whole.as_ref())));
     }
     for (m, image) in images {
@@ -663,8 +676,6 @@ const MIN_WINDOW: (i32, i32) = (40, 30);
 const DESKTOP_ICON_STEP: i32 = 28;
 /// The media player's controls under its picture: progress line and ▶.
 const PLAYER_CONTROLS_H: i32 = 20;
-/// A spreadsheet cell, width and height.
-const CELL: (i32, i32) = (18, 6);
 /// Taskbar icons' side, and their spacing left edge to left edge.
 const TASKBAR_ICON: i32 = 10;
 const TASKBAR_STEP: i32 = 15;
@@ -725,11 +736,10 @@ fn app_page(c: &mut Canvas, kind: Kind, page: [i32; 4], title: [i32; 3], film: u
     match kind {
         Kind::Browser => browser(c, page, title),
         Kind::CodeEditor => code_editor(c, page),
-        Kind::Spreadsheet => spreadsheet(c, page),
-        Kind::Notepad => notepad(c, page),
+        Kind::Slides => slides(c, page),
+        Kind::Explorer => explorer(c, page),
         Kind::MediaPlayer => media_player(c, page, film),
         Kind::Seraphim => seraphim(c, page),
-        Kind::Explorer => explorer(c, page),
     }
 }
 
@@ -831,86 +841,91 @@ fn code_editor(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y1 - 5, x1, y1, [0x00, 0x7a, 0xcc]);
 }
 
-/// A green ribbon, a formula bar, and a grid with headers, a few filled cells and a chart.
-fn spreadsheet(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
-    let green = Kind::Spreadsheet.colour();
-    c.fill(x0, y0, x1, y0 + 4, green);
-    c.fill(x0, y0 + 4, x1, y0 + 14, [0xf3, 0xf3, 0xf3]);
-    c.fill(x0, y0 + 14, x1, y0 + 20, win11::PAGE);
-    c.frame(x0 + 2, y0 + 15, x1 - 2, y0 + 19, [0xd0, 0xd0, 0xd0]);
-    let top = y0 + 21;
-    let (cw, ch) = CELL;
-    c.fill(x0, top, x1, top + ch, [0xe8, 0xe8, 0xe8]);
-    c.fill(x0, top, x0 + 10, y1, [0xe8, 0xe8, 0xe8]);
-    let mut x = x0 + 10;
-    while x < x1 {
-        c.fill(x, top, x + 1, y1, [0xd8, 0xd8, 0xd8]);
-        x += cw;
-    }
-    let mut y = top + ch;
-    let mut row = 0;
-    while y < y1 {
-        c.fill(x0, y, x1, y + 1, [0xd8, 0xd8, 0xd8]);
-        // Text in the first columns, numbers to the right.
-        if y + 3 < y1 {
-            c.fill(
-                x0 + 12,
-                y + 3,
-                x0 + 12 + 10 + row % 4 * 2,
-                y + 4,
-                win11::INK,
-            );
-            c.fill(
-                x0 + 10 + cw * 2 + 6,
-                y + 3,
-                x0 + 10 + cw * 3 - 2,
-                y + 4,
-                win11::INK_SOFT,
-            );
-        }
-        y += ch;
-        row += 1;
-    }
-    // A header row highlighted, and a small bar chart over the cells.
-    c.fill(
-        x0 + 11,
-        top + ch + 1,
-        x0 + 10 + cw * 3,
-        top + ch * 2,
-        [0xc6, 0xef, 0xce],
-    );
-    let (chart_x, chart_y) = (x0 + 10 + cw * 4 + 4, top + ch * 2);
-    if chart_x + 50 < x1 && chart_y + 34 < y1 {
-        c.fill(chart_x, chart_y, chart_x + 50, chart_y + 34, win11::PAGE);
-        c.frame(
-            chart_x,
-            chart_y,
-            chart_x + 50,
-            chart_y + 34,
-            [0xc0, 0xc0, 0xc0],
-        );
-        for (k, bar) in [14, 22, 10, 26, 18].into_iter().enumerate() {
-            let bx = chart_x + 5 + k as i32 * 9;
-            c.fill(bx, chart_y + 30 - bar, bx + 6, chart_y + 30, green);
-        }
-    }
-}
-
-/// A plain page with a menu line and black text.
-fn notepad(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
-    c.fill(x0, y0, x1, y0 + 8, [0xf9, 0xf9, 0xf9]);
-    for k in 0..3 {
+/// PowerPoint: its red bar and ribbon, the slides' thumbnails down the left, and the open
+/// slide: a dark one with a big title, a line under it and a picture.
+fn slides(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+    const BACK: [u8; 3] = [0xe6, 0xe6, 0xe6];
+    let red = Kind::Slides.colour();
+    c.fill(x0, y0, x1, y1, BACK);
+    c.fill(x0, y0, x1, y0 + 4, red);
+    c.fill(x0, y0 + 4, x1, y0 + 16, [0xf6, 0xf4, 0xf3]);
+    for k in 0..9 {
+        let x = x0 + 6 + k * 14;
         c.fill(
-            x0 + 4 + k * 14,
-            y0 + 3,
-            x0 + 14 + k * 14,
-            y0 + 4,
-            win11::INK_SOFT,
+            x,
+            y0 + 7,
+            x + 7,
+            y0 + 13,
+            if k % 3 == 0 { red } else { [0xb8; 3] },
         );
     }
-    c.fill(x0, y0 + 8, x1, y0 + 9, [0xe5, 0xe5, 0xe5]);
-    text_lines(c, x0 + 5, y0 + 13, y1 - 8, x1 - x0 - 12, 5, win11::INK);
-    c.fill(x0, y1 - 6, x1, y1, [0xf3, 0xf3, 0xf3]);
+    // A slide `w` wide at `x`, `y`: 16:9, everything on it to scale.
+    let slide = |c: &mut Canvas, x: i32, y: i32, w: i32, picture: bool| {
+        let h = w * 9 / 16;
+        let part = |v: i32| v * w / 100;
+        let line = part(2).max(1);
+        c.fill(x, y, x + w, y + h, [0x24, 0x1f, 0x3d]);
+        c.fill(x, y + h - part(4), x + w, y + h, red);
+        for (k, (top, len)) in [(12, 40), (20, 30)].into_iter().enumerate() {
+            let ink = if k == 0 {
+                win11::PAGE
+            } else {
+                [0xf2, 0xb1, 0x7a]
+            };
+            let thick = if k == 0 { part(5).max(1) } else { line };
+            c.fill(
+                x + part(8),
+                y + part(top),
+                x + part(8 + len),
+                y + part(top) + thick,
+                ink,
+            );
+        }
+        for k in 0..3 {
+            let top = y + part(28 + k * 6);
+            c.fill(
+                x + part(8),
+                top,
+                x + part(42 - k * 5),
+                top + line,
+                [0x9d, 0x97, 0xbd],
+            );
+        }
+        if picture {
+            let (l, t, r, b) = (x + part(56), y + part(12), x + part(92), y + part(44));
+            c.fill(l, t, r, b, [0x5d, 0x8f, 0xc9]);
+            c.fill(l, b - part(12), r, b, [0x3c, 0x6e, 0x47]);
+            c.fill(
+                r - part(12),
+                t + part(5),
+                r - part(6),
+                t + part(11),
+                [0xff, 0xe0, 0x82],
+            );
+        }
+    };
+    let (top, foot) = (y0 + 16, y1 - 6);
+    let side = x0 + (x1 - x0) / 6;
+    c.fill(x0, top, side, foot, [0xf3, 0xf3, 0xf3]);
+    let thumb = side - x0 - 12;
+    let step = thumb * 9 / 16 + 6;
+    let mut y = top + 5;
+    let mut k = 0;
+    while thumb > 0 && y + step < foot {
+        // The first is the one open.
+        if k == 0 {
+            c.fill(x0 + 5, y - 1, side - 5, y + step - 5, red);
+        }
+        slide(c, x0 + 6, y, thumb, k % 2 == 0);
+        y += step;
+        k += 1;
+    }
+    let (room_w, room_h) = (x1 - side - 16, foot - top - 16);
+    let w = room_w.min(room_h * 16 / 9).max(0);
+    let (x, y) = ((side + x1 - w) / 2, (top + foot - w * 9 / 16) / 2);
+    slide(c, x, y, w, true);
+    c.fill(x0, foot, x1, y1, [0xf3, 0xf3, 0xf3]);
+    c.fill(x0 + 4, foot + 3, x0 + 24, foot + 4, win11::INK_SOFT);
 }
 
 /// A dark player: its film's picture `film`, then
@@ -1055,8 +1070,7 @@ fn taskbar(c: &mut Canvas, open_here: &[Kind]) {
         Kind::Explorer,
         Kind::Browser,
         Kind::CodeEditor,
-        Kind::Spreadsheet,
-        Kind::Notepad,
+        Kind::Slides,
         Kind::MediaPlayer,
         Kind::Seraphim,
     ];
@@ -1450,6 +1464,8 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenPatternWindow(None));
             app.settings.ui.inspector_tab = InspectorTab::PjLink;
             if let Some(key) = projector_key(app) {
+                // Its short name again.
+                app.dispatch(ctx, Command::SetNickname(key.clone(), "EPSON L".into()));
                 app.dispatch(ctx, Command::Select(key));
             }
         }
@@ -1459,7 +1475,7 @@ const SCENES: &[Scene] = &[
             && let Some(key) = projector_key(app)
         {
             app.link_projector(&key, PROJECTOR_AT);
-            app.set_projector_status(PROJECTOR_AT, projector(seraphim_core::pjlink::Power::On));
+            app.set_projector_status(PROJECTOR_AT, projector(Power::On));
         }
     }),
     ("27-projector-standby", |app, ctx, frame| {
@@ -1472,43 +1488,20 @@ const SCENES: &[Scene] = &[
             );
         }
     }),
-    // A setup's projector that's off: its power button, then warming up.
+    // The other projector, joined and off: its power button, the picture beside it fading
+    // out over the overlap; then warming up.
     ("28-projector-off", |app, ctx, frame| {
-        if frame != 0 {
-            return;
+        if frame == 0
+            && let Some(key) = second_projector(app)
+        {
+            app.dispatch(ctx, Command::Confirmed(false));
+            app.set_projector_status(PROJECTOR_OFF_AT, projector(Power::Standby));
+            app.dispatch(ctx, Command::Select(key));
         }
-        app.dispatch(ctx, Command::Confirmed(false));
-        let Some(mut p) = app.active_profile().cloned() else {
-            return;
-        };
-        let Some(d) = p.displays.iter().find(|d| d.key.pnp_id == "SEC").cloned() else {
-            return;
-        };
-        let mut off = d;
-        off.key.serial = Some(0x5006);
-        off.name = "FOYER".into();
-        // Right of all the others.
-        off.x = app
-            .monitors()
-            .iter()
-            .map(|m| m.rect.right())
-            .max()
-            .unwrap_or(0);
-        off.power_on = true;
-        let key = off.key.clone();
-        p.displays.push(off);
-        app.store_profile(p);
-        app.link_projector(&key, PROJECTOR_OFF_AT);
-        app.set_projector_status(
-            PROJECTOR_OFF_AT,
-            projector(seraphim_core::pjlink::Power::Standby),
-        );
-        app.settings.ui.inspector_tab = InspectorTab::PjLink;
-        app.dispatch(ctx, Command::Select(key));
     }),
     ("29-projector-warming", |app, ctx, frame| {
         if frame == 0
-            && let Some(key) = app.selected.clone()
+            && let Some(key) = second_projector(app)
         {
             app.dispatch(
                 ctx,
@@ -1517,7 +1510,7 @@ const SCENES: &[Scene] = &[
         }
     }),
     // The video player sent to the audience and maximized: full screen, across both
-    // projectors, and on the speaker's display with the countdown over it.
+    // projectors, and on the copies, the speaker's with the countdown over it.
     ("30-video-across", |app, ctx, frame| {
         let Some(film) = app
             .windows
@@ -1536,6 +1529,7 @@ const SCENES: &[Scene] = &[
             return;
         };
         if frame == 0 {
+            app.set_projector_status(PROJECTOR_OFF_AT, projector(Power::On));
             app.settings.ui.inspector = false;
             app.demo_film = STRETCH;
             app.dispatch(
@@ -1555,6 +1549,19 @@ const SCENES: &[Scene] = &[
             // Settings is a window of its own: drawn inside this one, as in scene 22.
             ctx.set_embed_viewports(true);
             app.dispatch(ctx, Command::OpenSettingsAt(SettingsSection::General));
+        }
+    }),
+    // The joined pair's settings, Fade among them, with one projector off.
+    ("32-joined-fade", |app, ctx, frame| {
+        if frame == 0 {
+            ctx.set_embed_viewports(false);
+            app.dispatch(ctx, Command::OpenSettings(false));
+            app.settings.ui.inspector = true;
+            app.set_projector_status(PROJECTOR_OFF_AT, projector(Power::Standby));
+            app.settings.ui.inspector_tab = InspectorTab::Settings;
+            if let Some(key) = projector_key(app) {
+                app.dispatch(ctx, Command::Select(key));
+            }
         }
     }),
 ];

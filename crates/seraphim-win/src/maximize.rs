@@ -10,7 +10,7 @@
 //! while there's a joined pair and the setting is on.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
@@ -43,7 +43,8 @@ struct Watch {
     pairs: Vec<MaximizeArea>,
     /// Windows taken across already: once per maximize, so an app that insists on its own
     /// size isn't fought over it.
-    done: HashSet<isize>,
+    /// Each with the half it was taken from ([`MaximizeArea::half_of`]).
+    done: HashMap<isize, Option<usize>>,
 }
 
 thread_local! {
@@ -181,16 +182,21 @@ impl Watch {
             self.done.remove(&id);
             return None;
         };
-        if self.done.contains(&id) {
+        // Taken across once already: an app that goes back to the half it was on keeps it,
+        // but one Windows has since moved to the other half goes across again.
+        let half = pair.half_of(r);
+        if let Some(from) = self.done.get(&id)
+            && (half.is_none() || half == *from)
+        {
             return None;
         }
         let to = pair.across(r)?;
         // Handles are used again: those of closed windows go.
-        self.done.retain(|&w| {
+        self.done.retain(|&w, _| {
             // SAFETY: a plain query; any value is allowed.
             unsafe { IsWindow(Some(HWND(w as *mut std::ffi::c_void))) }.as_bool()
         });
-        self.done.insert(id);
+        self.done.insert(id, half);
         (to != r).then_some(to)
     }
 }

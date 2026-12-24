@@ -164,7 +164,7 @@ impl SeraphimApp {
     }
 
     /// Starts, changes or stops watching for apps' own maximize on a joined pair, to match
-    /// the joins, the displays and Settings → General.
+    /// the joins, the displays, their taskbars and Settings → General.
     pub(super) fn refresh_maximize_across(&mut self) {
         let on = self.settings.window.maximize_across;
         self.maximize_across_set = on;
@@ -242,6 +242,7 @@ impl SeraphimApp {
         self.share_pair_media();
         self.joins = joins;
         self.relayer = true;
+        self.demo_redraw = true;
     }
 
     /// After a join changed around `key`: its screens (and its partner's) are drawn
@@ -353,7 +354,22 @@ impl SeraphimApp {
     /// The joined pair `key` belongs to, as it lies now (`None` when not joined, or the
     /// pair doesn't touch or isn't all connected).
     pub fn span_of(&self, key: &MonitorKey) -> Option<seraphim_core::join::Span> {
+        self.join_span(self.monitors(), key)
+    }
+
+    /// Whether a connected display is known to be off, or on its way: in standby over PJLink
+    /// or DDC/CI. The canvas and the widget show Power On there, and no picture.
+    pub fn is_off(&self, m: &Monitor) -> bool {
+        crate::views::power::PowerButton::waking(self, m, false).is_some()
+    }
+
+    /// That pair as it lies in `monitors` (the staged setup, say).
+    pub fn join_span(
+        &self,
+        monitors: &[Monitor],
+        key: &MonitorKey,
+    ) -> Option<seraphim_core::join::Span> {
         let j = seraphim_core::join::join_of(&self.joins, key)?;
-        seraphim_core::join::span(j, self.monitors())
+        seraphim_core::join::span(j, monitors)
     }
 }

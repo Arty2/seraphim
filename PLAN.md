@@ -243,7 +243,7 @@ the settings keys and `seraphim-cli`'s words keep `profile`.
 - **Loading** stages the display settings. DDC brightness and contrast (and input, if
   stored) apply live after **Keep**.
 - **Import/export:** single-file profile bundles.
-- **Joins:** a profile stores its joined pairs (keys, overlap, seam line). Loading sets them
+- **Joins:** a profile stores its joined pairs (keys, overlap, fade, seam line). Loading sets them
   at once (nothing to apply); a join that differs from the active profile's is an unsaved
   change.
 
@@ -415,7 +415,7 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    whole edge (same height side by side, or same width stacked). Projector edge blending
    is an **overlap** both screens show; Seraphim does no software blending. Joins are
    saved in profiles only (not `show.json`), and set the Inspector's new MODE section
-   (Duplicate, Join With, Overlap, Seam Line), above Role; the old Mode is now Display.
+   (Duplicate, Join With, Overlap, Fade, Seam Line), above Role; the old Mode is now Display.
    With **Overlap Desktop** the desktop overlaps too, without duplicating windows: the
    following projector shows a live copy of the desktop shifted by the overlap (captured
    and repainted by Seraphim); its far strip goes unseen, as the projectors give it up.

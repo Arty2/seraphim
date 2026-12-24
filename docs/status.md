@@ -24,17 +24,25 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
 **`--demo` shows a hall, and apps' maximize fills a joined pair** (core and CLI tests on Linux,
 clippy for Windows, `--demo --screenshots` of a debug build under Wine; **not run on
 Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maximize across".
-- The demo: the operator's display, two EB-PU1008B projectors at 2016 × 1200 joined with
-  192 px of overlap (one picture 3840 × 1200), and the speaker's display under them, which
-  shows the pair's picture with the timer over it. One wallpaper. The copy is only drawn:
-  the feature is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
+- The demo: CONTROL (21", full HD), two EB-PU1008B projectors (100" each) at 2016 × 1200
+  joined with 192 px of overlap (one picture 3840 × 1200), SPEAKERS (32", with the timer)
+  and FOYER, which show the pair's picture and stand apart. One wallpaper. The copies are
+  only drawn: the feature is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
 - Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
-  when maximized or double-clicked. Scenes 30 and 31 show it across the pair, and the setting.
+  when maximized or double-clicked. Scenes 28 to 32 show the rest.
+- One projector starts in standby, linked over PJLink, with Power On on its tile. The canvas
+  now shows that for any connected display that's off (`widget::power_on`), and fades the
+  joined partner's picture over the overlap (`canvas::seam_fade`, `Join::fade`, on by default).
+  Fade is only drawn on the canvas and in the widget, never on the screens.
+- The canvas's seam is one dashed line, the border's color and width. The one on the screens
+  themselves (Seam Line) is still white and black.
 - `win/maximize.rs` resizes a window Windows maximized on one half and leaves it maximized.
   To see on Windows: whether its frame shows on the display beside the pair, and how apps
   that draw their own title bar take it.
-- Found on the way: a joined tile squeezed to nothing crashed the canvas (`just_inside`), and
+- Found on the way: a joined tile squeezed to nothing crashed the canvas , and
   captions of overlapping tiles fell on each other.
+- To see on Windows too: Win+Shift+arrow on a window that's across the pair. It goes across
+  again when it lands on the other half than the one it was maximized on, else it stays there.
 - Left: the README's pictures still show the old five displays.
 
 **The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):

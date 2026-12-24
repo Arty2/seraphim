@@ -635,6 +635,9 @@ impl SeraphimApp {
                     && since.elapsed() >= DEMO_SWITCH
                 {
                     *s = crate::demo::projector(target.power());
+                } else if s.power.is_some() {
+                    // Still there: what it said doesn't get old.
+                    s.heard = Some(std::time::Instant::now());
                 }
             }
         }

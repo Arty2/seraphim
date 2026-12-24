@@ -813,7 +813,7 @@ pub(crate) fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&
 }
 
 /// Mode: Duplicate (staged, applied with Apply) and Join With (Seraphim's own, at once),
-/// then, for a joined pair, its Overlap and Seam Line.
+/// then, for a joined pair, its Overlap, Fade and Seam Line.
 fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use crate::views::edit;
     use seraphim_core::join;
@@ -949,6 +949,15 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
                 crate::widgets::toggle(ui, on, true).on_hover_text(i18n.t("desktop-overlap-tip"));
             if resp.clicked() {
                 out.push(Command::SetDesktopOverlap(m.key.clone(), !on));
+            }
+        });
+    }
+    if o > 0 {
+        let on = join::join_of(&app.joins, &m.key).is_some_and(|j| j.fade);
+        edit_row(ui, &i18n.t("k-seam-fade"), false, |ui| {
+            let resp = crate::widgets::toggle(ui, on, true).on_hover_text(i18n.t("seam-fade-tip"));
+            if resp.clicked() {
+                out.push(Command::SetSeamFade(m.key.clone(), !on));
             }
         });
     }

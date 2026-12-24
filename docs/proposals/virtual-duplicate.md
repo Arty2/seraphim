@@ -5,7 +5,7 @@
 | Size | Medium (a capture per copy, a choice in the Inspector, saved in setups) |
 | Depends on | `win/overlap.rs`, which already shows a live copy of the desktop on a display |
 | Related | [virtual-screens.md](virtual-screens.md) (the speaker's timer on a device instead) |
-| Mockups | none yet; `--demo` draws one: display 4 |
+| Mockups | none yet; `--demo` draws two: displays 4 and 5 |
 | Breaks a rule | none |
 
 ## Why
