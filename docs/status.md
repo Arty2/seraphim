@@ -21,14 +21,25 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
-**`--demo` shows a small hall** (v0.5.9, only built for testing; in v0.5.10-beta; core and CLI tests on Linux, clippy for
-Windows; a CI build filmed under Wine): a portrait display, the operator's (primary), and two 4K projectors for the audience,
-on one baseline. It has no duplicate, laptop panel or ultrawide any more: stage Duplicate in
-the Inspector to see one. Left: the README's pictures still show the old five displays.
+**`--demo` shows a hall, and apps' maximize fills a joined pair** (core and CLI tests on Linux,
+clippy for Windows, `--demo --screenshots` of a debug build under Wine; **not run on
+Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maximize across".
+- The demo: the operator's display, two EB-PU1008B projectors at 2016 × 1200 joined with
+  192 px of overlap (one picture 3840 × 1200), and the speaker's display under them, which
+  shows the pair's picture with the timer over it. One wallpaper. The copy is only drawn:
+  the feature is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
+- Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
+  when maximized or double-clicked. Scenes 30 and 31 show it across the pair, and the setting.
+- `win/maximize.rs` resizes a window Windows maximized on one half and leaves it maximized.
+  To see on Windows: whether its frame shows on the display beside the pair, and how apps
+  that draw their own title bar take it.
+- Found on the way: a joined tile squeezed to nothing crashed the canvas (`just_inside`), and
+  captions of overlapping tiles fell on each other.
+- Left: the README's pictures still show the old five displays.
 
 **The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):
 a narrated 1080p film of `--demo` under Wine, with its SRT. Made with a build of v0.5.9 on
-Linux: it needs that version's two projectors.
+Linux: it needs that version's displays; `record.py`'s places don't fit the demo as it is now.
 
 **Captions on the canvas no longer overlap each other** (core tests on Linux, clippy for
 Windows; **not run on Windows or in `--demo`**). `core::layout::label_slots` kept a display's

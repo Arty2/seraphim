@@ -397,7 +397,7 @@ fn an_epson_is_told_by_its_registered_maker_code() {
     let mut projector = ms.iter().find(|m| may_be_epson(m)).unwrap().clone();
     assert_eq!(
         projector.edid.as_ref().unwrap().name.as_deref(),
-        Some("EPSON HALL L")
+        Some("EB-PU1008B L")
     );
     assert_eq!(projector.brand(), "Epson");
     assert_eq!(projector.manufacturer(), "Seiko Epson (SEC)");

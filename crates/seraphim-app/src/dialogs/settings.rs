@@ -514,6 +514,12 @@ fn page(
                         Some(&t("set-hide-capture-sub")),
                         &mut s.window.hide_from_capture,
                     );
+                    toggle_row(
+                        ui,
+                        &t("set-maximize-across"),
+                        Some(&t("set-maximize-across-sub")),
+                        &mut s.window.maximize_across,
+                    );
                     // The close button: the widget (default) or a real ×.
                     let mut to_widget = s.window.close_button == CloseButton::WidgetMode;
                     toggle_row(ui, &t("set-close-widget"), None, &mut to_widget);

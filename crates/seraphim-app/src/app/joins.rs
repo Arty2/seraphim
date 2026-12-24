@@ -73,10 +73,19 @@ impl SeraphimApp {
         let Some(rect) = self.windows.iter().find(|w| w.hwnd == hwnd).map(|w| w.rect) else {
             return false;
         };
-        let back = |app: &mut Self, to: IRect| {
+        // Windows' own maximize goes across by itself ([`Self::refresh_maximize_across`]),
+        // and the app's own Restore takes it back.
+        if self.maximize_across.is_some() && !self.spanned.contains_key(&hwnd) {
+            return false;
+        }
+        let back = |app: &mut Self, to: IRect, maximized: bool| {
             if app.is_demo() {
-                if let Some(w) = app.windows.iter_mut().find(|w| w.hwnd == hwnd) {
+                if let Some(i) = app.windows.iter().position(|w| w.hwnd == hwnd) {
+                    // In front, as Windows brings it.
+                    let mut w = app.windows.remove(i);
                     w.rect = to;
+                    w.maximized = maximized;
+                    app.windows.insert(0, w);
                 }
                 app.demo_redraw = true;
             } else {
@@ -90,26 +99,25 @@ impl SeraphimApp {
                 if self.spanned.contains_key(&hwnd) =>
             {
                 let before = self.spanned.remove(&hwnd).unwrap_or(rect);
-                back(self, before);
+                back(self, before, false);
                 true
             }
             WindowCommand::Maximize => {
-                let Some(area) = self.joined_work_area(rect) else {
+                let Some(area) = self.joined_work_area(hwnd, rect) else {
                     return false;
                 };
                 // Its place before, the restored one if Windows had it maximized.
                 self.spanned.insert(hwnd, rect);
                 tracing::info!("window spanned across a joined pair");
-                back(self, area);
+                back(self, area, true);
                 true
             }
             _ => false,
         }
     }
 
-    /// The joined pair's work area for a window at `rect` (by where its middle is), when
-    /// that monitor is joined.
-    pub(super) fn joined_work_area(&self, rect: IRect) -> Option<IRect> {
+    /// Where window `hwnd`, now at `rect`, goes to fill the joined pair its middle is on.
+    fn joined_work_area(&self, hwnd: isize, rect: IRect) -> Option<IRect> {
         let (cx, cy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
         let m = self
             .monitors()
@@ -117,21 +125,34 @@ impl SeraphimApp {
             .filter(|m| m.mirror_of.is_none())
             .find(|m| m.rect.contains(cx, cy))?;
         let span = self.span_of(&m.key)?;
-        let work = |k: &MonitorKey| {
-            let r = self.monitors().iter().find(|o| &o.key == k)?.rect;
-            Some(if self.is_demo() {
-                crate::demo::work_area(r)
+        let demo = self.is_demo();
+        self.pair_area(&span, |r| {
+            if demo {
+                crate::demo::maximized_area(hwnd, r)
             } else {
                 seraphim_win::winlist::work_area(r).unwrap_or(r)
-            })
+            }
+        })
+    }
+
+    /// The area a window covering the pair `span` gets, from each screen's `work` area.
+    fn pair_area(
+        &self,
+        span: &seraphim_core::join::Span,
+        work: impl Fn(IRect) -> IRect,
+    ) -> Option<IRect> {
+        let lead = &span.slices[0].0;
+        let of = |k: &MonitorKey| {
+            let m = self.monitors().iter().find(|o| &o.key == k)?;
+            Some(work(m.rect))
         };
-        let a = work(&span.slices[0].0)?;
-        let b = work(&span.slices[1].0)?;
+        let a = of(lead)?;
+        let b = of(&span.slices[1].0)?;
         let mut area = seraphim_core::join::work_area(span.axis, [a, b]);
         // With the desktop shifted for an overlap, the following screen's far strip isn't
         // seen: a window spanning the pair stops short of it. (For a gap, what's hidden
         // lies behind the frames, at the seam, and the desktop reaches the far edge.)
-        let shifted = seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop);
+        let shifted = seraphim_core::join::join_of(&self.joins, lead).is_some_and(|j| j.desktop);
         if shifted && span.overlap_px > 0 {
             let o = span.overlap_px;
             match span.axis {
@@ -140,6 +161,74 @@ impl SeraphimApp {
             }
         }
         Some(area)
+    }
+
+    /// Starts, changes or stops watching for apps' own maximize on a joined pair, to match
+    /// the joins, the displays and Settings → General.
+    pub(super) fn refresh_maximize_across(&mut self) {
+        let on = self.settings.window.maximize_across;
+        self.maximize_across_set = on;
+        let mut pairs = Vec::new();
+        if on && !self.is_demo() {
+            let work = |r: IRect| seraphim_win::winlist::work_area(r).unwrap_or(r);
+            for j in &self.joins {
+                let Some(span) = seraphim_core::join::span(j, self.monitors()) else {
+                    continue;
+                };
+                let Some(area) = self.pair_area(&span, work) else {
+                    continue;
+                };
+                let rects = |mine: bool| {
+                    self.monitors()
+                        .iter()
+                        .filter(move |m| m.mirror_of.is_none() && j.has(&m.key) == mine)
+                        .map(|m| m.rect)
+                };
+                let two: Vec<_> = rects(true).map(|r| (r, work(r))).collect();
+                let Ok(screens) = two.try_into() else {
+                    continue;
+                };
+                pairs.push(seraphim_core::join::MaximizeArea {
+                    screens,
+                    area,
+                    others: rects(false).collect(),
+                });
+            }
+        }
+        if self
+            .maximize_across
+            .as_ref()
+            .is_some_and(|(p, _)| *p == pairs)
+        {
+            return;
+        }
+        self.maximize_across = None;
+        if pairs.is_empty() {
+            return;
+        }
+        match seraphim_win::maximize::MaximizeAcross::start(pairs.clone()) {
+            Ok(w) => self.maximize_across = Some((pairs, w)),
+            Err(e) => tracing::error!(error = %e, "maximize across joined displays not started"),
+        }
+    }
+
+    /// The part of the desktop `m`'s preview shows: the monitor's own. The demo draws a joined
+    /// pair as its screens show it, the following one's moved over by the overlap.
+    pub fn previewed_rect(&self, m: &Monitor) -> IRect {
+        let moved = self
+            .span_of(&m.key)
+            .filter(|s| self.is_demo() && s.slices[1].0 == m.key)
+            .filter(|_| {
+                seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop)
+            });
+        let Some(span) = moved else {
+            return m.rect;
+        };
+        let (dx, dy) = match span.axis {
+            seraphim_core::join::Axis::Across => (span.overlap_px, 0),
+            seraphim_core::join::Axis::Down => (0, span.overlap_px),
+        };
+        IRect::new(m.rect.x - dx, m.rect.y - dy, m.rect.w, m.rect.h)
     }
 
     /// The area the monitor menu's Bring All Windows Here, Minimize All and Restore All
@@ -180,6 +269,8 @@ impl SeraphimApp {
         }
         self.refresh_seams();
         self.refresh_overlapped();
+        self.refresh_maximize_across();
+        self.demo_redraw = true;
         self.restack(ctx);
     }
 

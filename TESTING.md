@@ -51,8 +51,8 @@ the log. Settings → Debug leaves out names, serials, ids and paths, so it's sa
 
 ### Demo mode (try this first)
 
-`seraphim.exe --demo` opens Seraphim with four made-up displays (a portrait one, the
-operator's, and two projectors for the audience on the right), drawn desktops instead of live previews,
+`seraphim.exe --demo` opens Seraphim with four made-up displays (the
+operator's, two projectors for the audience joined into one screen, and the speaker's under them), drawn desktops instead of live previews,
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
@@ -1009,7 +1009,7 @@ Apply for these (see "Apply" below for that).
 
 ### Joined displays (new; needs two displays side by side with the same height)
 Two identical displays or projectors next to each other (or one above the other, the same
-width). Demo mode has no such pair. Nothing here changes Windows' display settings.
+width). Demo mode has a pair, drawn (two projectors, 192 px of overlap). Nothing here changes Windows' display settings.
 - [ ] **Join**: select one, Inspector → Mode → Join With lists only the display touching
       it (others don't fit: say if one you expected is missing); pick it. Both tiles say
       "JOINED @ n", a dashed seam between them. The bottom bar says the profile has
@@ -1019,6 +1019,15 @@ width). Demo mode has no such pair. Nothing here changes Windows' display settin
       the preview): it covers both screens, not the taskbar; again: back where it was.
       Right-click a joined display's number → Bring All Windows Here: windows from other
       displays land on the pair; Minimize All / Restore All take both halves.
+- [ ] **Maximize across** (Settings → Application → Maximize across Joined Displays, on): on
+      either half, maximize Notepad, a browser and File Explorer with their own button, a
+      double-click on the title bar and Win+Up: each covers both halves, no strip of it on
+      the display beside the pair. Its own Restore: back at its old place and size, also
+      when it came from another display (Win+Shift+arrow, or maximized after a drag).
+      Minimize and bring it back: across again. F11 in the browser: say what it does. Drag
+      its title bar down: it comes off as usual. A window run as administrator stays on one
+      half. Off: Windows' own maximize, one half. With Overlap Desktop on, it stops at the
+      picture's far edge, and nothing is lost in the strip.
 - [ ] **One picture**: Color Bars, Grid on one half: both halves show their
       part of one picture, lines meeting at the seam. A countdown with a message: one
       clock centred across both, the message under it; the tiles and widget show each
@@ -1545,8 +1554,11 @@ request #3, in rough order of risk.
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
       `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
       "built" and the date, and the build; it has a HOW TO USE section.
-- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): four displays, left to right a portrait one, the main one and two projectors; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): four displays, the main one, two joined projectors and the speaker's under them, with a timer; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
+- [ ] Drag the video player from the main display to a projector and double-click it (Interactive
+      on): its film fills both projectors, no taskbar, and shows on the speaker's display under
+      the timer. Again: back as it was. The same on the main display.
 
 ### Blackout
 - [ ] Eye on a canvas header (or inspector, table, widget): that display goes black; clicks

@@ -21,6 +21,7 @@ mod hook_thread;
 pub mod instance;
 mod job;
 pub mod live;
+pub mod maximize;
 pub mod media;
 pub mod music_stream;
 pub mod noise_audio;

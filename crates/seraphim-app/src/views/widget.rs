@@ -212,7 +212,7 @@ fn tiles(
     let map: Vec<(Rect, seraphim_core::model::IRect)> = monitors
         .iter()
         .zip(&rects)
-        .map(|(m, r)| (*r, m.rect))
+        .map(|(m, r)| (*r, app.previewed_rect(m)))
         .collect();
     for (((m, &r), &row), slot) in monitors.iter().zip(&rects).zip(&rows).zip(&slots) {
         let inside = slot.header == Slot::Inside;

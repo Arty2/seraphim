@@ -149,7 +149,8 @@ screen, all or audience):
   window show|hide|widget             The full window in front, into the tray, or the widget
   setting [<name> [<value>]]          Read every setting it takes, one, or set one:
                                       hide_from_capture, check_updates, start_with_windows,
-                                      remember_geometry, widget_transparent (on|off),
+                                      remember_geometry, widget_transparent,
+                                      maximize_across (on|off),
                                       update_channel (stable|prerelease), fade_ms,
                                       keep_awake (on|off), timer_warning_min (0:
                                       automatic)

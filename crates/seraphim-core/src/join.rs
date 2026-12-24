@@ -359,6 +359,71 @@ pub fn work_area(axis: Axis, work: [IRect; 2]) -> IRect {
     }
 }
 
+/// A joined pair as apps' own maximize sees it: Windows fills one of its screens, and
+/// Seraphim takes the window on across both ([`Self::across`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaximizeArea {
+    /// The two screens, each with its work area (the screen less its taskbar).
+    pub screens: [(IRect, IRect); 2],
+    /// What a window maximized across the pair covers.
+    pub area: IRect,
+    /// The other screens, which a maximized window's frame mustn't spill onto.
+    pub others: Vec<IRect>,
+}
+
+/// The widest invisible frame a maximized window hangs past its screen's edges, pixels:
+/// 8 at 100 %, growing with the scale. More than this isn't a frame.
+const FRAME_MAX: i32 = 48;
+
+impl MaximizeArea {
+    /// Whether a window at `r` is on the pair, by where its middle is.
+    pub fn holds(&self, r: IRect) -> bool {
+        self.screen_of(r).is_some()
+    }
+
+    fn screen_of(&self, r: IRect) -> Option<&(IRect, IRect)> {
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        self.screens.iter().find(|(s, _)| s.contains(cx, cy))
+    }
+
+    /// Where a window Windows just maximized at `r` goes to cover the pair.
+    ///
+    /// Its frame hangs past the new edges as it did past the old ones, except onto another
+    /// screen. `None` when it isn't on the pair, or is full screen (over the taskbar) and
+    /// not maximized.
+    pub fn across(&self, r: IRect) -> Option<IRect> {
+        let (screen, work) = self.screen_of(r)?;
+        if r == *screen && screen != work {
+            return None;
+        }
+        let frame = |past: i32| if past <= FRAME_MAX { past.max(0) } else { 0 };
+        let a = self.area;
+        let free = |strip: IRect| !self.others.iter().any(|o| o.overlaps(&strip));
+        let keep = |past: i32, strip: fn(IRect, i32) -> IRect| {
+            let past = frame(past);
+            if past > 0 && free(strip(a, past)) {
+                past
+            } else {
+                0
+            }
+        };
+        let left = keep(work.x - r.x, |a, p| IRect::new(a.x - p, a.y, p, a.h));
+        let top = keep(work.y - r.y, |a, p| IRect::new(a.x, a.y - p, a.w, p));
+        let right = keep(r.right() - work.right(), |a, p| {
+            IRect::new(a.right(), a.y, p, a.h)
+        });
+        let bottom = keep(r.bottom() - work.bottom(), |a, p| {
+            IRect::new(a.x, a.bottom(), a.w, p)
+        });
+        Some(IRect::new(
+            a.x - left,
+            a.y - top,
+            a.w + left + right,
+            a.h + top + bottom,
+        ))
+    }
+}
+
 /// The join `key` belongs to, if any.
 pub fn join_of<'a>(joins: &'a [Join], key: &MonitorKey) -> Option<&'a Join> {
     joins.iter().find(|j| j.has(key))
@@ -679,6 +744,33 @@ mod tests {
         let s = span(&j, &ms).unwrap();
         assert_eq!((s.width, s.height), (1920, 2190));
         assert_eq!(s.slice(&ms[1].key), Some(IRect::new(0, 1110, 1920, 1080)));
+    }
+
+    #[test]
+    fn a_maximized_window_goes_across_the_pair() {
+        let (left, right) = (
+            IRect::new(1920, 0, 1920, 1080),
+            IRect::new(3840, 0, 1920, 1080),
+        );
+        let bar = |r: IRect| IRect::new(r.x, r.y, r.w, r.h - 48);
+        let pair = MaximizeArea {
+            screens: [(left, bar(left)), (right, bar(right))],
+            area: IRect::new(1920, 0, 3840, 1032),
+            others: vec![IRect::new(0, 0, 1920, 1080)],
+        };
+        // Its 8 px frame hangs over every edge but the one another screen is at.
+        let across = IRect::new(1920, -8, 3848, 1048);
+        for r in [left, right] {
+            let maximized = IRect::new(r.x - 8, -8, 1936, 1048);
+            assert_eq!(pair.across(maximized), Some(across));
+        }
+        // An app that draws its own frame: exactly the area.
+        assert_eq!(pair.across(bar(left)), Some(pair.area));
+        // Full screen over the taskbar, or on another screen: left alone.
+        assert_eq!(pair.across(left), None);
+        assert_eq!(pair.across(IRect::new(-8, -8, 1936, 1048)), None);
+        // What's across already is still on the pair.
+        assert!(pair.holds(across));
     }
 
     #[test]

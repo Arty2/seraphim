@@ -704,6 +704,33 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         views::audio::link(ui, silenced, r, mute, highlight, warn);
     }
 
+    // The tiles as their labels see them: where a joined pair overlaps, the leading one ends
+    // where the following one starts, so their headers stand side by side.
+    let label_rects = |tiles: &[Rect]| -> Vec<Rect> {
+        let mut out = tiles.to_vec();
+        let at = |k: &MonitorKey| monitors.iter().position(|m| &m.key == k);
+        for span in app
+            .joins
+            .iter()
+            .filter_map(|j| seraphim_core::join::span(j, all))
+            .filter(|s| s.overlap_px > 0)
+        {
+            let Some((lead, follow)) = at(&span.slices[0].0).zip(at(&span.slices[1].0)) else {
+                continue;
+            };
+            let (end, next) = (out[lead].max, tiles[follow].min);
+            match span.axis {
+                seraphim_core::join::Axis::Across if next.x > out[lead].left() => {
+                    out[lead].max.x = end.x.min(next.x);
+                }
+                seraphim_core::join::Axis::Down if next.y > out[lead].top() => {
+                    out[lead].max.y = end.y.min(next.y);
+                }
+                _ => {}
+            }
+        }
+        out
+    };
     // Where each tile's labels go: tiles touch, so above / below / inside by what's free.
     let labels: Vec<Labels> = if preview {
         let as_f = |r: &Rect| {
@@ -714,7 +741,14 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 f64::from(r.height()),
             )
         };
-        let tiles: Vec<RectF> = undragged.iter().map(as_f).collect();
+        // The outlines beside them take room too (their labels aren't placed here).
+        let tiles: Vec<RectF> = label_rects(&undragged)
+            .iter()
+            .chain(&gone_rects)
+            .chain(&held_rects)
+            .chain(&virtual_rects)
+            .map(as_f)
+            .collect();
         let label_area = Rect::from_min_max(
             rect.min,
             pos2(rect.right(), rect.bottom() - theme::BUTTON_H - 12.0),
@@ -735,7 +769,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             monitors.len()
         ]
     };
-    let placed: Vec<Placed> = rects
+    let placed: Vec<Placed> = label_rects(&rects)
         .iter()
         .zip(&labels)
         .map(|(r, l)| place_labels(*r, *l, preview))
@@ -788,7 +822,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .zip(&rects)
         .filter_map(|(m, r)| {
             let now = current.iter().find(|c| c.key == m.key)?;
-            (now.rect.w == m.rect.w && now.rect.h == m.rect.h).then(|| (r.shrink(2.0), now.rect))
+            (now.rect.w == m.rect.w && now.rect.h == m.rect.h)
+                .then(|| (r.shrink(2.0), app.previewed_rect(now)))
         })
         .collect();
     // Where each tile is, for a picture dropped from Explorer.
@@ -891,13 +926,13 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             for l in lines {
                 let line = match span.axis {
                     seraphim_core::join::Axis::Across => {
-                        let x = (tile.left() + (l.x as f32 + l.w as f32 / 2.0) * sx)
-                            .clamp(tile.left() + 1.0, tile.right() - 1.0);
+                        let x = tile.left() + (l.x as f32 + l.w as f32 / 2.0) * sx;
+                        let x = just_inside(x, tile.x_range());
                         [pos2(x, tile.top()), pos2(x, tile.bottom())]
                     }
                     seraphim_core::join::Axis::Down => {
-                        let y = (tile.top() + (l.y as f32 + l.h as f32 / 2.0) * sy)
-                            .clamp(tile.top() + 1.0, tile.bottom() - 1.0);
+                        let y = tile.top() + (l.y as f32 + l.h as f32 / 2.0) * sy;
+                        let y = just_inside(y, tile.y_range());
                         [pos2(tile.left(), y), pos2(tile.right(), y)]
                     }
                 };
@@ -1140,6 +1175,16 @@ fn identify_mark(ui: &Ui, m: &Monitor, r: Rect) {
     );
 }
 
+/// `v` kept a point inside `range`, or in its middle when it's narrower than that (a
+/// window changing size can leave a tile next to nothing).
+fn just_inside(v: f32, range: egui::Rangef) -> f32 {
+    if range.span() < 2.0 {
+        range.center()
+    } else {
+        v.clamp(range.min + 1.0, range.max - 1.0)
+    }
+}
+
 /// A seam line on a joined tile: white dashes over a dark line, which reads on any
 /// preview.
 fn seam(ui: &Ui, line: [egui::Pos2; 2]) {
@@ -1357,7 +1402,9 @@ fn tile(
         ui.painter()
             .rect_filled(band.intersect(inner), CornerRadius::ZERO, backdrop);
     }
-    if at.specs_inside {
+    // The specs aren't written over a picture (they show on hover): no band then.
+    let has_picture = preview && app.previews.texture(&m.gdi_name).is_some();
+    if at.specs_inside && !has_picture {
         let band = Rect::from_min_max(pos2(inner.left(), specs_rect.top() - 6.0), inner.max);
         ui.painter()
             .rect_filled(band.intersect(inner), CornerRadius::ZERO, backdrop);
@@ -1424,11 +1471,9 @@ fn tile(
 
     // Spec lines, clipped to the box when drawn inside it. Never over a picture: with no
     // room round the tile for them, they show when the pointer is over it.
-    let has_picture = preview && app.previews.texture(&m.gdi_name).is_some();
     if has_picture && at.specs_inside {
         return resp.on_hover_text(format!("{line1}\n{line2}"));
     }
-    let specs_halo = (has_picture && at.specs_inside).then_some(theme::CANVAS);
     let inside = !preview || at.specs_inside;
     let clip = if inside {
         r.shrink(2.0)
@@ -1440,7 +1485,7 @@ fn tile(
     for (i, line) in [line1, line2].iter().enumerate() {
         let g = truncated(ui, line, theme::small(), spec_color, width);
         let pos = pos2(at.specs.x, at.specs.y + i as f32 * SPEC_LINE_H);
-        crate::widgets::halo_galley(&painter, pos, g, spec_color, specs_halo);
+        crate::widgets::halo_galley(&painter, pos, g, spec_color, None);
     }
     resp
 }
@@ -1657,7 +1702,7 @@ fn header(
         &title,
         theme::title(),
         theme::TEXT,
-        (title_w - label_w).max(title_w.min(40.0)),
+        (title_w - label_w).max(title_w.min(30.0)),
     );
     let t_rect = Rect::from_min_size(pos2(marker.right() + 6.0, title_top), tg.size());
     let t_elided = tg.elided;

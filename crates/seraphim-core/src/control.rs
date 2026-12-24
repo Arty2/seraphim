@@ -190,6 +190,7 @@ impl DdcControl {
 /// want and that can't lose anything.
 pub const SETTINGS: &[&str] = &[
     "hide_from_capture",
+    "maximize_across",
     "check_updates",
     "update_channel",
     "start_with_windows",
@@ -207,6 +208,7 @@ pub fn setting_get(s: &crate::settings::Settings, name: &str) -> Option<serde_js
     let w = &s.window;
     Some(match name {
         "hide_from_capture" => json!(w.hide_from_capture),
+        "maximize_across" => json!(w.maximize_across),
         "check_updates" => json!(w.check_updates),
         "update_channel" => json!(w.update_channel.as_str()),
         "start_with_windows" => json!(w.start_with_windows),
@@ -246,6 +248,7 @@ pub fn setting_set(
     let w = &mut s.window;
     match name {
         "hide_from_capture" => w.hide_from_capture = switch(value)?,
+        "maximize_across" => w.maximize_across = switch(value)?,
         "check_updates" => w.check_updates = switch(value)?,
         "start_with_windows" => w.start_with_windows = switch(value)?,
         "remember_geometry" => w.remember_geometry = switch(value)?,

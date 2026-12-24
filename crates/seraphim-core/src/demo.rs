@@ -7,6 +7,7 @@
 use crate::audio::{AudioOutput, AudioState, OutputKind};
 use crate::ddc::{DdcState, Vcp};
 use crate::edid;
+use crate::join::Join;
 use crate::model::{
     ColorEncoding, ColorState, IRect, Mode, Monitor, MonitorKey, OutputTech, Rotation, TargetRef,
     assign_mirrors,
@@ -203,8 +204,19 @@ fn dtd_clock(h_total: u32, v_total: u32, hz: u32) -> u16 {
         .unwrap_or(u16::MAX)
 }
 
-/// Four monitors on one baseline: a portrait screen, the operator's landscape one (the
-/// primary), and two projectors side by side on the right, for the audience.
+/// The speaker's display, by its number: the timer goes on it, over a copy of what the
+/// audience sees.
+pub const SPEAKER: u32 = 4;
+
+/// The strip both projectors show at the seam, pixels: with two pictures
+/// [`PROJECTOR_W`] wide it leaves one 3840 wide, each getting 96 of it (2.5 %) extra.
+const BLEND_PX: i32 = 192;
+/// The picture sent to each projector, pixels.
+const PROJECTOR_W: i32 = 2016;
+const PROJECTOR_H: i32 = 1200;
+
+/// Four monitors: the operator's (the primary), two projectors side by side on its right
+/// for the audience ([`joins`] makes them one), and the speaker's under them.
 pub fn monitors() -> Vec<Monitor> {
     let operator = Spec {
         pnp: "DEL",
@@ -219,26 +231,13 @@ pub fn monitors() -> Vec<Monitor> {
         input: OutputTech::DisplayPort,
         via: None,
     };
-    let portrait = Spec {
-        pnp: "BNQ",
-        product: 0x8270,
-        serial: 0x0000_3003,
-        name: "BenQ PD27",
-        year: 31,
-        native: (2560, 1440, 75),
-        size_mm: (597, 336),
-        bpc: 8,
-        output: OutputTech::Indirect,
-        input: OutputTech::DisplayPort,
-        via: Some("USB-C Dock (demo)"),
-    };
     let left = Spec {
         pnp: "SEC",
         product: 0x0A11,
         serial: 0x0000_5005,
-        name: "EPSON HALL L",
+        name: "EB-PU1008B L",
         year: 30,
-        native: (3840, 2160, 60),
+        native: (PROJECTOR_W as u32, PROJECTOR_H as u32, 60),
         size_mm: (0, 0),
         bpc: 8,
         output: OutputTech::DisplayPortUsb,
@@ -247,9 +246,35 @@ pub fn monitors() -> Vec<Monitor> {
     };
     let right = Spec {
         serial: 0x0000_5007,
-        name: "EPSON HALL R",
+        name: "EB-PU1008B R",
         output: OutputTech::Hdmi,
         ..left
+    };
+    let speaker = Spec {
+        pnp: "BNQ",
+        product: 0x8240,
+        serial: 0x0000_3003,
+        name: "BenQ SPEAKER",
+        year: 31,
+        native: (1920, 1080, 75),
+        size_mm: (527, 296),
+        bpc: 8,
+        output: OutputTech::Indirect,
+        input: OutputTech::DisplayPort,
+        via: Some("USB-C Dock (demo)"),
+    };
+    // The projectors' bottom edge is the operator's; the speaker's hangs under their middle.
+    let hall = IRect::new(2560, 1440 - PROJECTOR_H, PROJECTOR_W, PROJECTOR_H);
+    let projector = |s: &Spec, number: u32, x: i32| {
+        monitor(
+            s,
+            number,
+            IRect { x, ..hall },
+            Rotation::Landscape,
+            60_000,
+            100,
+            (true, false),
+        )
     };
     let mut list = vec![
         monitor(
@@ -261,36 +286,38 @@ pub fn monitors() -> Vec<Monitor> {
             100,
             (true, true),
         ),
+        projector(&left, 2, hall.x),
+        projector(&right, 3, hall.right()),
         monitor(
-            &left,
-            2,
-            IRect::new(2560, -720, 3840, 2160),
+            &speaker,
+            SPEAKER,
+            IRect::new(hall.right() - 1920 / 2, hall.bottom(), 1920, 1080),
             Rotation::Landscape,
-            60_000,
-            150,
-            (true, false),
-        ),
-        monitor(
-            &portrait,
-            3,
-            IRect::new(-1440, -1120, 1440, 2560),
-            Rotation::Portrait,
             74_973,
             100,
             (false, false),
         ),
-        monitor(
-            &right,
-            4,
-            IRect::new(6400, -720, 3840, 2160),
-            Rotation::Landscape,
-            60_000,
-            150,
-            (true, false),
-        ),
     ];
     assign_mirrors(&mut list);
     list
+}
+
+/// The two projectors joined into one screen, blending over [`BLEND_PX`], the desktop too.
+pub fn joins(monitors: &[Monitor]) -> Vec<Join> {
+    let key = |n: u32| {
+        monitors
+            .iter()
+            .find(|m| m.number == n)
+            .map(|m| m.key.clone())
+    };
+    let Some((left, right)) = key(2).zip(key(3)) else {
+        return Vec::new();
+    };
+    vec![Join {
+        overlap_px: BLEND_PX,
+        desktop: true,
+        ..Join::new(left, right)
+    }]
 }
 
 /// Audio: the left projector's speakers are the output, plus the PC's and headphones.
@@ -308,7 +335,7 @@ pub fn audio(monitors: &[Monitor]) -> AudioState {
         outputs: vec![
             output(
                 "demo-hall",
-                "EPSON HALL L",
+                "EB-PU1008B L",
                 "Display Audio",
                 OutputKind::Display,
                 hall.and_then(|m| m.container_id),
@@ -335,7 +362,7 @@ pub fn audio(monitors: &[Monitor]) -> AudioState {
     }
 }
 
-/// DDC/CI: the operator's monitors answer; the projectors don't.
+/// DDC/CI: the operator's and the speaker's monitors answer; the projectors don't.
 pub fn ddc(monitors: &[Monitor]) -> Vec<(String, DdcState)> {
     let vcp = |current, max| Some(Vcp { current, max });
     monitors
@@ -352,7 +379,7 @@ pub fn ddc(monitors: &[Monitor]) -> Vec<(String, DdcState)> {
                     mccs: Some("2.2".into()),
                     model: Some("U27".into()),
                 },
-                3 => DdcState {
+                SPEAKER => DdcState {
                     brightness: vcp(40, 100),
                     contrast: vcp(50, 100),
                     input: Some(0x0F),
@@ -377,18 +404,22 @@ mod tests {
     fn demo_monitors_are_sane() {
         let ms = monitors();
         assert_eq!(ms.iter().filter(|m| m.primary).count(), 1);
-        // Left to right: portrait, the operator's, two projectors alike, on one baseline.
-        let mut row: Vec<&Monitor> = ms.iter().collect();
-        row.sort_by_key(|m| m.rect.x);
-        assert_eq!(row[0].rotation, Rotation::Portrait);
-        assert!(row[1].primary);
-        let [left, right] = row[2..] else {
-            panic!("two projectors");
+        // Left to right: the operator's, two projectors alike; the speaker's under them.
+        let [operator, left, right, speaker] = &*ms else {
+            panic!("four monitors");
         };
+        assert!(operator.primary);
         assert!([left, right].map(crate::projector::may_be_epson) == [true; 2]);
         assert_eq!((left.rect.w, left.rect.h), (right.rect.w, right.rect.h));
         assert_ne!(left.key, right.key);
-        assert!(row.iter().all(|m| m.rect.bottom() == left.rect.bottom()));
+        assert_eq!(speaker.number, SPEAKER);
+        assert_eq!(speaker.rect.y, left.rect.bottom());
+        // One picture across the two: as wide as a 4K signal, 2.5 % of it extra on each.
+        let [join] = &*joins(&ms) else {
+            panic!("one pair");
+        };
+        let span = crate::join::span(join, &ms).expect("they touch");
+        assert_eq!((span.width, span.height), (3840, 1200));
         assert!(ms.iter().all(|m| m.mirror_of.is_none()));
         for m in &ms {
             let e = m.edid.as_ref().expect("demo EDIDs parse");

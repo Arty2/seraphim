@@ -409,7 +409,8 @@ server** (decided in v0.2.0; agents can call the CLI like any script).
    toggle as on the canvas and in widget mode.
 6. **Joining displays is Seraphim's own.** Windows has no public API to merge displays
    (that's NVIDIA Mosaic / AMD Eyefinity in the driver), so a join changes nothing in
-   Windows: windows maximize across the pair through Seraphim, and patterns, pictures,
+   Windows: windows maximize across the pair (apps' own maximize too, unless it's
+   switched off in Settings), and patterns, pictures,
    clocks and masks are drawn once and split. Two displays join when they touch along a
    whole edge (same height side by side, or same width stacked). Projector edge blending
    is an **overlap** both screens show; Seraphim does no software blending. Joins are

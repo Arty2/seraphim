@@ -13,7 +13,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use egui::{Color32, ColorImage, Context, TextureOptions};
-use seraphim_core::model::{Monitor, Rotation};
+use seraphim_core::demo::SPEAKER;
+use seraphim_core::join::{Span, join_of, span};
+use seraphim_core::model::{IRect, Monitor, Rotation};
 use seraphim_core::settings::{CanvasUnits, InspectorTab, SettingsSection, View};
 use seraphim_core::show::{ClockMode, Section};
 
@@ -32,8 +34,10 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     let audio = seraphim_core::demo::audio(&monitors);
     let ddc = seraphim_core::demo::ddc(&monitors).into_iter().collect();
     app.windows = windows(&monitors);
+    app.joins = seraphim_core::demo::joins(&monitors);
     app.set_demo_state(monitors, audio, ddc);
     app.open_show_at_start();
+    speaker_timer(app, ctx);
     redraw(app, ctx);
     let walk = app
         .startup
@@ -62,7 +66,7 @@ pub fn projector(power: seraphim_core::pjlink::Power) -> seraphim_core::projecto
         report: Some(seraphim_core::projector::Report {
             class: "2".into(),
             maker: "EPSON".into(),
-            product: "EB-DEMO".into(),
+            product: "EB-PU1008B".into(),
             name: "HALL".into(),
             serial: "20485".into(),
             hours: Some(1284),
@@ -97,16 +101,17 @@ enum Kind {
 }
 
 impl Kind {
-    /// The order windows are handed out in, two to a monitor, so neighbours differ.
+    /// The order windows are handed out in, two to a monitor, so neighbours differ: the
+    /// video player starts in front on the operator's.
     /// Seraphim isn't one: its own window is marked on the primary monitor's tile
     /// ([`self_rect`]), as on a live preview.
     const ALL: [Kind; 6] = [
         Kind::Browser,
-        Kind::CodeEditor,
+        Kind::MediaPlayer,
         Kind::Spreadsheet,
         Kind::Explorer,
         Kind::Notepad,
-        Kind::MediaPlayer,
+        Kind::CodeEditor,
     ];
 
     fn title(self) -> &'static str {
@@ -153,16 +158,11 @@ impl Kind {
 
 /// Where Seraphim's own window stands in demo mode: the middle of the primary monitor,
 /// over its windows, so its tile shows the marker a live preview would.
-pub fn self_rect(monitors: &[Monitor]) -> Option<seraphim_core::model::IRect> {
+pub fn self_rect(monitors: &[Monitor]) -> Option<IRect> {
     let m = monitors.iter().find(|m| m.primary)?;
     let r = m.rect;
     let (w, h) = (r.w * SELF_SHARE.0 / 100, r.h * SELF_SHARE.1 / 100);
-    Some(seraphim_core::model::IRect::new(
-        r.x + (r.w - w) / 2,
-        r.y + (r.h - h) / 2,
-        w,
-        h,
-    ))
+    Some(IRect::new(r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h))
 }
 
 /// Seraphim's demo window, percent of the primary monitor's width and height.
@@ -183,7 +183,9 @@ fn window_fractions(portrait: bool) -> [(f32, f32, f32, f32); 2] {
 fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
     let mut out = Vec::new();
     let mut next = 0usize;
-    for m in monitors.iter().filter(|m| m.mirror_of.is_none()) {
+    // None on the speaker's, which shows what the audience sees.
+    let with_windows = |m: &&Monitor| m.mirror_of.is_none() && m.number != SPEAKER;
+    for m in monitors.iter().filter(with_windows) {
         let fr = window_fractions(m.rect.h > m.rect.w);
         let kinds = [next, next + 1];
         next += 2;
@@ -205,7 +207,7 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
                 // Unique, and its kind recoverable ([`Kind::from_hwnd`]).
                 hwnd: (kinds[i] * WINDOW_STRIDE + m.number as usize) as isize,
                 title,
-                rect: seraphim_core::model::IRect::new(
+                rect: IRect::new(
                     r.x + (x0 * r.w as f32) as i32,
                     r.y + (y0 * r.h as f32) as i32,
                     ((x1 - x0) * r.w as f32) as i32,
@@ -221,12 +223,20 @@ fn windows(monitors: &[Monitor]) -> Vec<seraphim_win::winlist::TopWindow> {
     out
 }
 
-/// A screen's work area in demo mode: all of it but the taskbar along the bottom, where a
-/// maximized made-up window goes.
-pub fn work_area(screen: seraphim_core::model::IRect) -> seraphim_core::model::IRect {
+/// Whether made-up window `hwnd` fills the whole screen when maximized: the video player.
+pub fn goes_full_screen(hwnd: isize) -> bool {
+    Kind::from_hwnd(hwnd) == Kind::MediaPlayer
+}
+
+/// Where made-up window `hwnd` goes when maximized on `screen`: all of it but the taskbar
+/// along the bottom, or for the video player all of it, full screen.
+pub fn maximized_area(hwnd: isize, screen: IRect) -> IRect {
+    if goes_full_screen(hwnd) {
+        return screen;
+    }
     // The taskbar is drawn TASKBAR_H tall on a desktop drawn DESKTOP_W wide.
     let bar = (TASKBAR_H as f32 * screen.w as f32 / DESKTOP_W as f32).round() as i32;
-    seraphim_core::model::IRect::new(screen.x, screen.y, screen.w, (screen.h - bar).max(1))
+    IRect::new(screen.x, screen.y, screen.w, (screen.h - bar).max(1))
 }
 
 /// How wide each made-up desktop is drawn, pixels; its height follows the screen's shape.
@@ -235,6 +245,29 @@ const DESKTOP_W: i32 = 640;
 /// Draws every made-up desktop again with its windows where they are now, after one was
 /// moved, sent, brought here or focused: the previews then match the window outlines.
 pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
+    draw(app, ctx, false);
+}
+
+/// Shows the video player's next picture when it's due, and only draws the desktops it's
+/// on again.
+pub fn play(app: &mut SeraphimApp, ctx: &Context) {
+    let playing = app.windows.iter().any(|w| goes_full_screen(w.hwnd));
+    // The screenshots' film stands still, so each run saves the same.
+    if !playing || app.shots.is_some() {
+        return;
+    }
+    let ms = ctx.input(|i| i.time * 1000.0) as u64;
+    let next = (ms / FILM_MS) as usize % FILM_FRAMES;
+    if next != app.demo_film {
+        app.demo_film = next;
+        draw(app, ctx, true);
+    }
+    ctx.request_repaint_after(std::time::Duration::from_millis(FILM_MS - ms % FILM_MS));
+}
+
+/// Draws the made-up desktops, or with `film_only` those the video player is on: a joined
+/// pair's together, and the speaker's copy of it.
+fn draw(app: &mut SeraphimApp, ctx: &Context, film_only: bool) {
     let monitors: Vec<Monitor> = app
         .monitors()
         .iter()
@@ -243,8 +276,55 @@ pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
         .collect();
     let me = self_rect(&monitors);
     app.self_rect = me;
+    let has_film = |r: IRect| {
+        app.windows
+            .iter()
+            .any(|w| goes_full_screen(w.hwnd) && w.rect.overlaps(&r))
+    };
+    // What the audience sees: the joined projectors, or once split the left one alone.
+    let hall = monitors.iter().find(|m| m.number == 2);
+    let pair = hall.and_then(|m| span(join_of(&app.joins, &m.key)?, &monitors));
+    let hall_film = match &pair {
+        Some(p) => has_film(p.desktop),
+        None => hall.is_some_and(|m| has_film(m.rect)),
+    };
+    let in_pair = |m: &Monitor| pair.as_ref().is_some_and(|p| p.slice(&m.key).is_some());
+    let film = app.demo_film;
+    let mut images: Vec<(&Monitor, ColorImage)> = Vec::with_capacity(monitors.len());
     for m in &monitors {
-        let image = desktop(m, &app.windows);
+        let copies_hall = m.number == SPEAKER && hall.is_some();
+        let due = has_film(m.rect) || (hall_film && (copies_hall || in_pair(m)));
+        if !copies_hall && (!film_only || due) {
+            images.push((m, desktop(m, &app.windows, film, None)));
+        }
+    }
+    let at = |images: &[(&Monitor, ColorImage)], p: &Span, n: usize| {
+        images.iter().position(|(m, _)| m.key == p.slices[n].0)
+    };
+    // Each joined pair with its desktop carried across: the following one moved over.
+    for j in app.joins.iter().filter(|j| j.desktop) {
+        if let Some(p) = span(j, &monitors)
+            && let Some((lead, follow)) = at(&images, &p, 0).zip(at(&images, &p, 1))
+            && let Some(shown) = moved_over(&p, &images[lead].1, &images[follow].1)
+        {
+            images[follow].1 = shown;
+        }
+    }
+    if let Some(m) = monitors.iter().find(|m| m.number == SPEAKER)
+        && (!film_only || hall_film || has_film(m.rect))
+    {
+        let whole = match &pair {
+            Some(p) => at(&images, p, 0)
+                .zip(at(&images, p, 1))
+                .map(|(a, b)| whole_picture(p, &images[a].1, &images[b].1)),
+            None => images
+                .iter()
+                .find(|(o, _)| o.number == 2)
+                .map(|(_, i)| i.clone()),
+        };
+        images.push((m, desktop(m, &app.windows, film, whole.as_ref())));
+    }
+    for (m, image) in images {
         // Light or dark under Seraphim's window there, so its marker stands out.
         if let Some(w) = me.and_then(|w| crate::previews::intersect(w, m.rect)) {
             app.previews
@@ -259,8 +339,62 @@ pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
     }
 }
 
+/// `r`, in pixels of a screen `screen` wide, on its desktop drawn `drawn` wide.
+fn drawn_rect(r: IRect, screen: i32, drawn: usize) -> [i32; 4] {
+    let k = drawn as f32 / screen.max(1) as f32;
+    [r.x, r.y, r.right(), r.bottom()].map(|v| (v as f32 * k).round() as i32)
+}
+
+/// Puts the part `from` of `src` on `to` at `at`; nothing goes past either's edges.
+fn put(to: &mut ColorImage, at: [i32; 2], src: &ColorImage, from: [i32; 4]) {
+    let inside = |v: i32, len: usize| usize::try_from(v).ok().filter(|v| *v < len);
+    for y in from[1]..from[3] {
+        for x in from[0]..from[2] {
+            let (dx, dy) = (at[0] + x - from[0], at[1] + y - from[1]);
+            if let Some((sx, sy)) = inside(x, src.size[0]).zip(inside(y, src.size[1]))
+                && let Some((dx, dy)) = inside(dx, to.size[0]).zip(inside(dy, to.size[1]))
+            {
+                to.pixels[dy * to.size[0] + dx] = src.pixels[sy * src.size[0] + sx];
+            }
+        }
+    }
+}
+
+/// The following screen of a pair as Overlap Desktop shows it
+/// ([`Span::desktop_copies`]); `None` for a plain join.
+fn moved_over(p: &Span, lead: &ColorImage, follow: &ColorImage) -> Option<ColorImage> {
+    let [(strip, strip_to), (rest, rest_to)] = p.desktop_copies()?;
+    let (lead_w, follow_w) = (p.slices[0].1.w, p.slices[1].1.w);
+    let mut out = ColorImage::filled(follow.size, Color32::BLACK);
+    for (src, from, to, w) in [
+        (lead, strip, strip_to, lead_w),
+        (follow, rest, rest_to, follow_w),
+    ] {
+        let from = drawn_rect(from, w, src.size[0]);
+        let to = drawn_rect(to, follow_w, follow.size[0]);
+        put(&mut out, [to[0], to[1]], src, from);
+    }
+    Some(out)
+}
+
+/// A pair's picture in one, from its two screens' (the following one's on top at the seam).
+fn whole_picture(p: &Span, lead: &ColorImage, follow: &ColorImage) -> ColorImage {
+    let w = p.slices[0].1.w;
+    let [.., right, bottom] = drawn_rect(
+        IRect::new(0, 0, p.width as i32, p.height as i32),
+        w,
+        lead.size[0],
+    );
+    let mut out = ColorImage::filled([right as usize, bottom as usize], Color32::BLACK);
+    let at = drawn_rect(p.slices[1].1, w, lead.size[0]);
+    let all = |i: &ColorImage| [0, 0, i.size[0] as i32, i.size[1] as i32];
+    put(&mut out, [0, 0], lead, all(lead));
+    put(&mut out, [at[0], at[1]], follow, all(follow));
+    out
+}
+
 /// Whether a drawn desktop is light, on average, under `w` (desktop pixels).
-fn light_under(img: &ColorImage, m: &Monitor, w: seraphim_core::model::IRect) -> bool {
+fn light_under(img: &ColorImage, m: &Monitor, w: IRect) -> bool {
     let [iw, ih] = img.size;
     let sx = iw as f32 / m.rect.w.max(1) as f32;
     let sy = ih as f32 / m.rect.h.max(1) as f32;
@@ -281,13 +415,8 @@ fn light_under(img: &ColorImage, m: &Monitor, w: seraphim_core::model::IRect) ->
 
 /// Colours of the made-up desktops, after Windows 11's light theme.
 mod win11 {
-    /// Solid wallpapers, one per monitor so they're told apart.
-    pub const WALLPAPERS: [[u8; 3]; 4] = [
-        [0x1f, 0x4e, 0x79],
-        [0x2d, 0x5f, 0x5d],
-        [0x4a, 0x3f, 0x6b],
-        [0x6b, 0x4a, 0x3a],
-    ];
+    /// The wallpaper, petrol blue: the same on every monitor, as Windows extends it.
+    pub const WALLPAPER: [u8; 3] = [0x2d, 0x5f, 0x5d];
     /// The taskbar (Mica, light) and its top line.
     pub const TASKBAR: [u8; 3] = [0xee, 0xf1, 0xf6];
     pub const TASKBAR_LINE: [u8; 3] = [0xd4, 0xd8, 0xde];
@@ -321,6 +450,36 @@ impl Canvas {
         for y in y0..y1 {
             for x in x0..x1 {
                 self.px[(y * self.w + x) as usize] = colour;
+            }
+        }
+    }
+
+    /// `img` as large as fits, in the middle, on black; each pixel the mean of those it
+    /// covers.
+    fn fit(&mut self, img: &ColorImage) {
+        let [iw, ih] = img.size.map(|v| v.max(1) as i32);
+        let k = (self.w as f32 / iw as f32).min(self.h as f32 / ih as f32);
+        let (w, h) = ((iw as f32 * k) as i32, (ih as f32 * k) as i32);
+        let (ox, oy) = ((self.w - w) / 2, (self.h - h) / 2);
+        self.fill(0, 0, self.w, self.h, [0, 0, 0]);
+        let span = |v: i32, to: i32, from: i32| {
+            let start = v * from / to;
+            start..((v + 1) * from / to).clamp(start + 1, from.max(start + 1))
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let (mut sum, mut n) = ([0u32; 3], 0u32);
+                for sy in span(y, h, ih) {
+                    for sx in span(x, w, iw) {
+                        let p = img.pixels[(sy * iw + sx) as usize];
+                        for (s, v) in sum.iter_mut().zip([p.r(), p.g(), p.b()]) {
+                            *s += u32::from(v);
+                        }
+                        n += 1;
+                    }
+                }
+                let [r, g, b] = sum.map(|s| (s / n.max(1)) as u8);
+                self.px[((oy + y) * self.w + ox + x) as usize] = Color32::from_rgb(r, g, b);
             }
         }
     }
@@ -367,8 +526,15 @@ impl Canvas {
 }
 
 /// A made-up desktop after Windows 11: a solid wallpaper, its windows (`windows` is
-/// front first, in desktop pixels), each drawn as its kind of app, and the taskbar.
-fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorImage {
+/// front first, in desktop pixels), each drawn as its kind of app, and the taskbar. The
+/// video player shows picture `film`. With `copy`, that picture fills it instead of the
+/// wallpaper and the taskbar.
+fn desktop(
+    m: &Monitor,
+    windows: &[seraphim_win::winlist::TopWindow],
+    film: usize,
+    copy: Option<&ColorImage>,
+) -> ColorImage {
     let w = DESKTOP_W;
     let h = ((w as f32) * m.rect.h as f32 / m.rect.w.max(1) as f32)
         .round()
@@ -379,8 +545,10 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
         px: vec![Color32::BLACK; (w * h) as usize],
         clip: None,
     };
-    let wall = win11::WALLPAPERS[(m.number as usize).saturating_sub(1) % 4];
-    c.fill(0, 0, w, h, wall);
+    match copy {
+        Some(i) => c.fit(i),
+        None => c.fill(0, 0, w, h, win11::WALLPAPER),
+    }
     if m.primary {
         desktop_icons(&mut c);
     }
@@ -416,11 +584,19 @@ fn desktop(m: &Monitor, windows: &[seraphim_win::winlist::TopWindow]) -> ColorIm
             Kind::from_hwnd(win.hwnd),
             [*x0, *y0, *x1, *y1],
             i == 0,
+            win.maximized,
+            film,
         );
         c.clip = None;
     }
     let kinds_here: Vec<Kind> = here.iter().map(|(w, _)| Kind::from_hwnd(w.hwnd)).collect();
-    taskbar(&mut c, &kinds_here);
+    // A full-screen video in front covers the taskbar.
+    let full_screen = here
+        .first()
+        .is_some_and(|(w, _)| w.maximized && goes_full_screen(w.hwnd));
+    if copy.is_none() && !full_screen {
+        taskbar(&mut c, &kinds_here);
+    }
     ColorImage::new([w as usize, h as usize], c.px)
 }
 
@@ -496,9 +672,22 @@ const TASKBAR_STEP: i32 = 15;
 const TRAY_CLOCK_W: i32 = 16;
 
 /// One window: frame, title bar with its caption buttons at the top right (minimize,
-/// maximize, close), and the app's page.
-fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bool) {
+/// maximize, close), and the app's page. The video player shows picture `film`, and
+/// nothing else when it's maximized.
+fn draw_window(
+    c: &mut Canvas,
+    kind: Kind,
+    [x0, y0, x1, y1]: [i32; 4],
+    front: bool,
+    maximized: bool,
+    film: usize,
+) {
     use win11::{FRAME, INK, INK_SOFT, PAGE, TITLE_BACK, TITLE_FRONT};
+    if maximized && kind == Kind::MediaPlayer {
+        c.fill(x0, y0, x1, y1, [0, 0, 0]);
+        draw_film(c, [x0, y0, x1, y1], film);
+        return;
+    }
     c.fill(x0, y0, x1, y1, PAGE);
     let bar = if front { TITLE_FRONT } else { TITLE_BACK };
     let ink = if front { INK } else { INK_SOFT };
@@ -519,6 +708,7 @@ fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bo
         kind,
         [x0 + 1, y0 + TITLE_H, x1 - 1, y1 - 1],
         [x0, y0, x1],
+        film,
     );
     // The app's icon at the title's left (the browser's tabs take that place).
     if kind != Kind::Browser {
@@ -529,14 +719,15 @@ fn draw_window(c: &mut Canvas, kind: Kind, [x0, y0, x1, y1]: [i32; 4], front: bo
     c.frame(x0, y0, x1, y1, FRAME);
 }
 
-/// What the app shows in `page`; `title` is the window's top edge (a browser's tabs).
-fn app_page(c: &mut Canvas, kind: Kind, page: [i32; 4], title: [i32; 3]) {
+/// What the app shows in `page`; `title` is the window's top edge (a browser's tabs),
+/// `film` the video player's picture.
+fn app_page(c: &mut Canvas, kind: Kind, page: [i32; 4], title: [i32; 3], film: usize) {
     match kind {
         Kind::Browser => browser(c, page, title),
         Kind::CodeEditor => code_editor(c, page),
         Kind::Spreadsheet => spreadsheet(c, page),
         Kind::Notepad => notepad(c, page),
-        Kind::MediaPlayer => media_player(c, page),
+        Kind::MediaPlayer => media_player(c, page, film),
         Kind::Seraphim => seraphim(c, page),
         Kind::Explorer => explorer(c, page),
     }
@@ -722,18 +913,18 @@ fn notepad(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     c.fill(x0, y1 - 6, x1, y1, [0xf3, 0xf3, 0xf3]);
 }
 
-/// A dark player: a pixel-art picture (a green hill under a blue sky), then
+/// A dark player: its film's picture `film`, then
 /// a progress line and its button.
-fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
+fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4], film: usize) {
     c.fill(x0, y0, x1, y1, [0x10, 0x10, 0x10]);
     let controls = PLAYER_CONTROLS_H;
-    valley(c, [x0 + 2, y0 + 2, x1 - 2, y1 - controls]);
+    draw_film(c, [x0 + 2, y0 + 2, x1 - 2, y1 - controls], film);
     let py = y1 - controls + 4;
     c.fill(x0 + 8, py, x1 - 8, py + 1, [0x55, 0x55, 0x55]);
     c.fill(
         x0 + 8,
         py,
-        x0 + 8 + (x1 - x0 - 16) * 2 / 5,
+        x0 + 8 + (x1 - x0 - 16) * (film as i32 + 1) / FILM_FRAMES as i32,
         py + 1,
         Kind::MediaPlayer.colour(),
     );
@@ -750,71 +941,52 @@ fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
     }
 }
 
-/// The size of a "pixel" in the pixel-art picture, in drawing pixels.
-const ART_PX: i32 = 3;
+/// The video player's film: [`FILM_FRAMES`] pictures one under another, frames of Big
+/// Buck Bunny (`assets/demo/README.md`: where from, and its licence).
+const FILM: &[u8] = include_bytes!("../../../assets/demo/burrow.png");
+const FILM_FRAMES: usize = 12;
+/// The picture of the bunny stretching, his arms wide.
+const STRETCH: usize = 6;
+/// How long each stays up, milliseconds: the film's own pace is about twice as fast.
+const FILM_MS: u64 = 300;
 
-/// A rolling green hill under a blue sky in pixel art, as Windows XP's default wallpaper:
-/// the sky from deep blue to pale at the horizon, one broad hill with a lighter crest and
-/// grass darkening towards the bottom, the gradients dithered (ordered, 4 × 4), on a
-/// coarse grid of [`ART_PX`].
-fn valley(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4]) {
-    const SKY: [[u8; 3]; 4] = [
-        [0x1c, 0x5a, 0xc8],
-        [0x3a, 0x7a, 0xd8],
-        [0x5e, 0x9c, 0xe6],
-        [0x8c, 0xc0, 0xf2],
-    ];
-    const CREST: [u8; 3] = [0x8c, 0xd0, 0x40];
-    const GRASS: [[u8; 3]; 3] = [[0x6a, 0xb8, 0x2e], [0x4e, 0x9c, 0x22], [0x36, 0x80, 0x18]];
-    let (w, h) = (x1 - x0, y1 - y0);
-    if w < ART_PX * 4 || h < ART_PX * 4 {
+/// Picture `film` as large as fits [`x0`, `y0`, `x1`, `y1`], in the middle. Small, its
+/// pixels are all one size, so the dithering stays even.
+fn draw_film(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4], film: usize) {
+    /// From this many drawing pixels each, one more or less isn't seen.
+    const EVEN_BELOW: f32 = 5.0;
+    static PICTURES: std::sync::OnceLock<Option<image::RgbImage>> = std::sync::OnceLock::new();
+    let pictures = PICTURES.get_or_init(|| {
+        image::load_from_memory(FILM)
+            .inspect_err(|e| tracing::error!("demo film: {e}"))
+            .ok()
+            .map(|i| i.to_rgb8())
+    });
+    let Some(pictures) = pictures else { return };
+    let (cols, rows) = (pictures.width(), pictures.height() / FILM_FRAMES as u32);
+    let (w, h) = ((x1 - x0) as f32, (y1 - y0) as f32);
+    let mut k = (w / cols as f32).min(h / rows as f32);
+    if (1.0..EVEN_BELOW).contains(&k) {
+        k = k.floor();
+    }
+    if k <= 0.0 {
         return;
     }
-    let (cols, rows) = (w / ART_PX, h / ART_PX);
-    // The hill's top in rows: one broad dome, highest left of centre, falling gently to
-    // the right.
-    let crest = |col: i32| {
-        let t = col as f32 / cols as f32;
-        (rows as f32 * (0.62 - 0.2 * (-((t - 0.38) / 0.42).powi(2)).exp())).round() as i32
-    };
-    let horizon = (0..cols).map(crest).max().unwrap_or(rows).max(1);
-    // Ordered (Bayer 4 × 4) dithering: a smooth gradient through `palette` at `pos`
-    // (0 at its first colour, 1 at its last), each art pixel taking the nearer of the two
-    // colours around it by its place in the matrix, so the bands blend evenly.
-    const BAYER: [[f32; 4]; 4] = [
-        [0.0, 8.0, 2.0, 10.0],
-        [12.0, 4.0, 14.0, 6.0],
-        [3.0, 11.0, 1.0, 9.0],
-        [15.0, 7.0, 13.0, 5.0],
-    ];
-    let dither = |palette: &[[u8; 3]], pos: f32, col: i32, row: i32| -> [u8; 3] {
-        let last = palette.len() - 1;
-        let at = pos.clamp(0.0, 1.0) * last as f32;
-        let base = (at.floor() as usize).min(last);
-        let threshold = (BAYER[(row & 3) as usize][(col & 3) as usize] + 0.5) / 16.0;
-        let pick = if at - base as f32 > threshold {
-            (base + 1).min(last)
-        } else {
-            base
-        };
-        palette[pick]
-    };
-    for col in 0..cols {
-        let top = crest(col);
-        for row in 0..rows {
-            let colour = if row == top {
-                CREST
-            } else if row > top {
-                // Grass darkening from the crest to the bottom.
-                let depth = (row - top) as f32 / (rows - top).max(1) as f32;
-                dither(&GRASS, depth, col, row)
-            } else {
-                // The sky from deep blue at the top to pale at the horizon (the hill's
-                // lowest edge), level whatever the hill does.
-                dither(&SKY, row as f32 / horizon as f32, col, row)
-            };
-            let (x, y) = (x0 + col * ART_PX, y0 + row * ART_PX);
-            c.fill(x, y, (x + ART_PX).min(x1), (y + ART_PX).min(y1), colour);
+    let (ox, oy) = (
+        x0 as f32 + (w - cols as f32 * k) / 2.0,
+        y0 as f32 + (h - rows as f32 * k) / 2.0,
+    );
+    let at = |o: f32, n: u32| (o + n as f32 * k).round() as i32;
+    let top = (film % FILM_FRAMES) as u32 * rows;
+    for row in 0..rows {
+        for col in 0..cols {
+            c.fill(
+                at(ox, col),
+                at(oy, row),
+                at(ox, col + 1),
+                at(oy, row + 1),
+                pictures.get_pixel(col, top + row).0,
+            );
         }
     }
 }
@@ -932,11 +1104,11 @@ pub enum Focus {
 }
 
 /// The picture the walk shows as media, in the throwaway images folder.
-const PICTURE_NAME: &str = "demo-valley.png";
+const PICTURE_NAME: &str = "demo-film.png";
 /// Its size: full HD, the most common screen, so Fit and Cover look as on one.
 const PICTURE_SIZE: (i32, i32) = (1920, 1080);
 
-/// Draws the valley ([`valley`]) as a picture, saves it in the images folder and makes it
+/// Saves a picture of the film ([`draw_film`]) in the images folder and makes it
 /// the media, as picking a file would.
 fn load_picture(app: &mut SeraphimApp, ctx: &Context) {
     let (w, h) = PICTURE_SIZE;
@@ -946,7 +1118,7 @@ fn load_picture(app: &mut SeraphimApp, ctx: &Context) {
         px: vec![Color32::BLACK; (w * h) as usize],
         clip: None,
     };
-    valley(&mut c, [0, 0, w, h]);
+    draw_film(&mut c, [0, 0, w, h], STRETCH);
     let rgba: Vec<u8> = c.px.iter().flat_map(|p| p.to_array()).collect();
     let dir = app.startup.dirs.images();
     let saved = std::fs::create_dir_all(&dir).and_then(|()| {
@@ -965,19 +1137,28 @@ fn load_picture(app: &mut SeraphimApp, ctx: &Context) {
     }
 }
 
-/// Display 1's GDI name, which the Show panel scenes work on.
-fn display_1(app: &SeraphimApp) -> Option<String> {
+/// The speaker's display's GDI name, which the Show panel scenes work on: the timer and
+/// its message are for whoever is on stage.
+fn speaker(app: &SeraphimApp) -> Option<String> {
     app.monitors()
         .iter()
-        .find(|m| m.number == 1)
+        .find(|m| m.number == SPEAKER)
         .map(|m| m.gdi_name.clone())
 }
 
-/// A change to display 1's screen.
-fn screen_1(app: &mut SeraphimApp, ctx: &Context, e: crate::app::ScreenEdit) {
-    if let Some(g) = display_1(app) {
+/// A change to the speaker's screen.
+fn on_speaker(app: &mut SeraphimApp, ctx: &Context, e: crate::app::ScreenEdit) {
+    if let Some(g) = speaker(app) {
         app.dispatch(ctx, Command::Screen(g, e));
     }
+}
+
+/// The talk's countdown, on the speaker's display only.
+fn speaker_timer(app: &mut SeraphimApp, ctx: &Context) {
+    let clock = ClockMode::Minutes { secs: 15 * 60 };
+    on_speaker(app, ctx, crate::app::ScreenEdit::Clock(Some(clock)));
+    // On the screen, not waiting in Preview.
+    on_speaker(app, ctx, crate::app::ScreenEdit::StageAll(false));
 }
 
 /// The screenshot walk: set up a view, let it settle, save it, next.
@@ -1031,11 +1212,11 @@ const SCENES: &[Scene] = &[
         }
         app.settings.ui.inspector_tab = InspectorTab::Settings;
         let ms = app.monitors().to_vec();
-        if let Some(portrait) = ms.iter().find(|m| m.number == 3) {
-            app.selected = Some(portrait.key.clone());
+        if let Some(speaker) = ms.iter().find(|m| m.number == SPEAKER) {
+            app.selected = Some(speaker.key.clone());
             app.dispatch(
                 ctx,
-                Command::StageRotation(portrait.key.clone(), Rotation::Landscape),
+                Command::StageRotation(speaker.key.clone(), Rotation::Portrait),
             );
         }
         if let Some(main) = ms.iter().find(|m| m.primary) {
@@ -1134,9 +1315,9 @@ const SCENES: &[Scene] = &[
         }
         app.dispatch(ctx, Command::OpenSettings(false));
         // The pattern window docked (a floating one is a window of its own, outside the
-        // picture), on display 1 with a countdown, its message and the bells at zero.
+        // picture), on the speaker's display with a countdown, its message and the bells at zero.
         app.settings.sounds.bells_at_zero = true;
-        let Some(m) = app.monitors().iter().find(|m| m.number == 1).cloned() else {
+        let Some(m) = app.monitors().iter().find(|m| m.number == SPEAKER).cloned() else {
             return;
         };
         app.selected = Some(m.key.clone());
@@ -1161,13 +1342,13 @@ const SCENES: &[Scene] = &[
         app.settings.ui.show_preview = true;
         use crate::app::ScreenEdit;
         load_picture(app, ctx);
-        screen_1(app, ctx, ScreenEdit::Media(true));
-        screen_1(
+        on_speaker(app, ctx, ScreenEdit::Media(true));
+        on_speaker(
             app,
             ctx,
             ScreenEdit::Mask(Some(seraphim_core::show::Mask::Aspect { w: 4, h: 3 })),
         );
-        if let Some(g) = display_1(app) {
+        if let Some(g) = speaker(app) {
             app.dispatch(
                 ctx,
                 Command::ShowPattern {
@@ -1176,16 +1357,16 @@ const SCENES: &[Scene] = &[
                 },
             );
         }
-        screen_1(app, ctx, ScreenEdit::StageAll(true));
+        on_speaker(app, ctx, ScreenEdit::StageAll(true));
     }),
     ("16-show-live", |app, ctx, frame| {
         if frame == 0 {
-            screen_1(app, ctx, crate::app::ScreenEdit::StageAll(false));
+            on_speaker(app, ctx, crate::app::ScreenEdit::StageAll(false));
         }
     }),
     ("17-show-clock", |app, ctx, frame| {
         if frame == 0 {
-            screen_1(
+            on_speaker(
                 app,
                 ctx,
                 crate::app::ScreenEdit::Clock(Some(ClockMode::Clock)),
@@ -1195,8 +1376,8 @@ const SCENES: &[Scene] = &[
     ("18-show-stopwatch", |app, ctx, frame| {
         if frame == 0 {
             use crate::app::ScreenEdit;
-            screen_1(app, ctx, ScreenEdit::Clock(Some(ClockMode::Stopwatch)));
-            screen_1(app, ctx, ScreenEdit::StartPause);
+            on_speaker(app, ctx, ScreenEdit::Clock(Some(ClockMode::Stopwatch)));
+            on_speaker(app, ctx, ScreenEdit::StartPause);
         }
     }),
     ("19-show-media", |app, _, _| {
@@ -1222,10 +1403,11 @@ const SCENES: &[Scene] = &[
         if frame == 0 {
             ctx.set_embed_viewports(false);
             app.dispatch(ctx, Command::OpenPatternWindow(None));
-            // What the Show panel scenes set taken off, so display 1 is as in mockup 10.
+            // What the Show panel scenes set taken off, but for the countdown.
             for section in Section::ALL {
-                screen_1(app, ctx, crate::app::ScreenEdit::Clear(section));
+                on_speaker(app, ctx, crate::app::ScreenEdit::Clear(section));
             }
+            speaker_timer(app, ctx);
             app.dispatch(ctx, Command::OpenSettings(false));
             // Display 2 blacked out, as in mockup 10 (no real overlay in demo mode).
             app.dispatch(ctx, Command::ToggleBlackout(r"\\.\DISPLAY2".into()));
@@ -1306,8 +1488,12 @@ const SCENES: &[Scene] = &[
         off.key.serial = Some(0x5006);
         off.name = "FOYER".into();
         // Right of all the others.
-        off.x = 10_240;
-        off.y = -720;
+        off.x = app
+            .monitors()
+            .iter()
+            .map(|m| m.rect.right())
+            .max()
+            .unwrap_or(0);
         off.power_on = true;
         let key = off.key.clone();
         p.displays.push(off);
@@ -1328,6 +1514,47 @@ const SCENES: &[Scene] = &[
                 ctx,
                 Command::PowerProjector(key, seraphim_core::projector::Target::On),
             );
+        }
+    }),
+    // The video player sent to the audience and maximized: full screen, across both
+    // projectors, and on the speaker's display with the countdown over it.
+    ("30-video-across", |app, ctx, frame| {
+        let Some(film) = app
+            .windows
+            .iter()
+            .find(|w| goes_full_screen(w.hwnd))
+            .map(|w| (w.hwnd, w.rect))
+        else {
+            return;
+        };
+        let Some(to) = app
+            .monitors()
+            .iter()
+            .find(|m| m.number == 2)
+            .map(|m| m.rect)
+        else {
+            return;
+        };
+        if frame == 0 {
+            app.settings.ui.inspector = false;
+            app.demo_film = STRETCH;
+            app.dispatch(
+                ctx,
+                Command::MoveWindow {
+                    hwnd: film.0,
+                    dx: to.x + to.w / 2 - (film.1.x + film.1.w / 2),
+                    dy: to.y + to.h / 2 - (film.1.y + film.1.h / 2),
+                },
+            );
+        } else if frame == 1 {
+            app.dispatch(ctx, Command::RunPreferred(film.0));
+        }
+    }),
+    ("31-settings-general", |app, ctx, frame| {
+        if frame == 0 {
+            // Settings is a window of its own: drawn inside this one, as in scene 22.
+            ctx.set_embed_viewports(true);
+            app.dispatch(ctx, Command::OpenSettingsAt(SettingsSection::General));
         }
     }),
 ];

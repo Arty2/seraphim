@@ -5,11 +5,13 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ## v0.5.10 · unreleased
 
 ### New
-- Demo mode shows a small hall: a portrait display, the main one, and two projectors for the audience on the right
+- Joined displays: an app's own maximize button now fills both. Restoring puts the window back where it was. Settings → Application → Maximize across Joined Displays turns it off; `seraphim-cli setting maximize_across` too
+- Demo mode shows a small hall: the main display, two projectors joined into one screen for the audience, and the speaker's display under them with what the audience sees and the timer. Its video player plays a film, and fills the screen when maximized
 
 ### Fixed
 - After the graphics driver restarts or is updated, previews and the overlapped desktop of joined displays come back by themselves
 - If Seraphim crashes while Find My Mouse shows its big arrow, the pointer comes back
+- With displays joined, making the window very small, or leaving the widget, could crash Seraphim
 - mpv always closes with Seraphim, also after a crash
 - `seraphim-cli` can reach Seraphim again after another program held its connection without reading the reply
 
