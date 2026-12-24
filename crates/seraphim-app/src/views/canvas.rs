@@ -236,6 +236,12 @@ fn snap_threshold(app: &SeraphimApp, scale: f32) -> i32 {
     }
 }
 
+/// The number of the connected display that `d`, one of the current profile's, duplicates.
+fn source_number(app: &SeraphimApp, d: &seraphim_core::profiles::ProfileDisplay) -> Option<u32> {
+    app.active_profile()?
+        .source_of(d, app.monitors(), app.settings.profiles.match_by)
+}
+
 /// The current profile's monitors that aren't connected, where it has them beside the
 /// connected ones, in the staged setup's coordinates (`shift`: the staged setup's offset
 /// from now). Those staged to leave it are gone already; those staged to move in it are
@@ -327,8 +333,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .filter(|d| app.projector_address(&d.key).is_none())
         .filter(|d| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
         .filter_map(|d| {
-            let source = d.mirror_of.as_ref()?;
-            Some((monitors.iter().position(|t| &t.key == source)?, d))
+            let source = source_number(app, d)?;
+            Some((monitors.iter().position(|t| t.number == source)?, d))
         })
         .collect();
     let preview = app.settings.ui.preview;
@@ -1505,9 +1511,9 @@ struct Floating {
 }
 
 /// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`): just above
-/// the header of the monitor it copies (`placed[source]`), or else just under its labels,
-/// whichever is in `area` and clear of `tiles` and of every other label. With room for
-/// neither, at the top of `area`. `under_first`: the other way round.
+/// the tile and labels of the monitor it copies (`tiles[source]`, `placed[source]`), or else
+/// just under them, whichever is in `area` and clear of `tiles` and of every other label.
+/// With room for neither, at the top of `area`, or under the first of `tiles` it can be. `under_first`: the other way round.
 fn floating(
     placed: &[Placed],
     source: usize,
@@ -1520,7 +1526,8 @@ fn floating(
     let own = &placed[source];
     let size = vec2(box_w, HEADER_H + 2.0 * MIRROR_PAD.y);
     let specs = |p: &Placed| Rect::from_min_size(p.specs, vec2(p.specs_w, 2.0 * SPEC_LINE_H));
-    let labels = own.header.union(specs(own));
+    // With previews off the labels are inside the tile.
+    let whole = tiles[source].union(own.header).union(specs(own));
     let at = |top: f32| Rect::from_min_size(pos2(left, top), size);
     let free = |b: &Rect| {
         area.y_range().contains(b.top())
@@ -1531,15 +1538,16 @@ fn floating(
                 .any(|p| p.header.intersects(*b) || specs(p).intersects(*b))
     };
     let mut places = [
-        at(labels.top() - FLOAT_DROP - size.y),
-        at(own.header.top() - FLOAT_DROP - size.y),
-        at(labels.bottom() + FLOAT_DROP),
+        at(whole.top() - FLOAT_DROP - size.y),
+        at(whole.bottom() + FLOAT_DROP),
     ];
     if under_first {
         places.reverse();
     }
     let tile = places
         .into_iter()
+        .chain([at(area.top())])
+        .chain(tiles.iter().map(|t| at(t.bottom() + FLOAT_DROP)))
         .find(free)
         .unwrap_or_else(|| at(area.top()));
     Floating {
@@ -2753,10 +2761,7 @@ fn disconnected_header(
         None => (d.name.clone(), None),
     };
     // A duplicate's says whose picture it has, first.
-    let source = d.mirror_of.as_ref().and_then(|k| {
-        let m = app.monitors().iter().find(|m| &m.key == k)?;
-        Some(app.i18n.t_args("mirror-of", &[("n", m.number.into())]))
-    });
+    let source = source_number(app, d).map(|n| app.i18n.t_args("mirror-of", &[("n", n.into())]));
     let under: Vec<String> = source.into_iter().chain(model).chain([brand]).collect();
     let header = Rect::from_min_max(head.min, pos2(right - 6.0, head.bottom()));
     // As a tile's number badge: its border, in the role's colour while selected.

@@ -586,6 +586,11 @@ impl Profile {
             .collect()
     }
 
+    /// The number of the connected display `d`, one of this profile's, duplicates.
+    pub fn source_of(&self, d: &ProfileDisplay, monitors: &[Monitor], by: MatchBy) -> Option<u32> {
+        mirror_source(self, &match_monitors(self, monitors, by), monitors, d)
+    }
+
     /// Gives the profile's `old` display the key it has now, wherever the profile names it:
     /// matched by its model or after a change of port, it had another. One that has the key
     /// already takes `old` in exchange, so no two end up with the same.
@@ -1109,6 +1114,23 @@ mod tests {
         let duplicates = p.disconnected_duplicates(&[], MatchBy::default());
         assert_eq!(duplicates.len(), 1);
         assert_eq!(duplicates[0].name, "B");
+    }
+
+    #[test]
+    fn a_duplicate_finds_its_source_by_model() {
+        let ms = crate::demo::monitors();
+        let mut p = Profile::from_current("Hall", &ms);
+        let d = crate::demo::backstage(&ms).expect("a speaker's display");
+        // The setup was saved with another of the same model.
+        let mut old = ms[3].key.clone();
+        old.serial = Some(1);
+        p.rekey(&ms[3].key, &old);
+        let d = ProfileDisplay {
+            mirror_of: Some(old),
+            ..d
+        };
+        p.displays.push(d.clone());
+        assert_eq!(p.source_of(&d, &ms, MatchBy::ModelOnly), Some(4));
     }
 
     #[test]

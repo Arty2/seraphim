@@ -25,6 +25,8 @@ pub(crate) struct PowerButton {
     hover: Color32,
     tip: String,
     now: Now,
+    /// The label is how long it's been switching.
+    timed: bool,
     /// `None`: it can't be clicked now.
     command: Option<Command>,
 }
@@ -36,6 +38,20 @@ enum Now {
     Off,
     WarmingUp,
     CoolingDown,
+    /// It hasn't said lately.
+    Unknown,
+}
+
+impl Now {
+    fn of(status: Option<&Status>) -> Self {
+        match status.and_then(Status::power_now) {
+            Some(Power::On) => Self::On,
+            Some(Power::Standby) => Self::Off,
+            Some(Power::WarmingUp) => Self::WarmingUp,
+            Some(Power::Cooling) => Self::CoolingDown,
+            None => Self::Unknown,
+        }
+    }
 }
 
 impl PowerButton {
@@ -52,7 +68,10 @@ impl PowerButton {
         let command = turn
             .can
             .then(|| Command::PowerProjector(m.key.clone(), turn.target));
-        Some(Self::new(app, turn.target == Target::On, turn.tip, command))
+        Some(Self {
+            now: Now::of(status),
+            ..Self::new(app, turn.target == Target::On, turn.tip, command)
+        })
     }
 
     /// For a display that isn't connected: only a linked projector can be woken then.
@@ -73,6 +92,7 @@ impl PowerButton {
         };
         let command = Command::PowerProjector(key.clone(), Target::On);
         let mut button = Self::new(app, true, tip, Some(command));
+        button.now = Now::of(status);
         if failure.is_some() {
             button.icon = Icon::WarningAlt;
         }
@@ -137,6 +157,7 @@ impl PowerButton {
             hover,
             tip,
             now: if wakes { Now::Off } else { Now::On },
+            timed: false,
             command,
         }
     }
@@ -153,13 +174,14 @@ impl PowerButton {
                 Target::On => Now::WarmingUp,
                 Target::Standby => Now::CoolingDown,
             },
+            timed: true,
             command: None,
         })
     }
 
     /// Draws its icon alone, ending at `right`, centred on `y`, in the colour of what the
     /// display is doing: Live while it's on, Preview while it warms up (with how long it
-    /// has), white while it's off. Its label is in the tip. Where it starts.
+    /// has), white while it's off, grey while it hasn't said. Its label is in the tip. Where it starts.
     pub(crate) fn show_right(
         mut self,
         ui: &Ui,
@@ -169,16 +191,18 @@ impl PowerButton {
         out: &mut Vec<Command>,
     ) -> f32 {
         self.color = match self.now {
+            // What went wrong last, as on the tile.
+            _ if self.icon == Icon::WarningAlt => theme::WARNING,
             Now::On => theme::live(),
             Now::WarmingUp => theme::preview(),
             Now::Off | Now::CoolingDown => theme::TEXT,
+            Now::Unknown => theme::TEXT3,
         };
         self.hover = self.color.gamma_multiply(HOVER_DIM);
-        let switching = matches!(self.now, Now::WarmingUp | Now::CoolingDown);
-        if !switching {
+        if !self.timed {
             self.tip = format!("{}\n{}", self.label, self.tip);
         }
-        let label = switching.then(|| self.layout(ui));
+        let label = self.timed.then(|| self.layout(ui));
         let left = right - label.as_ref().map_or(theme::ICON, width);
         self.paint(ui, label, pos2(left, y), super::canvas::BADGE, id, out);
         left

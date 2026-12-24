@@ -431,6 +431,13 @@ impl MaximizeArea {
         if r == *screen && screen != work {
             return None;
         }
+        // One across already hangs past the pair, not past the screen its middle is on.
+        let near = |a: i32, b: i32| (a - b).abs() <= FRAME_MAX;
+        let covers = near(r.x, self.area.x)
+            && near(r.y, self.area.y)
+            && near(r.right(), self.area.right())
+            && near(r.bottom(), self.area.bottom());
+        let work = if covers { &self.area } else { work };
         let frame = |past: i32| if past <= FRAME_MAX { past.max(0) } else { 0 };
         let a = self.area;
         let free = |strip: IRect| !self.others.iter().any(|o| o.overlaps(&strip));
@@ -822,6 +829,7 @@ mod tests {
         for r in [left, right] {
             let maximized = IRect::new(r.x - 8, -8, 1936, 1048);
             assert_eq!(pair.across(maximized), Some(across));
+            assert_eq!(pair.across(across), Some(across), "across already");
         }
         // An app that draws its own frame: exactly the area.
         assert_eq!(pair.across(bar(left)), Some(pair.area));

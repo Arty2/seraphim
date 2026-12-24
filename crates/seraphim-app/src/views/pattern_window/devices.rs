@@ -311,13 +311,7 @@ fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command
         shown.push((v.key(), v.letter(), crate::specs::title(&m)));
     }
     let open = |k: &MonitorKey| app.show.is_open_to_devices(&k.id());
-    // With none chosen: the audience's first, else the first it may have (State::watched).
-    let first = shown
-        .iter()
-        .find(|(k, _, _)| app.is_audience(k))
-        .or(shown.iter().find(|(k, _, _)| open(k)))
-        .map(|(k, _, _)| k.id());
-    let now = d.screen.clone().or(first);
+    let now = d.screen.clone().or_else(|| app.watched_by_default());
     for (key, number, title) in shown {
         let id = key.id();
         let open = open(&key);

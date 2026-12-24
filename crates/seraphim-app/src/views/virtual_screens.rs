@@ -44,10 +44,14 @@ fn watching(app: &SeraphimApp, v: &VirtualScreen) -> usize {
         return 1;
     }
     let id = v.id();
+    let default = app.watched_by_default();
     app.remote.status().map_or(0, |s| {
         s.devices
             .iter()
-            .filter(|d| d.connected && d.role == Role::Watch && d.screen.as_ref() == Some(&id))
+            .filter(|d| {
+                let screen = d.screen.as_ref().or(default.as_ref());
+                d.connected && d.role == Role::Watch && screen == Some(&id)
+            })
             .count()
     })
 }
