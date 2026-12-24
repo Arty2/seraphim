@@ -5,6 +5,12 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**CI does the same work once** (`scripts/ci-plan.sh`, its rules in `ci-plan.test.sh`, replayed
+on the last 12 merges; **the beta and merge paths haven't run on GitHub yet**). A beta takes
+the pull request's pass, or waits for it, and is refused from a branch behind main; marking
+ready builds only a commit without a build; main is checked only when a merge or push made
+files that haven't passed. Look at the Plan job's summary on the next beta and merge.
+
 **v0.5.8, for the pre-release `v0.5.8-beta`: the widget's badges, borders, Power On and frame**
 (core tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**). Next:
 TESTING.md, "Widget mode", the shadow first: earlier fixes for it were never confirmed on

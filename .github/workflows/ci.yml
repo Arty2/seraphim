@@ -1,14 +1,19 @@
 name: CI
 
-# Checks (fmt, clippy, tests, cargo deny) run on pull requests and pushes to main.
+# The same files are checked once and built once: every run first looks for an earlier run
+# that did it already (scripts/ci-plan.sh, tested by scripts/ci-plan.test.sh).
+# Checks (fmt, clippy, tests, cargo deny) run on pull requests, and on main only when a
+# merge or a push made files that haven't passed yet. A stable release always runs them.
 # Builds of seraphim.exe (x64) only run when someone asks for one, never on their own:
 #   - a pull request marked ready for review (or opened as one, not a draft): one build,
-#     then none for its later pushes; draft it and mark it ready again for another,
+#     unless its commit has one (a beta, say); none for its later pushes; draft it and mark
+#     it ready again for another,
 #   - Actions → CI → "Run workflow" on a branch,
 #   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
 #     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only); a tag with a suffix
-#     (v0.2.0-alpha.1) publishes a pre-release, for testing. "Run workflow" with a
+#     (v0.2.0-alpha.1) publishes a pre-release, for testing; its branch must have all of
+#     main in it. "Run workflow" with a
 #     Release tag does the same without pushing a tag: the release job makes the tag on
 #     the commit it built.
 # Apply (changing the displays) is in every build: it's the app's default feature.
@@ -49,10 +54,43 @@ env:
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release }}
 
 jobs:
-  check:
-    name: Check (gates, fmt, clippy, test, deny + audit)
+  plan:
+    name: Plan
     # Adding a label other than `build` changes nothing worth re-checking.
     if: github.event.action != 'labeled' || github.event.label.name == 'build'
+    runs-on: ubuntu-latest
+    # It may wait for an earlier run on the same commit.
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      check: ${{ steps.plan.outputs.check }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+      - run: bash scripts/ci-plan.test.sh
+      - id: plan
+        run: bash scripts/ci-plan.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'build') }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW: ci.yml
+
+  # Its name is what scripts/ci-plan.sh looks for (CHECK_JOB).
+  check:
+    name: Check (gates, fmt, clippy, test, deny + audit)
+    needs: plan
+    if: needs.plan.outputs.check == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -83,15 +121,15 @@ jobs:
       # and allowed licences only.
       - run: cargo deny check advisories bans licenses
 
+  # Its name is what scripts/ci-plan.sh looks for (BUILD_JOB).
   build:
     name: Build ${{ matrix.arch }}
-    needs: check
+    needs: [plan, check]
+    # After a pass: this run's, or the earlier one that let it skip the checks.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.ref_type == 'tag' ||
-      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review') ||
-      (github.event_name == 'pull_request' && github.event.action == 'opened' && !github.event.pull_request.draft) ||
-      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build'))
+      !cancelled() && needs.plan.outputs.build == 'true' &&
+      (needs.check.result == 'success' ||
+      (needs.check.result == 'skipped' && needs.plan.outputs.check == 'false'))
     runs-on: windows-latest
     permissions:
       contents: read
@@ -247,8 +285,11 @@ jobs:
 
   release:
     name: Publish release
-    if: github.ref_type == 'tag' || inputs.release != ''
     needs: build
+    # Said out loud: left to itself, a job is skipped when any before it was (the checks).
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (github.ref_type == 'tag' || inputs.release != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write
