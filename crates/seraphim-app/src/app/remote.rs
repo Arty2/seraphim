@@ -407,6 +407,21 @@ impl SeraphimApp {
         }
     }
 
+    /// The id of the screen a Watch device shows with none chosen for it, as
+    /// [`State::watched`] picks it: the audience's first, else the first it may have.
+    pub fn watched_by_default(&self) -> Option<String> {
+        let displays = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+        let ids: Vec<String> = displays
+            .map(|m| m.key.id())
+            .chain(self.show.virtual_screens.iter().map(|v| v.id()))
+            .filter(|id| self.show.is_open_to_devices(id))
+            .collect();
+        ids.iter()
+            .find(|id| self.show.is_audience(self.show.source(id)))
+            .or(ids.first())
+            .cloned()
+    }
+
     /// The show as devices are told of it.
     fn remote_state(&self) -> State {
         use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};

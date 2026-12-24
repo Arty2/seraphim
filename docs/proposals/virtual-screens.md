@@ -142,7 +142,7 @@ screen. When a timer, media, a pattern or black covers the desktop, it stops bei
 ## Suggested order
 
 1. **Virtual screens in core** (a `Screen` with no monitor, its own size; "own show" or
-   "follows screen N") and on the canvas (a dashed tile, V1, V2…).
+   "follows screen N") and on the canvas (a dashed tile, lettered A, B…).
 2. **The viewer is the remote's Watch role** (remote-control.md, decision 5): a Watch
    device shows the screen chosen for it under Devices, real or virtual. This proposal
    adds the virtual screens to that choice, not a viewer of its own. Drawn from state:

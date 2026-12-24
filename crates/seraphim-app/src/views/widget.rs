@@ -24,6 +24,8 @@ use crate::widgets::Btn;
 use crate::{previews, theme};
 
 const BG: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
+/// Behind a tile's picture, until there's one.
+const BOX_FILL: Color32 = Color32::from_rgb(0x26, 0x26, 0x2a);
 const BADGE: f32 = 20.0;
 /// The band at the top the buttons show on while hovered, kept clear of the tiles.
 pub const CONTROLS_H: f32 = 44.0;
@@ -212,42 +214,68 @@ fn tiles(
     let map: Vec<(Rect, seraphim_core::model::IRect)> = monitors
         .iter()
         .zip(&rects)
-        .map(|(m, r)| (*r, m.rect))
+        .map(|(m, r)| (*r, app.previewed_rect(m)))
         .collect();
+    // By their places, the disconnected ones too: a projector in standby may be one.
+    let with_gone: Vec<Monitor> = monitors.iter().map(|m| (*m).clone()).collect();
     for (((m, &r), &row), slot) in monitors.iter().zip(&rects).zip(&rows).zip(&slots) {
         let inside = slot.header == Slot::Inside;
         if seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some() {
             gone_tile(ui, app, m, r, out);
             power_on(ui, app, m, clear_of(r, row, inside), true, out);
-            badge_row(ui, app, m, row, inside, hovered, out);
+            badge_row(ui, app, m, row, false, hovered, out);
             continue;
         }
         tile_px.insert(m.gdi_name.clone(), (r.width() * ppp).round() as u32);
         let p = ui.painter();
-        p.rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
-        if let Some(tex) = app.previews.texture(&m.gdi_name) {
-            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            p.image(tex.id(), r, uv, Color32::WHITE);
+        // One that's off shows nothing, not even a box.
+        let off = app.is_off(m);
+        let tex = app.previews.texture(&m.gdi_name).filter(|_| !off);
+        let fade = super::canvas::seam_fade(app, &with_gone, m, r, BG);
+        // See-through, there's no color behind to fade into: the picture itself goes. The
+        // layers drawn over it can't: with any, all of it fades into the widget's own color.
+        let see_through = app.widget_see_through() && !has_layers(app, m);
+        if let Some(fade) = fade.as_ref().filter(|_| see_through) {
+            p.add(super::canvas::faded_out(
+                tex.map(|t| t.id()),
+                BOX_FILL,
+                r,
+                fade,
+            ));
+        } else if !off {
+            p.rect_filled(r, CornerRadius::ZERO, BOX_FILL);
+            if let Some(tex) = tex {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                p.image(tex.id(), r, uv, Color32::WHITE);
+            }
         }
         // What the screen shows over its desktop, then the widget itself, outlined where
         // it sits, as the canvas shows the full window.
-        super::layers::paint(ui, app, m, r);
-        super::canvas::self_marker(ui, app, m, r);
-        super::find_mouse::paint(ui, app, m, r);
-        super::find_mouse::pointer(ui, app, m, r);
-        if interactive && app.previews.texture(&m.gdi_name).is_some() {
+        if !off {
+            super::layers::paint(ui, app, m, r);
+            super::canvas::self_marker(ui, app, m, r);
+            super::find_mouse::paint(ui, app, m, r);
+            super::find_mouse::pointer(ui, app, m, r);
+        }
+        if interactive && !off && app.previews.texture(&m.gdi_name).is_some() {
             super::canvas::interactive(ui, app, m, r, &map, true, out);
         }
         let level = app.blackout_level(&m.gdi_name);
-        if level > 0.0 {
+        if level > 0.0 && !off {
             if level < 1.0 {
                 ui.ctx().request_repaint();
             }
-            ui.painter().rect_filled(
-                r,
-                CornerRadius::ZERO,
-                Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
-            );
+            let dim =
+                Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8);
+            if let Some(fade) = fade.as_ref().filter(|_| see_through) {
+                ui.painter()
+                    .add(super::canvas::faded_out(None, dim, r, fade));
+            } else {
+                ui.painter().rect_filled(r, CornerRadius::ZERO, dim);
+            }
+        }
+        if let Some(fade) = fade.filter(|_| !see_through) {
+            ui.painter().add(egui::Shape::mesh(fade));
         }
         power_on(ui, app, m, clear_of(r, row, inside), false, out);
         // An audience screen's red (tally) border. Inside the tile: tiles touch, and
@@ -257,9 +285,14 @@ fn tiles(
         } else {
             Stroke::new(1.0, theme::LINE2)
         };
-        ui.painter()
-            .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
-        badge_row(ui, app, m, row, inside, hovered, out);
+        if off {
+            // As a disconnected one's.
+            super::canvas::dashed_rect(ui, r.shrink(0.5), super::canvas::gone_color(app, m));
+        } else {
+            ui.painter()
+                .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
+        }
+        badge_row(ui, app, m, row, inside && !off, hovered, out);
     }
     if interactive {
         super::canvas::window_drag_ghost(ui, &map);
@@ -269,6 +302,13 @@ fn tiles(
         .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
     // Each tile and its badge row: what has tips of its own.
     rects.iter().chain(&rows).copied().collect()
+}
+
+/// Whether [`super::layers::paint`] draws anything on `m`'s tile (a blackout isn't its).
+fn has_layers(app: &SeraphimApp, m: &Monitor) -> bool {
+    let mut live = app.show.live(&m.key.id());
+    live.blackout = false;
+    !live.is_clear()
 }
 
 /// Where the badge row of the tile `r` is, in its slot.
@@ -292,8 +332,6 @@ fn clear_of(r: Rect, row: Rect, inside: bool) -> Rect {
     }
 }
 
-/// How much a connected display's preview is dimmed under Power On.
-const OFF_DIM: u8 = 150;
 /// How wide clicks are taken round Power On: wider than its label.
 const POWER_W: f32 = 140.0;
 /// How long after a click there more are taken, seconds: as long as a double-click.
@@ -301,7 +339,7 @@ const POWER_HOLD: f64 = 0.6;
 
 /// Power On in the middle of `room`, the tile of a display that's off, or how long a
 /// projector has been on its way. Nothing where that has no room.
-fn power_on(
+pub(super) fn power_on(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
@@ -328,10 +366,6 @@ fn power_on(
     let Some(button) = button else {
         return;
     };
-    if !gone {
-        ui.painter()
-            .rect_filled(room, CornerRadius::ZERO, Color32::from_black_alpha(OFF_DIM));
-    }
     let before = out.len();
     button.show_centred(ui, room, height, id, out);
     if out.len() > before {
@@ -342,18 +376,17 @@ fn power_on(
 /// A tile's badge row: its number at the left; at
 /// the right the Show square (what the screen shows; a click opens the Show panel for
 /// it), where there's room for all three, and the eye, on hover or always while it's on
-/// (mockup 10).
+/// (mockup 10). `over_picture`: on a dark band, readable over the preview.
 fn badge_row(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
     row: Rect,
-    inside: bool,
+    over_picture: bool,
     hovered: bool,
     out: &mut Vec<Command>,
 ) {
-    if inside {
-        // Readable over the preview.
+    if over_picture {
         ui.painter()
             .rect_filled(row, CornerRadius::ZERO, Color32::from_black_alpha(150));
     }
@@ -388,11 +421,11 @@ fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
     crate::widgets::number_badge(
         ui,
         badge,
-        m.number,
+        // One that's off is as good as not connected.
+        if app.is_off(m) { 0 } else { m.number },
         egui::FontId::new(11.0, theme::semibold()),
         Color32::from_rgb(0x33, 0x33, 0x33),
         Color32::from_rgb(0x4a, 0x4a, 0x4a),
-        !gone && link.is_dock_or_adapter(),
     );
     if gone {
         return;
@@ -405,12 +438,9 @@ fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         .on_hover_text(tip);
 }
 
-/// A disconnected monitor's tile: an opaque dark box (never see-through, whatever the
-/// widget's setting) with a dashed outline, yellow while a projector is on its way on. Its
+/// A disconnected monitor's tile: a dashed outline with nothing in it, yellow while a projector is on its way on. Its
 /// badge row is drawn after it, as every tile's.
 fn gone_tile(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, r: Rect, out: &mut Vec<Command>) {
-    ui.painter()
-        .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
     let warming = app
         .projector_address(&m.key)
         .and_then(|a| app.projector_status(a))

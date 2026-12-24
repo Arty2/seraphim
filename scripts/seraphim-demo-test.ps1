@@ -593,9 +593,19 @@ try {
         # side, the 75 % white and blue bars, the 100 % cyan below, the 15 % gray bottom side.
         $shot = Join-Path $Out ('screen-{0}-pattern-color_bars.png' -f $A)
         if (-not (Test-Path $shot)) { $shot = Get-ChildItem -Path $Out -Filter '*pattern-color_bars*.png' | Select-Object -First 1 -ExpandProperty FullName }
+        # The demo's projectors (2 and 3) are joined: each shows 2016 px of one picture 3840 wide,
+        # overlapping by 192, so only the points on this one's part are looked at.
+        $from = 0.0
+        $width = 1.0
+        if ($Demo -and @(2, 3) -contains $A) {
+            $width = 2016 / 3840
+            if ($A -eq 3) { $from = 1824 / 3840 }
+        }
         Check 'color bars are SMPTE: gray sides, 75 % bars' {
-            foreach ($t in @(@(0.06, 0.3, 102, 102, 102), @(0.17, 0.3, 191, 191, 191), @(0.84, 0.3, 0, 0, 191), @(0.06, 0.62, 0, 255, 255), @(0.06, 0.9, 38, 38, 38))) {
-                $r = Test-ColorAt $shot $t[0] $t[1] $t[2] $t[3] $t[4]
+            foreach ($t in @(@(0.06, 0.3, 102, 102, 102), @(0.17, 0.3, 191, 191, 191), @(0.84, 0.3, 0, 0, 191), @(0.94, 0.3, 102, 102, 102), @(0.06, 0.62, 0, 255, 255), @(0.94, 0.62, 0, 0, 255), @(0.06, 0.9, 38, 38, 38), @(0.94, 0.9, 38, 38, 38))) {
+                $x = ($t[0] - $from) / $width
+                if ($x -lt 0 -or $x -ge 1) { continue }
+                $r = Test-ColorAt $shot $x $t[1] $t[2] $t[3] $t[4]
                 if ($r -ne $true) { return "at $($t[0]),$($t[1]): $r" }
             }
             $true

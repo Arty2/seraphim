@@ -7,6 +7,7 @@ use egui::{
 };
 use seraphim_core::edid::hex_dump;
 use seraphim_core::model::Monitor;
+use seraphim_core::projector::Failure;
 use seraphim_core::settings::InspectorTab;
 
 use crate::app::{Command, SeraphimApp};
@@ -198,6 +199,8 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     } else {
         number_square(ui, app, m, badge);
     }
+    // Level with the nickname.
+    let line = badge.top() + crate::views::canvas::MARKER_DROP + theme::ICON_SMALL / 2.0;
     let power = if gone {
         PowerButton::disconnected(app, &m.key)
     } else {
@@ -205,7 +208,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     };
     let power_left = power.map_or(rect.right(), |p| {
         let id = Id::unique(("inspector power", &m.key));
-        p.show_right(ui, rect.right(), badge.center().y, id, out)
+        p.show_right(ui, rect.right(), line, id, out)
     });
     let left = badge.right() + BADGE_GAP;
     let width = power_left - 8.0 - left;
@@ -406,7 +409,6 @@ fn number_square(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         header_badge_font(),
         theme::accent(),
         theme::accent(),
-        link.is_dock_or_adapter(),
     );
     if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
         ui.interact(
@@ -438,7 +440,7 @@ pub(crate) fn sub_font() -> egui::FontId {
 /// The header's height: the badge row and the connection line under it.
 const HEADER_H: f32 = 80.0;
 
-/// Settings · Specs · PJLink (with an open lock once it's linked to a projector), and Copy
+/// Settings · Specs · PJLink (with a link after it while a projector lets Seraphim in), and Copy
 /// on the first two, the projector's power button on the third.
 fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
@@ -453,15 +455,22 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         let g = ui
             .painter()
             .layout_no_wrap(app.i18n.t(id), theme::body(), theme::TEXT);
-        let lock = tab == InspectorTab::PjLink && app.projector_address(&m.key).is_some();
-        let lock_w = if lock {
-            theme::ICON_SMALL + TAB_LOCK_GAP
+        // It answered, and took the password if it asks for one.
+        let linked = tab == InspectorTab::PjLink
+            && app
+                .projector_address(&m.key)
+                .and_then(|a| app.projector_status(a))
+                .is_some_and(|s| {
+                    s.report.is_some() && s.failure.as_ref().is_none_or(Failure::is_of_order)
+                });
+        let icon_w = if linked {
+            theme::ICON_SMALL + TAB_ICON_GAP
         } else {
             0.0
         };
         let r = Rect::from_min_max(
             pos2(x, row.top()),
-            pos2(x + g.size().x + lock_w + 2.0 * TAB_PAD, row.bottom()),
+            pos2(x + g.size().x + icon_w + 2.0 * TAB_PAD, row.bottom()),
         );
         let resp = ui.interact(r, Id::unique(("inspector_tab", id)), Sense::click());
         let on = app.settings.ui.inspector_tab == tab;
@@ -472,20 +481,20 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         };
         ui.painter().galley(
             Align2::LEFT_CENTER
-                .anchor_size(pos2(r.left() + TAB_PAD + lock_w, r.center().y), g.size())
+                .anchor_size(pos2(r.left() + TAB_PAD, r.center().y), g.size())
                 .min,
             g,
             color,
         );
-        if lock {
+        if linked {
             let side = theme::ICON_SMALL;
-            Icon::Unlocked.paint(
+            Icon::Link.paint(
                 ui,
                 Rect::from_min_size(
-                    pos2(r.left() + TAB_PAD, r.center().y - side / 2.0),
+                    pos2(r.right() - TAB_PAD - side, r.center().y - side / 2.0),
                     egui::Vec2::splat(side),
                 ),
-                crate::views::projector::LINKED,
+                color,
             );
         }
         if on {
@@ -514,9 +523,11 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
         } else {
             app.i18n.t("copy-specs-tip")
         };
-        let r = Rect::from_min_size(
-            pos2(row.right() - 14.0 - 84.0, row.top() + 4.0),
-            vec2(84.0, 32.0),
+        // Its icon right under the header's power icon.
+        let icon_x = row.right() - HEADER_INSET - theme::ICON / 2.0;
+        let r = Rect::from_center_size(
+            pos2(icon_x, row.top() + 20.0),
+            egui::Vec2::splat(theme::BUTTON_H),
         );
         // Copies as Markdown in one click: a quiet button, no menu of formats. A check
         // mark and Copied for a moment after.
@@ -578,8 +589,8 @@ pub(crate) const MARK_GAP: f32 = 6.0;
 /// A tab's padding either side of its label.
 const TAB_PAD: f32 = 10.0;
 
-/// Between the PJLink tab's lock and its label.
-const TAB_LOCK_GAP: f32 = 5.0;
+/// Between the PJLink tab's label and its link icon.
+const TAB_ICON_GAP: f32 = 5.0;
 
 /// How long Copy says Copied, with a check mark, after a click.
 const COPIED_SECS: f64 = 1.5;
@@ -813,7 +824,7 @@ pub(crate) fn edit_row(ui: &mut Ui, key: &str, changed: bool, add: impl FnOnce(&
 }
 
 /// Mode: Duplicate (staged, applied with Apply) and Join With (Seraphim's own, at once),
-/// then, for a joined pair, its Overlap and Seam Line.
+/// then, for a joined pair, its Overlap, Fade and Seam Line.
 fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     use crate::views::edit;
     use seraphim_core::join;
@@ -949,6 +960,15 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
                 crate::widgets::toggle(ui, on, true).on_hover_text(i18n.t("desktop-overlap-tip"));
             if resp.clicked() {
                 out.push(Command::SetDesktopOverlap(m.key.clone(), !on));
+            }
+        });
+    }
+    if o > 0 {
+        let on = join::join_of(&app.joins, &m.key).is_some_and(|j| j.fade);
+        edit_row(ui, &i18n.t("k-seam-fade"), false, |ui| {
+            let resp = crate::widgets::toggle(ui, on, true).on_hover_text(i18n.t("seam-fade-tip"));
+            if resp.clicked() {
+                out.push(Command::SetSeamFade(m.key.clone(), !on));
             }
         });
     }

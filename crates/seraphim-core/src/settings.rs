@@ -957,6 +957,8 @@ pub struct WindowSettings {
     /// Hide Seraphim's windows from screenshots and screen recorders too, not only from
     /// its own previews. On by default.
     pub hide_from_capture: bool,
+    /// Apps' own maximize fills both screens of a joined pair, not just one. On by default.
+    pub maximize_across: bool,
     /// The widget's background see-through until the pointer is over it. Off by default:
     /// the window is created see-through for it, which a restart applies.
     pub widget_transparent: bool,
@@ -1184,6 +1186,7 @@ impl Default for Settings {
                 on_top_color: Rgb::ON_TOP_PURPLE,
                 geometry: None,
                 hide_from_capture: true,
+                maximize_across: true,
                 widget_transparent: false,
             },
             profiles: ProfileSettings {
@@ -1300,6 +1303,7 @@ impl Settings {
         v.color("window", "on_top_color", &mut w.on_top_color);
         v.geometry("window", "geometry", &mut w.geometry);
         v.bool("window", "hide_from_capture", &mut w.hide_from_capture);
+        v.bool("window", "maximize_across", &mut w.maximize_across);
         v.bool("window", "widget_transparent", &mut w.widget_transparent);
 
         let pr = &mut self.profiles;
@@ -1459,6 +1463,7 @@ impl Settings {
                 w.remember_geometry = dw.remember_geometry;
                 w.disconnect_grace_s = dw.disconnect_grace_s;
                 w.hide_from_capture = dw.hide_from_capture;
+                w.maximize_across = dw.maximize_across;
                 w.close_button = dw.close_button;
                 w.widget_transparent = dw.widget_transparent;
             }
@@ -2809,6 +2814,7 @@ mod tests {
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
         s.window.hide_from_capture = false;
+        s.window.maximize_across = false;
         s.window.widget_transparent = true;
         s.window.update_channel = UpdateChannel::PreRelease;
         s.window.update_channel_picked = true;

@@ -22,7 +22,6 @@ use super::sound_popup::Subject;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::popup_frame;
 
 /// The bar's width, and its buttons' side.
 pub const WIDTH: f32 = 52.0;
@@ -37,14 +36,11 @@ pub const SLOT_RECTS_KEY: &str = "soundboard_slot_rects";
 /// top corner buttons.
 const MARGIN_Y: i8 = 14;
 /// The volume control's width, the buttons' own, and its height, at the bar's bottom.
-const VOLUME_W: f32 = BUTTON;
+const VOLUME_W: f32 = WIDTH - 4.0;
 const VOLUME_H: f32 = 30.0;
 /// Room kept round the volume field for its hover and focus outline, points: egui draws
 /// a field's stroke and its hover growth just outside the field's own rect.
 const OUTLINE_ROOM: f32 = 3.0;
-/// The volume menu's width and row height: just room for "100 %".
-const MENU_W: f32 = 64.0;
-
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     Panel::left("soundboard")
         .exact_size(WIDTH)
@@ -98,7 +94,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     super::sound_popup::show(ui.ctx(), app, out);
 }
 
-/// The Show panel's toggle, centred at the top of the bar, and an em dash under it. Where
+/// The Show panel's toggle, centred at the top of the bar. Where
 /// the buttons below may start.
 fn top_button(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>) -> f32 {
     let at = Rect::from_center_size(
@@ -108,25 +104,11 @@ fn top_button(ui: &mut Ui, app: &SeraphimApp, full: Rect, out: &mut Vec<Command>
     ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
         super::canvas::show_button(ui, app, out);
     });
-    // An em dash, semibold in the line's colour: a short mark, a little heavier than
-    // a hairline.
-    // Centred where the line was, so the buttons below don't move (a dash sits about
-    // mid-row in its font).
-    let y = at.bottom() + TOGGLE_DASH_GAP;
-    ui.painter().text(
-        pos2(full.center().x, y),
-        Align2::CENTER_CENTER,
-        "\u{2014}",
-        egui::FontId::new(TOGGLE_DASH_SIZE, theme::semibold()),
-        theme::LINE,
-    );
-    y + TOGGLE_DASH_GAP
+    at.bottom() + TOGGLE_GAP
 }
 
-/// The em dash under the top button: its size, points (an em dash is about as
-/// wide as its size: the short rule's length), and the space above and below its middle.
-const TOGGLE_DASH_SIZE: f32 = 18.0;
-const TOGGLE_DASH_GAP: f32 = 6.0;
+/// Space under the top button, points.
+const TOGGLE_GAP: f32 = 12.0;
 
 /// One round button per sound: no fill or outline, only a fill while hovered; an empty slot (and
 /// every user slot while a file is dragged) shows a dashed outline only then.
@@ -319,8 +301,8 @@ fn stop_button(ui: &mut Ui, app: &SeraphimApp, r: Rect, out: &mut Vec<Command>) 
     }
 }
 
-/// The soundboard's volume, with no box of its own: drag it or type it, double-click for
-/// 100 %, right-click for the presets (0, 25, 50, 75, 100 %), as the canvas's combo.
+/// The soundboard's volume, with no box of its own: drag it or click to type it, as the
+/// canvas's.
 fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
     let pct = app.settings.sounds.volume_pct;
     let mut v = pct;
@@ -341,31 +323,15 @@ fn volume(ui: &mut Ui, app: &SeraphimApp, at: Rect, out: &mut Vec<Command>) {
             idle.bg_fill = egui::Color32::TRANSPARENT;
             idle.weak_bg_fill = egui::Color32::TRANSPARENT;
             idle.bg_stroke = Stroke::NONE;
-            // The small type, so `100 %` fits the bar; `put` keeps it to exactly `at`, so
+            // `put` keeps it to exactly `at`, so
             // a third digit never widens it (and the bar with it).
-            ui.style_mut().override_font_id = Some(theme::small());
             ui.put(at, crate::widgets::percent_field(&mut v, 0..=100, &label))
         })
         .inner
         .on_hover_text(&tip);
-    if resp.double_clicked() {
-        out.push(Command::SetSoundVolume(100));
-    } else if resp.changed() {
+    if resp.changed() {
         out.push(Command::SetSoundVolume(v));
     }
-    egui::Popup::context_menu(&resp)
-        .frame(popup_frame())
-        .show(|ui| {
-            let w = crate::widgets::choice_menu_width(ui, [label(100).as_str()], MENU_W);
-            ui.set_min_width(w);
-            ui.set_max_width(w);
-            for p in crate::widgets::VOLUME_PRESETS {
-                if crate::widgets::menu_item(ui, &label(p), p == pct).clicked() {
-                    out.push(Command::SetSoundVolume(p));
-                    ui.close();
-                }
-            }
-        });
 }
 
 /// The tip of a button without a popup: an empty slot's, or a built-in cue's (its name,

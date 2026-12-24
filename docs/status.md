@@ -21,7 +21,7 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
-**Streaming to devices, three reviews** (in v0.5.10; remote tests on Linux, the page in Chromium with the
+**Streaming to devices, three reviews** (in v0.5.11; remote tests on Linux, the page in Chromium with the
 demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
 or on a phone, tablet or TV**).
 - A link lost without a word is noticed and asked for again: the live desktop (`QUIET_MS` in
@@ -36,7 +36,7 @@ or on a phone, tablet or TV**).
   (`Nv12` in `core/remote/live.rs`): about 3 ms instead of 6 for 1080p to 720p, on Linux.
 - Next: TESTING.md, the live desktop and a video on a real phone, with its Wi-Fi off and on again.
 
-**The app and the devices' page, three more reviews** (in v0.5.10; the page in Chromium against the old
+**The app and the devices' page, three more reviews** (in v0.5.11; the page in Chromium against the old
 one, core, remote and CLI tests on Linux, clippy for Windows; **the app's part has no test and wasn't run
 on Windows**).
 - Sounds go on in the tray and minimized: playlists, loops, the waiting music's ducking
@@ -51,14 +51,53 @@ on Windows**).
   `pattern`.
 - Next: a playlist started from a phone with Seraphim in the tray; `seraphim-cli media 1 2` with that file moved away.
 
-**`--demo` shows a small hall** (v0.5.9, only built for testing; in v0.5.10-beta; core and CLI tests on Linux, clippy for
-Windows; a CI build filmed under Wine): a portrait display, the operator's (primary), and two 4K projectors for the audience,
-on one baseline. It has no duplicate, laptop panel or ultrawide any more: stage Duplicate in
-the Inspector to see one. Left: the README's pictures still show the old five displays.
+**v0.5.11, for the pre-release `v0.5.11-beta`: `--demo` shows a hall, and apps' maximize fills
+a joined pair** (core and CLI tests on Linux,
+clippy for Windows, `--demo --screenshots` of a debug build under Wine; **not run on
+Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maximize across".
+- The demo: two EB-PU1008B projectors (100" each, the audience's) at 2016 × 1200 joined with
+  192 px of overlap (one picture 3840 × 1200); under their middle CONTROL (21") and
+  CONFIDENCE (32", with the timer), full HD panels run at 1600 × 900 so the canvas draws them
+  smaller than the projectors. BACKSTAGE duplicates CONFIDENCE but isn't connected (the setup
+  "Hall" has it); FOYER is a virtual screen (A) that follows the projectors, TABLET one (B)
+  that follows CONFIDENCE with no device on it; REMOTE is a device in control. The copies are
+  only drawn: a real virtual screen's tile shows no desktop, and a display that copies the pair
+  is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
+- Each kind has its look on the canvas: a display, a number in a square; a virtual screen, a
+  letter with the bottom right corner cut (`widgets::letter_badge`; docks have no mark now);
+  one that's off, disconnected or a virtual screen no device shows, the icon, dashed and
+  see-through; a duplicate, a card by its source's labels with no line, disconnected ones of
+  the setup too; the devices that control the show, a card under the main display.
+- The sound's link leaves the button and meets the tile upright, with smooth corners
+  (`audio::link`), with an open arrowhead. Volumes are one field (`widgets::volume_field`),
+  with no presets. The ꙮ is all in the Live color while something is live,
+  on a virtual screen too.
+- Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
+  when maximized or double-clicked. Scenes 28 to 32 show the rest.
+- One projector starts in standby, linked over PJLink, with Power On on its tile. The canvas
+  now shows that for any connected display that's off (`widget::power_on`), and fades the
+  joined partner's picture over the overlap (`canvas::seam_fade`, `Join::fade`, on by default).
+  Fade is only drawn on the canvas and in the widget, never on the screens. A tile that's off
+  has no fill, joined or not; so has a disconnected one's in the widget, see-through too.
+- Virtual screens have a letter, on the devices' page too. `seraphim-cli` takes it (`timer A 5`); ids in files, `state` and the protocol stay `V1`.
+- The canvas's seam is one dashed line, the border's color and width. The one on the screens
+  themselves (Seam Line) is still white and black.
+- `win/maximize.rs` resizes a window Windows maximized on one half and leaves it maximized.
+  To see on Windows: whether its frame shows on the display beside the pair, and how apps
+  that draw their own title bar take it, and whether windows go across again after a taskbar
+  change or a projector's drop-out (`MaximizeAcross::stop` hands them to the next watcher).
+- Three code reviews found eleven bugs; ten are fixed. Left: a display whose DDC/CI power mode
+  says off while it's on loses its preview on the canvas (`SeraphimApp::is_off`), as the
+  canvas shows nothing on one that's off. The last answer may also be a few seconds old.
+- Found on the way: a joined tile squeezed to nothing crashed the canvas, and
+  captions of overlapping tiles fell on each other.
+- To see on Windows too: Win+Shift+arrow on a window that's across the pair. It goes across
+  again when it lands on the other half than the one it was maximized on, else it stays there.
+- Left: the README's pictures still show the old five displays.
 
 **The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):
 a narrated 1080p film of `--demo` under Wine, with its SRT. Made with a build of v0.5.9 on
-Linux: it needs that version's two projectors.
+Linux: it needs that version's displays; `record.py`'s places don't fit the demo as it is now.
 
 **Captions on the canvas no longer overlap each other** (core tests on Linux, clippy for
 Windows; **not run on Windows or in `--demo`**). `core::layout::label_slots` kept a display's
@@ -66,11 +105,12 @@ labels clear of other displays, not of their labels: in the demo, in pixels, dis
 were drawn over display 2's. Now they go inside display 4. Next: `--demo`, the canvas in
 pixels, in a window about 1300 × 720 points. Left: a duplicate's floating box isn't counted.
 
-**CI does the same work once** (`scripts/ci-plan.sh`, its rules in `ci-plan.test.sh`, replayed
-on the last 12 merges; **the beta and merge paths haven't run on GitHub yet**). A beta takes
+**CI does the same work once** (`scripts/ci-plan.sh`, its rules in `ci-plan.test.sh`). The beta
+and merge paths have run on GitHub (2026-12-24, v0.5.10-beta and the merge of PR #59): both
+took an earlier pass and skipped Check. A beta takes
 the pull request's pass, or waits for it, and is refused from a branch behind main; marking
 ready builds only a commit without a build; main is checked only when a merge or push made
-files that haven't passed. Look at the Plan job's summary on the next beta and merge.
+files that haven't passed.
 
 **v0.5.8, for the pre-release `v0.5.8-beta`: the widget's badges, borders, Power On and frame**
 (core tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**). Next:
@@ -439,8 +479,7 @@ check; not seen in `--demo` yet). Since v0.4.14:
 - Logo: 28 points (`chrome::LOGO`, the largest on a tile's preview); the gaps between
   the rings are filled by triangles through their edge midpoints (no antialiasing seam;
   `seraphim.ico` and `seraphim-256.png` rendered again from `seraphim-app.svg`). Live
-  paints the centre eye red (`build.rs` makes each eye and gap an icon of its own from
-  `seraphim-eye.svg` and `seraphim.svg`).
+  painted the centre eye red (all of it since v0.5.11).
 - Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
 - `show_usage` defaults on in pre-release builds.
 

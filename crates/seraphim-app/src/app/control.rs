@@ -1151,6 +1151,7 @@ impl SeraphimApp {
                 let id = v.id();
                 let mut s = shown(self.show.source(&id), "");
                 s["id"] = json!(id);
+                s["letter"] = json!(v.letter());
                 s["name"] = json!(v.name);
                 s["portrait"] = json!(v.portrait);
                 s["follows"] = json!(v.follows);

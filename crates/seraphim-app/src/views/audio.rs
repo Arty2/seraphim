@@ -1,4 +1,4 @@
-//! Audio controls: volume slider · volume dropdown · output dropdown ·
+//! Audio controls: volume · output dropdown ·
 //! mute, in the canvas's bottom-right corner or the Table view's Audio bar. On the
 //! canvas, the output is linked to its monitor by an S-curve, or shown as a round badge
 //! with an activity equalizer when it's another device.
@@ -6,8 +6,6 @@
 //! Design notes: git history, `design/audio.md` at 7dfb656.
 //!
 //! Everything applies live; Windows stays the source of truth.
-
-use std::f32::consts::TAU;
 
 use egui::{
     Align, Color32, CornerRadius, Frame, Layout, Margin, Panel, Pos2, Rect, RectAlign, Response,
@@ -21,13 +19,12 @@ use crate::icons::Icon;
 use crate::widgets::{popup_frame, truncated};
 use crate::{specs, theme};
 
-/// The volume menu button's width: fits "100 %" and its chevron, so the row doesn't shift
+/// The volume's width: fits "100 %", so the row doesn't shift
 /// as the number changes.
-pub(crate) const VOLUME_W: f32 = 92.0;
+pub(crate) const VOLUME_W: f32 = 70.0;
 const OUTPUT_MAX_W: f32 = 190.0;
 /// Neutral grey of an unselected link (`.acurve path`).
-const LINK_GREY: Color32 = Color32::from_rgb(0x5a, 0x5a, 0x5a);
-const ARROW_GREY: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
+const LINK_GREY: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
 /// Where the controls ended up.
 pub struct Placed {
@@ -62,7 +59,7 @@ pub fn controls(
             let with_output = theme::BUTTON_H + gap + OUTPUT_MAX_W;
             let with_volume = with_output + gap + VOLUME_W;
             if rect.width() >= with_volume {
-                volume_combo(ui, app, state, out);
+                volume_field(ui, app, state, out);
             }
             if rect.width() >= with_output {
                 output_dropdown(ui, app, state, out);
@@ -147,15 +144,14 @@ fn mute_button(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, warn: bool) -
 }
 
 /// "65 %" with a menu of 100 % … 0 % in 10 % steps, opening upwards.
-/// The volume as a combo field: drag or type it, ▾ for presets, double-click for 100 %.
-/// Muted, it shows 0 %; changing it then unmutes, as Windows' own slider does.
-fn volume_combo(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Command>) {
+/// The volume: drag it or type it. Mute sits right next to it, where its cable starts.
+fn volume_field(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Command>) {
     let pct = if state.is_silenced() {
         0
     } else {
         u32::from(state.percent())
     };
-    let picked = crate::widgets::volume_combo(
+    let set = crate::widgets::volume_field(
         ui,
         pct,
         0..=100,
@@ -163,22 +159,13 @@ fn volume_combo(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Ve
         &app.i18n.t("volume-tip"),
         &|p| app.i18n.t_args("volume-value", &[("pct", p.into())]),
     );
-    let Some(pick) = picked else {
+    let Some(v) = set else {
         return;
-    };
-    let (v, fade) = match pick {
-        crate::widgets::VolumePick::Set(v) => (v, false),
-        crate::widgets::VolumePick::Preset(v) => (v, true),
     };
     if state.muted && v > 0 {
         out.push(Command::SetMute(false));
     }
-    let level = v as f32 / 100.0;
-    out.push(if fade {
-        Command::RampVolume(level)
-    } else {
-        Command::SetVolume(level)
-    });
+    out.push(Command::SetVolume(v as f32 / 100.0));
 }
 
 /// The output dropdown: the default output's icon and name; the menu groups monitors and
@@ -391,99 +378,125 @@ fn strip_bt(s: &str) -> String {
     out.to_owned()
 }
 
-/// The link from the output monitor's tile to the mute button: an S-curve, drawn behind
-/// the tiles; [`link_arrow`] adds the arrowhead on top afterwards. Only a monitor output
-/// gets one: any other device has no cable.
+/// What the arrow takes at the right of a header under the tile, which keeps clear of it.
+pub const ARROW_ROOM: f32 = 26.0;
+
+/// Where the link's arrow points, on `tile`'s bottom edge near its right end: with the
+/// header under the tile (`header_below`), in the [`ARROW_ROOM`] beside that.
+pub fn arrow_tip(tile: Rect, header_below: bool) -> Pos2 {
+    let inset = if header_below {
+        ARROW_ROOM / 2.0
+    } else {
+        (tile.width() * 0.1).clamp(14.0, 56.0)
+    };
+    pos2(tile.right() - inset, tile.bottom() + 2.0)
+}
+
+/// The link from the mute button to the output monitor's tile, at `tip`: up from the
+/// button, level under the tiles' labels and straight up to the tile, with smooth corners;
+/// [`link_arrow`] adds the arrowhead on top afterwards. Only a monitor output gets one:
+/// any other device has no cable.
 /// `warn`: the output is a monitor without speakers; the cable is the warning colour.
-pub fn link(ui: &Ui, silenced: bool, tile: Rect, mute: Rect, selected: bool, warn: bool) {
-    let p = ui.painter();
-    let top = pos2(mute.center().x, mute.top());
-    let start = dot_pos(tile);
-    if top.y <= start.y + 10.0 {
+pub fn link(ui: &Ui, silenced: bool, tip: Pos2, mute: Rect, selected: bool, warn: bool) {
+    let from = pos2(mute.center().x, mute.top());
+    if from.y <= tip.y + 10.0 {
         return;
     }
-    let stroke = match (warn, selected) {
-        (true, _) => Stroke::new(2.5, theme::WARNING_ORANGE),
-        (false, true) => Stroke::new(2.5, theme::accent()),
-        (false, false) => Stroke::new(2.0, LINK_GREY),
-    };
-    draw_path(p, s_curve(start, top), stroke, silenced);
-}
-
-/// The closed arrowhead where the S-curve meets the output monitor's tile, drawn above
-/// the tiles.
-pub fn link_arrow(ui: &Ui, tile: Rect, selected: bool, warn: bool) {
-    let color = match (warn, selected) {
-        (true, _) => theme::WARNING_ORANGE,
-        (false, true) => theme::accent(),
-        (false, false) => ARROW_GREY,
-    };
-    ui.painter().add(Shape::convex_polygon(
-        arrowhead(dot_pos(tile), 0.0),
-        color,
-        Stroke::NONE,
-    ));
-}
-
-/// A closed arrowhead pointing up into the tile, its tip on the tile's bottom edge;
-/// `grow` enlarges it evenly (for the halo).
-fn arrowhead(tip: Pos2, grow: f32) -> Vec<Pos2> {
-    const W: f32 = 12.0;
-    const H: f32 = 10.0;
-    vec![
-        pos2(tip.x, tip.y - grow),
-        pos2(tip.x + W / 2.0 + grow, tip.y + H + grow * 0.6),
-        pos2(tip.x - W / 2.0 - grow, tip.y + H + grow * 0.6),
-    ]
-}
-
-/// Just in from the tile's bottom-right corner.
-fn dot_pos(tile: Rect) -> Pos2 {
-    let inset = (tile.width() * 0.1).clamp(14.0, 56.0);
-    pos2(tile.right() - inset, tile.bottom())
-}
-
-fn draw_path(p: &egui::Painter, pts: Vec<Pos2>, stroke: Stroke, dashed: bool) {
-    if dashed {
-        p.extend(Shape::dashed_line(&pts, stroke, 5.0, 5.0));
+    let points = s_curve(tip, from);
+    let stroke = link_stroke(selected, warn);
+    if silenced {
+        ui.painter()
+            .extend(Shape::dashed_line(&points, stroke, 5.0, 5.0));
     } else {
-        p.add(Shape::line(pts, stroke));
+        ui.painter().add(Shape::line(points, stroke));
     }
 }
 
-/// Down from `a`, across, and down into `b`, with rounded corners.
-pub(crate) fn s_curve(a: Pos2, b: Pos2) -> Vec<Pos2> {
-    let mid = a.y + (b.y - a.y) * 0.55;
+/// How far above the mute button the link runs level, points.
+pub const LINK_RISE: f32 = 48.0;
+
+/// Down from `a`, across [`LINK_RISE`] above `b`, and down into it, with smooth corners.
+fn s_curve(a: Pos2, b: Pos2) -> Vec<Pos2> {
+    let mid = b.y - LINK_RISE.min((b.y - a.y) / 2.0);
     let dx = b.x - a.x;
     if dx.abs() < 2.0 {
         return vec![a, b];
     }
-    let r = 36.0f32
+    let size = LINK_RISE
         .min(dx.abs() / 2.0)
         .min(mid - a.y)
         .min(b.y - mid)
         .max(0.0);
-    let sx = dx.signum();
+    let across = vec2(dx.signum(), 0.0);
     let mut pts = vec![a];
-    arc(&mut pts, pos2(a.x + sx * r, mid - r), r, sx, true);
-    arc(&mut pts, pos2(b.x - sx * r, mid + r), r, sx, false);
+    smooth_corner(&mut pts, pos2(a.x, mid), Vec2::UP, across, size);
+    smooth_corner(&mut pts, pos2(b.x, mid), -across, Vec2::DOWN, size);
     pts.push(b);
     pts
 }
 
-/// Quarter circle around `c`. First corner turns from going down to going sideways;
-/// the second from sideways to down.
-fn arc(pts: &mut Vec<Pos2>, c: Pos2, r: f32, sx: f32, first: bool) {
-    const N: usize = 10;
-    for i in 0..=N {
-        let t = i as f32 / N as f32 * TAU / 4.0;
-        let (x, y) = if first {
-            (c.x - sx * r * t.cos(), c.y + r * t.sin())
-        } else {
-            (c.x + sx * r * t.sin(), c.y - r * t.cos())
-        };
-        pts.push(pos2(x, y));
+/// Adds the corner at `at` to `pts`, taking `size` of each side: from the one towards `from`
+/// to the one towards `to` (unit vectors, square to each other). The continuous corner of
+/// Apple's devices: it bends more and more towards its middle, where a circle's arc would
+/// start to turn at once.
+fn smooth_corner(pts: &mut Vec<Pos2>, at: Pos2, from: Vec2, to: Vec2, size: f32) {
+    /// How much of each side it takes, for a radius of 1.
+    const EXTENT: f32 = 1.528_665;
+    /// Its three cubic curves for a radius of 1, as distances from the corner along the
+    /// side it comes from and the one it leaves by.
+    const CURVES: [[(f32, f32); 4]; 3] = [
+        [
+            (EXTENT, 0.0),
+            (1.088_493, 0.0),
+            (0.868_407, 0.0),
+            (0.631_494, 0.074_911),
+        ],
+        [
+            (0.631_494, 0.074_911),
+            (0.372_824, 0.169_060),
+            (0.169_060, 0.372_824),
+            (0.074_911, 0.631_494),
+        ],
+        [
+            (0.074_911, 0.631_494),
+            (0.0, 0.868_407),
+            (0.0, 1.088_493),
+            (0.0, EXTENT),
+        ],
+    ];
+    const STEPS: u8 = 10;
+    let r = size / EXTENT;
+    for curve in CURVES {
+        let curve = egui::epaint::CubicBezierShape::from_points_stroke(
+            curve.map(|(back, on)| at + r * (back * from + on * to)),
+            false,
+            Color32::TRANSPARENT,
+            Stroke::NONE,
+        );
+        pts.extend((0..=STEPS).map(|i| curve.sample(f32::from(i) / f32::from(STEPS))));
     }
+}
+
+/// The link's line: the warning colour, the accent while its display is selected, else
+/// grey.
+fn link_stroke(selected: bool, warn: bool) -> Stroke {
+    match (warn, selected) {
+        (true, _) => Stroke::new(2.5, theme::WARNING_ORANGE),
+        (false, true) => Stroke::new(2.5, theme::accent()),
+        (false, false) => Stroke::new(2.0, LINK_GREY),
+    }
+}
+
+/// The open arrowhead where the link meets the output monitor's tile, drawn above the
+/// tiles.
+pub fn link_arrow(ui: &Ui, tip: Pos2, selected: bool, warn: bool) {
+    /// Half its width, and its height, points.
+    const HALF: f32 = 6.5;
+    const HEIGHT: f32 = 7.5;
+    ui.painter().add(Shape::line(
+        vec![tip + vec2(-HALF, HEIGHT), tip, tip + vec2(HALF, HEIGHT)],
+        link_stroke(selected, warn),
+    ));
 }
 
 /// How often the moving bars are drawn again while something plays: smooth enough for

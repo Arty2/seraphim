@@ -391,20 +391,7 @@ impl<'a> Btn<'a> {
         let radius = CornerRadius::same(theme::BUTTON_RADIUS);
         p.rect_filled(rect, radius, fill);
         if self.unavailable {
-            let r = rect.shrink(0.5);
-            let corners = [
-                r.left_top(),
-                r.right_top(),
-                r.right_bottom(),
-                r.left_bottom(),
-                r.left_top(),
-            ];
-            p.extend(egui::Shape::dashed_line(
-                &corners,
-                Stroke::new(1.0, stroke),
-                4.0,
-                3.0,
-            ));
+            dashed_outline(p, rect.shrink(0.5), Stroke::new(1.0, stroke), 4.0, 3.0);
         } else if stroke != Color32::TRANSPARENT {
             p.rect_stroke(rect, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
         }
@@ -1372,16 +1359,7 @@ pub fn mini_layout(ui: &Ui, screens: &[MiniScreen], rect: Rect) -> Vec<Rect> {
                 },
             );
             if d.missing {
-                let corners = [
-                    r.left_top(),
-                    r.right_top(),
-                    r.right_bottom(),
-                    r.left_bottom(),
-                    r.left_top(),
-                ];
-                ui.painter().extend(egui::Shape::dashed_line(
-                    &corners, stroke, MINI_DASH, MINI_GAP,
-                ));
+                dashed_outline(ui.painter(), r, stroke, MINI_DASH, MINI_GAP);
             } else {
                 ui.painter()
                     .rect_filled(r, radius, Color32::from_rgb(0x33, 0x33, 0x33));
@@ -1568,6 +1546,39 @@ pub enum LiveMark {
     Live,
     /// Held on Stage, not on the screen: marked with a dashed accent outline.
     Waiting,
+}
+
+/// Outlines `r` in dashes of about `dash` points, `gap` apart, that meet at its corners.
+pub fn dashed_outline(p: &egui::Painter, r: Rect, stroke: Stroke, dash: f32, gap: f32) {
+    for edge in [
+        [r.left_top(), r.right_top()],
+        [r.right_top(), r.right_bottom()],
+        [r.left_bottom(), r.right_bottom()],
+        [r.left_top(), r.left_bottom()],
+    ] {
+        dashed_edge(p, edge, stroke, dash, gap);
+    }
+}
+
+/// One edge of such an outline: a whole dash at both of its ends, and what's between
+/// stretched to fit.
+pub fn dashed_edge(
+    p: &egui::Painter,
+    [a, b]: [egui::Pos2; 2],
+    stroke: Stroke,
+    dash: f32,
+    gap: f32,
+) {
+    let Some((n, dash, step)) = seraphim_core::layout::dashes((b - a).length(), dash, gap) else {
+        return;
+    };
+    let along = (b - a).normalized();
+    for i in 0..n {
+        let from = a + along * (i as f32 * step);
+        // Lines are drawn on whole pixels, their last one left out: the corner's, here.
+        let cap = if i + 1 == n { stroke.width / 2.0 } else { 0.0 };
+        p.line_segment([from, from + along * (dash + cap)], stroke);
+    }
 }
 
 /// Outlines `r` for what's chosen in a section: solid red while Live, dashed accent
@@ -1767,12 +1778,8 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
     ui.painter().galley(pos2(x, y), g, color);
 }
 
-/// The corner cut off a monitor-number badge for a monitor behind a dock or adapter, as
-/// a share of the badge's width.
-const BADGE_NOTCH: f32 = 0.3;
-
-/// A monitor's number in a square box (`.num`); 0, a disconnected monitor's, shows its icon. `through` (surely a dock or adapter in
-/// between, `Link::is_dock_or_adapter`) cuts the box's bottom-right corner, like a plug.
+/// A monitor's number in a square box (`.num`); 0, a disconnected monitor's or one's that's
+/// off, shows an icon.
 pub fn number_badge(
     ui: &Ui,
     rect: Rect,
@@ -1780,38 +1787,17 @@ pub fn number_badge(
     font: FontId,
     fill: Color32,
     stroke: Color32,
-    through: bool,
 ) {
     let p = ui.painter();
-    if through {
-        let cut = (rect.width() * BADGE_NOTCH).round();
-        // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
-        let r = rect.shrink(0.5);
-        // The bottom right corner cut off.
-        let points = vec![
-            r.left_top(),
-            r.right_top(),
-            pos2(r.right(), r.bottom() - cut),
-            pos2(r.right() - cut, r.bottom()),
-            r.left_bottom(),
-        ];
-        p.add(egui::Shape::convex_polygon(
-            points.clone(),
-            fill,
-            Stroke::NONE,
-        ));
-        p.add(egui::Shape::closed_line(points, Stroke::new(1.0, stroke)));
-    } else {
-        p.rect_filled(rect, CornerRadius::ZERO, fill);
-        p.rect_stroke(
-            rect,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, stroke),
-            StrokeKind::Inside,
-        );
-    }
+    p.rect_filled(rect, CornerRadius::ZERO, fill);
+    p.rect_stroke(
+        rect,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, stroke),
+        StrokeKind::Inside,
+    );
     if number == 0 {
-        // A monitor that isn't connected has no number: the disconnected-screen icon.
+        // The disconnected-screen icon.
         let side = (font.size * 1.2).min(rect.width());
         Icon::ScreenOff.paint(
             ui,
@@ -1823,32 +1809,65 @@ pub fn number_badge(
     }
 }
 
-/// A number square with any short text: a virtual screen's `V1`.
-pub fn text_badge(ui: &Ui, rect: Rect, text: &str, font: FontId, fill: Color32, stroke: Color32) {
-    ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::ZERO,
+/// A virtual screen's square: its bottom right corner cut off, so it's told apart from a
+/// display's at a glance.
+fn paint_remote_square(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
+    /// The cut's size, as a share of the width.
+    const CUT: f32 = 0.3;
+    let cut = (rect.width() * CUT).round();
+    // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
+    let r = rect.shrink(0.5);
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            r.left_top(),
+            r.right_top(),
+            pos2(r.right(), r.bottom() - cut),
+            pos2(r.right() - cut, r.bottom()),
+            r.left_bottom(),
+        ],
+        fill,
         Stroke::new(1.0, stroke),
-        StrokeKind::Inside,
-    );
+    ));
+}
+
+/// A virtual screen's square while no device shows it: the disconnected-screen icon.
+pub fn remote_off_badge(ui: &Ui, rect: Rect, stroke: Color32) {
+    paint_remote_square(ui, rect, Color32::TRANSPARENT, stroke);
+    let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
+    Icon::ScreenOff.paint(ui, icon, theme::TEXT2);
+}
+
+/// The square of the devices that control the show, as a virtual screen's.
+pub fn controller_badge(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
+    paint_remote_square(ui, rect, fill, stroke);
+    let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
+    Icon::Touch1Down.paint(ui, icon, theme::TEXT);
+}
+
+/// A virtual screen's letter, in the place of a display's number.
+pub fn letter_badge(ui: &Ui, rect: Rect, text: &str, font: FontId, fill: Color32, stroke: Color32) {
+    paint_remote_square(ui, rect, fill, stroke);
     centred_text(ui, rect, text, font, Color32::WHITE);
 }
 
-/// A square button holding a screen's number, outlined when it's the one chosen.
-pub fn square_choice(ui: &mut Ui, text: &str, on: bool) -> Response {
+/// A square button holding a display's number or a virtual screen's letter (`remote`, as
+/// [`letter_badge`]), outlined when it's the one chosen.
+pub fn square_choice(ui: &mut Ui, text: &str, remote: bool, on: bool) -> Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(theme::BUTTON_H), Sense::click());
     let fill = if resp.hovered() {
         theme::HOVER
     } else {
         theme::BG3
     };
-    ui.painter().rect_filled(r, theme::BUTTON_RADIUS, fill);
-    if on {
+    let stroke = if on { theme::accent() } else { fill };
+    if remote {
+        paint_remote_square(ui, r, fill, stroke);
+    } else {
+        ui.painter().rect_filled(r, theme::BUTTON_RADIUS, fill);
         ui.painter().rect_stroke(
             r,
             theme::BUTTON_RADIUS,
-            Stroke::new(1.0, theme::accent()),
+            Stroke::new(1.0, stroke),
             StrokeKind::Inside,
         );
     }
@@ -1932,99 +1951,29 @@ pub fn monitor_marker(ui: &Ui, rect: Rect, primary: bool, audience: bool, color:
 /// The plain monitor mark's line, as the audience ring's.
 const MARKER_RING: f32 = 1.5;
 
-/// What a [`volume_combo`] was asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VolumePick {
-    /// Dragged or typed: follow at once.
-    Set(u32),
-    /// A preset, or 100 % by a double-click: worth a fade.
-    Preset(u32),
-}
-
-/// The presets in a volume menu, loudest first.
-pub const VOLUME_PRESETS: [u32; 5] = [100, 75, 50, 25, 0];
-
-/// A volume as a combo field, `width` wide: drag the percentage or type it, ▾ for the
-/// presets (0, 25, 50, 75, 100 %), double-click for 100 %.
-pub fn volume_combo(
+/// A volume, `width` wide: drag the percentage left or right, or click to type it. Its new
+/// value, when that changed it.
+pub fn volume_field(
     ui: &mut Ui,
     pct: u32,
     range: std::ops::RangeInclusive<u32>,
     width: f32,
     tip: &str,
     label: &dyn Fn(u32) -> String,
-) -> Option<VolumePick> {
-    let mut picked = None;
-    let chevron_w = COMBO_CHEVRON_W;
-    // Left to right whatever the row's layout: the number first, its ▾ on the right (in a
-    // right-to-left row the ▾ would come out on the left).
+) -> Option<u32> {
     // Exactly `width`: the field is put in its place, so a third digit (`100 %`) never
     // widens it, nor the row with it.
-    let (whole, _) = ui.allocate_exact_size(vec2(width, theme::BUTTON_H), Sense::hover());
-    let field_rect = Rect::from_min_size(
-        whole.min,
-        vec2((width - chevron_w).max(32.0), theme::BUTTON_H),
-    );
-    let chevron_rect = Rect::from_min_max(egui::pos2(field_rect.right(), whole.top()), whole.max);
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(whole)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            ui.set_clip_rect(whole.intersect(ui.clip_rect()));
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.spacing_mut().interact_size.x = field_rect.width();
-            let mut v = pct;
-            let field = ui
-                .put(field_rect, percent_field(&mut v, range.clone(), label))
-                .on_hover_text(tip);
-            if field.double_clicked() {
-                picked = Some(VolumePick::Preset(100.min(*range.end())));
-            } else if field.changed() {
-                picked = Some(VolumePick::Set(v));
-            }
-            let resp = ui.interact(
-                chevron_rect,
-                ui.scope_id().with("volume chevron"),
-                Sense::click(),
-            );
-            let r = chevron_rect;
-            let resp = resp
-                .on_hover_text(tip)
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            // No background on hover (it read as a separate button): the ▾ brightens.
-            Icon::ChevronDown.paint(
-                ui,
-                Rect::from_center_size(r.center(), Vec2::splat(theme::ICON_SMALL)),
-                if resp.hovered() {
-                    theme::TEXT
-                } else {
-                    theme::TEXT3
-                },
-            );
-            egui::Popup::menu(&resp)
-                .frame(popup_frame())
-                .align(egui::RectAlign::TOP_END)
-                .gap(4.0)
-                .show(|ui| {
-                    let labels: Vec<String> = VOLUME_PRESETS.iter().map(|p| label(*p)).collect();
-                    let w = choice_menu_width(ui, labels.iter().map(String::as_str), width);
-                    ui.set_min_width(w);
-                    ui.set_max_width(w);
-                    for (p, label) in VOLUME_PRESETS.iter().zip(&labels) {
-                        if menu_item(ui, label, *p == pct).clicked() {
-                            picked = Some(VolumePick::Preset(*p));
-                            ui.close();
-                        }
-                    }
-                });
-        },
-    );
-    picked
+    let (at, _) = ui.allocate_exact_size(vec2(width, theme::BUTTON_H), Sense::hover());
+    let mut v = pct;
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.x = width;
+        ui.put(at, percent_field(&mut v, range, label))
+    })
+    .inner
+    .on_hover_text(tip)
+    .changed()
+    .then_some(v)
 }
-
-/// A combo field's ▾, at its right end.
-const COMBO_CHEVRON_W: f32 = 22.0;
 
 /// A percentage to drag or type, shown as `label` gives it (`80 %`); typing takes the
 /// first number in what's typed.

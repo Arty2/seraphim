@@ -28,7 +28,7 @@ impl SeraphimApp {
                     if let Some(r) = self.demo_restore.get_mut(&w.hwnd) {
                         *r = seraphim_core::layout::bring_window(*r, from, to);
                     }
-                    crate::demo::work_area(to)
+                    crate::demo::maximized_area(w.hwnd, to)
                 } else {
                     seraphim_core::layout::bring_window(w.rect, from, to)
                 };
