@@ -5,6 +5,10 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):
+a narrated 1080p film of `--demo` under Wine, with its SRT. Made with v0.5.8-beta on Linux.
+It shows the canvas in cm: in pixels, that version draws display 4's captions over display 2's.
+
 **Captions on the canvas no longer overlap each other** (core tests on Linux, clippy for
 Windows; **not run on Windows or in `--demo`**). `core::layout::label_slots` kept a display's
 labels clear of other displays, not of their labels: in the demo, in pixels, display 4's specs
