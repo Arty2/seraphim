@@ -18,6 +18,20 @@ pub const REPO: &str = "Arty2/seraphim";
 /// or unset, for a build that isn't a release).
 pub const BUILT_FOR_TAG: Option<&str> = option_env!("RELEASE_TAG");
 
+/// The page of this build's release on GitHub, with what's new in it; of all releases for
+/// a build that isn't one.
+pub fn release_page() -> String {
+    page_of(BUILT_FOR_TAG)
+}
+
+fn page_of(tag: Option<&str>) -> String {
+    let releases = format!("https://github.com/{REPO}/releases");
+    match tag.map(str::trim) {
+        None | Some("") => releases,
+        Some(tag) => format!("{releases}/tag/{tag}"),
+    }
+}
+
 /// What a build is, by the tag it was made for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildKind {
@@ -61,10 +75,6 @@ pub struct Release {
     pub tag: String,
     /// The release page, for the Download link.
     pub url: String,
-    /// Its notes (Markdown): its changelog, a `---` rule, then its hashes.
-    pub notes: String,
-    /// The day GitHub published it, `2026-12-15`; empty when the answer had none.
-    pub published: String,
     /// The zip for this build's processor, if the release has one with a published hash.
     pub zip: Option<Asset>,
 }
@@ -147,10 +157,6 @@ pub fn sha256_hex(data: &[u8]) -> String {
 struct Listed {
     tag_name: String,
     html_url: String,
-    #[serde(default)]
-    body: Option<String>,
-    #[serde(default)]
-    published_at: Option<String>,
     #[serde(default)]
     draft: bool,
     #[serde(default)]
@@ -239,40 +245,7 @@ pub fn parse_releases(json: &str, prerelease: bool) -> Option<Release> {
             zip: pick_zip(&l.tag_name, l.assets),
             tag: l.tag_name,
             url: l.html_url,
-            notes: l.body.unwrap_or_default(),
-            published: l
-                .published_at
-                .as_deref()
-                .and_then(|p| p.get(..10))
-                .filter(|d| d.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
-                .unwrap_or_default()
-                .to_owned(),
         })
-}
-
-/// The heading CI's release notes give the zips' hashes, after the changelog.
-const HASHES_HEADING: &str = "### SHA-256";
-
-impl Release {
-    /// The changelog its notes start with, as `CHANGELOG.md` has it under its heading.
-    ///
-    /// `### New`, `### Fixed` and their bullets: the notes up to their first `---` rule or
-    /// hashes heading. Empty for notes that start with anything else (the hashes, text).
-    pub fn changelog(&self) -> &str {
-        let notes = self.notes.trim_start();
-        if !notes.starts_with("### ") || notes.starts_with(HASHES_HEADING) {
-            return "";
-        }
-        // GitHub may give the lines with `\r\n`: split keeping them, to count bytes.
-        let mut end = 0;
-        for line in notes.split_inclusive('\n') {
-            if line.trim() == "---" || line.starts_with(HASHES_HEADING) {
-                break;
-            }
-            end += line.len();
-        }
-        notes[..end].trim_end()
-    }
 }
 
 /// A version's parts, in the order versions sort: "v1.2.3-beta.2" → 1, 2, 3, then the
@@ -327,6 +300,17 @@ pub fn is_newer(tag: &str, current: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_releases_page_is_its_tags() {
+        assert_eq!(
+            page_of(Some("v0.6.0-beta")),
+            "https://github.com/Arty2/seraphim/releases/tag/v0.6.0-beta"
+        );
+        for none in [None, Some("")] {
+            assert_eq!(page_of(none), "https://github.com/Arty2/seraphim/releases");
+        }
+    }
+
+    #[test]
     fn a_build_is_known_by_its_tag() {
         use super::BuildKind;
         assert_eq!(BuildKind::of(None), BuildKind::Development);
@@ -376,41 +360,11 @@ mod tests {
         );
         let stable = parse_releases(&json, false).unwrap();
         assert_eq!(stable.tag, "v0.4.0", "no drafts, no test versions");
-        assert_eq!(stable.notes, "Notes v0.4.0");
         assert_eq!(parse_releases(&json, true).unwrap().tag, "v0.4.1-beta.1");
         assert!(parse_releases(r#"{"message":"Not Found"}"#, false).is_none());
         assert!(parse_releases("[]", true).is_none());
         let elsewhere = json.replace("https://github.com/", "https://example.com/");
         assert!(parse_releases(&elsewhere, true).is_none());
-    }
-
-    #[test]
-    fn a_release_gives_its_changelog_and_day() {
-        let json = r####"[{"tag_name":"v0.4.10-beta","html_url":"https://github.com/Arty2/seraphim/releases/tag/v0.4.10-beta","published_at":"2026-12-15T09:30:00Z","body":"### New\r\n- Sounds play whole\r\n\r\n### Fixed\r\n- Pipe after updates\r\n\r\n---\r\n\r\n### SHA-256\r\n```","prerelease":true}]"####;
-        let r = parse_releases(json, true).unwrap();
-        assert_eq!(r.published, "2026-12-15");
-        assert_eq!(
-            r.changelog(),
-            "### New\r\n- Sounds play whole\r\n\r\n### Fixed\r\n- Pipe after updates"
-        );
-        // Notes that start with the hashes: no changelog, not the hashes.
-        let hashes = Release {
-            notes: "### SHA-256\n\n```\nab  x.zip\n```\n\n> [!WARNING]\n> - Unblock it".into(),
-            ..r.clone()
-        };
-        assert_eq!(hashes.changelog(), "");
-        // Hashes with no rule before them end it too.
-        let no_rule = Release {
-            notes: "### New\n- One\n\n### SHA-256\n```".into(),
-            ..r.clone()
-        };
-        assert_eq!(no_rule.changelog(), "### New\n- One");
-        // No rule: all of it.
-        let whole = Release {
-            notes: "\n### New\n- One\n".into(),
-            ..r
-        };
-        assert_eq!(whole.changelog(), "### New\n- One");
     }
 
     #[test]
@@ -466,8 +420,6 @@ mod tests {
         let release = Release {
             tag: "v9.9.9".into(),
             url: String::new(),
-            notes: String::new(),
-            published: String::new(),
             zip: Some(Asset {
                 name: zip_name("v9.9.9"),
                 url: "https://github.com/Arty2/seraphim/releases/download/v9.9.9/z.zip".into(),
@@ -518,8 +470,6 @@ mod tests {
         let release = Release {
             tag: "v9.9.9".into(),
             url: String::new(),
-            notes: String::new(),
-            published: String::new(),
             zip: None,
         };
         assert!(matches!(

@@ -1,10 +1,11 @@
-//! The canvas ruler: right-click one grid dot, then another, and a line between them shows
+//! The canvas ruler: right-click (or double-click) one grid dot, then another, and a line between them shows
 //! the distance. A straight line reads in Settings → Canvas → Measure In (centimetres or
 //! inches) in Physical, in desktop pixels in Pixels. A diagonal also draws the rectangle it
-//! spans: its length reads in inches (″) in both, and the rectangle's size sits under its
+//! spans, with its other diagonal: its length reads in inches (″) in both, and the rectangle's size sits under its
 //! bottom-left corner (the resolution in Pixels, the Measure In size in Physical). Click its
 //! display icon to plan a display there, its length or its size to type one, anywhere else
-//! on it (the pointer is an X) to remove it; a left click on the grid or Esc drops a line half drawn.
+//! on it (the pointer is an X) to remove it. A line begun with a double click ends with a
+//! click; one begun with a right click, with another, and a click drops it. Esc drops both.
 //!
 //! The lines are kept in egui's memory, in the canvas's world units (desktop pixels or
 //! millimetres), so they stay with the monitors as the window resizes. They're never saved
@@ -43,6 +44,9 @@ const EDIT_SIZE_MIN_W: f32 = 96.0;
 /// Millimetres in an inch.
 const MM_PER_INCH: f64 = 25.4;
 
+/// Seconds after a double click in which a further click still belongs to it.
+const SETTLE: f64 = 0.4;
+
 /// A point in world units.
 type World = (f64, f64);
 
@@ -53,10 +57,20 @@ struct Rulers {
     physical: bool,
     lines: Vec<[World; 2]>,
     /// The first point of a line being drawn.
-    start: Option<World>,
+    start: Option<Start>,
+    /// When a click last ended a line: a double click that did doesn't begin another.
+    ended: Option<f64>,
     editing: Option<Editing>,
     /// The click that ended typing a length isn't the start of a new line.
     swallow: bool,
+}
+
+/// The first point of a line being drawn.
+#[derive(Clone, Copy)]
+struct Start {
+    at: World,
+    /// Begun with a double click, at this time: a click ends it. Else with a right click.
+    clicked: Option<f64>,
 }
 
 /// A line's length or size being typed.
@@ -238,22 +252,36 @@ pub(crate) fn show(
         r.start = None;
     }
     // Right clicks draw, so a left click on the grid never starts a line by accident.
-    let clicked = bg.secondary_clicked() && !r.swallow && r.editing.is_none();
+    // A double click means it: from then on clicks do, until the line ends.
+    let now = ui.input(|i| i.time);
+    let idle = !r.swallow && r.editing.is_none();
+    let right = bg.secondary_clicked() && idle;
+    let left = bg.clicked() && idle;
     if !ui.input(|i| i.pointer.any_down()) {
         r.swallow = false;
     }
-    if clicked && let Some(p) = bg.interact_pointer_pos() {
+    if (right || left)
+        && let Some(p) = bg.interact_pointer_pos()
+    {
         let at = snap(p, tile);
-        match r.start.take() {
-            Some(s) if space.to_canvas(s).distance(at) >= 1.0 => {
-                r.lines.push(space.drawn(s, space.to_world(at)));
+        let ends = |s: &Start| right || s.clicked.is_some();
+        match r.start {
+            Some(s) if ends(&s) && space.to_canvas(s.at).distance(at) >= 1.0 => {
+                r.lines.push(space.drawn(s.at, space.to_world(at)));
+                r.start = None;
+                r.ended = left.then_some(now);
             }
-            Some(_) => {}
-            None => r.start = Some(space.to_world(at)),
+            // The rest of the clicks that began it, on the same dot.
+            Some(s) if left && s.clicked.is_some_and(|t| now - t < SETTLE) => {}
+            Some(_) => r.start = None,
+            None if right || (bg.double_clicked() && !recent(r.ended, now)) => {
+                r.start = Some(Start {
+                    at: space.to_world(at),
+                    clicked: left.then_some(now),
+                });
+            }
+            None => {}
         }
-    }
-    if bg.clicked() {
-        r.start = None;
     }
 
     let pointer = ui.ctx().pointer_hover_pos();
@@ -405,12 +433,12 @@ pub(crate) fn show(
     if let Some(s) = r.start {
         match pointer.filter(|_| bg.hovered()) {
             Some(p) => {
-                let [s, to] = space.drawn(s, space.to_world(snap(p, tile)));
+                let [s, to] = space.drawn(s.at, space.to_world(snap(p, tile)));
                 Drawn::new(ui, app, space, s, to).paint(ui, theme::TEXT3, None, None);
             }
             None => {
                 ui.painter()
-                    .circle_filled(space.to_canvas(s), END_R, theme::TEXT3);
+                    .circle_filled(space.to_canvas(s.at), END_R, theme::TEXT3);
             }
         }
     }
@@ -418,6 +446,11 @@ pub(crate) fn show(
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     }
     ui.ctx().data_mut(|d| d.insert_temp(rulers_id(), r));
+}
+
+/// Whether a click at `then` is part of the same double click as one at `now`.
+fn recent(then: Option<f64>, now: f64) -> bool {
+    then.is_some_and(|t| now - t < SETTLE)
 }
 
 /// Whether the line from `a` to `b` is neither horizontal nor vertical.
@@ -604,7 +637,18 @@ impl Drawn {
     /// are typed over).
     fn picks(&self, p: Pos2) -> bool {
         distance_to_segment(p, self.a, self.b) <= PICK
+            || self
+                .other()
+                .is_some_and(|[a, b]| distance_to_segment(p, a, b) <= PICK)
             || self.rect.as_ref().is_some_and(|(r, ..)| on_edge(*r, p))
+    }
+
+    /// A diagonal's rectangle's other diagonal.
+    fn other(&self) -> Option<[Pos2; 2]> {
+        let (a, b) = (self.a, self.b);
+        self.rect
+            .is_some()
+            .then(|| [pos2(a.x, b.y), pos2(b.x, a.y)])
     }
 
     /// Where `part` reads, with some room around it.
@@ -643,6 +687,10 @@ impl Drawn {
             }
         }
         p.line_segment([self.a, self.b], Stroke::new(1.0, color));
+        // No dots at its ends: it wasn't drawn.
+        if let Some(other) = self.other() {
+            p.line_segment(other, Stroke::new(1.0, color));
+        }
         p.circle_filled(self.a, END_R, color);
         p.circle_filled(self.b, END_R, color);
         p.rect_filled(self.label, 2.0, theme::CANVAS);

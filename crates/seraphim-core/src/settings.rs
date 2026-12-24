@@ -286,7 +286,7 @@ choice!(
 choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
-        /// The version, updates and the changelog.
+        /// The version and updates.
         About = "about",
         /// Starting, closing and the window itself.
         General = "general",

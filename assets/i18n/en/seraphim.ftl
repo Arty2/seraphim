@@ -82,7 +82,7 @@ on-air-tip = { $count ->
     [one] One screen shows something. Click for the Show panel.
    *[other] { $count } screens show something. Click for the Show panel.
 }
-version-tip = What's new
+version-tip = About this version
 minimize = Minimize
 maximize = Maximize
 restore = Restore
@@ -385,8 +385,6 @@ settings-title = Settings
 settings-search = Search settings
 settings-search-clear = Clear the search
 settings-search-none = No setting matches.
-changelog-show = Show the changelog
-changelog-hide = Hide the changelog
 settings-saved = Changes save automatically
 reset-defaults = Reset Defaults
 reset-defaults-again = Click Again to Reset
@@ -434,7 +432,7 @@ set-nudge = Nudge Step with Shift
 set-nudge-sub = Arrow keys move a display 1 pixel; with Shift, this far.
 px-value = { $px } px
 set-measure = Measure In
-set-measure-sub = Right-click two dots on the canvas grid to measure between them: in Physical in this unit, in Pixels in pixels. A diagonal reads in inches. Click a length or a size to type it, its display icon to plan a display there, the line to remove it.
+set-measure-sub = Double-click the canvas's empty grid, or right-click it, then click another dot, to measure between them: in Physical in this unit, in Pixels in pixels. A diagonal reads in inches. Click a length or a size to type it, its display icon to plan a display there, the line to remove it.
 measure-unit-cm = Centimeters
 measure-unit-in = Inches
 measure-cm = { $n } cm
@@ -620,7 +618,7 @@ sc-apply = Apply Queued Changes
 sc-undo = Undo
 sc-redo = Redo
 sc-mute = Mute or Unmute the Sound
-about-changelog = Changelog
+version-page-tip = What's new in this version, on GitHub
 about-licences = GNU GPL v3 · IBM Carbon Icons (Apache-2.0) · demo film: Big Buck Bunny, © 2008 Blender Foundation (CC BY 3.0)
 about-credit = Dialectic Acheiropoieton of Heracles Papatheodorou and Claude
 debug-sub = Details for bug reports. Nothing leaves this computer unless you copy it.
@@ -972,7 +970,9 @@ monitor-has-speakers-tip = Has speakers, but isn't the current sound output
 
 ## Duplicating
 
-mirror-of = Duplicates { $n }
+# Under a display's name, and in the Inspector, in the accent. $n: a number or a letter.
+mirror-of = Duplicate of { $n }
+joined-with = Joined with { $n }
 k-mirror = Duplicate
 dup-other-adapter = This screen is on a different graphics card from the screen it copies. Windows usually cannot duplicate a screen across two graphics cards.
 dup-through-usb = This screen is connected through a USB display adapter or dock. Such adapters often cannot duplicate a screen that is on the graphics card.
@@ -985,13 +985,13 @@ k-overlap = Overlap
 k-gap = Gap
 k-seam = Seam Line
 k-seam-fade = Fade
-k-desktop-overlap = Desktop Too
+k-desktop-overlap = Virtual Desktop
 join-tip = Treat this display and the one beside it as one screen. Windows then maximize across both, and patterns, pictures, clocks and masks cover both. Only displays that touch along a whole edge are listed: the same height side by side, or the same width one above the other. Windows itself still sees two displays.
 join-none-tip = No display touches this one along a whole edge, with the same height side by side or the same width one above the other.
 overlap-tip = For projectors that blend their edges: how much of the picture both of them show at the seam. In pixels, or as a percentage of the two screens together. Use 0 for a plain join.
 gap-tip = For displays with frames: how much of the picture is hidden behind the two frames at the seam, so lines carry on straight across them. In pixels, or as a percentage of the two screens together. Measure the frames, or turn it up until a line across the seam looks straight. Use 0 for a plain join.
 seam-fade-tip = While one of the two projectors is off, the canvas shows how the other's picture fades out over the overlap. This is only on the canvas. On the screens, the projectors do the fade themselves.
-seam-tip = Draw a dashed line at the seam on the screens themselves. The canvas always shows it. It's off by default, because the audience would see it.
+seam-tip = Draw a dashed line at the seam on the screens themselves. The canvas shows it too. It's off by default, because the audience would see it.
 desktop-overlap-tip = The desktop and apps also carry across the seam, as Seraphim's own pictures do. The second screen (the right or lower one) shows a live copy of the desktop, moved over by the overlap or the gap. Its far strip is not seen, or is black. Apps still run only once. On that screen, the pointer and clicks are where Windows places them, which is off from the picture by the width of the overlap or gap.
 mirror-none = None
 

@@ -732,13 +732,13 @@ fn cells(
             let color = match (selected, app.is_audience(&m.key)) {
                 (true, true) => theme::DANGER,
                 (true, false) => theme::accent(),
-                (false, _) => theme::TEXT2,
+                (false, _) => theme::GONE,
             };
             if app.read_only() {
                 ui.painter().rect_stroke(
                     badge,
                     egui::CornerRadius::ZERO,
-                    egui::Stroke::new(1.0, Color32::from_rgb(0x4a, 0x4a, 0x4a)),
+                    egui::Stroke::new(1.0, color),
                     egui::StrokeKind::Inside,
                 );
             } else {

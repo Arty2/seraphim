@@ -952,7 +952,7 @@ pub fn toggle_worded(ui: &mut Ui, on: bool, enabled: bool, custom_on: Option<&st
         theme::TEXT2,
     );
     // The knob slides only just after a click. Its id is the widget's place in the
-    // page's order, which shifts when something above opens (the changelog), and a
+    // page's order, which shifts when something above opens (a folded part), and a
     // toggle would otherwise slide from another one's state.
     let clicked_at = resp.id.with("toggle_clicked_at");
     let now = ui.input(|i| i.time);
@@ -1802,7 +1802,7 @@ pub fn number_badge(
         Icon::ScreenOff.paint(
             ui,
             Rect::from_center_size(rect.center(), Vec2::splat(side)),
-            Color32::WHITE,
+            theme::GONE,
         );
     } else {
         centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
@@ -1834,7 +1834,7 @@ fn paint_remote_square(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
 pub fn remote_off_badge(ui: &Ui, rect: Rect, stroke: Color32) {
     paint_remote_square(ui, rect, Color32::TRANSPARENT, stroke);
     let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
-    Icon::ScreenOff.paint(ui, icon, theme::TEXT2);
+    Icon::ScreenOff.paint(ui, icon, theme::GONE);
 }
 
 /// The square of the devices that control the show, as a virtual screen's.

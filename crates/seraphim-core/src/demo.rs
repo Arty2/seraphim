@@ -350,7 +350,7 @@ pub fn monitors() -> Vec<Monitor> {
             (false, false),
         ),
     ];
-    let names = ["CONTROL", "EPSON L", "EPSON R", "CONFIDENCE"];
+    let names = ["OPERATOR", "EPSON L", "EPSON R", "CONFIDENCE"];
     for (m, name) in list.iter_mut().zip(names) {
         m.nickname = Some(name.to_owned());
     }

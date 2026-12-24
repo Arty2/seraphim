@@ -242,6 +242,12 @@ fn source_number(app: &SeraphimApp, d: &seraphim_core::profiles::ProfileDisplay)
         .source_of(d, app.monitors(), app.settings.profiles.match_by)
 }
 
+/// The number of the display a disconnected one, by its key, duplicates.
+pub(super) fn gone_source(app: &SeraphimApp, key: &MonitorKey) -> Option<u32> {
+    let d = (app.active_profile()?.displays.iter()).find(|d| &d.key == key)?;
+    source_number(app, d)
+}
+
 /// The current profile's monitors that aren't connected, where it has them beside the
 /// connected ones, in the staged setup's coordinates (`shift`: the staged setup's offset
 /// from now). Those staged to leave it are gone already; those staged to move in it are
@@ -1010,11 +1016,14 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (mine, theirs, a) in &edge_guides {
         draw_edge_guide(ui, *mine, *theirs, a);
     }
-    // Joined pairs: a dashed seam where their tiles meet (always shown here; on the
-    // screens only when asked), over both pictures. With an overlap in Pixels the tiles
+    // Joined pairs with Seam Line on: a dashed seam where their tiles meet, over both
+    // pictures, as on the screens. With an overlap in Pixels the tiles
     // lie over each other by it, so their edges are its two; in Physical they touch, so
     // its other edge is drawn inside each.
     for (m, r) in monitors.iter().zip(&rects) {
+        if !seraphim_core::join::join_of(&app.joins, &m.key).is_some_and(|j| j.seam) {
+            continue;
+        }
         let Some([a, b]) = seam_edge(app, all, m, *r) else {
             continue;
         };
@@ -1105,8 +1114,9 @@ pub(super) const TILE_BORDER: f32 = 1.0;
 /// An audience screen's is red (tally), selected or not (its number square shows the
 /// selection then); a blacked-out one's black; the selected one's the accent.
 ///
-/// The edge a joined one shares with its partner is dashed; all of it when it's off, as a
-/// disconnected one's. `all` as staged.
+/// The edge a joined one shares with its partner is left out (its Seam Line is drawn there
+/// after, when it's on); all of it is dashed when it's off, as a disconnected one's. `all`
+/// as staged.
 fn tile_border(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect) {
     let color = border_color(app, m);
     let shared = seam_edge(app, all, m, r);
@@ -1117,7 +1127,10 @@ fn tile_border(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect
         [r.left_bottom(), r.right_bottom()],
         [r.left_top(), r.left_bottom()],
     ] {
-        if off || shared == Some(edge) {
+        if shared == Some(edge) {
+            continue;
+        }
+        if off {
             seam(ui, edge, color);
         } else {
             ui.painter()
@@ -1269,7 +1282,7 @@ pub(super) fn gone_color(app: &SeraphimApp, m: &Monitor) -> Color32 {
     } else if app.selected.as_ref() == Some(&m.key) {
         theme::accent()
     } else {
-        theme::TEXT3
+        theme::GONE
     }
 }
 
@@ -1654,7 +1667,7 @@ fn gone_floating_header(
     } else if app.selected.as_ref() == Some(&d.key) {
         theme::accent()
     } else {
-        theme::TEXT3
+        theme::GONE
     };
     dashed_rect(ui, f.tile, color);
     disconnected_header(ui, app, f.header, f.header.right(), d, out);
@@ -1857,7 +1870,9 @@ fn header(
 ) {
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
     // Selected: the accent, or red for an audience screen, as its border stays.
-    let (fill, stroke) = if selected && app.is_audience(&m.key) {
+    let (fill, stroke) = if app.is_off(m) {
+        (Color32::TRANSPARENT, gone_color(app, m))
+    } else if selected && app.is_audience(&m.key) {
         (theme::DANGER, theme::DANGER)
     } else if selected {
         (theme::accent(), theme::accent())
@@ -2692,7 +2707,7 @@ fn disconnected_outline(
     } else if app.selected.as_ref() == Some(&d.key) {
         theme::accent()
     } else {
-        theme::TEXT3
+        theme::GONE
     };
     // In its middle: that; or a projector's Power On; else the word.
     let power = super::power::PowerButton::disconnected(app, &d.key);
@@ -2726,14 +2741,14 @@ fn disconnected_outline(
         Align2::LEFT_TOP,
         format!("{} × {}", d.mode.width, d.mode.height),
         theme::small(),
-        theme::TEXT3,
+        theme::GONE,
     );
     resp
 }
 
 /// The header of a disconnected monitor's outline, in `head` up to `right`: as a
 /// tile's, in the muted colour, with the Remove from Setup button in its number square
-/// (bordered in the role's colour while selected) and the role mark before its name.
+/// (bordered as the outline is) and the role mark before its name.
 fn disconnected_header(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -2767,16 +2782,18 @@ fn disconnected_header(
     let source = source_number(app, d).map(|n| app.i18n.t_args("mirror-of", &[("n", n.into())]));
     let under: Vec<String> = source.into_iter().chain(model).chain([brand]).collect();
     let header = Rect::from_min_max(head.min, pos2(right - 6.0, head.bottom()));
-    // As a tile's number badge: its border, in the role's colour while selected.
+    // As a tile's number badge: its border as the outline's.
     let badge = Rect::from_min_size(
         pos2(header.left(), header.center().y - 15.0),
         vec2(30.0, 30.0),
     );
     let audience = app.is_audience(&d.key);
-    let stroke = match (app.selected.as_ref() == Some(&d.key), audience) {
-        (true, true) => theme::DANGER,
-        (true, false) => theme::accent(),
-        (false, _) => Color32::from_rgb(0x4a, 0x4a, 0x4a),
+    let stroke = if audience {
+        theme::DANGER
+    } else if app.selected.as_ref() == Some(&d.key) {
+        theme::accent()
+    } else {
+        theme::GONE
     };
     ui.painter().rect_stroke(
         badge,
@@ -2787,10 +2804,10 @@ fn disconnected_header(
     // In it, the button that takes it out of the setup.
     if app.read_only() {
         let at = Rect::from_center_size(badge.center(), Vec2::splat(theme::ICON));
-        Icon::ScreenOff.paint(ui, at, theme::TEXT2);
+        Icon::ScreenOff.paint(ui, at, theme::GONE);
     } else {
         let id = Id::unique(("forget display", &d.key));
-        forget_button(ui, app, badge, id, &d.key, theme::TEXT2, out);
+        forget_button(ui, app, badge, id, &d.key, theme::GONE, out);
     }
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
@@ -2809,7 +2826,7 @@ fn disconnected_header(
     let color = if resp.hovered() {
         theme::TEXT
     } else {
-        theme::TEXT3
+        theme::GONE
     };
     crate::widgets::monitor_marker(ui, marker, false, audience, color);
     match crate::widgets::mark_clicks(ui, &resp, marker.expand(3.0)) {
@@ -2832,13 +2849,13 @@ fn disconnected_header(
         return;
     }
     let p = ui.painter().with_clip_rect(text);
-    let tg = truncated(ui, &title, theme::title(), theme::TEXT3, w);
-    let sg = truncated(ui, &under.join(" · "), theme::small(), theme::TEXT3, w);
+    let tg = truncated(ui, &title, theme::title(), theme::GONE, w);
+    let sg = truncated(ui, &under.join(" · "), theme::small(), theme::GONE, w);
     let total = tg.size().y + sg.size().y;
     let top = text.center().y - total / 2.0;
     let title_h = tg.size().y;
-    p.galley(pos2(text.left(), top), tg, theme::TEXT3);
-    p.galley(pos2(text.left(), top + title_h), sg, theme::TEXT3);
+    p.galley(pos2(text.left(), top), tg, theme::GONE);
+    p.galley(pos2(text.left(), top + title_h), sg, theme::GONE);
 }
 
 /// The Remove from Setup button in `at` (`id` its own in each place), in `color`:

@@ -1,5 +1,5 @@
 //! Custom window chrome (PLAN.md §5 "Custom chrome", mockups `.tb`): the toolbar doubles
-//! as the title bar, plus resize edges and the changelog popover.
+//! as the title bar, plus resize edges.
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
@@ -14,8 +14,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
 use seraphim_core::keymap::Action;
-
-const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
 /// Room the window buttons take at the toolbar's right end, with its margin.
 const WINDOW_BUTTONS_W: f32 = 3.0 * (theme::BUTTON_H + 8.0) + 8.0;
@@ -208,7 +206,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
 }
 
-/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog). ꙮ's centre
+/// ꙮ, the SERAPHIM wordmark and the version label (click for Settings → About). ꙮ's centre
 /// eye turns red while anything is Live ([`on_air`]).
 fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     on_air(ui, app, out);
@@ -231,7 +229,7 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let wordmark_baseline = wr.min.y + crate::widgets::baseline(&galley);
     ui.painter().galley(wr.min, galley, theme::TEXT);
 
-    // "•" after the version, in the accent, when a newer release is out; the changelog
+    // "•" after the version, in the accent, when a newer release is out; About
     // says which. The version itself takes the colour it's painted with (hover).
     let mut job = LayoutJob::default();
     let format = |color| TextFormat {
@@ -273,12 +271,8 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let resp = resp
         .on_hover_text(tip)
         .on_hover_cursor(CursorIcon::PointingHand);
-    // Settings → About: the changelog, and the update when there is one.
+    // Settings → About: the update when there is one, and this version's page.
     if resp.clicked() {
-        // With the changelog unfolded.
-        ui.ctx().data_mut(|d| {
-            d.insert_temp(crate::dialogs::settings::changelog_open_id(), true);
-        });
         out.push(Command::OpenSettingsAt(
             seraphim_core::settings::SettingsSection::About,
         ));
@@ -663,69 +657,6 @@ pub(crate) fn update_said(
         Updater::Ready(tag) if *tag == u.tag => Some((t("update-ready"), theme::TEXT2)),
         Updater::Failed(id) => Some((t(id), theme::WARNING)),
         _ => None,
-    }
-}
-
-/// Draws the changelog: each `## ` release heading, its `### ` tags and its bullets, the
-/// bullets hanging in the margin so wrapped lines line up with the first.
-pub(crate) fn render_changelog(ui: &mut Ui) {
-    render_changelog_text(ui, CHANGELOG);
-}
-
-/// A release's heading as the changelog draws it: its version, then `· ` and its date in
-/// small type; both in `color` when there's one, else the text's and the third text's.
-pub(crate) fn changelog_heading(ui: &mut Ui, version: &str, date: &str, color: Option<Color32>) {
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        let mut name =
-            egui::RichText::new(version).font(egui::FontId::new(13.5, theme::semibold()));
-        if let Some(c) = color {
-            name = name.color(c);
-        }
-        ui.label(name);
-        if !date.is_empty() {
-            ui.label(
-                egui::RichText::new(format!("· {date}"))
-                    .font(theme::small())
-                    .color(color.unwrap_or(theme::TEXT3)),
-            );
-        }
-    });
-}
-
-/// Draws changelog text in `CHANGELOG.md`'s form (`## ` headings, `### ` tags, `- `
-/// bullets); other lines are left out.
-pub(crate) fn render_changelog_text(ui: &mut Ui, text: &str) {
-    for line in text.lines() {
-        let line = line.trim_end();
-        if let Some(h) = line.strip_prefix("## ") {
-            let (version, rest) = h.split_once(" · ").unwrap_or((h, ""));
-            changelog_heading(ui, version, rest, None);
-        } else if let Some(tag) = line.strip_prefix("### ") {
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(tag.to_uppercase())
-                    .font(egui::FontId::new(10.0, theme::semibold()))
-                    .color(theme::TEXT3),
-            );
-        } else if let Some(item) = line.strip_prefix("- ") {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let font = egui::FontId::new(12.5, egui::FontFamily::Proportional);
-                ui.add_sized(
-                    vec2(16.0, font.size + 4.0),
-                    egui::Label::new(
-                        egui::RichText::new("•")
-                            .font(font.clone())
-                            .color(theme::TEXT3),
-                    ),
-                );
-                ui.add(
-                    egui::Label::new(egui::RichText::new(item).font(font).color(theme::TEXT2))
-                        .wrap(),
-                );
-            });
-        }
     }
 }
 

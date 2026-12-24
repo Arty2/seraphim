@@ -425,7 +425,11 @@ fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         if app.is_off(m) { 0 } else { m.number },
         egui::FontId::new(11.0, theme::semibold()),
         Color32::from_rgb(0x33, 0x33, 0x33),
-        Color32::from_rgb(0x4a, 0x4a, 0x4a),
+        if gone || app.is_off(m) {
+            super::canvas::gone_color(app, m)
+        } else {
+            Color32::from_rgb(0x4a, 0x4a, 0x4a)
+        },
     );
     if gone {
         return;

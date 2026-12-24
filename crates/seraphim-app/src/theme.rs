@@ -24,6 +24,9 @@ pub const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe4);
 pub const TEXT2: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
 /// Dim text (hints, subtitles): 4.5:1 on the window and panel backgrounds (WCAG AA).
 pub const TEXT3: Color32 = Color32::from_rgb(0x8c, 0x8c, 0x8c);
+/// Everything drawn of a display that isn't connected or is off: its outline, its number's
+/// square, the icon in it and its labels.
+pub const GONE: Color32 = TEXT3;
 
 /// Seraphim's own accent: Carbon Cyan 40 (the default kept with the settings).
 pub const CYAN: Color32 = rgb(Rgb::CYAN);

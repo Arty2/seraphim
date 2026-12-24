@@ -161,7 +161,9 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// that isn't connected (`gone`) has no number: its square's border, in it the button that
 /// takes it out of the profile, and DISCONNECTED under it. At the right, Standby / Power On.
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
+    let relation = relation(app, m, gone);
+    let height = HEADER_H + relation.as_ref().map_or(0.0, |_| RELATION_H);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
     let badge_side = HEADER_BADGE;
     let badge = Rect::from_min_size(
@@ -184,7 +186,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
         // In its place the disconnected-screen icon, which takes it out of the setup.
         if app.read_only() {
             let at = Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON));
-            Icon::ScreenOff.paint(ui, at, theme::TEXT2);
+            Icon::ScreenOff.paint(ui, at, theme::GONE);
         } else {
             crate::views::canvas::forget_button(
                 ui,
@@ -192,7 +194,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
                 badge,
                 Id::unique(("inspector forget", &m.key)),
                 &m.key,
-                theme::TEXT2,
+                theme::GONE,
                 out,
             );
         }
@@ -397,6 +399,33 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     } else if cut {
         hover.on_hover_text(conn);
     }
+    // Whose picture it has, or which one it makes one screen with.
+    if let Some(what) = &relation {
+        let g = truncated(ui, what, sub_font(), theme::accent(), rect.width());
+        let at = pos2(badge.left(), conn_rect.bottom() + RELATION_GAP);
+        ui.painter().galley(at, g, theme::accent());
+    }
+}
+
+/// Between the connection's line and the one that says what a display duplicates.
+const RELATION_GAP: f32 = 2.0;
+/// The header's extra height for that line.
+const RELATION_H: f32 = 16.0;
+
+/// "Duplicate of 2" or "Joined with 3"; `None` for a display on its own.
+fn relation(app: &SeraphimApp, m: &Monitor, gone: bool) -> Option<String> {
+    let says = |id: &str, n: u32| app.i18n.t_args(id, &[("n", n.into())]);
+    let source = if gone {
+        crate::views::canvas::gone_source(app, &m.key)
+    } else {
+        m.mirror_of
+    };
+    if let Some(n) = source {
+        return Some(says("mirror-of", n));
+    }
+    let with = seraphim_core::join::join_of(&app.joins, &m.key)?.partner(&m.key)?;
+    let with = app.monitors().iter().find(|o| &o.key == with)?;
+    Some(says("joined-with", with.number))
 }
 
 /// A connected monitor's number badge, with the link's tip.

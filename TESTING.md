@@ -560,9 +560,8 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **After an update**: `seraphim-cli state` answers from the updated copy, and its log
       has no "control pipe: not created".
 - [ ] **Update row**: Settings → About with an update: one "vX is available" left of
-      Update, the release page's button right of it, the changelog open with the update's
-      notes first (its version and date in the accent), and the changelog scrolls in a box
-      shorter than the page.
+      Update, the release page's button right of it. No changelog in the app: a click on the
+      version opens its release on GitHub (all releases, in a development build).
 - [ ] **Music popup**: hover Generative Chiptune: up to six pieces, a scroll bar past
       that; a click on another piece plays it, on the playing one pauses and plays on. Back
       repeatedly: stops (dimmed) at the oldest piece, never swinging between the last two.
@@ -715,8 +714,8 @@ screens, Identify side by side) need a second extended screen.
       edited in place; sideways scroll on a narrow window.
 - [ ] **Identify**: labels with model, size, port, card, mode, color; red for audience;
       Esc ends it.
-- [ ] **Settings**: Reset Defaults under the sections asks twice; Check for Updates on
-      the Changelog line; the version in the title bar opens the changelog unfolded;
+- [ ] **Settings**: Reset Defaults under the sections asks twice; Check for Updates in
+      About; the version in the title bar opens About;
       Start with Windows starts in the tray (sign out and in); CPU / RAM after the gear.
 - [ ] **Profiles**: save with an audience screen, unmark it, load: marked again.
 - [ ] **Countdown**: digits in Segoe UI Bold, smooth edges; none moves as they change;
@@ -740,7 +739,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Gap** (two displays with frames, joined side by side): Gap 40 px (or measure
       your frames): a Grid pattern's diagonal carries straight across the two
       frames; turn it up and down until it does. Setting Overlap clears Gap and back.
-      Desktop Too with a gap: a window across the seam lines up across the frames; the
+      Virtual Desktop with a gap: a window across the seam lines up across the frames; the
       right display's last strip is black.
 - [ ] **Interactive tip**: turn Interactive on: the tip shows in the middle of the canvas
       for about three seconds, then fades; nothing in the corners is covered.
@@ -1203,7 +1202,7 @@ where in the rest of the checklist its details are.
       switches widget ↔ full window; the widget's own outline on its previews. It opens
       small (about 420 points wide), from a maximized window too, and at the size it was
       left the next time.
-- [ ] **Settings**: About first, with the changelog and Check for Updates; the version
+- [ ] **Settings**: About first, with Check for Updates; the title bar's version
       number opens it. Large section titles with a line; the nav's top border.
 - [ ] **Identify**: nickname and model beside the number, and a border round each screen.
 - [ ] **Tray menu**: Widget Mode, Minimize, Settings….
@@ -1274,7 +1273,6 @@ request #3, in rough order of risk.
 - [ ] The version label sits on the SERAPHIM wordmark's baseline.
 - [ ] While the session has logged problems, a yellow warning sign replaces the gear; it
       opens Settings → Debug.
-- [ ] Version label opens the changelog popover; click elsewhere or Esc closes it.
 - [ ] Quit and reopen: size, position, view and toggles are restored
       (on another display too, and with mixed scaling if you have it).
 
@@ -1593,7 +1591,7 @@ request #3, in rough order of risk.
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
       `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
       "built" and the date, and the build; it has a HOW TO USE section.
-- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): CONTROL, EPSON L and EPSON R joined, CONTROL and CONFIDENCE (with a timer) under the middle of them, BACKSTAGE dashed under CONFIDENCE, REMOTE under CONTROL, and at the right A, FOYER, and TABLET, dashed; both projectors red (audience); the ꙮ all in the Live color; no Main Display switch on A; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): OPERATOR, EPSON L and EPSON R joined, OPERATOR and CONFIDENCE (with a timer) under the middle of them, BACKSTAGE dashed under CONFIDENCE, REMOTE under OPERATOR, and at the right A, FOYER, and TABLET, dashed; both projectors red (audience); the ꙮ all in the Live color; no Main Display switch on A; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] EPSON R starts off, dashed, with the disconnected icon for its number: the canvas's grid shows through it, with Power On in its middle, and EPSON L's
       picture fades out over the overlap. Inspector → Mode → Fade off: no fade; on again.

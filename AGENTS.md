@@ -50,11 +50,11 @@ one-off Windows runner, copied unrenamed into `docs/screenshots/`); new UI is pr
 - UI changes: check them in `--demo`, against the agreed proposal.
 - Icons are IBM Carbon, from `assets/icons/carbon/`. Never the open-folder icon
   (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file.
-- `CHANGELOG.md` is shown in the app and written for its users: under `### New` and
+- `CHANGELOG.md` starts each GitHub release's notes and is written for users: under `### New` and
   `### Fixed`, what's new, the fixes that matter (crashes, lost work, something that
   didn't work at all) and `seraphim-cli` changes scripts depend on. One line groups
   related changes; at most 15 lines a release (`scripts/gates.sh` checks). Other fixes
-  stay in git. Plain text and `code` only: the app doesn't render Markdown.
+  stay in git. Plain text and `code` only.
 - The full app is built only when a person asks for it: never mark a pull request ready
   for review (or open one as ready), add the `build` label, start Run workflow, push a
   tag or run `cargo build -p seraphim-app` on your own.
