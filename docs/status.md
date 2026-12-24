@@ -5,6 +5,11 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):
+a narrated 1080p film of `--demo` under Wine, with its SRT, and the background tiles. Made with
+v0.5.8-beta on Linux. It showed two captions overlapping on the canvas in pixels (displays 2 and
+4 of the demo, window about 1790 × 990 at 137.5 %); not fixed.
+
 **v0.5.7, for the pre-release `v0.5.7-beta`: the Table's Inspector, small layout and Add Planned Display row** (core
 and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**; mockup
 `design/mockups/table-inspector.html`). Next: TESTING.md, the Table lines.
