@@ -541,8 +541,8 @@ impl SeraphimApp {
         }
     }
 
-    /// After a display change: each screen's output window and mask bars again, over its
-    /// area now; those of screens that left go.
+    /// After a display change: each screen's output window and mask bars over its area now;
+    /// those of screens that left go.
     pub(super) fn relayer_screens(&mut self, ctx: &Context) {
         // Staged steps start over after a display change (`Staging::reconcile`).
         self.undo_into_history = 0;
@@ -565,8 +565,14 @@ impl SeraphimApp {
             {
                 self.toggle_blackout(ctx, g.clone());
             }
-            // A window over the old area is closed (quietly) and opened again.
-            self.outputs.remove(&g);
+            // One whose display changed was closed as the change came, and is opened again
+            // here. The others stay, or their videos would start over; Windows may have
+            // moved them meanwhile.
+            if let Some(o) = self.outputs.get(&g)
+                && let Some(m) = self.monitors().iter().find(|m| m.gdi_name == g)
+            {
+                o.win.put_back(m.rect);
+            }
             self.refresh_output(ctx, &g);
             self.refresh_masks(&g, false);
         }

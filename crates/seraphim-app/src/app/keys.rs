@@ -10,16 +10,44 @@ use super::{Command, ScreenEdit, SeraphimApp, WidgetRestore};
 
 /// Takes a press of one of `keys` from this frame's input: exactly those modifiers
 /// (Ctrl+Z isn't taken by Ctrl+Shift+Z). By the key typed, or, when that's no letter
-/// or digit (Shift+1 typing `!`, a Greek letter), by the key's place.
+/// or digit (Shift+1 typing `!`, a Greek letter), by the key's place. A key held down
+/// counts once (a toggle would flicker); its repeats are taken too.
 pub fn take(i: &mut egui::InputState, keys: &[Shortcut]) -> bool {
+    take_held(i, keys, false)
+}
+
+/// Takes the presses of `key` with `mods` from this frame's input, as egui's `consume_key`;
+/// whether one was a new press, not a key held down.
+pub fn press_once(i: &mut egui::InputState, mods: egui::Modifiers, key: egui::Key) -> bool {
+    let mut hit = false;
+    i.events.retain(|e| {
+        let egui::Event::Key {
+            key: k,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } = e
+        else {
+            return true;
+        };
+        let matched = *k == key && modifiers.matches_logically(mods);
+        hit |= matched && !repeat;
+        !matched
+    });
+    hit
+}
+
+/// [`take`], with the repeats of a key held down counted when `repeats`.
+fn take_held(i: &mut egui::InputState, keys: &[Shortcut], repeats: bool) -> bool {
     let mut hit = false;
     i.events.retain(|e| {
         let egui::Event::Key {
             key,
             physical_key,
             pressed: true,
+            repeat,
             modifiers,
-            ..
         } = e
         else {
             return true;
@@ -33,7 +61,7 @@ pub fn take(i: &mut egui::InputState, keys: &[Shortcut]) -> bool {
                 && k.shift == modifiers.shift
                 && k.alt == modifiers.alt
         });
-        hit |= matched;
+        hit |= matched && (repeats || !repeat);
         !matched
     });
     hit
@@ -87,7 +115,7 @@ impl SeraphimApp {
 
     /// In-app shortcuts (Settings → Shortcuts → In Seraphim).
     pub(super) fn shortcuts(&self, ctx: &Context, out: &mut Vec<Command>) {
-        use egui::{Key, KeyboardShortcut, Modifiers};
+        use egui::{Key, Modifiers};
         // A modal dialog (exit prompt, keep-or-revert countdown) takes the keyboard: the
         // shortcuts would stage or apply behind it.
         #[cfg(feature = "apply")]
@@ -137,10 +165,15 @@ impl SeraphimApp {
                 timer_keys = true;
                 ctx.input_mut(|i| {
                     let mut edit = |e| out.push(Command::Screen(g.clone(), e));
-                    if i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::Enter)) {
+                    if press_once(i, ctrl, Key::Enter) {
                         edit(ScreenEdit::Reset);
                     }
-                    if i.consume_key(none, Key::Space) || i.consume_key(none, Key::Enter) {
+                    // Both looked for: neither is left for another use.
+                    let (space, enter) = (
+                        press_once(i, none, Key::Space),
+                        press_once(i, none, Key::Enter),
+                    );
+                    if space || enter {
                         edit(ScreenEdit::StartPause);
                     }
                     for (key, mins) in [
@@ -244,7 +277,8 @@ impl SeraphimApp {
                     if section && a == Action::Apply {
                         continue;
                     }
-                    if take(i, keys.keys(a)) {
+                    // Held, Undo and Redo go on step by step.
+                    if take_held(i, keys.keys(a), a != Action::Apply) {
                         out.push(cmd);
                     }
                 }

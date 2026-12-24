@@ -428,7 +428,7 @@ fn panel_contents(
             .is_some_and(|(r, p)| r.contains(p));
         if over_media
             && app.pattern_video.is_some()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+            && ui.input_mut(|i| crate::app::press_once(i, egui::Modifiers::NONE, egui::Key::Space))
         {
             media::play_pause(app, m, &app.show.screen(&m.key.id()), out);
         }
@@ -439,14 +439,14 @@ fn panel_contents(
     if free
         && ui.ui_contains_pointer()
         && clock.is_some()
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+        && ui.input_mut(|i| crate::app::press_once(i, egui::Modifiers::NONE, egui::Key::Enter))
     {
         edit(out, m, ScreenEdit::StartPause);
     }
     // Alt+Enter over the panel is its Clear Everything.
     if free
         && ui.ui_contains_pointer()
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::Enter))
+        && ui.input_mut(|i| crate::app::press_once(i, egui::Modifiers::ALT, egui::Key::Enter))
     {
         edit(out, m, ScreenEdit::ClearAll);
     }

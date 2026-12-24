@@ -39,13 +39,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetWindowLongW,
     HWND_TOPMOST, KillTimer, LWA_ALPHA, LWA_COLORKEY, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetTimer,
-    SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, ShowWindow, TranslateMessage,
-    ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER, WM_WINDOWPOSCHANGING,
-    WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
+    PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetCursor, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos,
+    ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP,
+    WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_QUIT, WM_SETCURSOR, WM_TIMER,
+    WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WaitMessage,
 };
 use windows::core::w;
 
@@ -438,6 +438,24 @@ impl PatternWindow {
     pub fn video_length(&self) -> Option<f64> {
         let length = f64::from_bits(self.video_length.load(Ordering::Relaxed));
         (length > 0.0).then_some(length)
+    }
+
+    /// Puts the window over `rect` (desktop pixels) again, its size when it opened: Windows
+    /// moves windows about while displays come and go.
+    pub fn put_back(&self, rect: IRect) {
+        // SAFETY: positions a window of ours without waiting for its thread; harmless if
+        // it has closed.
+        let _ = unsafe {
+            SetWindowPos(
+                HWND(self.hwnd as *mut std::ffi::c_void),
+                None,
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            )
+        };
     }
 
     /// Shows another pattern, or none (the other layers).
@@ -1499,7 +1517,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(1)
         }
         WM_WINDOWPOSCHANGING => {
-            use windows::Win32::UI::WindowsAndMessaging::{SWP_NOZORDER, WINDOWPOS};
+            use windows::Win32::UI::WindowsAndMessaging::WINDOWPOS;
             // Clicked or focused, Windows would raise the window to the top of the
             // topmost band, over the blackouts. Seraphim alone orders it (below a window
             // or to HWND_TOPMOST), so a raise to plain HWND_TOP is ignored.

@@ -388,6 +388,7 @@ pub(crate) fn next_mode(now: Option<ClockMode>, last_countdown: ClockMode) -> Cl
 /// put the media in that place on it, End turns Time's Up on or off, Page Down Heads Up, and Delete
 /// fades the screen to black (or back).
 pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    use crate::app::press_once;
     use egui::{Key, Modifiers};
     let s = app.show.screen(&m.key.id());
     let clock = s.clock.as_ref();
@@ -398,7 +399,7 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
     let snd = &app.settings.sounds;
     // The context stays locked inside `input_mut`: its memory is written after it.
     let insert = ctx.input_mut(|i| {
-        let insert = i.consume_key(none, Key::Insert);
+        let insert = press_once(i, none, Key::Insert);
         if insert {
             out.push(Command::Select(m.key.clone()));
             if app.pattern_window.is_none() {
@@ -406,31 +407,31 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
             }
         }
         // Exactly Space: Shift+Space switches Preview and Live (and egui ignores Shift here).
-        let space = clock.is_some() && i.modifiers.is_none() && i.consume_key(none, Key::Space);
-        if i.consume_key(none, Key::PageUp) || space {
+        let space = clock.is_some() && i.modifiers.is_none() && press_once(i, none, Key::Space);
+        if press_once(i, none, Key::PageUp) || space {
             edit(out, m, ScreenEdit::StartPause);
         }
-        if clock.is_some() && i.consume_key(Modifiers::CTRL, Key::Enter) {
+        if clock.is_some() && press_once(i, Modifiers::CTRL, Key::Enter) {
             edit(out, m, ScreenEdit::Reset);
         }
-        if i.consume_key(none, Key::Home) {
+        if press_once(i, none, Key::Home) {
             edit(
                 out,
                 m,
                 ScreenEdit::Clock(Some(next_mode(clock.map(|c| c.mode), last))),
             );
         }
-        if i.consume_key(none, Key::End) {
+        if press_once(i, none, Key::End) {
             out.push(Command::SetBellsAtZero(!snd.bells_at_zero));
         }
-        if i.consume_key(none, Key::PageDown) {
+        if press_once(i, none, Key::PageDown) {
             out.push(Command::SetChimeAtWarning(!snd.chime_at_warning));
         }
-        if i.consume_key(none, Key::Delete) {
+        if press_once(i, none, Key::Delete) {
             out.push(Command::FadeBlackout(m.gdi_name.clone()));
         }
         // Alt+0: no pattern on this screen.
-        if i.consume_key(Modifiers::ALT, Key::Num0) {
+        if press_once(i, Modifiers::ALT, Key::Num0) {
             out.push(Command::ShowPattern {
                 gdi_name: m.gdi_name.clone(),
                 pattern: None,
@@ -440,7 +441,7 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         let slots = app.settings.test_pattern.slots();
         let alt_keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
         for (k, key) in alt_keys.into_iter().enumerate() {
-            if i.consume_key(Modifiers::ALT, key)
+            if press_once(i, Modifiers::ALT, key)
                 && let Some(name) = slots.get(k).copied().flatten()
                 && app.can_show(&m.gdi_name, name)
             {

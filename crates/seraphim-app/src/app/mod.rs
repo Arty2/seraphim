@@ -69,7 +69,7 @@ use control::{
 };
 use downloads::Downloaded;
 use keys::DIGIT_KEYS;
-pub(crate) use keys::typing_id;
+pub(crate) use keys::{press_once, typing_id};
 use media::{Imported, PatternImage, RecentThumb, TurnedPicture};
 use outputs::Output;
 use restack::Overlay;
@@ -1571,7 +1571,14 @@ impl SeraphimApp {
 
     /// Takes the newest display report and keeps the selection valid.
     fn poll_displays(&mut self, ctx: &Context) {
-        let Some(report) = self.reports.try_iter().last() else {
+        // The newest reading; one that failed doesn't hide a good one just before it.
+        let Some(report) = self.reports.try_iter().reduce(|before, now| {
+            if now.is_err() && before.is_ok() {
+                before
+            } else {
+                now
+            }
+        }) else {
             return;
         };
         match report {
@@ -1801,7 +1808,12 @@ impl SeraphimApp {
             }
             Err(e) => {
                 tracing::error!("reading displays: {e}");
-                self.displays = Displays::Failed(e);
+                // Windows can fail to answer while displays change; it's asked again. Until
+                // then what was read last stands: with none, every blackout, staged change
+                // and join would go.
+                if !matches!(self.displays, Displays::Ready(_)) {
+                    self.displays = Displays::Failed(e);
+                }
             }
         }
     }

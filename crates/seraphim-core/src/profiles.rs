@@ -553,9 +553,11 @@ impl Profile {
                     .map(|d| d.key.clone()),
             )
             .collect();
-        self.displays.retain(|d| {
-            !gone.contains(&d.key) && !d.mirror_of.as_ref().is_some_and(|k| gone.contains(k))
-        });
+        self.displays.retain(|d| !gone.contains(&d.key));
+        // A connected one that duplicated one of them extends.
+        for d in &mut self.displays {
+            d.mirror_of.take_if(|k| gone.contains(k));
+        }
         self.joins
             .retain(|j| !gone.contains(&j.a) && !gone.contains(&j.b));
         gone.len()
@@ -797,7 +799,9 @@ fn display_differences(profile: &Profile, monitors: &[Monitor], by: MatchBy) -> 
                 Difference::Scale(n),
             ),
             (
-                d.hdr.is_some_and(|h| h != mon.color.hdr_enabled),
+                // Only where there's HDR (another port may have none): loading can't set it.
+                d.hdr
+                    .is_some_and(|h| mon.color.hdr_supported && h != mon.color.hdr_enabled),
                 Difference::Hdr(n),
             ),
         ];
@@ -1185,6 +1189,31 @@ mod tests {
     }
 
     #[test]
+    fn a_connected_duplicate_stays_when_its_source_is_removed() {
+        let mut ms = vec![mon(1, 10, 0, true), mon(2, 20, 0, false)];
+        ms[1].mirror_of = Some(1);
+        let mut p = Profile::from_current("Desk", &ms);
+        assert!(p.displays[1].mirror_of.is_some());
+        // The source is away: its duplicate extends.
+        ms[1].mirror_of = None;
+        assert_eq!(p.remove_not_connected(&ms[1..], MatchBy::ModelAndSerial), 1);
+        assert_eq!(p.displays.len(), 1);
+        assert_eq!(p.displays[0].key, ms[1].key);
+        assert_eq!(p.displays[0].mirror_of, None);
+    }
+
+    #[test]
+    fn hdr_the_display_no_longer_offers_is_no_difference() {
+        let mut ms = vec![mon(1, 10, 0, true)];
+        ms[0].color.hdr_supported = true;
+        ms[0].color.hdr_enabled = true;
+        let p = Profile::from_current("Desk", &ms);
+        ms[0].color.hdr_supported = false;
+        ms[0].color.hdr_enabled = false;
+        assert_eq!(differences(&p, &ms, &[], MatchBy::ModelAndSerial), 0);
+    }
+
+    #[test]
     fn a_disconnected_display_keeps_its_saved_place() {
         let ms = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
         let p = Profile::from_current("Desk", &ms);
@@ -1230,6 +1259,7 @@ mod tests {
         now[1].mode.width = 2560;
         now[1].rotation = Rotation::Portrait;
         now[0].scale_pct = Some(125);
+        now[0].color.hdr_supported = true;
         now[0].color.hdr_enabled = true;
         let mut p_hdr = p.clone();
         p_hdr.displays[0].hdr = Some(false);
