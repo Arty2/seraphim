@@ -395,7 +395,7 @@ pub struct Projectors {
     shared: Arc<Shared>,
     threads: HashMap<String, Sender<Msg>>,
     tickets: u64,
-    watched: Option<String>,
+    watched: Vec<String>,
 }
 
 impl fmt::Debug for Projectors {
@@ -422,7 +422,7 @@ impl Projectors {
             }),
             threads: HashMap::new(),
             tickets: 0,
-            watched: None,
+            watched: Vec::new(),
         }
     }
 
@@ -505,20 +505,20 @@ impl Projectors {
         }
     }
 
-    /// Asks this projector how it is every few seconds, and no other. Cheap to repeat.
+    /// Asks these projectors how they are every few seconds, and no others. Cheap to repeat.
     ///
     /// # Errors
     /// When its thread can't start.
-    pub fn watch(&mut self, address: Option<&str>) -> io::Result<()> {
-        if self.watched.as_deref() == address {
-            return Ok(());
-        }
-        if let Some(old) = self.watched.take() {
+    pub fn watch(&mut self, addresses: &[&str]) -> io::Result<()> {
+        while let Some(i) = (self.watched.iter()).position(|w| !addresses.contains(&w.as_str())) {
+            let old = self.watched.swap_remove(i);
             send(&self.thread(&old)?, Msg::Watch(false))?;
         }
-        if let Some(new) = address {
-            send(&self.thread(new)?, Msg::Watch(true))?;
-            self.watched = Some(new.to_owned());
+        for &new in addresses {
+            if !self.watched.iter().any(|w| w == new) {
+                send(&self.thread(new)?, Msg::Watch(true))?;
+                self.watched.push(new.to_owned());
+            }
         }
         Ok(())
     }
@@ -528,10 +528,11 @@ impl Projectors {
     /// # Errors
     /// When its thread can't start.
     pub fn forget(&mut self, address: &str) -> io::Result<()> {
-        if self.watched.as_deref() == Some(address) {
-            self.watch(None)?;
-        }
         let thread = self.thread(address)?;
+        if let Some(i) = self.watched.iter().position(|w| w == address) {
+            self.watched.swap_remove(i);
+            send(&thread, Msg::Watch(false))?;
+        }
         self.shared.update(address, |s| *s = Status::default());
         self.shared
             .forgetting

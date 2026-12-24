@@ -59,14 +59,14 @@ one-off Windows runner, copied unrenamed into `docs/screenshots/`); new UI is pr
   for review (or open one as ready), add the `build` label, start Run workflow, push a
   tag or run `cargo build -p seraphim-app` on your own.
 - Every new build bumps the patch version first (0.3.1 → 0.3.2): marking a pull request
-  ready for review (once; later pushes don't build), the `build` label and each push to
-  a labelled one, Actions → Run workflow, and a tag.
+  ready for review (unless its commit is built, by a beta say; later pushes don't build), the
+  `build` label and each push to a labelled one, Actions → Run workflow, and a tag.
   Change `version` in the root `Cargo.toml` and its two workspace dependency lines, run
   `cargo update -w` so `Cargo.lock` follows, and rename the top `CHANGELOG.md` heading
   to the new version (`## v0.3.2 · unreleased`). Unreleased changes stay in that one section; a release
   gives it its date. `scripts/gates.sh` checks they agree.
 - Pull requests open as drafts, with the template filled in, in plain words.
-  CI checks every push, and builds `seraphim.exe` once when it's marked ready for review.
+  CI checks and builds the same files once (`scripts/ci-plan.sh`); a beta needs all of main.
 - Watch a pull request (its CI, its comments) only when asked; never start following one
   or schedule check-ins on your own initiative.
 - Scripts, screenshots and notes made to check something go in a scratch folder outside

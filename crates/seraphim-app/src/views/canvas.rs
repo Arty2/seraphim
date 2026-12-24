@@ -2393,7 +2393,7 @@ fn disconnected_outline(
         }
         (None, Some(power)) => {
             outline(ui, r, false, color);
-            power.show_centred(ui, room, power_id, out);
+            power.show_centred(ui, room, BADGE, power_id, out);
         }
         (None, None) => {
             outline_word(ui, r, &app.i18n.t("canvas-disconnected"), false, color);
