@@ -442,6 +442,7 @@ pub fn timer_keys(ctx: &egui::Context, app: &SeraphimApp, m: &Monitor, out: &mut
         for (k, key) in alt_keys.into_iter().enumerate() {
             if i.consume_key(Modifiers::ALT, key)
                 && let Some(name) = slots.get(k).copied().flatten()
+                && app.can_show(&m.gdi_name, name)
             {
                 out.push(Command::UseRecentOn(m.gdi_name.clone(), name.to_owned()));
                 edit(out, m, ScreenEdit::Media(true));

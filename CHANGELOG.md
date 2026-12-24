@@ -12,6 +12,9 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - If Seraphim crashes while Find My Mouse shows its big arrow, the pointer comes back
 - mpv always closes with Seraphim, also after a crash
 - Devices: a display's live picture or a video no longer stays frozen after the Wi-Fi drops for a moment, and a slow device catches up sooner
+- Playlists, loops and the waiting music go on while Seraphim is in the tray or minimized
+- Media whose file is missing no longer puts the screen's last media Live instead; `seraphim-cli media` says the file isn't there
+- Devices: a virtual screen that follows a duplicate display shows its live picture, not black
 - `seraphim-cli` can reach Seraphim again after another program held its connection without reading the reply
 
 ## v0.5.8 · 2026-12-24

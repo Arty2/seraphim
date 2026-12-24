@@ -32,7 +32,24 @@ or on a phone, tablet or TV**).
 - Safari's whole-file way no longer takes an error's text for the video, and stops reading when
   another is shown: not tried in Safari.
 - Videos have an `ETag` and answer `If-Range`: one replaced under its name isn't mixed with the old.
+- Pictures for the encoder are resized by `fast_image_resize` and turned to NV12 by `yuv`
+  (`Nv12` in `core/remote/live.rs`): about 3 ms instead of 6 for 1080p to 720p, on Linux.
 - Next: TESTING.md, the live desktop and a video on a real phone, with its Wi-Fi off and on again.
+
+**The app and the devices' page, three more reviews** (in v0.5.10; the page in Chromium against the old
+one, core, remote and CLI tests on Linux, clippy for Windows; **the app's part has no test and wasn't run
+on Windows**).
+- Sounds go on in the tray and minimized: playlists, loops, the waiting music's ducking
+  (`sound_events`, `sound_lengths_step`, `music_step` are in `logic`, not `ui`).
+- A virtual screen that follows a duplicate gets its live desktop; one that follows a display
+  that's away no longer asks for a video that isn't served.
+- Media whose file isn't there is refused (`can_show`); before, the screen's last media went Live.
+- Play lifts only the black Stop made, also after the panic button or Blackout Others.
+- Apply from its question starts Undo at the newest History entry, as plain Apply does.
+- The page: a screen's button isn't replaced under a finger, one event stream however often it starts.
+- Not read: views (but for the devices' and virtual screens'), core `layout` and `settings`, win `display`, `apply`,
+  `pattern`.
+- Next: a playlist started from a phone with Seraphim in the tray; `seraphim-cli media 1 2` with that file moved away.
 
 **`--demo` shows a small hall** (v0.5.9, only built for testing; in v0.5.10-beta; core and CLI tests on Linux, clippy for
 Windows; a CI build filmed under Wine): a portrait display, the operator's (primary), and two 4K projectors for the audience,

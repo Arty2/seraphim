@@ -75,6 +75,7 @@ const timer = (what) => ask({ command: "timer", target: target(), timer: what, h
 let events = null;
 let quiet = 0;
 let retry = 0;
+let starts = 0;
 /** The PIN a link brought, until it's known whether this device needs one. */
 let linked = null;
 
@@ -97,12 +98,15 @@ function lose() {
     again may hold an old PIN, which mustn't count as a wrong try. */
 async function start() {
   clearTimeout(retry);
+  // Asked for again meanwhile (the page shown, a link opened): only the last counts.
+  const run = ++starts;
   let status;
   try {
     ({ status } = await fetch("/me", { signal: AbortSignal.timeout(QUIET_MS) }));
   } catch {
-    return lose();
+    status = 0;
   }
+  if (run !== starts) return;
   if (status !== 200 && status !== 401) return lose();
   const pin = linked;
   linked = null;
@@ -314,7 +318,8 @@ function picture(id) {
       pictures.set(id, URL.createObjectURL(blob));
       if (show) update();
     }).catch(() => setTimeout(() => {
-      pictures.delete(id);
+      // Asked for again meanwhile, it may be here.
+      if (pictures.get(id) === null) pictures.delete(id);
       // The tiles ask for it again only when they're drawn.
       if (show) update();
     }, PICTURE_RETRY_MS));
@@ -477,7 +482,9 @@ function updateControl() {
     chosen = (open.find((s) => s.audience) ?? open[0])?.key ?? null;
     hadClock = false;
   }
-  $("screens").replaceChildren(...show.screens.map((s) => {
+  const row = show.screens.map((s) => [s, SECTIONS.some((x) => has(s.live, x)) || s.blackout]);
+  const drawn = [chosen, row.map(([s, live]) => [s.key, s.name, s.open, live])];
+  rebuild("screens", drawn, () => row.map(([s, live]) => {
     const b = document.createElement("button");
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", s.key === chosen);
@@ -487,7 +494,7 @@ function updateControl() {
     const name = document.createElement("span");
     name.textContent = s.name;
     b.append(n, name);
-    if (SECTIONS.some((x) => has(s.live, x)) || s.blackout) {
+    if (live) {
       const d = document.createElement("i");
       d.className = "live-dot";
       b.append(d);
