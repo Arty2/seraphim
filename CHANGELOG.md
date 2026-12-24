@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.11 · unreleased
+## v0.5.12 · unreleased
 
 ### New
 - Joined displays: an app's own maximize button now fills both. Restoring puts the window back where it was. Settings → Application → Maximize across Joined Displays turns it off; `seraphim-cli setting maximize_across` too

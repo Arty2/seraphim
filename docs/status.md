@@ -21,14 +21,14 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
-**Virtual screens: resolution, fit and turn** (in v0.5.11; core and remote tests on Linux, the page in
+**Virtual screens: resolution, fit and turn** (in v0.5.12; core and remote tests on Linux, the page in
 Chromium at every fit and turn, clippy for Windows; **not run on Windows: neither the settings' look nor
 the encoder at 1080p**). Next: TESTING.md, "Virtual screen's picture".
 - `VirtualScreen::resolution`, `fit`, `turned_deg`; the page's part is `dressStage` in `web/video.js`.
 - A 720p and a 1080p device on one display are two films, each captured and encoded.
 - Only for virtual screens: a device put on a display itself gets 720p, whole and upright.
 
-**Streaming to devices, three reviews** (in v0.5.11; remote tests on Linux, the page in Chromium with the
+**Streaming to devices, three reviews** (in v0.5.12; remote tests on Linux, the page in Chromium with the
 demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
 or on a phone, tablet or TV**).
 - A link lost without a word is noticed and asked for again: the live desktop (`QUIET_MS` in
@@ -43,7 +43,7 @@ or on a phone, tablet or TV**).
   (`Nv12` in `core/remote/live.rs`): about 3 ms instead of 6 for 1080p to 720p, on Linux.
 - Next: TESTING.md, the live desktop and a video on a real phone, with its Wi-Fi off and on again.
 
-**The app and the devices' page, three more reviews** (in v0.5.11; the page in Chromium against the old
+**The app and the devices' page, three more reviews** (in v0.5.12; the page in Chromium against the old
 one, core, remote and CLI tests on Linux, clippy for Windows; **the app's part has no test and wasn't run
 on Windows**).
 - Sounds go on in the tray and minimized: playlists, loops, the waiting music's ducking
