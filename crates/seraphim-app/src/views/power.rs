@@ -80,7 +80,8 @@ impl PowerButton {
             return asleep.then(|| Self::over_ddc(app, m)).flatten();
         };
         // One not heard from lately is on, as Windows sees its display: a picture that may
-        // be showing isn't dimmed over an old answer. The widget keeps asking.
+        // be showing isn't dimmed over an old answer. The widget and
+        // the canvas keep asking.
         let status = app.projector_status(address)?;
         let off = status
             .power_now()

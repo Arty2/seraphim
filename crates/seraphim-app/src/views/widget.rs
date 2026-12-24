@@ -214,6 +214,8 @@ fn tiles(
         .zip(&rects)
         .map(|(m, r)| (*r, app.previewed_rect(m)))
         .collect();
+    // By their places, the disconnected ones too: a projector in standby may be one.
+    let with_gone: Vec<Monitor> = monitors.iter().map(|m| (*m).clone()).collect();
     for (((m, &r), &row), slot) in monitors.iter().zip(&rects).zip(&rows).zip(&slots) {
         let inside = slot.header == Slot::Inside;
         if seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some() {
@@ -251,7 +253,9 @@ fn tiles(
                 Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
             );
         }
-        super::canvas::seam_fade(ui, app, app.monitors(), m, r);
+        if let Some(fade) = super::canvas::seam_fade(app, &with_gone, m, r) {
+            ui.painter().add(egui::Shape::mesh(fade));
+        }
         power_on(ui, app, m, clear_of(r, row, inside), false, out);
         // An audience screen's red (tally) border. Inside the tile: tiles touch, and
         // outside it would run over the neighbour's.

@@ -788,6 +788,10 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .zip(&labels)
         .map(|(r, l)| place_labels(*r, *l, preview))
         .collect();
+    // With the disconnected ones where they'd be: a projector in standby is one of them.
+    let with_gone: Vec<Monitor> = (all.iter().cloned())
+        .chain(gone.iter().map(|(d, at)| d.stand_in(*at)))
+        .collect();
     for ((m, r), at) in monitors.iter().zip(&rects).zip(&mut placed) {
         at.picture = r.shrink(TILE_INSET);
         if let Some([a, b]) = seam_edge(app, all, m, *r) {
@@ -800,6 +804,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 },
             ));
         }
+        at.fade = (seam_fade(app, &with_gone, m, at.picture)).filter(|_| preview);
     }
     // Duplicate monitors' floating headers: their cables go behind every tile and badge.
     // Each duplicate floats above its source, in one row: they narrow when there are too
@@ -895,20 +900,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let mut tiles: Vec<_> = monitors.iter().zip(&rects).zip(&placed).collect();
     // One that's off goes under its joined partner, whose picture fades out over it.
     tiles.sort_by_key(|((m, _), _)| (!app.is_off(m), app.selected.as_ref() == Some(&m.key)));
-    // With the disconnected ones where they'd be: a projector in standby is one of them.
-    let with_gone: Vec<Monitor> = (all.iter().cloned())
-        .chain(gone.iter().map(|(d, at)| d.stand_in(*at)))
-        .collect();
     for ((m, r), at) in tiles {
         let resp = tile(ui, app, m, *r, at, &ia_map, out);
         tile_border(ui, app, all, m, *r);
-        let inner = r.shrink(TILE_INSET);
-        seam_fade(ui, app, &with_gone, m, at.picture);
-        // Clear of a header inside the tile.
-        let mut room = inner;
-        if at.header_inside {
-            room.min.y = (at.header.bottom() + 8.0).min(room.max.y);
-        }
+        let has_picture = preview && app.previews.texture(&m.gdi_name).is_some();
+        let room = at.clear_of_labels(r.shrink(TILE_INSET), preview, has_picture);
         views::widget::power_on(ui, app, m, room, false, out);
         if dragging_file {
             drop_hint(ui, app, *r, pointer);
@@ -1075,27 +1071,27 @@ fn seam_edge(app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect) -> Option
     })
 }
 
-/// Over the picture of a joined display (in `r`) whose partner is off: it fades out to
-/// black over the overlap, as a projector that blends its edge shows it. With both on, the
-/// two fades add up to an even picture, and nothing is drawn. `all`: the displays by their
-/// places, those that aren't connected too.
-pub(crate) fn seam_fade(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect) {
+/// What goes over the picture of a joined display (in `r`) whose partner is off: it fades
+/// out to black over the overlap, as a projector that blends its edge shows it. With both
+/// on, the two fades add up to an even picture, and it's `None`. `all`: the displays by
+/// their places, those that aren't connected too.
+pub(crate) fn seam_fade(
+    app: &SeraphimApp,
+    all: &[Monitor],
+    m: &Monitor,
+    r: Rect,
+) -> Option<egui::Mesh> {
     use seraphim_core::join::{Axis, join_of, span};
     let off = |k: &MonitorKey| match app.monitors().iter().find(|c| &c.key == k) {
         Some(c) => app.is_off(c),
         None => true,
     };
-    let Some(j) = join_of(&app.joins, &m.key).filter(|j| j.fade) else {
-        return;
-    };
+    let j = join_of(&app.joins, &m.key).filter(|j| j.fade)?;
     if off(&m.key) || !j.partner(&m.key).is_some_and(off) {
-        return;
+        return None;
     }
-    let Some((axis, (strip, dark_last))) =
-        span(j, all).and_then(|s| Some((s.axis, s.blended_strip(&m.key)?)))
-    else {
-        return;
-    };
+    let s = span(j, all)?;
+    let (axis, (strip, dark_last)) = (s.axis, s.blended_strip(&m.key)?);
     let at = |x: i32, y: i32| {
         r.min
             + vec2(
@@ -1125,7 +1121,7 @@ pub(crate) fn seam_fade(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor
     }
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
-    ui.painter().add(egui::Shape::mesh(mesh));
+    Some(mesh)
 }
 
 /// The colour of a tile's border ([`tile_border`]).
@@ -1226,6 +1222,32 @@ struct Placed {
     /// Where the preview goes: a little in from the border, but up to the edge a joined
     /// display shares with its partner, so the two pictures meet under the dashed seam.
     picture: Rect,
+    /// What goes over the preview, under the labels, while its joined partner is off
+    /// ([`seam_fade`]).
+    fade: Option<egui::Mesh>,
+}
+
+impl Placed {
+    /// The part of the tile's `inner` area that no label is written on, for Power On.
+    fn clear_of_labels(&self, inner: Rect, preview: bool, has_picture: bool) -> Rect {
+        /// Between a label and what's beside it.
+        const GAP: f32 = 8.0;
+        let specs_bottom = self.specs.y + 2.0 * SPEC_LINE_H;
+        let mut room = inner;
+        if !preview {
+            // The box holds everything, the specs under the header.
+            room.min.y = (specs_bottom + GAP).min(room.max.y);
+            return room;
+        }
+        if self.header_inside {
+            room.min.y = (self.header.bottom() + GAP).min(room.max.y);
+        }
+        // With a picture they only show on hover.
+        if self.specs_inside && !has_picture {
+            room.max.y = (self.specs.y - GAP).max(room.min.y);
+        }
+        room
+    }
 }
 
 fn place_labels(r: Rect, l: Labels, preview: bool) -> Placed {
@@ -1275,6 +1297,7 @@ fn place_labels(r: Rect, l: Labels, preview: bool) -> Placed {
         header_inside: preview && l.header == Slot::Inside,
         specs_inside: preview && l.specs == Slot::Inside,
         picture: r.shrink(TILE_INSET),
+        fade: None,
     }
 }
 
@@ -1496,6 +1519,10 @@ fn tile(
             layers.multiply_opacity(TRANSLUCENT_OVERLAYS);
         }
         super::layers::paint(&layers, app, now, inner);
+    }
+    // Under the labels, which may be inside the tile.
+    if let Some(fade) = &at.fade {
+        ui.painter().add(egui::Shape::mesh(fade.clone()));
     }
     // Blacked out: the preview still shows what's under the overlay, dimmed, in step
     // with the screen's fade.

@@ -600,7 +600,7 @@ impl SeraphimApp {
     }
 
     /// Each frame: takes in what the projectors said, and asks those on screen (the
-    /// Inspector's, the widget's) how they are.
+    /// Inspector's, the canvas's, the widget's) how they are.
     pub(super) fn update_projectors(&mut self, ctx: &Context) {
         let seen = &mut self.linked.seen;
         if let Some(s) = self.linked.projectors.as_ref().and_then(|p| p.newer(seen)) {
@@ -613,7 +613,9 @@ impl SeraphimApp {
         }
         self.mute_with_blackouts();
         let visible = !self.hidden && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        // The widget says which connected ones are off; the Inspector, how its own is.
+        // The widget and the canvas say which connected ones are off; the Inspector, how its
+        // own is.
+        let canvas = self.settings.ui.view == seraphim_core::settings::View::Graphical;
         let keys: Vec<&MonitorKey> = if !visible {
             Vec::new()
         } else if self.widget.is_some() {
@@ -621,7 +623,12 @@ impl SeraphimApp {
             tiles.map(|m| &m.key).collect()
         } else {
             let open = self.settings.ui.inspector_open();
-            self.selected.iter().filter(|_| open).collect()
+            let tiles = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+            let own = self.selected.iter().filter(|_| open);
+            // The selected one may be in twice: it's asked once all the same.
+            (tiles.filter(|_| canvas).map(|m| &m.key))
+                .chain(own)
+                .collect()
         };
         let watched: Vec<String> = (keys.into_iter())
             .filter_map(|k| self.projector_address(k).map(str::to_owned))
