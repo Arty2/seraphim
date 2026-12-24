@@ -18,13 +18,18 @@ import soundfile
 import drive
 from narration import NARRATION
 
-BREATH = .55  # between sentences
-REST = .6  # between parts
+BREATH = .95  # between sentences
+REST = 1.1  # between parts
 
 # Places in the app's window, as they are in a --stills picture.
 VIEW, INTERACTIVE, TO_WIDGET = (441, 84), (740, 84), (1821, 84)
 TIMER_FIELD, NEXT_ON = (300, 607), (186, 439)
 HILL_TITLE, HILL_DROP = (1640, 490), (1085, 392)
+MAXIMIZE_TICK = (1428, 772)  # in the menu a right-click at HILL_TITLE opens
+# Display 1's mark (the audience sees it) and its eye (blackout).
+MARK, EYE = (967, 341), (1220, 349)
+# The Show panel: the button that detaches it, where it is held and put, then its close button.
+DETACH, PANEL_GRIP, PANEL_PUT, PANEL_CLOSE = (543, 161), (430, 161), (990, 141), (1163, 144)
 # In the Show panel, scrolled to its end.
 PANEL, COLOR_BARS, PATTERN_LIVE = (400, 800), (457, 832), (532, 707)
 # The panic button, with the Show panel gone (it is closed for the widget).
@@ -52,6 +57,23 @@ def switch(h, place, full, secs):
             if is_full(h) == full:
                 return
     raise SystemExit("the app didn't change between its window and the widget")
+
+
+def is_blue(h, x, y, size):
+    """Whether something in this square has the app's blue: a button that's on, a tick."""
+    part = h.grab()[y:y + size, x:x + size].astype(int)
+    return ((part[..., 2] > 200) & (part[..., 0] < 100)).sum() > 20
+
+
+def open_panel(h):
+    x, y = SHOW_PANEL
+    for _ in range(3):
+        if is_blue(h, x - 24, y - 24, 48):
+            return
+        h.click(x, y, .4)
+        h.move(x + 700, y + 40, .3)
+        time.sleep(1)
+    raise SystemExit("the Show panel didn't open")
 
 
 def to_widget(h, secs):
@@ -83,16 +105,39 @@ def part_table(h):
     h.move(900, 480, 2.2)
 
 
-def part_interactive(h):
+def part_audience(h):
     h.click(*VIEW)
+    time.sleep(.6)
+    h.move(1100, 480, 1.4)
+    time.sleep(2.2)
+    h.click(*MARK, 1.4)
+
+
+def part_blackout(h):
+    h.click(*EYE, 1.4)
+    time.sleep(1)
+    h.move(1250, 640, 1.6)
+
+
+def part_interactive(h):
     h.click(*INTERACTIVE)
     h.move(*HILL_TITLE, 1.3)
     time.sleep(.3)
     h.drag(*HILL_DROP, 2.4)
     time.sleep(.5)
     h.click(*HILL_DROP, .1)  # to the front
-    time.sleep(1.4)
-    h.click(*INTERACTIVE)
+
+
+def part_maximize(h):
+    h.double_click(*HILL_DROP, .1)
+    time.sleep(1.8)
+    h.click(*INTERACTIVE, 1.6)
+
+
+def part_reveal(h):
+    h.click(*EYE, 1.4)
+    time.sleep(.8)
+    h.move(1250, 640, 1.6)
 
 
 def part_timer(h):
@@ -124,14 +169,24 @@ def part_music(h):
     h.click(*MUSIC, 1.4)
 
 
-def part_widget(h):
-    h.click(*SHOW_PANEL)  # closed, or it would float beside the widget
+def part_detach(h):
+    h.click(*DETACH, 1.4)
+    time.sleep(1.2)
+    h.move(*PANEL_GRIP, .9)
+    time.sleep(.3)
+    h.drag(*PANEL_PUT, 2.6)
     time.sleep(.5)
+    h.move(1010, 470, 1.4)
+
+
+def part_widget(h):
     to_widget(h, 1.8)
     time.sleep(1.4)
 
 
 def part_inspector(h):
+    h.click(*PANEL_CLOSE, 1.4)
+    time.sleep(.6)
     to_full(h, 1.4)
     time.sleep(.8)
     h.click(*INSPECTOR, 1)
@@ -199,8 +254,26 @@ def place_widget(h):
     time.sleep(.6)
     to_full(h, .4)
     time.sleep(.6)
-    h.click(*SHOW_PANEL, .4)
-    time.sleep(1)
+    open_panel(h)
+
+
+def set_double_click(h):
+    """Off camera: a double-click on the video's window maximizes it, as on most windows. For
+    a video player it's F11 otherwise, which the demo's drawn windows don't act on."""
+    h.click(*INTERACTIVE, .4)
+    x, y = MAXIMIZE_TICK
+    for ticked in False, True:  # the menu closes at each click; open again, it shows the tick
+        h.move(*HILL_TITLE, .4)
+        time.sleep(.3)
+        h.button(True, 3)
+        h.button(False, 3)
+        time.sleep(1)
+        if ticked and not is_blue(h, x - 14, y - 14, 28):
+            raise SystemExit("the window menu's Maximize wasn't ticked")
+        h.click(x, y, .4)
+        time.sleep(.6)
+    h.click(*INTERACTIVE, .4)
+    time.sleep(.5)
 
 
 def spoken(part, sentences):
@@ -236,6 +309,8 @@ def main():
     stills = "--stills" in sys.argv
     h = drive.start()
     place_widget(h)
+    set_double_click(h)
+    open_panel(h)
     h.move(1700, 1000, .3)
     h.path.clear()
     h.clicks.clear()

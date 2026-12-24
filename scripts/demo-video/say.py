@@ -24,7 +24,7 @@ VOICES = {"adam": 11, "echo": 12, "eric": 13, "fenrir": 14, "liam": 15, "michael
           "onyx": 17, "puck": 18, "daniel": 24, "fable": 25, "george": 26, "lewis": 27}
 VOICE = "michael"
 SPEED = .88  # 1 is the voice's own pace
-THOUGHT = .46  # a | in the script, seconds
+THOUGHT = .6  # a | in the script, seconds
 # Lighter: less chest, a little air.
 EFFECTS = ("highpass=95,equalizer=f=170:t=q:w=1:g=-2.5,equalizer=f=4200:t=q:w=1:g=1.5,"
            "acompressor=threshold=-20dB:ratio=2:attack=10:release=180:makeup=1.3,"
@@ -34,15 +34,19 @@ EFFECTS = ("highpass=95,equalizer=f=170:t=q:w=1:g=-2.5,equalizer=f=4200:t=q:w=1:
 def tinted_words():
     """The script's words with their sounds tinted, as a word list the voice reads first."""
     words = set(re.findall(r"[a-z]+", " ".join(t for _, ss in NARRATION for t in ss).lower()))
-    lines = []
+    known, lines = {}, []
     for line in (MODEL / "lexicon-us-en.txt").read_text(encoding="utf-8").splitlines():
         word, *sounds = line.split(" ")
-        if word in words:
-            words.remove(word)
-            sounds = ["ɛ" if s == "æ" else s for s in sounds]
-            if len(word) > 3:
-                sounds[-1] = {"z": "s", "d": "t", "v": "f"}.get(sounds[-1], sounds[-1])
-            lines.append(" ".join([word, *sounds]))
+        known.setdefault(word, sounds)
+    for word in sorted(words):
+        # The list lacks some plurals (displays, minutes), and the voice skips what it lacks.
+        sounds = known.get(word) or known.get(word.removesuffix("s"), []) + ["s"]
+        if sounds == ["s"]:
+            raise SystemExit(f"the voice can't say \"{word}\": use another word")
+        sounds = ["ɛ" if s == "æ" else s for s in sounds]
+        if len(word) > 3:
+            sounds[-1] = {"z": "s", "d": "t", "v": "f"}.get(sounds[-1], sounds[-1])
+        lines.append(" ".join([word, *sounds]))
     path = WORK / "lexicon-tinted.txt"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path

@@ -79,6 +79,15 @@ class Hands:
         time.sleep(.09)
         self.button(False)
 
+    def double_click(self, x, y, secs=None):
+        self.move(x, y, secs)
+        time.sleep(.3)
+        for _ in range(2):
+            self.button(True)
+            time.sleep(.06)
+            self.button(False)
+            time.sleep(.09)
+
     def drag(self, x, y, secs=1.2):
         """From where the pointer is."""
         self.button(True)
