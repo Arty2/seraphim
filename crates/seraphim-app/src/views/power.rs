@@ -1,9 +1,10 @@
 //! Standby / Power On as a label and its icon: in the Inspector's header, and in place of
-//! DISCONNECTED on a projector's outline (design/mockups/power-label.html). Over PJLink
+//! DISCONNECTED on a projector's outline (design/mockups/power-label.html), and in the
+//! widget, over the tile of a display that's off. Over PJLink
 //! for a display linked to its projector, else over DDC/CI.
 
 use egui::{Color32, Id, Rect, Sense, Ui, pos2, vec2};
-use seraphim_core::ddc::{POWER_ON, POWER_VCP, power_toggle};
+use seraphim_core::ddc::{POWER_ON, POWER_VCP, is_asleep, power_toggle};
 use seraphim_core::model::{Monitor, MonitorKey};
 use seraphim_core::pjlink::Power;
 use seraphim_core::projector::{Status, Target};
@@ -68,6 +69,27 @@ impl PowerButton {
         Some(button)
     }
 
+    /// For the widget: only to wake a display, `gone` (not connected) or not; `None` while
+    /// it's on, or can't be woken. Standby's question has no room there.
+    pub(crate) fn waking(app: &SeraphimApp, m: &Monitor, gone: bool) -> Option<Self> {
+        if gone {
+            return Self::disconnected(app, &m.key);
+        }
+        let Some(address) = app.projector_address(&m.key) else {
+            let asleep = app.ddc_of(m)?.power.is_some_and(is_asleep);
+            return asleep.then(|| Self::over_ddc(app, m)).flatten();
+        };
+        // One not heard from lately is on, as Windows sees its display: a picture that may
+        // be showing isn't dimmed over an old answer. The widget keeps asking.
+        let status = app.projector_status(address)?;
+        let off = status
+            .power_now()
+            .is_some_and(|p| !matches!(p, Power::On | Power::WarmingUp));
+        (off || status.switching().is_some())
+            .then(|| Self::disconnected(app, &m.key))
+            .flatten()
+    }
+
     /// Over DDC/CI, for a display that says its power mode.
     fn over_ddc(app: &SeraphimApp, m: &Monitor) -> Option<Self> {
         if !cfg!(feature = "apply") || app.ddc_blocked(m).is_some() {
@@ -130,21 +152,34 @@ impl PowerButton {
     ) -> f32 {
         let label = self.layout(ui);
         let left = right - width(&label);
-        self.paint(ui, Some(label), pos2(left, y), id, out);
+        self.paint(
+            ui,
+            Some(label),
+            pos2(left, y),
+            super::canvas::BADGE,
+            id,
+            out,
+        );
         left
     }
 
-    /// Draws it in the middle of `r`: the icon alone where the label has no room, nothing
-    /// where the icon has none either.
-    pub(crate) fn show_centred(self, ui: &Ui, r: Rect, id: Id, out: &mut Vec<Command>) {
-        let side = super::canvas::BADGE;
-        if r.width() < side || r.height() < side {
+    /// Draws it in the middle of `r`, `height` tall: the icon alone where the label has no
+    /// room, nothing where a square that tall has none either.
+    pub(crate) fn show_centred(
+        self,
+        ui: &Ui,
+        r: Rect,
+        height: f32,
+        id: Id,
+        out: &mut Vec<Command>,
+    ) {
+        if r.width() < height || r.height() < height {
             return;
         }
         let label = Some(self.layout(ui)).filter(|g| width(g) + 2.0 * GAP <= r.width());
         let w = label.as_ref().map_or(theme::ICON, width);
         let at = pos2(r.center().x - w / 2.0, r.center().y);
-        self.paint(ui, label, at, id, out);
+        self.paint(ui, label, at, height, id, out);
     }
 
     fn layout(&self, ui: &Ui) -> std::sync::Arc<egui::Galley> {
@@ -153,20 +188,19 @@ impl PowerButton {
             .layout_no_wrap(self.label.clone(), font(), Color32::PLACEHOLDER)
     }
 
-    /// `at`: its left end, on the centreline of both the label's capitals and the icon.
+    /// `at`: its left end, on the centreline of both the label's capitals and the icon; clicks
+    /// are taken `height` tall.
     fn paint(
         self,
         ui: &Ui,
         label: Option<std::sync::Arc<egui::Galley>>,
         at: egui::Pos2,
+        height: f32,
         id: Id,
         out: &mut Vec<Command>,
     ) {
         let w = label.as_ref().map_or(theme::ICON, width);
-        let area = Rect::from_min_size(
-            pos2(at.x, at.y - super::canvas::BADGE / 2.0),
-            vec2(w, super::canvas::BADGE),
-        );
+        let area = Rect::from_min_size(pos2(at.x, at.y - height / 2.0), vec2(w, height));
         let sense = if self.command.is_some() {
             Sense::click()
         } else {

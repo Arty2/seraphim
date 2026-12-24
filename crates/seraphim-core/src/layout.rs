@@ -212,6 +212,18 @@ pub fn tight_size(
     Some((around_w + w * scale, around_h + h * scale))
 }
 
+/// Whether some tile's header goes under it, needing room below the layout: one with
+/// another tile above it and none below ([`label_slots`] puts it there).
+pub fn header_goes_below(tiles: &[RectF]) -> bool {
+    const EPS: f64 = 1e-6;
+    let over = |a: &RectF, b: &RectF| {
+        a.x < b.right() - EPS && a.right() > b.x + EPS && a.bottom() <= b.y + EPS
+    };
+    tiles
+        .iter()
+        .any(|t| tiles.iter().any(|o| over(o, t)) && !tiles.iter().any(|o| over(t, o)))
+}
+
 /// Where a tile's header or spec lines go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
@@ -1099,6 +1111,28 @@ mod tests {
         assert!((fitted.rects[0].x - 12.0).abs() < 1e-9);
         assert!((fitted.rects[1].right() - (w - 12.0)).abs() < 1e-9);
         assert!(tight_size(&[], bands, 0.0, Some(10.0), 0.0).is_none());
+    }
+
+    #[test]
+    fn a_header_goes_below_only_under_another_tile() {
+        let tile = |x: f64, y: f64| RectF::new(x, y, 1920.0, 1080.0);
+        assert!(!header_goes_below(&[tile(0.0, 0.0), tile(1920.0, 300.0)]));
+        assert!(header_goes_below(&[tile(0.0, 0.0), tile(500.0, 1080.0)]));
+        // Touching at a corner only: nothing is above it.
+        assert!(!header_goes_below(&[tile(0.0, 0.0), tile(1920.0, 1080.0)]));
+        // The room it asks for is where the header then goes, clear of the other tile.
+        let world = [tile(0.0, 0.0), tile(0.0, 1080.0)];
+        let bands = Bands {
+            header: 24.0,
+            footer: 24.0,
+            margin: 12.0,
+            max_scale: 1.0,
+        };
+        let (w, h) = tight_size(&world, bands, 0.0, Some(300.0), 0.0).unwrap();
+        let area = RectF::new(0.0, 0.0, w, h);
+        let slots = label_slots(&fit(&world, area, bands).rects, area, 24.0, 0.0, 72.0);
+        assert_eq!(slots[0].header, Slot::Above);
+        assert_eq!(slots[1].header, Slot::Below);
     }
 
     #[test]

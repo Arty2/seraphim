@@ -599,8 +599,8 @@ impl SeraphimApp {
         }
     }
 
-    /// Each frame: takes in what the projectors said, and asks the one whose Inspector is
-    /// open how it is.
+    /// Each frame: takes in what the projectors said, and asks those on screen (the
+    /// Inspector's, the widget's) how they are.
     pub(super) fn update_projectors(&mut self, ctx: &Context) {
         let seen = &mut self.linked.seen;
         if let Some(s) = self.linked.projectors.as_ref().and_then(|p| p.newer(seen)) {
@@ -612,18 +612,23 @@ impl SeraphimApp {
             self.staging.take_picked();
         }
         self.mute_with_blackouts();
-        let shown = self.settings.ui.inspector_open()
-            && self.widget.is_none()
-            && !self.hidden
-            && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        let address = self
-            .selected
-            .as_ref()
-            .filter(|_| shown)
-            .and_then(|k| self.projector_address(k))
-            .map(str::to_owned);
+        let visible = !self.hidden && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        // The widget says which connected ones are off; the Inspector, how its own is.
+        let keys: Vec<&MonitorKey> = if !visible {
+            Vec::new()
+        } else if self.widget.is_some() {
+            let tiles = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+            tiles.map(|m| &m.key).collect()
+        } else {
+            let open = self.settings.ui.inspector_open();
+            self.selected.iter().filter(|_| open).collect()
+        };
+        let watched: Vec<String> = (keys.into_iter())
+            .filter_map(|k| self.projector_address(k).map(str::to_owned))
+            .collect();
         if let Some(p) = &mut self.linked.projectors {
-            log(p.watch(address.as_deref()));
+            let watched: Vec<&str> = watched.iter().map(String::as_str).collect();
+            log(p.watch(&watched));
         } else {
             for s in self.linked.state.values_mut() {
                 if let Some((target, since)) = s.switching()

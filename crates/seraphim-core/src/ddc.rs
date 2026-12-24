@@ -35,6 +35,13 @@ pub fn power_name(v: u16) -> Option<&'static str> {
     })
 }
 
+/// Whether a power mode (VCP 0xD6 value) is one the monitor wakes from when told to:
+/// standby, suspend or off (DPM). Not off as by its button, nor one it made up.
+pub fn is_asleep(v: u16) -> bool {
+    let mode = v & 0xFF;
+    mode != POWER_ON && POWER_MODES.contains(&mode)
+}
+
 /// The power modes to offer a monitor.
 ///
 /// `listed` is VCP 0xD6's values in its capabilities (empty when it listed none): those
@@ -338,6 +345,10 @@ mod tests {
         assert_eq!(power_choices(&[4]), vec![1, 4]);
         assert_eq!(power_name(5), Some("power-off"));
         assert_eq!(power_name(9), None);
+        // Neither the hard off nor an unknown mode can be woken from.
+        let asleep: Vec<u16> = (0..=9).filter(|&v| is_asleep(v)).collect();
+        assert_eq!(asleep, vec![2, 3, 4]);
+        assert!(is_asleep(0x0104) && !is_asleep(0x0101));
     }
 
     #[test]
