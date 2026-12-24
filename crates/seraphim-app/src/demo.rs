@@ -42,11 +42,20 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     }
     app.set_demo_state(monitors, audio, ddc);
     app.open_show_at_start();
-    let foyer = seraphim_core::demo::foyer(app.monitors());
-    app.show
-        .virtual_screens
-        .retain(|v| v.number != foyer.number);
-    app.show.virtual_screens.insert(0, foyer);
+    app.show.virtual_screens = seraphim_core::demo::remote_screens(app.monitors()).into();
+    // The audience sees both projectors.
+    let projectors = app.monitors().iter().filter(|m| matches!(m.number, 2 | 3));
+    let projectors: Vec<String> = projectors.map(|m| m.key.id()).collect();
+    for id in &projectors {
+        app.show.set_audience(id, true);
+    }
+    let hall = seraphim_core::profiles::Profile::from_current(HALL, app.monitors());
+    let mut hall = hall.with_joins(&app.joins);
+    hall.displays
+        .extend(seraphim_core::demo::backstage(app.monitors()));
+    if app.store_profile(hall) {
+        app.settings.ui.profile = HALL.to_owned();
+    }
     speaker_timer(app, ctx);
     // One projector is off, with Power On on its tile; the screenshots start with it on.
     if let Some(key) = second_projector(app) {
@@ -74,6 +83,9 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     }
     tracing::info!("demo mode");
 }
+
+/// The setup the demo starts with: a display of it isn't connected.
+const HALL: &str = "Hall";
 
 /// What the demo's projectors say about themselves.
 pub fn projector(power: Power) -> seraphim_core::projector::Status {
@@ -1531,6 +1543,8 @@ const SCENES: &[Scene] = &[
             && let Some(key) = second_projector(app)
         {
             app.dispatch(ctx, Command::Confirmed(false));
+            // With the display that isn't connected again.
+            app.settings.ui.profile = HALL.into();
             app.set_projector_status(PROJECTOR_OFF_AT, projector(Power::Standby));
             app.dispatch(ctx, Command::Select(key));
         }

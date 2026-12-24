@@ -34,8 +34,8 @@ The Layout view draws your displays as they sit on the desk, to
 scale in pixels or in real size, each with a live preview of what it shows. The Table
 view lists them one row each. The Inspector shows what a display reports about itself:
 model, size, port, graphics card, resolutions, HDR and color, brightness and contrast.
-<kbd>Identify</kbd> puts each display's number on its screen. A cut corner on a number means the
-display is connected through a dock or an adapter.
+<kbd>Identify</kbd> puts each display's number on its screen. A letter in a square
+with a cut corner is a remote screen.
 
 ### Run the show
 

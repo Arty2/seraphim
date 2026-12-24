@@ -324,9 +324,9 @@ fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command
         let tip = |id| app.i18n.t_args(id, &[("screen", title.clone().into())]);
         let choice = ui
             .add_enabled_ui(open, |ui| {
-                let round = app.virtual_of(&key).is_some();
+                let remote = app.virtual_of(&key).is_some();
                 let on = open && now.as_ref() == Some(&id);
-                crate::widgets::square_choice(ui, &number, round, on)
+                crate::widgets::square_choice(ui, &number, remote, on)
             })
             .inner;
         if choice

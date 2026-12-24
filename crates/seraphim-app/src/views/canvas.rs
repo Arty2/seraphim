@@ -308,7 +308,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let staged = app.staging.overlay(current);
     let all: &[Monitor] = &staged;
     // Mirroring monitors get no tile of their own: their header floats above the
-    // source's, joined by a cable (mockup 06e).
+    // source's, or stands under its labels.
     let monitors: Vec<&Monitor> = all.iter().filter(|m| m.mirror_of.is_none()).collect();
     // (source tile index, index in `all`) of each duplicate whose source has a tile.
     let duplicates: Vec<(usize, usize)> = all
@@ -317,6 +317,18 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .filter_map(|(di, d)| {
             let n = d.mirror_of?;
             Some((monitors.iter().position(|t| t.number == n)?, di))
+        })
+        .collect();
+    // As those, the setup's duplicates that aren't connected (a projector has an outline).
+    let gone_duplicates: Vec<(usize, &seraphim_core::profiles::ProfileDisplay)> = app
+        .active_profile()
+        .into_iter()
+        .flat_map(|p| p.disconnected_duplicates(app.monitors(), app.settings.profiles.match_by))
+        .filter(|d| app.projector_address(&d.key).is_none())
+        .filter(|d| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
+        .filter_map(|d| {
+            let source = d.mirror_of.as_ref()?;
+            Some((monitors.iter().position(|t| &t.key == source)?, d))
         })
         .collect();
     let preview = app.settings.ui.preview;
@@ -352,14 +364,6 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                     seraphim_core::join::Axis::Down => (0.0, d),
                 }
             })
-    };
-    // The demo's copies of the joined pair stand apart from it.
-    let apart = |m: &Monitor| -> (f64, f64) {
-        if !app.is_demo() {
-            return (0.0, 0.0);
-        }
-        let (x, y) = seraphim_core::demo::drawn_apart(m.number);
-        (f64::from(x), f64::from(y))
     };
     // The current profile's monitors that aren't connected, where it has them beside the
     // connected ones, in the staged setup's coordinates as the BEFORE outlines. In
@@ -408,17 +412,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 .iter()
                 .map(|m| {
                     let (dx, dy) = joined_shift(m);
-                    let (ax, ay) = apart(m);
-                    let (dx, dy) = (dx + ax, dy + ay);
                     let (kx, ky) = kept_shift(m);
                     let r = RectF::from(m.rect);
                     RectF::new(r.x + dx + f64::from(kx), r.y + dy + f64::from(ky), r.w, r.h)
                 })
-                .chain(before.iter().zip(&before_of).map(|(r, m)| {
-                    let (ax, ay) = apart(m);
-                    let r = RectF::from(*r);
-                    RectF::new(r.x + ax, r.y + ay, r.w, r.h)
-                }))
+                .chain(before.iter().map(|r| RectF::from(*r)))
                 .chain(gone.iter().map(|(_, r)| RectF::from(*r)))
                 .chain(held_at.iter().map(|r| RectF::from(*r)))
                 .chain(virtuals.iter().map(|(_, m)| RectF::from(m.rect)))
@@ -442,6 +440,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             let mut world = layout::physical(&input);
             let desktop: Vec<IRect> = input.iter().map(|(r, _)| *r).collect();
             let max_scale = layout::physical_max_scale(&desktop, &world, 0.3, 1.2);
+            space_out(&mut world, virtuals.len());
             // Duplicates at their own physical size, from their source's top-left corner.
             for d in &duplicates {
                 let src = world[d.0];
@@ -460,19 +459,38 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         max_scale,
     };
     // Keep the bottom strip (the panic button, audio controls) clear, and room above
-    // the tiles for floating mirror headers.
-    let mirror_room = if all.iter().any(|m| m.mirror_of.is_some()) {
-        MIRROR_RISE
-    } else {
-        0.0
+    // the tiles for floating mirror headers, or under them for those whose source has a
+    // tile right above it: its labels are at its bottom.
+    let sources = || {
+        let gone = gone_duplicates.iter().map(|&(si, _)| si);
+        duplicates.iter().map(|&(si, _)| si).chain(gone)
     };
-    let area = RectF::new(
-        f64::from(rect.left()),
-        f64::from(rect.top() + mirror_room),
-        f64::from(rect.width()),
-        f64::from(rect.height() - theme::BUTTON_H - 12.0 - mirror_room).max(1.0),
-    );
-    let fitted = layout::fit(&world, area, bands);
+    // The devices that control the show have a card like those, under the main display.
+    let controllers = views::virtual_screens::controllers(app);
+    let main = (monitors.iter().position(|m| m.primary)).filter(|_| !controllers.is_empty());
+    let is_under = |si: usize| {
+        let r = &world[si];
+        world.iter().enumerate().any(|(j, o)| {
+            j != si && (o.bottom() - r.y).abs() < 1.0 && o.x < r.right() && r.x < o.right()
+        })
+    };
+    let room = |needed: bool, height: f32| if needed { height } else { 0.0 };
+    let above = room(sources().any(|si| !is_under(si)), MIRROR_RISE);
+    let area = |below: f32| {
+        RectF::new(
+            f64::from(rect.left()),
+            f64::from(rect.top() + above),
+            f64::from(rect.width()),
+            f64::from(rect.height() - theme::BUTTON_H - 12.0 - above - below).max(1.0),
+        )
+    };
+    let mut fitted = layout::fit(&world, area(0.0), bands);
+    // Only when they'd be out of it: it moves every tile up.
+    let bottom = area(0.0).bottom() - f64::from(MIRROR_DROP) - bands.footer;
+    let mut under = sources().filter(|&si| is_under(si)).chain(main);
+    if under.any(|si| fitted.rects[si].bottom() > bottom) {
+        fitted = layout::fit(&world, area(MIRROR_DROP), bands);
+    }
     let ppp = ui.pixels_per_point();
     let mut rects: Vec<Rect> = fitted
         .rects
@@ -713,11 +731,6 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     let highlight =
         output_tile.is_some_and(|(i, _)| app.selected.as_ref() == Some(&monitors[i].key));
     let warn = audio.is_some_and(|s| views::audio::to_speakerless(app, s));
-    if let (Some(s), Some((_, r))) = (audio, output_tile) {
-        let silenced = s.is_silenced() || app.projector_silences_sound();
-        views::audio::link(ui, silenced, r, mute, highlight, warn);
-    }
-
     // The tiles as their labels see them: where a joined pair overlaps, the leading one ends
     // where the following one starts, so their headers stand side by side.
     let label_rects = |tiles: &[Rect]| -> Vec<Rect> {
@@ -806,26 +819,32 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         }
         at.fade = (seam_fade(app, &with_gone, m, at.picture, theme::CANVAS)).filter(|_| preview);
     }
-    // Duplicate monitors' floating headers: their cables go behind every tile and badge.
-    // Each duplicate floats above its source, in one row: they narrow when there are too
+    let arrow = output_tile.map(|(i, r)| {
+        let below = preview && labels[i].header == Slot::Below;
+        if below {
+            placed[i].header.max.x -= views::audio::ARROW_ROOM;
+        }
+        views::audio::arrow_tip(r, below)
+    });
+    if let (Some(s), Some(tip)) = (audio, arrow) {
+        let silenced = s.is_silenced() || app.projector_silences_sound();
+        views::audio::link(ui, silenced, tip, mute, highlight, warn);
+    }
+    // Duplicate monitors' floating headers, each by its source's labels, in one row: they narrow when there are too
     // many for full width, and move aside (left or right) so none overlaps another.
     let lo = rect.left() + FLOAT_MARGIN;
     let hi = rect.right() - FLOAT_MARGIN;
-    let n = duplicates.len() as f32;
+    let n = sources().count() as f32;
     // No wider than the narrowest source tile, so a duplicate box matches the tile it
     // duplicates rather than overhanging it.
-    let narrowest = duplicates
-        .iter()
-        .map(|&(si, _)| rects[si].width())
+    let narrowest = sources()
+        .map(|si| rects[si].width())
         .fold(f32::INFINITY, f32::min);
     let box_w = ((hi - lo - FLOAT_GAP * (n - 1.0)) / n.max(1.0))
         .min(narrowest)
         // Never narrower than the number badge (a tiny window): then they may overlap.
         .clamp(BADGE + 2.0 * MIRROR_PAD.x, FLOAT_W + 2.0 * MIRROR_PAD.x);
-    let prefs: Vec<f64> = duplicates
-        .iter()
-        .map(|&(si, _)| f64::from(rects[si].left()))
-        .collect();
+    let prefs: Vec<f64> = sources().map(|si| f64::from(rects[si].left())).collect();
     let lefts = layout::pack_row(
         &prefs,
         f64::from(box_w),
@@ -833,19 +852,45 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         f64::from(lo),
         f64::from(hi),
     );
+    // Clear of the tiles, the outlines, and the audio row with its link.
+    let floating_area = Rect::from_min_max(
+        rect.min,
+        pos2(rect.right(), mute.top() - views::audio::LINK_RISE),
+    )
+    .shrink(FLOAT_GAP);
+    let mut in_the_way: Vec<Rect> = rects
+        .iter()
+        .chain(&gone_rects)
+        .chain(&held_rects)
+        .chain(&virtual_rects)
+        .copied()
+        .collect();
+    let mut boxes = sources().zip(&lefts).map(|(si, &left)| {
+        self::floating(
+            &placed,
+            si,
+            left as f32,
+            box_w,
+            &floating_area,
+            &in_the_way,
+            false,
+        )
+    });
     let floating: Vec<(&Monitor, Floating)> = duplicates
         .iter()
-        .zip(&lefts)
-        .map(|(&(si, di), &left)| {
-            (
-                &all[di],
-                self::floating(placed[si].header, left as f32, box_w, rect, &rects),
-            )
-        })
+        .map(|&(_, di)| &all[di])
+        .zip(boxes.by_ref())
         .collect();
-    for (_, f) in &floating {
-        cable(ui, f);
-    }
+    let gone_floating: Vec<_> = gone_duplicates.iter().map(|&(_, d)| d).zip(boxes).collect();
+    let cards = floating.iter().map(|(_, f)| f.tile);
+    in_the_way.extend(cards.chain(gone_floating.iter().map(|(_, f)| f.tile)));
+    let controller_card = main.map(|i| {
+        // Beside the sound's link, when that comes up here.
+        let w = (rects[i].width() - views::audio::ARROW_ROOM)
+            .clamp(BADGE + 2.0 * MIRROR_PAD.x, FLOAT_W + 2.0 * MIRROR_PAD.x);
+        let left = rects[i].left();
+        self::floating(&placed, i, left, w, &floating_area, &in_the_way, true)
+    });
 
     // Interactive mode: preview areas and the desktop rects they show (tiles whose staged
     // shape differs from now are left out: their picture is turned or stretched).
@@ -987,9 +1032,15 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (m, f) in &floating {
         floating_header(ui, app, m, f, out);
     }
+    if let Some(f) = &controller_card {
+        controller_header(ui, app, &controllers, f);
+    }
+    for (d, f) in &gone_floating {
+        gone_floating_header(ui, app, d, f, out);
+    }
     if let Some(s) = audio {
-        if let Some((_, r)) = output_tile {
-            views::audio::link_arrow(ui, r, highlight, warn);
+        if let Some(tip) = arrow {
+            views::audio::link_arrow(ui, tip, highlight, warn);
         }
         // Everything right of the panic button is available,
         // less room for the AUDIO label.
@@ -1026,11 +1077,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     views::measure::show(ui, app, &ruler_bg, GRID, &space, out);
 }
 
-/// How much of a joined display's name shows before JOINED may take room, points.
-const JOINED_NAME_W: f32 = 120.0;
-
 /// A tile's border width, solid or dashed: as thin as the monitor number box's outline.
-const TILE_BORDER: f32 = 1.0;
+pub(super) const TILE_BORDER: f32 = 1.0;
 
 /// A tile's border, on its edge, half in and half out: where two tiles touch, their
 /// borders lie on the same line, one border between them, not two side by side.
@@ -1038,17 +1086,19 @@ const TILE_BORDER: f32 = 1.0;
 /// An audience screen's is red (tally), selected or not (its number square shows the
 /// selection then); a blacked-out one's black; the selected one's the accent.
 ///
-/// The edge a joined one shares with its partner is dashed. `all` as staged.
+/// The edge a joined one shares with its partner is dashed; all of it when it's off, as a
+/// disconnected one's. `all` as staged.
 fn tile_border(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect) {
     let color = border_color(app, m);
     let shared = seam_edge(app, all, m, r);
+    let off = app.is_off(m);
     for edge in [
         [r.left_top(), r.right_top()],
         [r.right_top(), r.right_bottom()],
         [r.left_bottom(), r.right_bottom()],
         [r.left_top(), r.left_bottom()],
     ] {
-        if shared == Some(edge) {
+        if off || shared == Some(edge) {
             seam(ui, edge, color);
         } else {
             ui.painter()
@@ -1183,10 +1233,24 @@ fn border_color(app: &SeraphimApp, m: &Monitor) -> Color32 {
         theme::DANGER
     } else if app.selected.as_ref() == Some(&m.key) {
         theme::accent()
+    } else if app.is_off(m) {
+        gone_color(app, m)
     } else if black {
         Color32::BLACK
     } else {
         theme::LINE2
+    }
+}
+
+/// The dashed outline's colour of a display that's off: the accent while it's selected, red
+/// for one the audience sees.
+pub(super) fn gone_color(app: &SeraphimApp, m: &Monitor) -> Color32 {
+    if app.is_audience(&m.key) {
+        theme::DANGER
+    } else if app.selected.as_ref() == Some(&m.key) {
+        theme::accent()
+    } else {
+        theme::TEXT3
     }
 }
 
@@ -1400,82 +1464,92 @@ pub(crate) fn dashed_rect(ui: &Ui, r: Rect, color: Color32) {
     }
 }
 
-/// How far above the source's header a mirroring monitor's header floats.
-const MIRROR_RISE: f32 = 84.0;
+/// Sets the last `n` of `world`, the virtual screens, right of the rest and one under the
+/// other, as `virtuals::beside` does in pixels: in Physical they'd close up, with no room
+/// for their labels.
+fn space_out(world: &mut [RectF], n: usize) {
+    /// The room between, as a share of the displays' width.
+    const GAP: f64 = 0.12;
+    let (displays, virtuals) = world.split_at_mut(world.len() - n);
+    let edge = |f: fn(f64, f64) -> f64, of: fn(&RectF) -> f64| displays.iter().map(of).reduce(f);
+    let (Some(left), Some(right), Some(top)) = (
+        edge(f64::min, |r| r.x),
+        edge(f64::max, |r| r.x + r.w),
+        edge(f64::min, |r| r.y),
+    ) else {
+        return;
+    };
+    let gap = (right - left) * GAP;
+    let mut y = top;
+    for r in virtuals {
+        (r.x, r.y) = (right + gap, y);
+        y += r.h + gap;
+    }
+}
+
+/// Room kept above the tiles for a duplicate's floating header.
+const MIRROR_RISE: f32 = 64.0;
+/// Room kept for it under the tiles: the header its source has there, itself, and the sound's
+/// link.
+const MIRROR_DROP: f32 = 124.0;
 /// Padding between the collapsed tile's border and its header.
 const MIRROR_PAD: Vec2 = vec2(10.0, 8.0);
 
-/// A duplicate monitor's floating header: a tile collapsed to its full header, above-left
-/// of its source's header, and the cable from under its badge into the left of the
-/// source's badge.
+/// A duplicate monitor's floating header: a tile collapsed to its full header, by its
+/// source's labels.
 struct Floating {
     /// The collapsed tile (box and border).
     tile: Rect,
     /// The header inside it.
     header: Rect,
-    /// Cable start (under the badge) and end (left of the source's badge).
-    from: egui::Pos2,
-    to: egui::Pos2,
 }
 
-/// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`), just
-/// above the header of the monitor it copies; where a tile is in the way there, in the
-/// strip kept above the whole layout (`MIRROR_RISE`), clear of every tile and header.
-fn floating(source_header: Rect, left: f32, box_w: f32, canvas: Rect, tiles: &[Rect]) -> Floating {
-    let source_badge = Rect::from_min_size(
-        pos2(source_header.left(), source_header.center().y - BADGE / 2.0),
-        vec2(BADGE, BADGE),
-    );
-    let box_h = HEADER_H + 2.0 * MIRROR_PAD.y;
-    let strip = canvas.top() + 8.0;
-    let near = (source_header.top() - FLOAT_DROP - box_h).max(strip);
-    let near_box = Rect::from_min_size(pos2(left, near), vec2(box_w, box_h));
-    let top = if tiles.iter().any(|t| t.intersects(near_box.expand(2.0))) {
-        strip
-    } else {
-        near
+/// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`): just above
+/// the header of the monitor it copies (`placed[source]`), or else just under its labels,
+/// whichever is in `area` and clear of `tiles` and of every other label. With room for
+/// neither, at the top of `area`. `under_first`: the other way round.
+fn floating(
+    placed: &[Placed],
+    source: usize,
+    left: f32,
+    box_w: f32,
+    area: &Rect,
+    tiles: &[Rect],
+    under_first: bool,
+) -> Floating {
+    let own = &placed[source];
+    let size = vec2(box_w, HEADER_H + 2.0 * MIRROR_PAD.y);
+    let specs = |p: &Placed| Rect::from_min_size(p.specs, vec2(p.specs_w, 2.0 * SPEC_LINE_H));
+    let labels = own.header.union(specs(own));
+    let at = |top: f32| Rect::from_min_size(pos2(left, top), size);
+    let free = |b: &Rect| {
+        area.y_range().contains(b.top())
+            && area.y_range().contains(b.bottom())
+            && !tiles.iter().any(|t| t.intersects(b.expand(2.0)))
+            && !placed
+                .iter()
+                .any(|p| p.header.intersects(*b) || specs(p).intersects(*b))
     };
-    let tile = Rect::from_min_size(pos2(left, top), vec2(box_w, box_h));
-    let header = tile.shrink2(MIRROR_PAD);
-    let badge = Rect::from_min_size(
-        pos2(header.left(), header.center().y - BADGE / 2.0),
-        vec2(BADGE, BADGE),
-    );
+    let mut places = [
+        at(labels.top() - FLOAT_DROP - size.y),
+        at(own.header.top() - FLOAT_DROP - size.y),
+        at(labels.bottom() + FLOAT_DROP),
+    ];
+    if under_first {
+        places.reverse();
+    }
+    let tile = places
+        .into_iter()
+        .find(free)
+        .unwrap_or_else(|| at(area.top()));
     Floating {
         tile,
-        header,
-        from: pos2(badge.center().x, tile.bottom()),
-        to: pos2(source_badge.center().x, source_badge.top()),
+        header: tile.shrink2(MIRROR_PAD),
     }
 }
 
-/// The duplicate's cable: one smooth curve from under its badge down into the top of the
-/// source's badge, leaving and arriving straight down. Drawn before the tiles, so tiles
-/// and number badges cover its ends.
-fn cable(ui: &Ui, f: &Floating) {
-    let (start, end) = (f.from, f.to);
-    // The handles reach half the drop down from the start and up from the end, so the
-    // curve is an even S between the two whatever the sideways distance.
-    let reach = ((end.y - start.y) / 2.0).max(CABLE_MIN_REACH);
-    let curve = egui::epaint::CubicBezierShape::from_points_stroke(
-        [
-            start,
-            pos2(start.x, start.y + reach),
-            pos2(end.x, end.y - reach),
-            end,
-        ],
-        false,
-        Color32::TRANSPARENT,
-        Stroke::new(2.5, theme::accent()),
-    );
-    ui.painter().add(curve);
-}
-
-/// How far above its source's header a duplicate's box floats, for the cable between.
-const FLOAT_DROP: f32 = 28.0;
-
-/// The least the cable's handles reach, so a short drop still curves rather than kinks.
-const CABLE_MIN_REACH: f32 = 24.0;
+/// Between a duplicate's box and its source's labels.
+const FLOAT_DROP: f32 = 6.0;
 
 /// A floating duplicate header's width, when there's room: about a tile header's.
 const FLOAT_W: f32 = 320.0;
@@ -1515,6 +1589,64 @@ fn floating_header(
         out.push(Command::Select(m.key.clone()));
     }
     header(ui, app, m, f.header, selected, None, out);
+}
+
+/// The connected devices that control the show, by name.
+fn controller_header(ui: &Ui, app: &SeraphimApp, names: &[String], f: &Floating) {
+    let p = ui.painter();
+    p.rect_filled(f.tile, CornerRadius::ZERO, BOX_FILL);
+    p.rect_stroke(
+        f.tile,
+        CornerRadius::ZERO,
+        Stroke::new(TILE_BORDER, theme::LINE2),
+        StrokeKind::Inside,
+    );
+    let names = names.join(", ");
+    let tip = format!("{names}\n{}", app.i18n.t("devices-control-tip"));
+    ui.interact(f.tile, Id::unique("controllers"), Sense::hover())
+        .on_hover_text(tip);
+    let badge = Rect::from_min_size(
+        pos2(f.header.left(), f.header.center().y - 15.0),
+        vec2(30.0, 30.0),
+    );
+    crate::widgets::controller_badge(ui, badge, theme::BG3, theme::LINE2);
+    let left = badge.right() + 9.0;
+    let w = f.header.right() - left;
+    if w < 20.0 {
+        return;
+    }
+    let title = truncated(ui, &names, theme::title(), theme::TEXT, w);
+    let what = app.i18n.t("devices-control");
+    let under = truncated(ui, &what, theme::small(), theme::TEXT3, w);
+    let title_h = title.size().y;
+    let top = f.header.center().y - (title_h + under.size().y) / 2.0;
+    ui.painter().galley(pos2(left, top), title, theme::TEXT);
+    ui.painter()
+        .galley(pos2(left, top + title_h), under, theme::TEXT3);
+}
+
+/// As [`floating_header`], a duplicate of the setup's that isn't connected: see-through and
+/// dashed, as its outline would be.
+fn gone_floating_header(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    d: &seraphim_core::profiles::ProfileDisplay,
+    f: &Floating,
+    out: &mut Vec<Command>,
+) {
+    let resp = ui.interact(f.tile, Id::unique(("gone mirror", &d.key)), Sense::click());
+    if resp.clicked() {
+        out.push(Command::Select(d.key.clone()));
+    }
+    let color = if app.is_audience(&d.key) {
+        theme::DANGER
+    } else if app.selected.as_ref() == Some(&d.key) {
+        theme::accent()
+    } else {
+        theme::TEXT3
+    };
+    dashed_rect(ui, f.tile, color);
+    disconnected_header(ui, app, f.header, f.header.right(), d, out);
 }
 
 fn tile(
@@ -1730,11 +1862,12 @@ fn header(
     crate::widgets::number_badge(
         ui,
         badge,
-        m.number,
+        // One that's off is as good as not connected: the icon (its number is in the
+        // Inspector).
+        if app.is_off(m) { 0 } else { m.number },
         egui::FontId::new(BADGE_FONT, theme::semibold()),
         fill,
         stroke,
-        link.is_dock_or_adapter(),
     );
     // Taken over from an anticipated monitor, until saved: a small accent dot on the
     // number's corner.
@@ -1780,7 +1913,14 @@ fn header(
     }
 
     let title = specs::title(m);
-    let subtitle = specs::subtitle(&app.i18n, m);
+    // A duplicate's says whose picture it shows, first.
+    let subtitle = match m.mirror_of {
+        Some(n) => {
+            let what = app.i18n.t_args("mirror-of", &[("n", n.into())]);
+            format!("{what} · {}", specs::subtitle(&app.i18n, m))
+        }
+        None => specs::subtitle(&app.i18n, m),
+    };
     let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::click());
     // Right-click the number: the Windows menu for this monitor. Double-click: make it
     // the primary, as its mark does.
@@ -1863,96 +2003,11 @@ fn header(
         _ => {}
     }
 
-    // "· DUPLICATE @ 2" after the title when other monitors duplicate this one (staged).
-    let mirrors: Vec<String> = app
-        .staging
-        .targets()
-        .iter()
-        .filter(|t| t.mirror_of.as_ref() == Some(&m.key))
-        .map(|t| t.number.to_string())
-        .collect();
-    // "· JOINED @ 2" when it's joined with another into one screen.
-    let joined = seraphim_core::join::join_of(&app.joins, &m.key)
-        .and_then(|j| j.partner(&m.key))
-        .and_then(|k| app.monitors().iter().find(|o| &o.key == k))
-        .map(|o| o.number);
-    let mut parts = Vec::new();
-    if !mirrors.is_empty() {
-        parts.push(
-            app.i18n
-                .t_args("mirror-at", &[("n", mirrors.join(", ").into())]),
-        );
-    }
-    if let Some(n) = joined {
-        parts.push(app.i18n.t_args("joined-with", &[("n", n.into())]));
-    }
-    let layout = |parts: &[String]| {
-        (!parts.is_empty()).then(|| {
-            ui.painter().layout_no_wrap(
-                parts.join(" · "),
-                egui::FontId::new(10.5, theme::semibold()),
-                theme::accent(),
-            )
-        })
-    };
-    // Room for "· " and the label.
-    let width =
-        |g: &Option<std::sync::Arc<egui::Galley>>| g.as_ref().map_or(0.0, |g| g.size().x + 16.0);
     let title_w = text_w - theme::ICON_SMALL - 6.0;
-    let mut mirror_label = layout(&parts);
-    // JOINED goes before the name is cut (the dashed seam says it too); for DUPLICATE the
-    // title gives way.
-    if joined.is_some() {
-        let full = ui
-            .painter()
-            .layout_no_wrap(title.clone(), theme::title(), theme::TEXT)
-            .size()
-            .x;
-        if full.min(JOINED_NAME_W) + width(&mirror_label) > title_w {
-            parts.pop();
-            mirror_label = layout(&parts);
-        }
-    }
-    let label_w = width(&mirror_label);
-    let tg = truncated(
-        ui,
-        &title,
-        theme::title(),
-        theme::TEXT,
-        (title_w - label_w).max(title_w.min(30.0)),
-    );
+    let tg = truncated(ui, &title, theme::title(), theme::TEXT, title_w);
     let t_rect = Rect::from_min_size(pos2(marker.right() + 6.0, title_top), tg.size());
     let t_elided = tg.elided;
     crate::widgets::halo_galley(ui.painter(), t_rect.min, tg, theme::TEXT, halo);
-    if let Some(g) = mirror_label {
-        let p = ui.painter().with_clip_rect(Rect::from_min_max(
-            pos2(t_rect.right(), rect.top()),
-            pos2(rect.right(), rect.bottom()),
-        ));
-        let y = t_rect.center().y;
-        // A middle dot, as between the subtitle's parts.
-        let dot = p.text(
-            pos2(t_rect.right() + 7.0, y),
-            Align2::CENTER_CENTER,
-            "·",
-            theme::title(),
-            theme::TEXT3,
-        );
-        let at = pos2(dot.right() + 4.0, y - g.size().y / 2.0);
-        let label_rect = Rect::from_min_size(at, g.size());
-        p.galley(at, g, theme::accent());
-        ui.interact(
-            label_rect,
-            Id::unique(("mirror_label", &m.key)),
-            Sense::hover(),
-        )
-        .on_hover_text(if mirrors.is_empty() {
-            app.i18n.t("join-tip")
-        } else {
-            app.i18n
-                .t_args("mirrored-on", &[("n", mirrors.join(", ").into())])
-        });
-    }
     let sg = truncated(
         ui,
         &subtitle,
@@ -2494,7 +2549,6 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, dashed: bool, m: &Monitor) {
             // As an unselected tile's number.
             Color32::from_rgb(0x3a, 0x3a, 0x3a),
             Color32::from_rgb(0x4a, 0x4a, 0x4a),
-            m.link().is_dock_or_adapter(),
         );
         let text_left = badge.right() + 7.0;
         let text_w = r.right() - 8.0 - text_left;
@@ -2698,7 +2752,12 @@ fn disconnected_header(
         Some(n) => (n, None),
         None => (d.name.clone(), None),
     };
-    let under: Vec<String> = model.into_iter().chain([brand]).collect();
+    // A duplicate's says whose picture it has, first.
+    let source = d.mirror_of.as_ref().and_then(|k| {
+        let m = app.monitors().iter().find(|m| &m.key == k)?;
+        Some(app.i18n.t_args("mirror-of", &[("n", m.number.into())]))
+    });
+    let under: Vec<String> = source.into_iter().chain(model).chain([brand]).collect();
     let header = Rect::from_min_max(head.min, pos2(right - 6.0, head.bottom()));
     // As a tile's number badge: its border, in the role's colour while selected.
     let badge = Rect::from_min_size(
@@ -2802,7 +2861,7 @@ pub(crate) fn forget_button(
 const WARMING_W: f32 = 140.0;
 
 /// A dashed (or `dotted`) outline with `word` in its middle, where it has room, in `color`.
-fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {
+pub(super) fn outline_word(ui: &Ui, r: Rect, word: &str, dotted: bool, color: Color32) {
     outline(ui, r, dotted, color);
     if r.width() < 70.0 || r.height() < 24.0 {
         return;

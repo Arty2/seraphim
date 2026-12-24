@@ -152,21 +152,26 @@ pub fn tidy(screens: &mut Vec<VirtualScreen>) {
     }
 }
 
-/// Where the canvas has virtual screens of these sizes: one under the other, right of
-/// `displays` with a gap, from their top.
+/// Where the canvas has virtual screens of these sizes: one under the other from the
+/// `displays`' top, right of those level with them, with a gap all round.
 pub fn beside(displays: &[IRect], sizes: &[(i32, i32)]) -> Vec<IRect> {
+    /// Room for the labels between.
     const GAP: i32 = 480;
+    /// Between two of them, both one's size and the next's header.
+    const UNDER: i32 = 600;
+    let mut top = displays.iter().map(|r| r.y).min().unwrap_or(0);
+    let bottom = top + sizes.iter().map(|&(_, h)| h + UNDER).sum::<i32>();
     let left = displays
         .iter()
+        .filter(|r| r.y < bottom)
         .map(|r| r.x + r.w)
         .max()
         .map_or(0, |right| right + GAP);
-    let mut top = displays.iter().map(|r| r.y).min().unwrap_or(0);
     sizes
         .iter()
         .map(|&(w, h)| {
             let r = IRect::new(left, top, w, h);
-            top += h + GAP;
+            top += h + UNDER;
             r
         })
         .collect()
@@ -256,6 +261,11 @@ mod tests {
         assert!(r[0].x > 2560);
         assert_eq!(r[1].x, r[0].x);
         assert!(r[1].y > r[0].y + r[0].h);
+        // One low enough that its labels have room leaves them where they'd be without it.
+        let low = IRect::new(2560, 1700, 1280, 800);
+        let with_low = [displays[0], displays[1], low];
+        assert_eq!(beside(&with_low, &[v(1).size()])[0], r[0]);
+        assert!(beside(&with_low, &[v(1).size(), v(2).size()])[0].x > low.right());
         assert_eq!(
             beside(&[], &[(1920, 1080)])[0],
             IRect::new(0, 0, 1920, 1080)

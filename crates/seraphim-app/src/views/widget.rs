@@ -285,8 +285,13 @@ fn tiles(
         } else {
             Stroke::new(1.0, theme::LINE2)
         };
-        ui.painter()
-            .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
+        if off {
+            // As a disconnected one's.
+            super::canvas::dashed_rect(ui, r.shrink(0.5), super::canvas::gone_color(app, m));
+        } else {
+            ui.painter()
+                .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
+        }
         badge_row(ui, app, m, row, inside && !off, hovered, out);
     }
     if interactive {
@@ -416,11 +421,11 @@ fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
     crate::widgets::number_badge(
         ui,
         badge,
-        m.number,
+        // One that's off is as good as not connected.
+        if app.is_off(m) { 0 } else { m.number },
         egui::FontId::new(11.0, theme::semibold()),
         Color32::from_rgb(0x33, 0x33, 0x33),
         Color32::from_rgb(0x4a, 0x4a, 0x4a),
-        !gone && link.is_dock_or_adapter(),
     );
     if gone {
         return;

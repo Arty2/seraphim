@@ -160,7 +160,7 @@ fn monitor(
         output: s.output,
         via_usb: s.via.map(str::to_owned),
         rect,
-        primary: rect.x == 0 && rect.y == 0,
+        primary: number == 1,
         rotation,
         mode: Mode {
             width: rect.w as u32,
@@ -207,27 +207,42 @@ fn dtd_clock(h_total: u32, v_total: u32, hz: u32) -> u16 {
 /// The speaker's display, by its number: the timer goes on it, over a copy of what the
 /// audience sees.
 pub const SPEAKER: u32 = 4;
-/// How far from its place on the desktop the canvas draws display `number`, pixels: the
-/// copy stands apart from the projectors, though Windows has every display touch another.
-pub fn drawn_apart(number: u32) -> (i32, i32) {
-    match number {
-        // Room for its labels between.
-        SPEAKER => (0, 480),
-        _ => (0, 0),
-    }
+/// The display backstage: the setup has it duplicate the speaker's, but it isn't connected.
+pub fn backstage(monitors: &[Monitor]) -> Option<crate::profiles::ProfileDisplay> {
+    let source = monitors.iter().find(|m| m.number == SPEAKER)?;
+    let mut d = crate::profiles::ProfileDisplay::planned(
+        MonitorKey::new("GSM", 0x5B55, Some(0x0000_7001), None, ""),
+        "BACKSTAGE",
+        source.rect,
+        // 24 inches.
+        Some((531.0, 299.0)),
+    );
+    d.planned = false;
+    d.mirror_of = Some(source.key.clone());
+    Some(d)
 }
 /// The projector that's off when the demo starts, to be switched on over PJLink.
 pub const OFF_AT_START: u32 = 3;
 
-/// The foyer's: a remote screen, with no display behind it, that follows the projectors.
-pub fn foyer(monitors: &[Monitor]) -> crate::virtuals::VirtualScreen {
-    crate::virtuals::VirtualScreen {
-        number: 1,
-        name: "FOYER".to_owned(),
+/// The remote screens, with no display behind them: the foyer's follows the projectors, and
+/// a tablet, with no device on it yet, the speaker's.
+pub fn remote_screens(monitors: &[Monitor]) -> [crate::virtuals::VirtualScreen; 2] {
+    let screen = |number, name: &str, of: u32| crate::virtuals::VirtualScreen {
+        number,
+        name: name.to_owned(),
         portrait: false,
-        follows: monitors.iter().find(|m| m.number == 2).map(|m| m.key.id()),
-    }
+        follows: (monitors.iter())
+            .find(|m| m.number == of)
+            .map(|m| m.key.id()),
+    };
+    [screen(FOYER, "FOYER", 2), screen(2, "TABLET", SPEAKER)]
 }
+
+/// The device that controls the show.
+pub const CONTROLLER: &str = "PHONE";
+
+/// The foyer's number: the remote screen that a device shows.
+pub const FOYER: u32 = 1;
 
 /// The strip both projectors show at the seam, pixels: with two pictures
 /// [`PROJECTOR_W`] wide it leaves one 3840 wide, each getting 96 of it (2.5 %) extra.
@@ -235,11 +250,17 @@ const BLEND_PX: i32 = 192;
 /// The picture sent to each projector, pixels.
 const PROJECTOR_W: i32 = 2016;
 const PROJECTOR_H: i32 = 1200;
+/// What the operator's and the speaker's run at: both are full HD, but the canvas draws
+/// pixels, and they'd look as big as the projectors.
+const DESK: (i32, i32) = (1600, 900);
 
 /// The operator's monitor (the primary), two projectors and the speaker's.
 ///
-/// The projectors, side by side for the audience, are joined by [`joins`]; the speaker's is
-/// under them. The foyer's isn't connected to the PC ([`foyer`]). Each has a nickname that says what it's for.
+/// The projectors, side by side for the audience, are joined by [`joins`]. Under them stand
+/// the operator's, and at its right the speaker's. With
+/// [`backstage`] and [`remote_screens`], every kind of screen is there.
+///
+/// Each has a nickname that says what it's for.
 pub fn monitors() -> Vec<Monitor> {
     let operator = Spec {
         pnp: "DEL",
@@ -289,9 +310,12 @@ pub fn monitors() -> Vec<Monitor> {
         input: OutputTech::DisplayPort,
         via: Some("USB-C Dock (demo)"),
     };
-    // The projectors' bottom edge is the operator's. The speaker's, under their seam,
-    // is drawn apart ([`drawn_apart`]).
-    let hall = IRect::new(1920, 1080 - PROJECTOR_H, PROJECTOR_W, PROJECTOR_H);
+    let (desk_w, desk_h) = DESK;
+    // Under the middle of the picture the two projectors make.
+    let picture_w = 2 * PROJECTOR_W - BLEND_PX;
+    let left_x = desk_w - picture_w / 2;
+    let hall = IRect::new(left_x, -PROJECTOR_H, PROJECTOR_W, PROJECTOR_H);
+    let stage = IRect::new(desk_w, 0, desk_w, desk_h);
     let projector = |s: &Spec, number: u32, x: i32| {
         monitor(
             s,
@@ -307,7 +331,7 @@ pub fn monitors() -> Vec<Monitor> {
         monitor(
             &operator,
             1,
-            IRect::new(0, 0, 1920, 1080),
+            IRect::new(0, 0, desk_w, desk_h),
             Rotation::Landscape,
             143_973,
             100,
@@ -318,7 +342,7 @@ pub fn monitors() -> Vec<Monitor> {
         monitor(
             &speaker,
             SPEAKER,
-            IRect::new(hall.right() - 1920 / 2, hall.bottom(), 1920, 1080),
+            stage,
             Rotation::Landscape,
             74_973,
             100,
@@ -446,7 +470,6 @@ mod tests {
     fn demo_monitors_are_sane() {
         let ms = monitors();
         assert_eq!(ms.iter().filter(|m| m.primary).count(), 1);
-        // Left to right: the operator's, two projectors alike; the speaker's under them.
         let [operator, left, right, speaker] = &*ms else {
             panic!("four monitors");
         };
@@ -455,10 +478,18 @@ mod tests {
         assert_eq!((left.rect.w, left.rect.h), (right.rect.w, right.rect.h));
         assert_ne!(left.key, right.key);
         assert_eq!(speaker.number, SPEAKER);
-        assert_eq!(speaker.rect.y, left.rect.bottom());
-        assert_eq!(foyer(&ms).follows, Some(left.key.id()));
-        // Neither projector is behind an adapter: their number squares are whole.
-        assert!([left, right].iter().all(|m| !m.link().is_dock_or_adapter()));
+        // Under the pair, whose picture is as wide as the two of them.
+        assert_eq!(operator.rect.y, left.rect.bottom());
+        assert_eq!(speaker.rect.x, operator.rect.right());
+        let picture = left.rect.x + right.rect.right() - BLEND_PX;
+        assert_eq!(operator.rect.x + speaker.rect.right(), picture);
+        let [foyer, tablet] = remote_screens(&ms);
+        assert_eq!(foyer.follows, Some(left.key.id()));
+        assert_eq!(tablet.follows, Some(speaker.key.id()));
+        let duplicates = backstage(&ms).and_then(|d| d.mirror_of);
+        assert_eq!(duplicates.as_ref(), Some(&speaker.key));
+        // Neither projector is behind an adapter.
+        assert!([left, right].iter().all(|m| !m.link().is_indirect()));
         let inches =
             [operator, left, right, speaker].map(|m| m.diagonal_in().expect("a size").round());
         assert_eq!(inches, [21.0, 100.0, 100.0, 32.0]);

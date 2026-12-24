@@ -300,14 +300,14 @@ fn a_failed_check_is_not_a_refusal() {
     assert_eq!(err.exit_code(), 4, "retry, don't give up on the profile");
 }
 
-/// The demo's displays, with the last projector duplicating display 1.
+/// The demo's displays, with a projector duplicating display 1.
 struct Mirrored;
 
 impl Source for Mirrored {
     fn monitors(&self) -> Result<Vec<Monitor>, String> {
         let mut ms = seraphim_core::demo::monitors();
         let one = ms.iter().find(|m| m.number == 1).unwrap().clone();
-        let projector = ms.last_mut().unwrap();
+        let projector = ms.iter_mut().find(|m| m.number == 3).unwrap();
         projector.mirror_of = Some(one.number);
         projector.rect = one.rect;
         Ok(ms)

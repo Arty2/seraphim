@@ -67,8 +67,8 @@ This document covers how to build it.
   driver report as supported (CCD target modes / `EnumDisplaySettingsExW`), native marked;
   Refresh Rate lists only the rates valid for the chosen resolution. No custom modes.
 - **Mirror / duplicate:** drag one tile onto another (or a sidebar "Mirror" dropdown)
-  to stage a clone group; the mirroring display's header floats above the source's,
-  linked badge-to-badge by a cable (no stacked tile). Applied with the normal
+  to stage a clone group; the mirroring display's header stands by the source's
+  labels (no stacked tile, no cable). Applied with the normal
   validate → apply → countdown flow (CCD clone paths share a source).
 - **Test patterns:** a square swatch button in the sidebar header (right of the blackout eye)
   opens a picker: None, Colour Bars (SMPTE RP 219), White, Black, Grey 50%, Grid,

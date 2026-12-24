@@ -24,11 +24,22 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
 **`--demo` shows a hall, and apps' maximize fills a joined pair** (core and CLI tests on Linux,
 clippy for Windows, `--demo --screenshots` of a debug build under Wine; **not run on
 Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maximize across".
-- The demo: CONTROL (21", full HD), two EB-PU1008B projectors (100" each) at 2016 × 1200
-  joined with 192 px of overlap (one picture 3840 × 1200), CONFIDENCE (32", with the timer)
-  and FOYER, a virtual screen (A) that follows them; both show the pair's picture. One
-  wallpaper. The copies are only drawn: a real virtual screen's tile shows no desktop, and
-  a display that copies the pair is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
+- The demo: two EB-PU1008B projectors (100" each, the audience's) at 2016 × 1200 joined with
+  192 px of overlap (one picture 3840 × 1200); under their middle CONTROL (21") and
+  CONFIDENCE (32", with the timer), full HD panels run at 1600 × 900 so the canvas draws them
+  smaller than the projectors. BACKSTAGE duplicates CONFIDENCE but isn't connected (the setup
+  "Hall" has it); FOYER is a virtual screen (A) that follows the projectors, TABLET one (B)
+  that follows CONFIDENCE with no device on it; PHONE is a device in control. The copies are
+  only drawn: a real virtual screen's tile shows no desktop, and a display that copies the pair
+  is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
+- Each kind has its look on the canvas: a display, a number in a square; a virtual screen, a
+  letter with the bottom right corner cut (`widgets::letter_badge`; docks have no mark now);
+  one that's off, disconnected or a virtual screen no device shows, the icon, dashed and
+  see-through; a duplicate, a card by its source's labels with no line, disconnected ones of
+  the setup too; the devices that control the show, a card under the main display.
+- The sound's link leaves the button and meets the tile upright, in two cubic bends
+  (`audio::link`), with an open arrowhead. Volumes are one field (`widgets::volume_field`),
+  with no presets. The ꙮ is all in the Live color while something is live.
 - Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
   when maximized or double-clicked. Scenes 28 to 32 show the rest.
 - One projector starts in standby, linked over PJLink, with Power On on its tile. The canvas
@@ -36,8 +47,7 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   joined partner's picture over the overlap (`canvas::seam_fade`, `Join::fade`, on by default).
   Fade is only drawn on the canvas and in the widget, never on the screens. A tile that's off
   has no fill, joined or not; so has a disconnected one's in the widget, see-through too.
-- Virtual screens have a letter in a round-cornered square, on the devices' page too.
-  `seraphim-cli` takes it (`timer A 5`); ids in files, `state` and the protocol stay `V1`.
+- Virtual screens have a letter, on the devices' page too. `seraphim-cli` takes it (`timer A 5`); ids in files, `state` and the protocol stay `V1`.
 - The canvas's seam is one dashed line, the border's color and width. The one on the screens
   themselves (Seam Line) is still white and black.
 - `win/maximize.rs` resizes a window Windows maximized on one half and leaves it maximized.
@@ -433,8 +443,7 @@ check; not seen in `--demo` yet). Since v0.4.14:
 - Logo: 28 points (`chrome::LOGO`, the largest on a tile's preview); the gaps between
   the rings are filled by triangles through their edge midpoints (no antialiasing seam;
   `seraphim.ico` and `seraphim-256.png` rendered again from `seraphim-app.svg`). Live
-  paints the centre eye red (`build.rs` makes each eye and gap an icon of its own from
-  `seraphim-eye.svg` and `seraphim.svg`).
+  painted the centre eye red (all of it since v0.5.10).
 - Settings key caps `BUTTON_H` tall, keys and Carbon × centred.
 - `show_usage` defaults on in pre-release builds.
 

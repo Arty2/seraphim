@@ -247,7 +247,7 @@ pub(super) fn media_section(
             let tip = t("pw-video-volume-tip");
             let picked = ui
                 .add_enabled_ui(is_video, |ui| {
-                    crate::widgets::volume_combo(
+                    crate::widgets::volume_field(
                         ui,
                         tp.video_volume_pct,
                         seraphim_core::settings::VIDEO_VOLUME,
@@ -257,10 +257,7 @@ pub(super) fn media_section(
                     )
                 })
                 .inner;
-            if let Some(
-                crate::widgets::VolumePick::Set(v) | crate::widgets::VolumePick::Preset(v),
-            ) = picked
-            {
+            if let Some(v) = picked {
                 out.push(Command::SetVideoVolume(v));
             }
         });

@@ -286,10 +286,10 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.add_space(10.0);
 }
 
-/// The ꙮ logo, as big as on the tiles' previews: its centre eye (with its ring) red while
-/// any screen shows something (a pattern, media, the timer, a message, a mask or black),
-/// so it's seen with the Show panel closed; then a click opens the Show panel on the
-/// first of them. Otherwise all the text's colour, and not a button.
+/// The ꙮ logo, as big as on the tiles' previews: all of it in the Live colour while any
+/// screen shows something (a pattern, media, the timer, a message, a mask or black), so
+/// it's seen with the Show panel closed; then a click opens the Show panel on the first of
+/// them. Otherwise the text's colour, and not a button.
 fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let live: Vec<&seraphim_core::model::Monitor> = app
         .monitors()
@@ -312,29 +312,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         theme::live()
     };
-    // One eye for each screen that's live, from the centre out.
-    for (gap, last_eye) in GAPS {
-        gap.paint(
-            ui,
-            r,
-            if last_eye < live.len() {
-                color
-            } else {
-                theme::TEXT
-            },
-        );
-    }
-    for (i, eye) in EYES.iter().enumerate() {
-        eye.paint(ui, r, if i < live.len() { color } else { theme::TEXT });
-    }
-    // The centre ring a little thicker, inwards (its outside still touches the gaps), so
-    // the red reads at the logo's size.
-    let unit = r.width() / LOGO_UNITS;
-    ui.painter().circle_stroke(
-        r.center(),
-        (CENTRE_RING_INNER - CENTRE_RING_THICKEN / 2.0) * unit,
-        egui::Stroke::new(CENTRE_RING_THICKEN * unit, color),
-    );
+    Icon::Seraphim.paint(ui, r, color);
     let resp = resp
         .on_hover_text(
             app.i18n
@@ -345,35 +323,6 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(Some(first.key.clone())));
     }
 }
-
-/// `seraphim.svg`'s view box side, and its centre ring's inner radius, in its units.
-const LOGO_UNITS: f32 = 32.0;
-const CENTRE_RING_INNER: f32 = 3.3;
-/// How much the centre ring grows inwards while live, in the logo's units (its pupil,
-/// of radius 1.6, keeps a gap of a unit round it).
-const CENTRE_RING_THICKEN: f32 = 0.7;
-
-/// The ꙮ's eyes, the centre first.
-const EYES: [Icon; 7] = [
-    Icon::SeraphimEye0,
-    Icon::SeraphimEye1,
-    Icon::SeraphimEye2,
-    Icon::SeraphimEye3,
-    Icon::SeraphimEye4,
-    Icon::SeraphimEye5,
-    Icon::SeraphimEye6,
-];
-
-/// The gaps between the ꙮ's rings, each with the last of [`EYES`] round it: red once
-/// that eye is (`seraphim.svg`'s gaps, in order).
-const GAPS: [(Icon, usize); 6] = [
-    (Icon::SeraphimGap0, 2),
-    (Icon::SeraphimGap1, 6),
-    (Icon::SeraphimGap2, 3),
-    (Icon::SeraphimGap3, 6),
-    (Icon::SeraphimGap4, 4),
-    (Icon::SeraphimGap5, 5),
-];
 
 /// The logo's side: the largest the ꙮ is drawn on a tile's preview.
 const LOGO: f32 = 28.0;
@@ -805,8 +754,7 @@ fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) -> boo
         egui::StrokeKind::Inside,
     );
     let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
-    // The gear with a solid warning triangle in its corner (O13).
-    Icon::SettingsWarning.paint(ui, icon, theme::WARNING);
+    Icon::SettingsView.paint(ui, icon, theme::WARNING);
     let tip = app.i18n.t_args(
         "session-problems-tip",
         &[

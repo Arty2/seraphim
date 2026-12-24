@@ -972,8 +972,7 @@ monitor-has-speakers-tip = Has speakers, but isn't the current sound output
 
 ## Duplicating
 
-mirrored-on = Duplicated on { $n }
-mirror-at = DUPLICATE @ { $n }
+mirror-of = Duplicates { $n }
 k-mirror = Duplicate
 dup-other-adapter = This screen is on a different graphics card from the screen it copies. Windows usually cannot duplicate a screen across two graphics cards.
 dup-through-usb = This screen is connected through a USB display adapter or dock. Such adapters often cannot duplicate a screen that is on the graphics card.
@@ -994,7 +993,6 @@ gap-tip = For displays with frames: how much of the picture is hidden behind the
 seam-fade-tip = While one of the two projectors is off, the canvas shows how the other's picture fades out over the overlap. This is only on the canvas. On the screens, the projectors do the fade themselves.
 seam-tip = Draw a dashed line at the seam on the screens themselves. The canvas always shows it. It's off by default, because the audience would see it.
 desktop-overlap-tip = The desktop and apps also carry across the seam, as Seraphim's own pictures do. The second screen (the right or lower one) shows a live copy of the desktop, moved over by the overlap or the gap. Its far strip is not seen, or is black. Apps still run only once. On that screen, the pointer and clicks are where Windows places them, which is off from the picture by the width of the overlap or gap.
-joined-with = JOINED @ { $n }
 mirror-none = None
 
 ## Changelog

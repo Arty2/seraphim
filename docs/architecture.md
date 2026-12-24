@@ -259,7 +259,7 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 - **Mirroring:** CCD paths sharing a source form a clone group
   (`model::assign_mirrors`). Cloned targets share the source's GDI name, so each mirror
   gets the next unused display number. The canvas draws a mirror as a tile collapsed to its
-  header (bordered box) above-left of the source, with a cable; Identify puts mirrored boxes side by side.
+  header (bordered box) above the source's header or under its labels, with no line to it; Identify puts mirrored boxes side by side.
   A mirror staged to extend gets its tile back in its staged place, its preview (still the
   source's picture) dimmed and not interactive until Apply; Identify adds a map of the
   staged arrangement under its label (`Staging::extend_maps`), since its own number can't
