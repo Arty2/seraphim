@@ -5,6 +5,12 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**Captions on the canvas no longer overlap each other** (core tests on Linux, clippy for
+Windows; **not run on Windows or in `--demo`**). `core::layout::label_slots` kept a display's
+labels clear of other displays, not of their labels: in the demo, in pixels, display 4's specs
+were drawn over display 2's. Now they go inside display 4. Next: `--demo`, the canvas in
+pixels, in a window about 1300 × 720 points. Left: a duplicate's floating box isn't counted.
+
 **CI does the same work once** (`scripts/ci-plan.sh`, its rules in `ci-plan.test.sh`, replayed
 on the last 12 merges; **the beta and merge paths haven't run on GitHub yet**). A beta takes
 the pull request's pass, or waits for it, and is refused from a branch behind main; marking
