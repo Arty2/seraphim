@@ -211,6 +211,7 @@ pub const SETTINGS: &[&str] = &[
     "start_with_windows",
     "remember_geometry",
     "widget_transparent",
+    "windows_follow",
     "fade_ms",
     "timer_warning_min",
     "keep_awake",
@@ -229,6 +230,7 @@ pub fn setting_get(s: &crate::settings::Settings, name: &str) -> Option<serde_js
         "start_with_windows" => json!(w.start_with_windows),
         "remember_geometry" => json!(w.remember_geometry),
         "widget_transparent" => json!(w.widget_transparent),
+        "windows_follow" => json!(w.windows_follow),
         "fade_ms" => json!(s.test_pattern.fade_ms),
         "timer_warning_min" => json!(s.show.timer_warning_min),
         "keep_awake" => json!(s.show.keep_awake),
@@ -268,6 +270,7 @@ pub fn setting_set(
         "start_with_windows" => w.start_with_windows = switch(value)?,
         "remember_geometry" => w.remember_geometry = switch(value)?,
         "widget_transparent" => w.widget_transparent = switch(value)?,
+        "windows_follow" => w.windows_follow = switch(value)?,
         "update_channel" => {
             w.update_channel = UpdateChannel::from_str(value).ok_or_else(|| {
                 let names: Vec<&str> = UpdateChannel::ALL.iter().map(|(_, n)| *n).collect();
@@ -466,6 +469,11 @@ pub enum Request {
     /// Seraphim quits (answered before it does): its settings and show saved, as on
     /// closing; display changes waiting in the Queue are not applied.
     Quit,
+    /// In the demo only: a made-up display disconnects, or is connected again.
+    DemoDisplay {
+        number: u32,
+        on: bool,
+    },
     /// The big numbers on every screen, as the Identify button.
     Identify {
         state: Switch,
@@ -526,6 +534,7 @@ impl Request {
             | Self::Clear { .. }
             | Self::ProfileDelete { .. }
             | Self::Focus { .. }
+            | Self::DemoDisplay { .. }
             | Self::Volume { .. }
             | Self::Mute { .. }
             | Self::Cue { .. }
@@ -967,6 +976,12 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["state"] => Ok(Request::State),
         ["restart"] => Ok(Request::Restart),
         ["quit"] => Ok(Request::Quit),
+        ["demo-display", number, state @ ("on" | "off")] => Ok(Request::DemoDisplay {
+            number: number
+                .parse()
+                .map_err(|e| format!("{number}: a display's number ({e})"))?,
+            on: *state == "on",
+        }),
         ["identify", rest @ ..] if rest.len() <= 1 => Ok(Request::Identify {
             state: parse_switch(rest.first().copied())?,
         }),

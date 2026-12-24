@@ -4,6 +4,7 @@
 //! Skipped: invisible, minimized, cloaked (other virtual desktops, suspended UWP),
 //! tool windows, the desktop, and Seraphim's own windows (including its overlays).
 
+use seraphim_core::leaving::{Move, Placed};
 use seraphim_core::model::IRect;
 use seraphim_core::shortcut::{Key, Shortcut};
 use seraphim_core::winactions::Preferred;
@@ -25,9 +26,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW,
     GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_BOTTOM,
     HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
-    SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_SYSCOMMAND,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOWPLACEMENT,
+    WM_SYSCOMMAND, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -65,10 +66,138 @@ extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
     BOOL(1)
 }
 
+/// Every window as a person knows them (those of [`top_windows`], and the minimized
+/// ones), and how it stands. Lighter than those: it's asked for every other second.
+pub fn placed_windows() -> Vec<Placed> {
+    let mut out: Vec<Placed> = Vec::new();
+    // SAFETY: the callback only runs during this call, with `out` alive.
+    let _ = unsafe { EnumWindows(Some(collect_placed), LPARAM(&raw mut out as isize)) };
+    out
+}
+
+extern "system" fn collect_placed(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    // SAFETY: lparam is the `Vec` passed by `placed_windows`, alive for the enumeration.
+    let out = unsafe { &mut *(lparam.0 as *mut Vec<Placed>) };
+    if persons(hwnd).is_some()
+        && let Some(p) = placed(hwnd)
+    {
+        out.push(p);
+    }
+    BOOL(1)
+}
+
+fn placed(hwnd: HWND) -> Option<Placed> {
+    let mut placement = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: plain queries on a window handle; the out-pointer is valid for the call.
+    let (minimized, maximized) = unsafe {
+        GetWindowPlacement(hwnd, &mut placement).ok()?;
+        (IsIconic(hwnd).as_bool(), IsZoomed(hwnd).as_bool())
+    };
+    let r = placement.rcNormalPosition;
+    let normal = IRect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
+    let rect = if minimized { normal } else { bounds(hwnd)? };
+    Some(Placed {
+        hwnd: hwnd.0 as isize,
+        rect,
+        normal: if maximized { normal } else { rect },
+        maximized,
+        minimized,
+    })
+}
+
+/// Restores, moves and maximizes windows as `moves` say, one after the other; none comes
+/// to the front, and the keyboard stays where it was. It waits for their apps.
+pub fn carry_out(moves: &[Move]) {
+    // SAFETY: plain calls on window handles; failures are logged or harmless.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        for m in moves {
+            let w = h(m.hwnd);
+            if IsIconic(w).as_bool() || IsZoomed(w).as_bool() {
+                let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
+            }
+            // Twice: on a display of another scale the app sizes itself first.
+            for _ in 0..2 {
+                let Some(b) = borders(m.hwnd) else {
+                    break;
+                };
+                let r = m.rect;
+                let done = SetWindowPos(
+                    w,
+                    None,
+                    r.x - b.0,
+                    r.y - b.1,
+                    r.w + b.0 + b.2,
+                    r.h + b.1 + b.3,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                if let Err(e) = done {
+                    tracing::warn!(error = %e, "couldn't move a window (it may need administrator rights)");
+                    break;
+                }
+            }
+            if m.maximized {
+                let _ = ShowWindow(w, SW_MAXIMIZE);
+            }
+        }
+        if !foreground.is_invalid() && GetForegroundWindow() != foreground {
+            let _ = SetForegroundWindow(foreground);
+        }
+    }
+}
+
+/// A window's visible bounds; `None` for one that has none to speak of.
+fn bounds(hwnd: HWND) -> Option<IRect> {
+    let mut r = RECT::default();
+    // SAFETY: a plain query on a window handle; the pointer and size describe `r`.
+    unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut r).cast(),
+            size_of::<RECT>() as u32,
+        )
+        .ok()?
+    };
+    let rect = IRect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
+    (rect.w > 1 && rect.h > 1).then_some(rect)
+}
+
 fn describe(hwnd: HWND) -> Option<TopWindow> {
+    // SAFETY: a plain query on a window handle.
+    if unsafe { IsIconic(hwnd).as_bool() } {
+        return None;
+    }
+    let Persons { title, pid, ex } = persons(hwnd)?;
+    let rect = bounds(hwnd)?;
+    Some(TopWindow {
+        hwnd: hwnd.0 as isize,
+        title,
+        rect,
+        // SAFETY: a plain query on a window handle.
+        maximized: unsafe { IsZoomed(hwnd).as_bool() },
+        elevated: elevated(pid),
+        exe: exe_name(pid).unwrap_or_default(),
+        topmost: ex & WS_EX_TOPMOST.0 != 0,
+    })
+}
+
+/// What tells a window a person opened from the rest.
+struct Persons {
+    title: String,
+    pid: u32,
+    /// Its extended style.
+    ex: u32,
+}
+
+/// `None` for one no person would name: hidden, a tool's, the desktop's, or Seraphim's.
+fn persons(hwnd: HWND) -> Option<Persons> {
     // SAFETY: plain queries on a window handle from EnumWindows.
     unsafe {
-        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+        if !IsWindowVisible(hwnd).as_bool() {
             return None;
         }
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
@@ -100,27 +229,7 @@ fn describe(hwnd: HWND) -> Option<TopWindow> {
         if title.trim().is_empty() {
             return None;
         }
-        let mut r = RECT::default();
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut r).cast(),
-            size_of::<RECT>() as u32,
-        )
-        .ok()?;
-        let rect = IRect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
-        if rect.w <= 1 || rect.h <= 1 {
-            return None;
-        }
-        Some(TopWindow {
-            hwnd: hwnd.0 as isize,
-            title,
-            rect,
-            maximized: IsZoomed(hwnd).as_bool(),
-            elevated: elevated(pid),
-            exe: exe_name(pid).unwrap_or_default(),
-            topmost: ex & WS_EX_TOPMOST.0 != 0,
-        })
+        Some(Persons { title, pid, ex })
     }
 }
 

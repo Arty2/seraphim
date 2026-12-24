@@ -40,7 +40,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
             'displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'version', 'completions',
             'help', 'panic', 'blackout', 'pattern', 'media', 'mask', 'cameras', 'audience', 'timer',
             'clear', 'cue', 'volume', 'mute', 'sound', 'sync', 'live', 'focus', 'preview', 'profile', 'reset', 'state', 'screenshot',
-            'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update',
+            'restart', 'quit', 'identify', 'demo-display', 'window', 'setting', 'brightness', 'contrast', 'update',
             '--demo', '--data', '--pretty', '--format', '--start'
         }
         { $_ -in 'queue', 'validate' } { if ($n -eq 1) { & $profiles } }
@@ -108,7 +108,7 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         'setting' {
             if ($n -eq 1) {
                 'hide_from_capture', 'maximize_across', 'check_updates', 'update_channel', 'start_with_windows',
-                'remember_geometry', 'widget_transparent', 'fade_ms', 'keep_awake', 'timer_warning_min'
+                'remember_geometry', 'widget_transparent', 'windows_follow', 'fade_ms', 'keep_awake', 'timer_warning_min'
             } elseif ($n -eq 2) {
                 switch ($words[1]) {
                     'update_channel' { 'stable', 'prerelease' }

@@ -109,6 +109,7 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         | Request::State
         | Request::Restart
         | Request::Quit
+        | Request::DemoDisplay { .. }
         | Request::Identify { .. }
         | Request::Window { .. }
         | Request::Setting { .. }

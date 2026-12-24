@@ -15,6 +15,7 @@ impl SeraphimApp {
         match cmd {
             Command::Remote(ask) => self.remote_ask(ctx, ask),
             Command::Virtual(edit) => self.edit_virtual(edit),
+            Command::DemoConnect(key, on) => self.demo_connect(ctx, &key, on),
             Command::ToggleView => {
                 ui.view = match ui.view {
                     View::Graphical => View::Tabular,

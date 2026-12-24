@@ -946,6 +946,8 @@ pub struct WindowSettings {
     pub remember_geometry: bool,
     /// Seconds a disconnected display keeps its place on the canvas ([`DISCONNECT_GRACE_S`]).
     pub disconnect_grace_s: u32,
+    /// Windows on a display that disconnects go to the main one, and back with it.
+    pub windows_follow: bool,
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
     pub accent: Accent,
@@ -1182,6 +1184,7 @@ impl Default for Settings {
                 update_channel_picked: false,
                 remember_geometry: true,
                 disconnect_grace_s: 3,
+                windows_follow: true,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
                 accent_custom: Rgb::CYAN,
@@ -1299,6 +1302,7 @@ impl Settings {
             &mut w.disconnect_grace_s,
             DISCONNECT_GRACE_S,
         );
+        v.bool("window", "windows_follow", &mut w.windows_follow);
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
         v.color("window", "accent_custom", &mut w.accent_custom);
@@ -1466,6 +1470,7 @@ impl Settings {
                 w.start_with_windows = dw.start_with_windows;
                 w.remember_geometry = dw.remember_geometry;
                 w.disconnect_grace_s = dw.disconnect_grace_s;
+                w.windows_follow = dw.windows_follow;
                 w.hide_from_capture = dw.hide_from_capture;
                 w.maximize_across = dw.maximize_across;
                 w.close_button = dw.close_button;
@@ -2820,6 +2825,7 @@ mod tests {
         s.window.hide_from_capture = false;
         s.window.maximize_across = false;
         s.window.widget_transparent = true;
+        s.window.windows_follow = false;
         s.window.update_channel = UpdateChannel::PreRelease;
         s.window.update_channel_picked = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();

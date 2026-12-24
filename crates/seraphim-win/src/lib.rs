@@ -20,6 +20,7 @@ pub mod freeze;
 mod hook_thread;
 pub mod instance;
 mod job;
+pub mod leaving;
 pub mod live;
 pub mod maximize;
 pub mod media;

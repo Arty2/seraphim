@@ -29,6 +29,7 @@ pub mod history;
 pub mod join;
 pub mod keymap;
 pub mod layout;
+pub mod leaving;
 pub mod links;
 pub mod locks;
 pub mod model;

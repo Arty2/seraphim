@@ -507,7 +507,7 @@ try {
     # The CLI on its own (reads only; nothing changes).
     Check 'help lists every command' {
         $psiOut = (Invoke-Cli @('help')).Out
-        $missing = @('displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'panic', 'blackout others', 'pattern', 'media', 'mask', 'clear', 'cue', 'volume', 'mute', 'sync settings', 'focus', 'maximize_across', 'watch show', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'profile save', 'profile delete', 'reset', 'restart', 'quit', 'identify', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
+        $missing = @('displays', 'watch', 'profiles', 'queue', 'validate', 'edid', 'projector', 'panic', 'blackout others', 'pattern', 'media', 'mask', 'clear', 'cue', 'volume', 'mute', 'sync settings', 'focus', 'maximize_across', 'watch show', 'audience', 'timer', 'sound 0', 'sound stop all', 'sync offset', 'live', 'preview', 'profile load', 'state', 'screenshot', 'cameras', 'camera [<name>]', 'profile save', 'profile delete', 'reset', 'restart', 'quit', 'identify', 'demo-display', 'window', 'setting', 'brightness', 'contrast', 'update check', 'completions powershell', 'version') | Where-Object { $psiOut -notmatch [regex]::Escape($_) }
         if ($missing) { "not in help: $($missing -join ', ')" } else { $true }
     }
     Check 'displays as a table: a line per display' {
@@ -610,7 +610,7 @@ try {
     Check 'setting reads every setting, and one by its name' {
         $all = Invoke-Cli @('setting')
         if ($all.Code -ne 0) { return "exit $($all.Code): $($all.Error)" }
-        $missing = @('hide_from_capture', 'maximize_across', 'check_updates', 'update_channel', 'start_with_windows', 'remember_geometry', 'widget_transparent', 'fade_ms', 'timer_warning_min', 'keep_awake') | Where-Object { -not $all.Json.data.PSObject.Properties[$_] }
+        $missing = @('hide_from_capture', 'maximize_across', 'check_updates', 'update_channel', 'start_with_windows', 'remember_geometry', 'widget_transparent', 'windows_follow', 'fade_ms', 'timer_warning_min', 'keep_awake') | Where-Object { -not $all.Json.data.PSObject.Properties[$_] }
         if ($missing) { return "missing: $($missing -join ', ')" }
         $one = Invoke-Cli @('setting', 'fade_ms')
         if ($one.Json.data.fade_ms -eq $all.Json.data.fade_ms) { $true } else { 'fade_ms differs' }
@@ -1032,6 +1032,22 @@ try {
             }
             $r = Invoke-Cli @('window', 'hide')
             if ($r.Code -eq 4) { $true } else { "window hide with no tray icon: exit $($r.Code)" }
+        }
+        Check 'a disconnected display''s windows go to the main one, and back with it' {
+            # Tries for 10 s: they wait for the disconnect delay.
+            $until = { param($what) foreach ($i in 1..20) { $s = @((Get-State).screens); if (& $what $s) { return $true }; Start-Sleep -Milliseconds 500 }; $false }
+            $was = @((Get-State).screens)
+            $on1 = ($was | Where-Object { $_.number -eq 1 }).windows
+            $on2 = ($was | Where-Object { $_.number -eq 2 }).windows
+            if (-not $on1 -or -not $on2) { return "$on1 windows on 1, $on2 on 2" }
+            $r = Invoke-Cli @('demo-display', '2', 'off')
+            if ($r.Code -ne 0) { return "off: exit $($r.Code): $($r.Error)" }
+            $left = & $until { param($s) -not ($s | Where-Object { $_.number -eq 2 }) -and ($s | Where-Object { $_.number -eq 1 }).windows -eq $on1 + $on2 }
+            $r = Invoke-Cli @('demo-display', '2', 'on')
+            if ($r.Code -ne 0) { return "on: exit $($r.Code): $($r.Error)" }
+            if (-not $left) { return 'its windows did not go to display 1' }
+            $back = & $until { param($s) ($s | Where-Object { $_.number -eq 1 }).windows -eq $on1 -and ($s | Where-Object { $_.number -eq 2 }).windows -eq $on2 }
+            if ($back) { $true } else { 'they did not come back with it' }
         }
         Check 'the window is as large after the widget as before it' {
             $was = Get-AppSize $AppProcess

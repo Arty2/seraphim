@@ -510,6 +510,12 @@ fn page(
                     });
                     toggle_row(
                         ui,
+                        &t("set-windows-follow"),
+                        Some(&t("set-windows-follow-sub")),
+                        &mut s.window.windows_follow,
+                    );
+                    toggle_row(
+                        ui,
                         &t("set-hide-capture"),
                         Some(&t("set-hide-capture-sub")),
                         &mut s.window.hide_from_capture,

@@ -149,11 +149,13 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   quit                                Seraphim quits (settings and the show saved; changes
                                       waiting in the Queue not applied)
   identify [on|off|toggle]            The big numbers on every screen (Identify)
+  demo-display <number> on|off        In the demo only: disconnect a made-up display, or
+                                      connect it again
   window show|hide|widget             The full window in front, into the tray, or the widget
   setting [<name> [<value>]]          Read every setting it takes, one, or set one:
                                       hide_from_capture, check_updates, start_with_windows,
                                       remember_geometry, widget_transparent,
-                                      maximize_across (on|off),
+                                      windows_follow, maximize_across (on|off),
                                       update_channel (stable|prerelease), fade_ms,
                                       keep_awake (on|off), timer_warning_min (0:
                                       automatic)
@@ -583,6 +585,7 @@ pub const COMMANDS: &[&str] = &[
     "restart",
     "quit",
     "identify",
+    "demo-display",
     "window",
     "setting",
     "brightness",

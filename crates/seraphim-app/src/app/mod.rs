@@ -44,6 +44,7 @@ mod ddc;
 mod downloads;
 mod joins;
 mod keys;
+mod leaving;
 mod live;
 pub mod marks;
 mod masks;
@@ -92,6 +93,8 @@ pub enum Command {
     Remote(remote::Ask),
     /// The virtual screens: a new one, or one changed or taken out.
     Virtual(virtuals::Edit),
+    /// Disconnects a display of the demo's, or connects it again.
+    DemoConnect(MonitorKey, bool),
     /// The answer to "Save before quitting?".
     Exit(ExitChoice),
     ToggleView,
@@ -614,6 +617,8 @@ pub struct SeraphimApp {
     restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
     /// Disconnected displays keeping their place, and the log of comings and goings.
     pub grace: seraphim_core::grace::Grace,
+    /// Windows leaving a disconnected display, and returning with it.
+    leaving: leaving::Leaving,
     /// Staged edits a disconnect dropped, staged again if the display is back by then.
     lost_edits: Vec<(std::time::Instant, seraphim_core::staging::LostEdits)>,
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
@@ -1277,6 +1282,7 @@ impl SeraphimApp {
             staging: seraphim_core::staging::Staging::default(),
             restage: None,
             grace: Default::default(),
+            leaving: Default::default(),
             lost_edits: Vec::new(),
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
@@ -1578,13 +1584,15 @@ impl SeraphimApp {
     /// Takes the newest display report and keeps the selection valid.
     fn poll_displays(&mut self, ctx: &Context) {
         // The newest reading; one that failed doesn't hide a good one just before it.
-        let Some(report) = self.reports.try_iter().reduce(|before, now| {
+        let read = self.reports.try_iter().reduce(|before, now| {
             if now.is_err() && before.is_ok() {
                 before
             } else {
                 now
             }
-        }) else {
+        });
+        let demo = self.leaving.demo_report.take().map(Ok);
+        let Some(report) = read.or(demo) else {
             return;
         };
         match report {
@@ -1601,6 +1609,7 @@ impl SeraphimApp {
                     return;
                 }
                 self.follow_projectors(&monitors);
+                self.windows_follow(&monitors);
                 self.previews.displays_changed();
                 self.remote.displays_changed();
                 tracing::info!(
@@ -2047,6 +2056,7 @@ impl eframe::App for SeraphimApp {
         if let Some(next) = self.grace.next_release() {
             ctx.request_repaint_after(next.saturating_duration_since(now));
         }
+        self.windows_follow_tick(ctx);
         // Settings → History's limit on the waiting music's pieces.
         self.music_pieces
             .set_limit(self.settings.safety.music_kept as usize);

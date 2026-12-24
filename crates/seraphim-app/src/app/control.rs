@@ -1003,6 +1003,23 @@ impl SeraphimApp {
                 ctx.request_repaint();
                 Reply::ok()
             }
+            Request::DemoDisplay { number, on } => {
+                if !self.is_demo() {
+                    return Reply::failed("only the demo's displays disconnect by a command");
+                }
+                let Some(key) = self.demo_display(number) else {
+                    return Reply::not_found(format!("no display {number}"));
+                };
+                // Already as asked.
+                if on != self.demo_unplugged(&key) {
+                    return Reply::ok();
+                }
+                if !on && !self.demo_can_unplug(&key) {
+                    return Reply::failed("not the main display, nor one another duplicates");
+                }
+                self.dispatch(ctx, Command::DemoConnect(key, on));
+                Reply::ok()
+            }
             Request::Identify { state } => {
                 let on = self.identifying();
                 let want = match state {
@@ -1170,6 +1187,13 @@ impl SeraphimApp {
                 let mut s = shown(&m.key.id(), &m.gdi_name);
                 s["number"] = json!(m.number);
                 s["primary"] = json!(m.primary);
+                if self.is_demo() {
+                    let here = |w: &&seraphim_win::winlist::TopWindow| {
+                        let r = w.rect;
+                        m.rect.contains(r.x + r.w / 2, r.y + r.h / 2)
+                    };
+                    s["windows"] = json!(self.windows.iter().filter(here).count());
+                }
                 s["output_open"] = json!(self.outputs.contains_key(&m.gdi_name));
                 s
             })

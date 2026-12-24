@@ -2521,6 +2521,12 @@ fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comma
         out.push(Command::RestoreAll(app.screen_area(m)));
         ui.close();
     }
+    if app.demo_can_unplug(&m.key)
+        && menu_row(ui, Some(Icon::ScreenOff), &t("demo-disconnect"), None, true).clicked()
+    {
+        out.push(Command::DemoConnect(m.key.clone(), false));
+        ui.close();
+    }
     let here: Vec<&seraphim_win::winlist::TopWindow> = app
         .windows
         .iter()
@@ -2693,6 +2699,16 @@ fn disconnected_outline(
         out.push(Command::ToggleAudience(d.key.clone()));
     } else if whole.clicked() || whole.drag_started() {
         out.push(Command::Select(d.key.clone()));
+    }
+    if app.demo_unplugged(&d.key) {
+        whole.context_menu(|ui| {
+            crate::widgets::menu_begin(ui);
+            let label = app.i18n.t("demo-connect");
+            if crate::widgets::menu_row(ui, Some(Icon::Screen), &label, None, true).clicked() {
+                out.push(Command::DemoConnect(d.key.clone(), true));
+                ui.close();
+            }
+        });
     }
     let whole = whole.on_hover_text(tip);
     let resp = drags.then(|| whole.on_hover_cursor(egui::CursorIcon::Grab));
