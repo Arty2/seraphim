@@ -6,8 +6,8 @@ lives in Git and `CHANGELOG.md`.
 ## Now
 
 **v0.6.0, unreleased: the owner's list** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on
-Linux, clippy for Windows; **not run on Windows**). Next: the demo script on Windows, then TESTING.md,
-"Test now: v0.6.0".
+Linux, clippy for Windows, `--demo --screenshots` and `demo-display` under Wine; **not run on Windows**). Next: the
+demo script on Windows, then TESTING.md, "Test now: v0.6.0".
 - Windows of a disconnected display (`core/leaving.rs`, `win/leaving.rs`, `app/leaving.rs`): a thread notes
   where the windows are every 2 s, since Windows has moved them by the time the loss is heard of. They go to
   the main display after the disconnect delay, and return 2 s after the display does, so Windows can put its
@@ -16,6 +16,10 @@ Linux, clippy for Windows; **not run on Windows**). Next: the demo script on Win
 - Virtual screens have a `Rotation` (old files with `portrait` and `turned_deg` still read), and the server
   keeps each connected device's browser and address in memory only: not saved, logged or sent to devices.
 - The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
+- Devices moved from the Show panel's title bar to the toolbar (`views/devices.rs`); the virtual screens' settings
+  are only in the Inspector. The README's pictures were taken of v0.6.0 under Wine, built for
+  `x86_64-pc-windows-gnu`, with Selawik (Microsoft's free font of Segoe UI's widths) for Segoe UI.
+- The detached Show panel's top edge was two lines, Windows' and ours; ours is gone.
 - The detached Show panel that flashed: the cause isn't proven. Its title no longer ticks, and the log
   says when its level among the windows changes. If it still flashes, read that first.
 
@@ -170,7 +174,6 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   captions of overlapping tiles fell on each other.
 - To see on Windows too: Win+Shift+arrow on a window that's across the pair. It goes across
   again when it lands on the other half than the one it was maximized on, else it stays there.
-- Left: the README's pictures still show the old five displays.
 
 **The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):
 a narrated 1080p film of `--demo` under Wine, with its SRT. Made with a build of v0.5.9 on

@@ -12,13 +12,13 @@ talks, events, classrooms and anywhere a computer drives a projector or a second
 [Project page](https://heracl.es/seraphim) ·
 [What's new](CHANGELOG.md)
 
-<p align="center"><a href="./docs/screenshots/15-show-preview.png"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Layout view: the Show panel on the left, in Preview, with its timer controls and a picture; in the middle, five displays arranged as they are on the desk, one with a framing grid; the selected display's settings in the Inspector on the right"></a></p>
+<p align="center"><a href="./docs/screenshots/15-show-preview.png"><img src="./docs/screenshots/15-show-preview.png" width="820" alt="The Layout view: the Show panel on the left, in Preview, with its timer controls and a picture; in the middle, two projectors joined into one screen over the operator's and the speaker's displays, with a virtual screen and a remote control; the selected display's settings in the Inspector on the right"></a></p>
 
 | Table | Setups | Widget |
 | --- | --- | --- |
 | <a href="./docs/screenshots/06-tabular.png"><img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view, beside the Show panel: one row per display with its resolution, refresh rate, scale, orientation, HDR and brightness"></a> | <a href="./docs/screenshots/09-profiles.png"><img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Setups: saved setups, and the displays each one stores with their settings"></a> | <a href="./docs/screenshots/23-widget.png"><img src="./docs/screenshots/23-widget.png" width="300" alt="The widget: live previews of every display and nothing else, always on top; display 2 is blacked out"></a> |
 
-The pictures are v0.5 in demo mode, on Windows. Click one to see it full size.
+The pictures are v0.6 in demo mode. Click one to see it full size.
 
 ## Get started
 
@@ -61,7 +61,7 @@ and its displays stay awake while a screen shows something.
 
 ### Use phones, tablets and TVs
 
-Switch on **Devices** in the Show panel's title bar and scan its QR code, or type the
+Switch on **Devices**, first in the toolbar, and scan its QR code, or type the
 address and the PIN: any browser on the same network then shows one of your screens, full
 size, with its timer to the second and its video playing, or its desktop live. Only displays
 marked for the audience can be shown or run. Give a device Control to run their timer,

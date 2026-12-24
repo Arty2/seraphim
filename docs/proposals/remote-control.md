@@ -76,8 +76,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
    crate: no HTTP, TLS or WebSocket crates (the `deny.toml` rule stays). State goes to a
    device as **Server-Sent Events** (`GET /events`, one long response); a button is a
    `POST` with a small JSON body. See "HTTPS" below.
-2. **Switched on under Devices; at start, as it was.** The switch is in **Devices**, in
-   the Show panel's title bar; the server stops when switched off or when Seraphim
+2. **Switched on under Devices; at start, as it was.** The switch is in **Devices**, first in
+   the toolbar; the server stops when switched off or when Seraphim
    quits. Settings → Remote, **At Start**: Last State (the default: on again if it was on
    when Seraphim quit, so a remembered tablet reconnects by itself), Off or On. A dot
    on the Devices button shows it's listening.
@@ -124,7 +124,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
 
 | `?s=` | What |
 |---|---|
-| `devices` | Devices (a button in the Show panel's title row): on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
+| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
 
 The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)

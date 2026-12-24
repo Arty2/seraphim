@@ -7,7 +7,7 @@ edit. Scope, decisions and milestones are in [`PLAN.md`](PLAN.md); big features 
 proposals in [`docs/proposals/`](docs/proposals/README.md), one file each. The UI as built is
 what `seraphim.exe --demo --screenshots <dir>` saves, one PNG per view (CI takes none; the
 README's pictures are such PNGs from a real-PC run of `scripts/seraphim-demo-test.ps1` or a
-one-off Windows runner, copied unrenamed into `docs/screenshots/`); new UI is proposed in
+one-off Windows runner, or under Wine when the owner asks, copied unrenamed into `docs/screenshots/`); new UI is proposed in
 [`design/mockups/`](design/mockups/README.md) first.
 
 ## Boundaries

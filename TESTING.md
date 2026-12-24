@@ -57,7 +57,7 @@ fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
 each main view there and quits (`--scene 15-show-preview` saves only that one). The README's pictures are the ones this saves on Windows, on a real PC during the
-demo test (`views\` in its results) or on a GitHub Windows runner, copied unrenamed into `docs/screenshots/`
+demo test (`views\` in its results) or on a GitHub Windows runner, or under Wine (`scripts/demo-video/`), copied unrenamed into `docs/screenshots/`
 (`15-show-preview`, `06-tabular`, `09-profiles`, `23-widget`):
 the Show panel in Preview and Live and with each timer, its media (a picture), masks and
 Black menu, and the panel floating (drawn inside the main window).
@@ -228,8 +228,15 @@ Tick what works; note what doesn't.
 - [ ] Settings → General → Move Windows From a Disconnected Display off: Windows does what it did.
 - [ ] Demo: right-click CONFIDENCE's or a projector's tile → Disconnect (Demo): its windows move to the
       main display. Right-click its dashed outline → Connect (Demo): they return.
+- [ ] Widget: A, B… and a disconnected duplicate stand in a row under the displays, by square and name; the
+      widget grows for them, and a click with the Show panel open puts it on that screen.
 - [ ] Widget, transparent until hovered: move the pointer off it. It clears at once: no square corners,
       and no background left for a moment.
+- [ ] The Show panel has no ×. Holding Ctrl+Shift, docked or detached, its dock button is an × that closes it.
+- [ ] The detached Show panel's edge is one thin line, as thick at the top as at the sides.
+- [ ] Devices, off: address, QR code, PIN and Add Virtual Screen are there, grayed out; on: they work.
+- [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
+      Previews → Preview Button in the Toolbar keeps it there.
 - [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it
       does, send the log.
 - [ ] A virtual screen with a device on it: browser and address under its name, Rename as on other
@@ -388,7 +395,7 @@ each prints, especially the `probe` table: it answers the questions in
 
 Needs a phone or tablet on the PC's network; two are better.
 
-- [ ] **Join**: Show panel → Devices → on. Windows asks once about the firewall: allow
+- [ ] **Join**: Devices, first in the toolbar → on. Windows asks once about the firewall: allow
       it. The dot shows on the button. Scan the QR code: the browser warns once, then the
       phone shows a screen. Type the address on another device: it asks for the PIN; three
       wrong ones make it wait.
@@ -465,13 +472,13 @@ Needs a phone or tablet on the PC's network; two are better.
       it reconnects. The same after the PC sleeps.
 - [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.
       Settings → Remote: Off, On and Last State at start; another Port moves the address.
-- [ ] **Virtual screen**: Devices → Add Virtual Screen. A is on the canvas right of the displays. Until
+- [ ] **Virtual screen**: Devices → Add Virtual Screen. The Inspector opens on A, which is on the canvas right of the displays. Until
       a device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
       its border is solid, A is in a square with a cut corner, and the device's browser and address
       are under its name. Click it: the Show panel sets its timer; a Watch device on A shows
       it and no display does. Its Inspector looks as a display's:
       rename it with the pencil; Join With is greyed out. Duplicate display 2: it shows what 2
-      does, stands above or below 2 on the canvas, says Duplicate of 2, and the Show panel opens on 2. Restart: it's still there. Close the device's page,
+      does, stands above or below 2 on the canvas, its Inspector says Duplicate of 2, and the Show panel opens on 2. Restart: it's still there. Close the device's page,
       then click the disconnected icon in A's square: A is gone. Two devices on one screen: the
       first's address and +1. A phone with Control: its browser and address are on its card.
 - [ ] **Virtual screen's picture**: A duplicates an audience display with nothing over its desktop. 1080p
@@ -479,7 +486,7 @@ Needs a phone or tablet on the PC's network; two are better.
       the processor and the Wi-Fi). Fit, Cover and Stretch on a phone and a 16:10 tablet, and on
       a display that isn't 16:9. Orientation: Portrait and Portrait (Flipped) turn
       it on a TV on its side, and are upright on a phone held upright; Landscape (Flipped) is upside down. All of
-      it is there after a restart, and the settings fit in the Inspector and under Devices.
+      it is there after a restart, and the settings fit in the Inspector.
 - [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
       `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer A 5` (or `V1`) starts its countdown; `state` lists it under
       `virtual_screens`.

@@ -326,7 +326,7 @@ impl SeraphimApp {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        if egui::Popup::is_id_open(ctx, crate::views::pattern_window::devices::popup_id()) {
+        if egui::Popup::is_id_open(ctx, crate::views::devices::popup_id()) {
             self.remote_seen(ctx);
         }
         // Another port in Settings: on again there (a failed one is tried again too).

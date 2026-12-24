@@ -613,6 +613,12 @@ fn page(
                             }
                         },
                     );
+                    toggle_row(
+                        ui,
+                        &t("set-preview-button"),
+                        Some(&t("set-preview-button-sub")),
+                        &mut s.preview.toolbar_button,
+                    );
                     row(ui, &t("set-quality"), Some(&t("set-quality-sub")), |ui| {
                         let opts = [
                             (PreviewQuality::Low, t("quality-low")),

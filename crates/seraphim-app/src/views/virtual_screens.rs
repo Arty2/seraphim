@@ -1,11 +1,11 @@
 //! Virtual screens: their tiles on the canvas, and their settings, in the Inspector and
 //! under Devices in the Show panel (docs/proposals/virtual-screens.md).
 
-use egui::{Align, Align2, Color32, CornerRadius, Id, Layout, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align2, Color32, CornerRadius, Id, Rect, Sense, Ui, pos2, vec2};
 use seraphim_core::model::{Monitor, Rotation};
 use seraphim_core::remote::devices::{Reached, Role, reached};
 use seraphim_core::settings::ScreenResolution;
-use seraphim_core::virtuals::{MAX_NAME_CHARS, VirtualScreen};
+use seraphim_core::virtuals::VirtualScreen;
 
 use super::canvas::{BADGE, EYE_GAP, EYE_MARGIN, HEADER_GAP, HEADER_H, MARKER_DROP, SPEC_GAP};
 use super::inspector::edit_row;
@@ -17,8 +17,6 @@ use crate::widgets::{Btn, Kind, VALUE_W, dropdown};
 
 /// The letter's side on a tile, as a display's number square.
 const NUMBER: f32 = 30.0;
-/// How tall their list under Devices gets before it scrolls: two of them.
-const LIST_MAX: f32 = 300.0;
 
 /// "Duplicate of 2" (the display's name when it isn't connected); `None` with a show of
 /// its own.
@@ -282,6 +280,20 @@ pub(super) fn card(
     header(ui, app, v, &m, head, gone, out);
 }
 
+/// One under the widget's tiles: its square and name. A click selects it.
+pub(super) fn chip(ui: &Ui, app: &SeraphimApp, v: &VirtualScreen, r: Rect, out: &mut Vec<Command>) {
+    let m = v.monitor((0, 0), &app.i18n.t("virtual-screen"));
+    let gone = watching(app, v).is_empty();
+    let color = border(app, v, gone);
+    let badge = super::widget::chip(ui, &m, r, gone, out);
+    if gone {
+        crate::widgets::remote_off_badge(ui, badge, color, theme::GONE);
+    } else {
+        let (font, fill) = (super::widget::badge_font(), super::widget::BADGE_FILL);
+        crate::widgets::letter_badge(ui, badge, &v.letter(), font, fill, color);
+    }
+}
+
 /// A tile's square with its letter, or while it's `gone` the disconnected icon, which
 /// removes it; its mark, its name and where the devices showing it are.
 fn header(
@@ -353,7 +365,12 @@ fn header(
     let name = crate::specs::title(m);
     let title = crate::widgets::truncated(ui, &name, font, title_color, head.right() - name_left);
     let top = mark.center().y - cap / 2.0 - (crate::widgets::baseline(&title) - cap);
-    let what = joined([relation(app, v).unwrap_or_default(), shown_by(app, v)]);
+    // Whose picture it has is in the Inspector.
+    let what = if gone {
+        size_label(v.size())
+    } else {
+        shown_by(app, v)
+    };
     let font = crate::views::inspector::sub_font();
     let under = crate::widgets::truncated(ui, &what, font, color, w);
     let p = ui.painter();
@@ -472,58 +489,6 @@ fn remove_button(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Ve
         .clicked()
     {
         out.push(Command::Virtual(Edit::Remove(v.number)));
-    }
-}
-
-/// One virtual screen under Devices: its letter (a click opens the Show panel on it), name
-/// and removal, and its settings.
-fn settings(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Command>) {
-    let t = |id: &str| app.i18n.t(id);
-    let n = v.number;
-    ui.push_id(("virtual screen", n), |ui| {
-        ui.horizontal(|ui| {
-            let open = app.selected.as_ref() == Some(&v.key());
-            if crate::widgets::square_choice(ui, &v.letter(), true, open)
-                .on_hover_text(t("virtual-open-tip"))
-                .clicked()
-            {
-                out.push(Command::Select(v.key()));
-                out.push(Command::OpenPatternWindow(Some(v.key())));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                remove_button(ui, app, v, out);
-                let key = Id::unique(("virtual name", n));
-                let hint = t("virtual-screen");
-                if let Some(name) =
-                    crate::widgets::name_field(ui, key, &v.name, &hint, MAX_NAME_CHARS)
-                {
-                    out.push(Command::Virtual(Edit::Name(n, name)));
-                }
-            });
-        });
-        mode_rows(ui, app, v, out);
-        layout_rows(ui, app, v, out);
-    });
-}
-
-/// All of them, and a button for another: under Devices.
-pub fn list(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    crate::widgets::caps_heading(ui, &app.i18n.t("virtual-screens"));
-    egui::ScrollArea::vertical()
-        .id_salt("virtual screens")
-        .max_height(LIST_MAX)
-        .show(ui, |ui| {
-            for v in &app.show.virtual_screens {
-                settings(ui, app, v, out);
-                ui.add_space(8.0);
-            }
-        });
-    if Btn::text(&app.i18n.t("virtual-add"))
-        .tip(&app.i18n.t("virtual-add-tip"))
-        .show(ui)
-        .clicked()
-    {
-        out.push(Command::Virtual(Edit::Add));
     }
 }
 

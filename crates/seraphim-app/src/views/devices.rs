@@ -1,14 +1,15 @@
-//! Devices, in the Show panel's title bar: the remote's switch, its address, QR code and
+//! Devices, first in the toolbar: the remote's switch, its address, QR code and
 //! PIN, and the devices that joined, each with what it may do
 //! (docs/proposals/remote-control.md).
 
-use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Ui, pos2, vec2};
+use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::model::MonitorKey;
 use seraphim_core::remote::devices::{MAX_NAME_CHARS, Role};
 use seraphim_core::remote::qr::{QUIET, Qr};
 use seraphim_remote::DeviceView;
 
 use crate::app::remote::{Ask, Status, Trouble};
+use crate::app::virtuals::Edit;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
@@ -23,6 +24,8 @@ const QR: f32 = 132.0;
 const LIST_MAX: f32 = 260.0;
 /// The PIN's size: read across a room.
 const PIN_SIZE: f32 = 26.0;
+/// In the PIN's place while the server is off.
+const NO_PIN: &str = "••••";
 /// The dot that says the server is on.
 const DOT: f32 = 3.0;
 
@@ -32,11 +35,10 @@ pub fn popup_id() -> Id {
 }
 
 /// The Devices button and its popover.
-pub(super) fn button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+pub fn button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let on = app.remote.is_on();
     let t = |id: &str| app.i18n.t(id);
     let resp = Btn::icon(Icon::Devices)
-        .kind(Kind::Quiet)
         .tip(&t(if on { "devices-on-tip" } else { "devices-tip" }))
         .show(ui);
     if on || app.remote.trouble().is_some() {
@@ -90,58 +92,64 @@ fn popover(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         Some(Trouble::Other) => say(ui, &t("devices-failed"), theme::WARNING_ORANGE),
         None => {}
     }
-    let Some(status) = app.remote.status() else {
-        let text = t(if on {
-            "devices-starting"
-        } else {
-            "devices-off"
-        });
-        say(ui, &text, theme::TEXT2);
-        return;
-    };
-    join(ui, app, &status, out);
-    ui.add_space(8.0);
-    crate::widgets::divider(ui);
-    ui.add_space(4.0);
-    if status.devices.is_empty() {
-        say(ui, &t("devices-none"), theme::TEXT2);
-    } else {
-        egui::ScrollArea::vertical()
-            .max_height(LIST_MAX)
-            .show(ui, |ui| {
-                for d in &status.devices {
-                    device(ui, app, d, out);
-                    ui.add_space(6.0);
-                }
-            });
-    }
-    ui.add_space(4.0);
-    crate::views::virtual_screens::list(ui, app, out);
-    ui.add_space(8.0);
-    let print = app.i18n.t_args(
-        "devices-certificate-tip",
-        &[("print", status.fingerprint.into())],
-    );
-    ui.add(
-        egui::Label::new(
-            RichText::new(t("devices-certificate"))
-                .font(theme::small())
-                .color(theme::TEXT3),
-        )
-        .wrap(),
-    )
-    .on_hover_text(print);
+    let status = app.remote.status();
+    // Off, all of it is there, grayed out.
+    ui.add_enabled_ui(status.is_some(), |ui| {
+        join(ui, app, status.as_ref(), out);
+        ui.add_space(8.0);
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        let stroke = Stroke::new(1.0, theme::LINE);
+        ui.painter().hline(line.x_range(), line.center().y, stroke);
+        ui.add_space(4.0);
+        let devices = status.as_ref().map_or(&[][..], |s| &s.devices);
+        if !devices.is_empty() {
+            egui::ScrollArea::vertical()
+                .max_height(LIST_MAX)
+                .show(ui, |ui| {
+                    for d in devices {
+                        device(ui, app, d, out);
+                        ui.add_space(6.0);
+                    }
+                });
+            ui.add_space(4.0);
+        }
+        // Set up in the Inspector, which opens on it.
+        if Btn::new(Icon::Add, &t("virtual-add"))
+            .min_width(ui.available_width())
+            .tip(&t("virtual-add-tip"))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::Virtual(Edit::Add));
+            ui.close();
+        }
+        ui.add_space(4.0);
+        let note = RichText::new(t("devices-certificate"))
+            .font(theme::small())
+            .color(theme::TEXT3);
+        let note = ui.add(egui::Label::new(note).wrap());
+        if let Some(s) = &status {
+            note.on_hover_text(app.i18n.t_args(
+                "devices-certificate-tip",
+                &[("print", s.fingerprint.into())],
+            ));
+        }
+    });
 }
 
-/// How a device gets in: the QR code, with the address and the PIN beside it.
-fn join(ui: &mut Ui, app: &SeraphimApp, status: &Status<'_>, out: &mut Vec<Command>) {
+/// How a device gets in: the QR code, with the address and the PIN beside it. Without
+/// `status` it's off: the code leads nowhere, and the PIN is dots.
+fn join(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let Some(address) = app.remote.address() else {
         say(ui, &t("devices-no-network"), theme::TEXT2);
         return;
     };
-    let port = status.port;
-    let link = format!("https://{address}:{port}/#{}", status.pin);
+    let port = status.map_or(app.settings.remote.port, |s| s.port.into());
+    let link = status.map_or_else(
+        || format!("https://{address}:{port}/"),
+        |s| format!("https://{address}:{port}/#{}", s.pin),
+    );
     ui.horizontal_top(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(QR, QR), Sense::hover());
         if let Some(code) = Qr::new(&link) {
@@ -149,6 +157,8 @@ fn join(ui: &mut Ui, app: &SeraphimApp, status: &Status<'_>, out: &mut Vec<Comma
         }
         ui.add_space(6.0);
         ui.vertical(|ui| {
+            // Its capitals level with the top of the code's white edge.
+            small_heading(ui, &t("devices-address"));
             for a in app.remote.addresses().iter().take(3) {
                 let used = *a == address;
                 let text = RichText::new(format!("{a}:{port}"))
@@ -171,35 +181,59 @@ fn join(ui: &mut Ui, app: &SeraphimApp, status: &Status<'_>, out: &mut Vec<Comma
                 ui.add(egui::Label::new(text).truncate());
             }
             ui.add_space(6.0);
-            ui.label(
-                RichText::new(t("devices-pin"))
-                    .font(theme::small())
-                    .color(theme::TEXT3),
-            );
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(status.pin.to_string())
-                        .font(egui::FontId::monospace(PIN_SIZE))
-                        .color(theme::TEXT),
-                );
-                if Btn::icon(Icon::Renew)
-                    .kind(Kind::Quiet)
-                    .tip(&t("devices-new-pin-tip"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::Remote(Ask::NewPin));
-                }
-                if Btn::icon(Icon::Copy)
-                    .kind(Kind::Quiet)
-                    .tip(&t("devices-copy-tip"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::CopyText(link.clone()));
-                }
-            });
+            small_heading(ui, &t("devices-pin"));
+            pin_row(ui, app, status, &link, out);
         });
+    });
+}
+
+/// A small gray heading, with no space above its capitals.
+fn small_heading(ui: &mut Ui, text: &str) {
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), theme::small(), theme::TEXT3);
+    let above = crate::widgets::baseline(&g) - theme::small().size * crate::widgets::CAP_HEIGHT;
+    let size = vec2(g.size().x, g.size().y - above);
+    let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter()
+        .galley(r.min - vec2(0.0, above), g, theme::TEXT3);
+}
+
+/// The PIN, New PIN and Share, their middles on one line.
+fn pin_row(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    status: Option<&Status<'_>>,
+    link: &str,
+    out: &mut Vec<Command>,
+) {
+    let t = |id: &str| app.i18n.t(id);
+    ui.horizontal(|ui| {
+        let pin = status.map_or_else(|| NO_PIN.to_owned(), |s| s.pin.to_string());
+        let font = egui::FontId::monospace(PIN_SIZE);
+        let g = ui.painter().layout_no_wrap(pin, font, theme::TEXT);
+        let size = vec2(g.size().x, theme::BUTTON_H);
+        let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+        // By its digits, not its line, which has room under them.
+        let middle = crate::widgets::baseline(&g) - PIN_SIZE * crate::widgets::CAP_HEIGHT / 2.0;
+        let at = pos2(r.left(), r.center().y - middle);
+        ui.painter().galley(at, g, theme::TEXT);
+        if Btn::icon(Icon::Renew)
+            .kind(Kind::Quiet)
+            .tip(&t("devices-new-pin-tip"))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::Remote(Ask::NewPin));
+        }
+        if Btn::icon(Icon::Share)
+            .kind(Kind::Quiet)
+            .tip(&t("devices-share-tip"))
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::CopyText(link.to_owned()));
+        }
     });
 }
 
@@ -210,7 +244,8 @@ fn paint_qr(ui: &Ui, r: Rect, code: &Qr) {
     let square = (r.width() * px / n as f32).floor().max(1.0) / px;
     let side = square * n as f32;
     let at = |v: f32| (v * px).round() / px;
-    let corner = pos2(at(r.center().x - side / 2.0), at(r.center().y - side / 2.0));
+    // From the top left corner, which the text beside it lines up with.
+    let corner = pos2(at(r.left()), at(r.top()));
     let p = ui.painter();
     p.rect_filled(
         Rect::from_min_size(corner, vec2(side, side)),

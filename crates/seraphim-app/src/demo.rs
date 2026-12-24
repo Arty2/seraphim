@@ -1583,6 +1583,13 @@ const SCENES: &[Scene] = &[
             }
         }
     }),
+    // The Devices panel, off: all there, grayed out.
+    ("33-devices", |app, ctx, frame| {
+        if frame == 0 {
+            app.set_projector_status(PROJECTOR_OFF_AT, projector(Power::On));
+            egui::Popup::open_id(ctx, crate::views::devices::popup_id());
+        }
+    }),
 ];
 
 impl Shots {

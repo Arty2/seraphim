@@ -18,7 +18,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::LiveMark;
 
-pub mod devices;
 mod header;
 mod masks;
 mod media;
@@ -200,17 +199,10 @@ pub fn floating(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::CentralPanel::default()
                 .frame(panel_frame())
                 .show(ui, |ui| panel(ui, app, &m, "patterns_float_scroll", out));
-            // A window of its own has no edge or shadow without a title bar: a line round
-            // it, and its top and bottom edges to make it taller or shorter. (Drawn by
-            // egui inside Seraphim's window, egui's own window has both.)
+            // Its top and bottom edges make a window of its own taller or shorter. No line
+            // round it: Windows draws one, and at the top, where its line is above the
+            // picture and not over it, there were two.
             if !ui.ctx().embed_viewports() {
-                let r = ui.ctx().content_rect();
-                ui.painter().rect_stroke(
-                    r,
-                    0.0,
-                    egui::Stroke::new(1.0, theme::LINE2),
-                    egui::StrokeKind::Inside,
-                );
                 height_edges(ui);
                 snap_to_side(ui, app);
             }

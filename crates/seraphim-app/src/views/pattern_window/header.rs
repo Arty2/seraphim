@@ -22,8 +22,6 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
     let t = |id: &str| app.i18n.t(id);
     let docked = app.patterns_docked();
     let on_top = app.pattern_window.as_ref().is_some_and(|w| w.on_top);
-    // Docked, the canvas's Show button closes it.
-    let close = !docked;
     let line = vec2(ui.available_width(), theme::BUTTON_H);
     // Floating in a window of its own: the line moves it, except where its buttons and
     // ▾ are (they're added after, so they take the pointer first).
@@ -43,11 +41,18 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
         // As big as the panic button under it; the mark, the name and what it is laid
         // out round it as the Inspector lays them round its badge.
         let side = crate::views::inspector::HEADER_BADGE;
-        // ▾, Pin and Dock; Close when floating, after the name.
-        let buttons = 4.0 + f32::from(u8::from(close));
+        // ▾, Pin and Dock, after the name.
+        let buttons = 3.0;
         let title = crate::specs::title(m);
         let identity = app.virtual_of(&m.key).map_or_else(
-            || crate::specs::identity(m, app.brand(m)),
+            || {
+                // Not connected: to nothing.
+                if seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some() {
+                    crate::specs::identity(m, app.brand(m))
+                } else {
+                    crate::specs::subtitle(&app.i18n, m)
+                }
+            },
             |v| crate::views::virtual_screens::shown_by(app, v),
         );
         let title_font = theme::title();
@@ -110,7 +115,8 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             )
             .on_hover_text(&title);
         }
-        // What it is (`brand · size`), ending level with the badge's bottom.
+        // What it is and where it's connected, as under its tile's name, ending level with
+        // the badge's bottom; whole on hover when it's cut short.
         let sg = crate::widgets::truncated(
             ui,
             &identity,
@@ -118,11 +124,14 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
             theme::TEXT3,
             r.right() - left,
         );
-        ui.painter().galley(
-            egui::pos2(left, badge.bottom() - sg.size().y),
-            sg,
-            theme::TEXT3,
-        );
+        let at = Rect::from_min_size(egui::pos2(left, badge.bottom() - sg.size().y), sg.size());
+        let elided = sg.elided;
+        ui.painter().galley(at.min, sg, theme::TEXT3);
+        if elided {
+            let id = egui::Id::unique(("show_panel_identity", &m.key));
+            ui.interact(at, id, egui::Sense::hover())
+                .on_hover_text(&identity);
+        }
         // ▾: another monitor (it's selected, and the panel follows).
         let pick = Btn::icon(Icon::ChevronDown)
             .kind(Kind::Quiet)
@@ -153,32 +162,30 @@ pub(super) fn title_bar(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut V
                 }
             }
         });
-        // Right to left: Close, Dock / Float, Pin (so they read Pin, Dock / Float, ×).
+        // Right to left: Dock / Float, Pin.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if close
-                && Btn::icon(Icon::Close)
-                    .kind(Kind::Quiet)
-                    .tip(&t("close"))
-                    .show(ui)
-                    .clicked()
-            {
-                out.push(Command::OpenPatternWindow(None));
-            }
-            super::devices::button(ui, app, out);
-            // Dock beside the Inspector, or float in a window of its own.
-            let (icon, tip) = if docked {
+            // Dock beside the Inspector, or float in a window of its own. While
+            // Ctrl+Shift are held an × that closes the panel, as the widget's exit is.
+            let closes = ui.input(|i| i.modifiers.command && i.modifiers.shift);
+            let (icon, tip) = if closes {
+                (Icon::Close, t("close"))
+            } else if docked {
                 (Icon::Popup, t("pattern-float-tip"))
             } else {
                 (Icon::PopIn, t("pattern-dock-tip"))
             };
             if Btn::icon(icon)
                 .kind(Kind::Quiet)
-                .on(docked)
+                .on(docked && !closes)
                 .tip(&tip)
                 .show(ui)
                 .clicked()
             {
-                out.push(Command::DockPatternWindow(!docked));
+                out.push(if closes {
+                    Command::OpenPatternWindow(None)
+                } else {
+                    Command::DockPatternWindow(!docked)
+                });
             }
             // Pin: the floating panel stays above other windows. Docked, it floats the
             // panel and pins it in one go.

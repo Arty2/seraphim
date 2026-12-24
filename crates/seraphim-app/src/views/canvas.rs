@@ -250,6 +250,18 @@ pub(super) fn gone_source(app: &SeraphimApp, key: &MonitorKey) -> Option<u32> {
     source_number(app, d)
 }
 
+/// The current profile's duplicates that aren't connected and have no outline of their own:
+/// a projector has one ([`disconnected`]).
+pub(super) fn gone_duplicates(
+    app: &SeraphimApp,
+) -> impl Iterator<Item = &seraphim_core::profiles::ProfileDisplay> {
+    app.active_profile()
+        .into_iter()
+        .flat_map(|p| p.disconnected_duplicates(app.monitors(), app.settings.profiles.match_by))
+        .filter(|d| app.projector_address(&d.key).is_none())
+        .filter(|d| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
+}
+
 /// The current profile's monitors that aren't connected, where it has them beside the
 /// connected ones, in the staged setup's coordinates (`shift`: the staged setup's offset
 /// from now). Those staged to leave it are gone already; those staged to move in it are
@@ -334,17 +346,13 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         })
         .collect();
     // As those, the setup's duplicates that aren't connected (a projector has an outline).
-    let gone_duplicates: Vec<(usize, &seraphim_core::profiles::ProfileDisplay)> = app
-        .active_profile()
-        .into_iter()
-        .flat_map(|p| p.disconnected_duplicates(app.monitors(), app.settings.profiles.match_by))
-        .filter(|d| app.projector_address(&d.key).is_none())
-        .filter(|d| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
-        .filter_map(|d| {
-            let source = source_number(app, d)?;
-            Some((monitors.iter().position(|t| t.number == source)?, d))
-        })
-        .collect();
+    let gone_duplicates: Vec<(usize, &seraphim_core::profiles::ProfileDisplay)> =
+        gone_duplicates(app)
+            .filter_map(|d| {
+                let source = source_number(app, d)?;
+                Some((monitors.iter().position(|t| t.number == source)?, d))
+            })
+            .collect();
     let preview = app.settings.ui.preview;
     let pixels = app.settings.ui.canvas_units == CanvasUnits::Pixels;
     // Monitors whose shape or place differs from now (Pixels only).
@@ -1966,14 +1974,7 @@ fn header(
     }
 
     let title = specs::title(m);
-    // A duplicate's says whose picture it shows, first.
-    let subtitle = match m.mirror_of {
-        Some(n) => {
-            let what = app.i18n.t_args("mirror-of", &[("n", n.into())]);
-            format!("{what} · {}", specs::subtitle(&app.i18n, m))
-        }
-        None => specs::subtitle(&app.i18n, m),
-    };
+    let subtitle = specs::subtitle(&app.i18n, m);
     let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::click());
     // Right-click the number: the Windows menu for this monitor. Double-click: make it
     // the primary, as its mark does.
@@ -2821,9 +2822,7 @@ fn disconnected_header(
         Some(n) => (n, None),
         None => (d.name.clone(), None),
     };
-    // A duplicate's says whose picture it has, first.
-    let source = source_number(app, d).map(|n| app.i18n.t_args("mirror-of", &[("n", n.into())]));
-    let under: Vec<String> = source.into_iter().chain(model).chain([brand]).collect();
+    let under: Vec<String> = model.into_iter().chain([brand]).collect();
     let header = Rect::from_min_max(head.min, pos2(right - 6.0, head.bottom()));
     // As a tile's number badge: its border as the outline's.
     let badge = Rect::from_min_size(
@@ -2886,19 +2885,19 @@ fn disconnected_header(
     } else {
         "audience-tip"
     }));
-    let text = Rect::from_min_max(pos2(marker.right() + 6.0, band.top()), band.max);
-    let w = text.width();
-    if w < 20.0 {
-        return;
-    }
-    let p = ui.painter().with_clip_rect(text);
-    let tg = truncated(ui, &title, theme::title(), theme::GONE, w);
-    let sg = truncated(ui, &under.join(" · "), theme::small(), theme::GONE, w);
-    let total = tg.size().y + sg.size().y;
-    let top = text.center().y - total / 2.0;
-    let title_h = tg.size().y;
-    p.galley(pos2(text.left(), top), tg, theme::GONE);
-    p.galley(pos2(text.left(), top + title_h), sg, theme::GONE);
+    // As a connected one's: the name's capitals centred on the mark, and what's under it
+    // from the mark's left, level with the square's bottom.
+    let title_left = marker.right() + 6.0;
+    let font = theme::title();
+    let cap = font.size * crate::widgets::CAP_HEIGHT;
+    let title = truncated(ui, &title, font, theme::GONE, band.right() - title_left);
+    let top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&title) - cap);
+    let font = crate::views::inspector::sub_font();
+    let under = truncated(ui, &under.join(" · "), font, theme::GONE, w);
+    let p = ui.painter().with_clip_rect(band);
+    p.galley(pos2(title_left, top), title, theme::GONE);
+    let at = pos2(band.left(), badge.bottom() - under.size().y);
+    p.galley(at, under, theme::GONE);
 }
 
 /// The Remove from Setup button in `at` (`id` its own in each place), in `color`:

@@ -2,7 +2,8 @@
 //! with no taskbar button. On hover, Show (the Show panel, floating beside it) and
 //! Interactive sit top-left; Pin and "exit widget mode" top-right, on a band kept clear
 //! of the tiles. Each tile has its number, its Show square and, on hover, its eye, above
-//! it or where its neighbours leave room; one that's off has Power On in its middle. An audience screen's tile has a red border. With Interactive on, the
+//! it or where its neighbours leave room; one that's off has Power On in its middle.
+//! Under the tiles, the virtual screens and the disconnected duplicates, by square and name. An audience screen's tile has a red border. With Interactive on, the
 //! previews work as on the canvas: hover outlines a window, click focuses, drag moves
 //! (onto another tile: sends it there), double-click maximizes. Drag the background to
 //! move the widget; double-click it or use the tray icon to return to the full window.
@@ -33,6 +34,16 @@ pub const CONTROLS_H: f32 = 44.0;
 const SQUARE_GAP: f32 = 4.0;
 /// Between a tile and its badge row, points.
 const ROW_GAP: f32 = 4.0;
+/// All round the tiles, points.
+const MARGIN: f32 = 12.0;
+/// Between a square and the name beside it, under the tiles.
+const CHIP_NAME_GAP: f32 = 6.0;
+/// Between two of the screens under the tiles, points.
+const CHIP_GAP: f32 = 8.0;
+/// The widest one of them is.
+const CHIP_MAX: f32 = 130.0;
+/// A connected screen's number square.
+pub(super) const BADGE_FILL: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
 /// A badge row with room for the number, the eye and the Show square.
 const ROW_W: f32 = 3.0 * BADGE + 2.0 * SQUARE_GAP;
 
@@ -78,6 +89,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 let gone = app.stand_ins();
                 let all: Vec<&Monitor> = monitors.iter().copied().chain(&gone).collect();
                 taken = tiles(ui, app, &all, rect, hovered, out);
+                taken.extend(chips(ui, app, rect, out));
             }
             // Kept while one of their menus is open (the frame rate's): the pointer on
             // its way into the menu is over the menu's own layer, not the widget's, and
@@ -116,7 +128,7 @@ fn bands(world: &[RectF]) -> Bands {
         } else {
             0.0
         },
-        margin: 12.0,
+        margin: f64::from(MARGIN),
         max_scale: 1.0,
     }
 }
@@ -142,7 +154,7 @@ pub fn tight(app: &SeraphimApp, width: f32) -> Option<egui::Vec2> {
     layout::tight_size(
         &world,
         bands(&world),
-        f64::from(CONTROLS_H),
+        f64::from(CONTROLS_H + chips_h(app)),
         Some(f64::from(width)),
         0.0,
     )
@@ -163,7 +175,11 @@ pub fn aspect(app: &SeraphimApp, ppp: f32) -> Option<seraphim_win::snap::Aspect>
     Some(seraphim_win::snap::Aspect {
         ratio,
         extra_w: 2.0 * bands.margin * ppp,
-        extra_h: (f64::from(CONTROLS_H) + 2.0 * bands.margin + bands.header + bands.footer) * ppp,
+        extra_h: (f64::from(CONTROLS_H + chips_h(app))
+            + 2.0 * bands.margin
+            + bands.header
+            + bands.footer)
+            * ppp,
     })
 }
 
@@ -182,7 +198,7 @@ fn tiles(
         f64::from(rect.left()),
         f64::from(rect.top() + CONTROLS_H),
         f64::from(rect.width()),
-        f64::from((rect.height() - CONTROLS_H).max(1.0)),
+        f64::from((rect.height() - CONTROLS_H - chips_h(app)).max(1.0)),
     );
     let fitted = layout::fit(&world, area, bands(&world));
     // Tiles touch: a badge row that would fall on a neighbour goes below its tile, beside
@@ -304,6 +320,76 @@ fn tiles(
     rects.iter().chain(&rows).copied().collect()
 }
 
+/// How many screens stand under the tiles.
+fn chip_count(app: &SeraphimApp) -> usize {
+    app.show.virtual_screens.len() + super::canvas::gone_duplicates(app).count()
+}
+
+/// The height of the row under the tiles, with its margin; 0 without one.
+fn chips_h(app: &SeraphimApp) -> f32 {
+    if chip_count(app) == 0 {
+        0.0
+    } else {
+        BADGE + MARGIN
+    }
+}
+
+/// The screens with no tile, in a row at the bottom: the virtual ones and the duplicates
+/// that aren't connected. Returns where each is.
+fn chips(ui: &Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) -> Vec<Rect> {
+    let n = chip_count(app);
+    if n == 0 {
+        return Vec::new();
+    }
+    let row = rect.shrink(MARGIN);
+    let step = ((row.width() + CHIP_GAP) / n as f32).min(CHIP_MAX + CHIP_GAP);
+    let at = |i: usize| {
+        let min = pos2(row.left() + step * i as f32, row.bottom() - BADGE);
+        Rect::from_min_size(min, vec2((step - CHIP_GAP).max(BADGE), BADGE))
+    };
+    for (i, v) in app.show.virtual_screens.iter().enumerate() {
+        super::virtual_screens::chip(ui, app, v, at(i), out);
+    }
+    let first = app.show.virtual_screens.len();
+    for (i, d) in super::canvas::gone_duplicates(app).enumerate() {
+        let mut m = d.stand_in(seraphim_core::model::IRect::default());
+        let prefs = app.settings.monitors.get(&d.key.id());
+        m.nickname = prefs.and_then(|p| p.nickname.clone());
+        let badge = chip(ui, &m, at(first + i), true, out);
+        let stroke = super::canvas::gone_color(app, &m);
+        crate::widgets::number_badge(ui, badge, 0, badge_font(), BADGE_FILL, stroke);
+    }
+    (0..n).map(at).collect()
+}
+
+/// The name of a screen under the tiles, in `r`, and where its square goes. A click
+/// selects it.
+pub(super) fn chip(ui: &Ui, m: &Monitor, r: Rect, gone: bool, out: &mut Vec<Command>) -> Rect {
+    let badge = Rect::from_min_size(r.min, vec2(BADGE, BADGE));
+    let title = crate::specs::title(m);
+    let left = badge.right() + CHIP_NAME_GAP;
+    let width = r.right() - left;
+    if width >= BADGE {
+        let color = if gone { theme::GONE } else { theme::TEXT };
+        let g = crate::widgets::truncated(ui, &title, theme::small(), color, width);
+        let cap = theme::small().size * crate::widgets::CAP_HEIGHT;
+        let top = badge.center().y + cap / 2.0 - crate::widgets::baseline(&g);
+        ui.painter().galley(pos2(left, top), g, color);
+    }
+    let resp = ui
+        .interact(r, Id::unique(("widget chip", &m.key)), Sense::click())
+        .on_hover_text(title);
+    if resp.clicked() {
+        out.push(Command::Select(m.key.clone()));
+    }
+    badge
+}
+
+/// The font of the number in a tile's square.
+pub(super) fn badge_font() -> egui::FontId {
+    egui::FontId::new(11.0, theme::semibold())
+}
+
 /// Whether [`super::layers::paint`] draws anything on `m`'s tile (a blackout isn't its).
 fn has_layers(app: &SeraphimApp, m: &Monitor) -> bool {
     let mut live = app.show.live(&m.key.id());
@@ -423,8 +509,8 @@ fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         badge,
         // One that's off is as good as not connected.
         if app.is_off(m) { 0 } else { m.number },
-        egui::FontId::new(11.0, theme::semibold()),
-        Color32::from_rgb(0x33, 0x33, 0x33),
+        badge_font(),
+        BADGE_FILL,
         if gone || app.is_off(m) {
             super::canvas::gone_color(app, m)
         } else {

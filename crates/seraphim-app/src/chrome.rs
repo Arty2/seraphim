@@ -41,6 +41,8 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let s = &app.settings.ui;
     let table = s.view == View::Tabular;
+    // While they're off it's there whatever the setting, so they can come back.
+    let preview_button = app.settings.preview.toolbar_button || !s.preview;
 
     // The window buttons keep the right end; the rest is the left group's.
     let right_w = WINDOW_BUTTONS_W;
@@ -50,7 +52,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // Labels collapse to icons when the left group wouldn't fit beside the right one (it
     // would run under the window buttons): the width it took with labels is remembered,
     // so the labels come back once there's room again.
-    let full_w_id = Id::unique(("toolbar_full_width", table));
+    let full_w_id = Id::unique(("toolbar_full_width", table, preview_button));
     let full_w: Option<f32> = ui.ctx().data(|d| d.get_temp(full_w_id));
     let room = left_rect.width() - LOGO_INSET;
     let narrow = rect.width() < theme::NARROW_W || full_w.is_some_and(|w| w > room);
@@ -63,11 +65,16 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // width less the other buttons' labels.
     let keep_view_label = narrow && {
         let label_w = |b: Btn<'_>| b.width(ui) - theme::BUTTON_H;
-        let others = if table {
+        let preview = if preview_button {
             label_w(Btn::new(Icon::Image, &t("preview")))
         } else {
+            0.0
+        };
+        let others = if table {
+            preview
+        } else {
             let fps = fps_label(app, s.fps, s.fps_adaptive);
-            label_w(Btn::new(Icon::Image, &t("preview")))
+            preview
                 + label_w(Btn::new(Icon::Cursor1, &t("interactive")))
                 + label_w(Btn::new(Icon::Video, &fps).chevron())
         };
@@ -80,6 +87,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
             brand(ui, app, out);
+            crate::views::devices::button(ui, app, out);
 
             // As wide whichever view it names, so the buttons after it don't move.
             let view_w = [
@@ -114,12 +122,13 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Icon::NoImage
             };
             let preview = t("preview");
-            if Btn::new(preview_icon, &preview)
-                .on(s.preview)
-                .tip(&tip_with_keys(app, &t("preview-tip"), Action::Previews))
-                .icon_only(narrow)
-                .show(ui)
-                .clicked()
+            if preview_button
+                && Btn::new(preview_icon, &preview)
+                    .on(s.preview)
+                    .tip(&tip_with_keys(app, &t("preview-tip"), Action::Previews))
+                    .icon_only(narrow)
+                    .show(ui)
+                    .clicked()
             {
                 out.push(Command::TogglePreview);
             }
@@ -140,7 +149,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 }
             };
             if table {
-                // Tabular │ Preview · ⚙: Interactive and the frame rate don't apply here, so they're hidden rather than greyed.
+                // Devices · Tabular · ⚙: Interactive and the frame rate don't apply here, so they're hidden rather than greyed.
                 ui.add_space(GEAR_SPACE);
                 settings_button(ui, out);
                 crate::views::usage::in_row(ui, app);

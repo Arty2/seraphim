@@ -895,6 +895,8 @@ pub struct PreviewSettings {
     pub cursor: PreviewCursor,
     /// A screen's own picture on its tile: see-through or solid.
     pub overlays: PreviewOverlays,
+    /// The toolbar has the Preview button while the previews are on too.
+    pub toolbar_button: bool,
     pub widget_fps: u32,
     /// The widget's Adaptive (its default): still screens slow down from
     /// [`ADAPTIVE_FPS`], as in the full window.
@@ -1157,6 +1159,7 @@ impl Default for Settings {
                 quality: PreviewQuality::default(),
                 cursor: PreviewCursor::default(),
                 overlays: PreviewOverlays::default(),
+                toolbar_button: false,
                 widget_fps: ADAPTIVE_FPS,
                 widget_fps_adaptive: true,
             },
@@ -1242,6 +1245,7 @@ impl Settings {
         v.choice("preview", "quality", &mut p.quality);
         v.choice("preview", "cursor", &mut p.cursor);
         v.choice("preview", "overlays", &mut p.overlays);
+        v.bool("preview", "toolbar_button", &mut p.toolbar_button);
         v.one_of("preview", "widget_fps", &mut p.widget_fps, WIDGET_FPS);
         v.bool("preview", "widget_fps_adaptive", &mut p.widget_fps_adaptive);
 
@@ -2822,6 +2826,7 @@ mod tests {
         };
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
+        s.preview.toolbar_button = true;
         s.window.hide_from_capture = false;
         s.window.maximize_across = false;
         s.window.widget_transparent = true;

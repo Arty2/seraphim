@@ -139,7 +139,15 @@ impl SeraphimApp {
         let list = &mut self.show.virtual_screens;
         match edit {
             Edit::Add => {
-                self.show.add_virtual();
+                // Its settings are in the Inspector.
+                let added = self.show.add_virtual();
+                let screens = &self.show.virtual_screens;
+                if let Some(v) = screens.iter().find(|v| Some(v.number) == added) {
+                    self.selected = Some(v.key());
+                    if !self.settings.ui.inspector_open() {
+                        self.settings.ui.toggle_inspector();
+                    }
+                }
             }
             Edit::Name(n, name) => find(list, n, &|v| name.trim().clone_into(&mut v.name)),
             Edit::Rotation(n, r) => find(list, n, &|v| v.rotation = r),

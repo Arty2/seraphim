@@ -1832,8 +1832,11 @@ fn paint_remote_square(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
 
 /// A virtual screen's square while no device shows it: the disconnected-screen icon.
 pub fn remote_off_badge(ui: &Ui, rect: Rect, stroke: Color32, color: Color32) {
+    /// The icon's share of a square too small for its usual size.
+    const SHARE: f32 = 0.7;
     paint_remote_square(ui, rect, Color32::TRANSPARENT, stroke);
-    let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
+    let side = theme::ICON.min(rect.width() * SHARE);
+    let icon = Rect::from_center_size(rect.center(), Vec2::splat(side));
     Icon::ScreenOff.paint(ui, icon, color);
 }
 
