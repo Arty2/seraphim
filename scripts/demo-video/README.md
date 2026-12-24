@@ -9,7 +9,7 @@ export DEMO_WORK=~/.cache/seraphim-demo-video   # everything it downloads and ma
 bash setup.sh v0.5.8-beta                       # once, or again for another release
 py=$DEMO_WORK/venv/bin/python
 $py say.py                # the narration
-$py record.py --stills    # a picture after each part: look at them before a real take
+$py record.py --stills    # a picture after each part (2 minutes): look before a real take
 $py record.py             # the take, as long as the film
 $py compose.py            # out/seraphim-demo.mp4 and out/seraphim-demo.srt
 ```
@@ -22,8 +22,8 @@ The video isn't kept in the repository.
 | `say.py` | The voice: which, how fast, how light. `--check` has a speech recognizer write down what it hears (`CHECK=1 bash setup.sh` first) |
 | `record.py` | What the pointer does in each part, and where the buttons are |
 | `drive.py` | Starts the app in Wine; its window's size and place; mouse and keys |
-| `compose.py` | The look: green and gold with their scanning artifacts (`SCAN` is how strong), round corners, shadow, pointer and click rings, title, fades, sound levels, subtitles. `--frame 31.5 a.png` saves one frame |
-| `pattern.py` | Draws the background tiles, `linked-seraphim.svg` and `linked-rings.svg`. The film no longer uses them; both repeat seamlessly and are kept for other uses |
+| `compose.py` | The look: the pattern on green and on gold, round corners, shadow, pointer and click rings, title and address, sound levels, subtitles. `--frame 31.5 a.png` saves one frame |
+| `pattern.py` | Draws the background tiles: `shippo.svg`, which the film uses, and `linked-seraphim.svg` and `linked-rings.svg`, kept for other uses. All repeat seamlessly |
 
 ## Changing it
 
@@ -38,15 +38,17 @@ The video isn't kept in the repository.
 - The narrator is dry, slow and grave, after the manner of Werner Herzog's narrations: long
   pauses, a trace of an accent, a light voice. It's a stock voice (Kokoro's Michael,
   Apache-2.0), not a copy of anybody's, and the video shouldn't say it's his.
-- The film opens on plain green, which starts to look like a scanned tape (scan lines, a
-  rolling band, grain, dropouts, a slip of the tracking now and then) as the name fades in.
-  After the panic button it fades to gold, for the address, and ends on plain gold.
-- The scanning artifacts are on the ground and the lettering only, never on the app.
+- The background is Shippo, the "seven treasures" pattern: on green under the app and the
+  name, on gold for the address.
+- Straight cuts, no fades and no effects on the picture.
+- The Inspector comes after the widget, with the Show panel closed: the canvas has room, and
+  only then does a click select a display. The turned display is discarded, not applied: the
+  demo applies without asking to keep the change, which the real app does.
 - No taskbar. The widget and other small windows stay `EDGE` away from the picture's edges.
 - The Show panel is closed before the widget opens: it would float at the edge beside it.
 - The layout is in real sizes (cm). In pixels, at this window size, the captions under
   displays 2 and 4 overlap.
 - The waiting music is the app's own, a new piece in each take. In `--demo` the panic button
-  leaves the sound alone, so `compose.py` fades it out there, as the real one mutes it.
+  leaves the sound alone, so `compose.py` quiets it there, as the real one mutes it.
 - What isn't the app's: the pointer, its rings, the round corners, the border and the shadow
   are drawn afterwards (Wine has none of Windows 11's), and Inter stands in for Segoe UI.

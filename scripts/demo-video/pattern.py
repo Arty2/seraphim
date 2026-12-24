@@ -2,6 +2,7 @@
 """Draws the woodcut-style background tiles, which repeat seamlessly.
 
   linked-rings.svg     rings interlaced in rows
+  shippo.svg           "seven treasures", rings on a grid woven with those between them
   linked-seraphim.svg  the app's icon, seven eyes, each linked to the icons around it
 
 Everything is drawn again one tile to every side, so what crosses an edge comes back in on
@@ -25,10 +26,12 @@ def poly(points):
     return "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in points) + "Z"
 
 
-def tile(name, w, h, r, width, gap, rings, links, dot=0.0, dots=()):
+def tile(name, w, h, r, width, gap, rings, links, dot=0.0, dots=(),
+         least=.2, wear=1):
     """`rings`: centres. `links`: (over, under, dx, dy, side), one crossing of two rings, where
     `under` stands dx, dy away and `side` (1, -1) picks the crossing. `dot`: a pupil's radius. `dots`:
-    pupils without a ring."""
+    pupils without a ring. `least`: the shortest a crossing's upper arc reaches each way,
+    radians. `wear`: how much of the print is missing."""
     rng = random.Random(7)
     around = [(i * w, j * h) for i in (-1, 0, 1) for j in (-1, 0, 1)]
     edges = [(wobble(rng), wobble(rng)) for _ in rings]
@@ -74,7 +77,7 @@ def tile(name, w, h, r, width, gap, rings, links, dot=0.0, dots=()):
         py = (y0 + y1) / 2 - side * half * (x1 - x0) / d
         t = math.atan2(py - y0, px - x0)
         # The flatter the rings cross, the longer they lie on each other.
-        span = min(max(.19 / math.sin(math.acos(1 - d * d / (2 * r * r))), .2), .4)
+        span = min(max(.19 / math.sin(math.acos(1 - d * d / (2 * r * r))), least), .4)
         for dx, dy in around:
             if near(px + dx, py + dy, r):
                 over.append((band(a, dx, dy, t - span, t + span, gap),
@@ -82,7 +85,7 @@ def tile(name, w, h, r, width, gap, rings, links, dot=0.0, dots=()):
 
     # Speckle: where the block didn't print, in short upright smears.
     specks = []
-    for _ in range(round(w * h / 27000)):
+    for _ in range(round(w * h / 27000 * wear)):
         cx, cy, tall = rng.uniform(0, w), rng.uniform(0, h), rng.uniform(30, 90)
         for _ in range(rng.randint(8, 22)):
             x, y = cx + rng.gauss(0, 13), cy + rng.gauss(0, tall * .5)
@@ -116,6 +119,19 @@ def linked_rings():
     tile("linked-rings.svg", w, h, 200, 42, 9, rings, links)
 
 
+def shippo():
+    w = 604
+    r = .44 * w
+    rings = [(w / 4, w / 4), (w * 3 / 4, w * 3 / 4)]
+    # Each ring goes over the first of its two crossings with every neighbour, and under the
+    # second: over, under, over, all the way round.
+    links = []
+    for ox in (0, -w):
+        for oy in (0, -w):
+            links += [(0, 1, ox, oy, 1), (1, 0, -ox, -oy, 1)]
+    tile("shippo.svg", w, w, r, .062 * w, 6, rings, links, least=.125, wear=2.2)
+
+
 def linked_seraphim():
     # In the units of the icon (assets/icon/seraphim.svg, 32 wide), times `k`. Its eyes stand
     # further apart than the icon's, with finer bands: each has space around it.
@@ -144,4 +160,5 @@ def linked_seraphim():
 
 
 linked_rings()
+shippo()
 linked_seraphim()

@@ -30,6 +30,40 @@ PANEL, COLOR_BARS, PATTERN_LIVE = (400, 800), (457, 832), (532, 707)
 # The panic button, with the Show panel gone (it is closed for the widget).
 SHOW_PANEL, MUSIC, PANIC = (107, 161), (107, 288), (181, 924)
 
+# The Inspector, with the Show panel gone, and display 2 with the Inspector open.
+INSPECTOR, INSPECTOR_OPEN, DISPLAY_2 = (1813, 161), (1387, 161), (1210, 560)
+SETTINGS, SPECS = (1484, 267), (1572, 267)
+ORIENTATION, PORTRAIT, APPLY, DISCARD = (1719, 845), (1668, 681), (1772, 1002), (1667, 1002)
+BRIGHTNESS, DIMMER = (1736, 758), (1650, 758)  # its slider, with the settings scrolled down
+
+
+def is_full(h):
+    found = drive.windows(h.grab())
+    return bool(found) and found[0][2] - found[0][0] > 1000
+
+
+def switch(h, place, full, secs):
+    """Clicks `place(h)` until the app is in its full window, or in the widget: now and then
+    Wine doesn't hear a click."""
+    for _ in range(3):
+        h.click(*place(h), secs)
+        for _ in range(8):
+            time.sleep(.2)
+            if is_full(h) == full:
+                return
+    raise SystemExit("the app didn't change between its window and the widget")
+
+
+def to_widget(h, secs):
+    switch(h, lambda _: TO_WIDGET, False, secs)
+
+
+def to_full(h, secs):
+    def button(h):
+        x0, y0, x1, _ = min(drive.windows(h.grab()), key=lambda w: -w[0])
+        return x1 - 36, y0 + 34
+    switch(h, button, True, secs)
+
 
 def part_open(h):
     h.move(1240, 990, 2.5)
@@ -93,14 +127,48 @@ def part_music(h):
 def part_widget(h):
     h.click(*SHOW_PANEL)  # closed, or it would float beside the widget
     time.sleep(.5)
-    h.click(*TO_WIDGET, 1.8)
-    time.sleep(2)
+    to_widget(h, 1.8)
+    time.sleep(1.4)
+
+
+def part_inspector(h):
+    to_full(h, 1.4)
+    time.sleep(.8)
+    h.click(*INSPECTOR, 1)
+    time.sleep(.5)
+    h.click(*DISPLAY_2, 1.2)
+
+
+def part_specs(h):
+    h.click(*SPECS, 1.2)
+    time.sleep(.3)
+    h.move(1700, 440, 1)  # its serial number and when it was made
+
+
+def part_turn(h):
+    h.click(*SETTINGS, 1)
+    h.click(*ORIENTATION, 1.2)
+    time.sleep(.3)
+    h.click(*PORTRAIT, .7)
+    time.sleep(1.2)
+    h.move(*APPLY, 1.6)
+    time.sleep(2.6)
+    h.click(*DISCARD, 1)
+    time.sleep(.4)
+
+
+def part_light(h):
+    h.move(1480, 720, 1)
+    h.scroll(12)
+    time.sleep(.6)
+    h.move(*BRIGHTNESS, 1)
+    time.sleep(.2)
+    h.drag(*DIMMER, 1.6)
 
 
 def part_panic(h):
-    x0, y0, x1, _ = min(drive.windows(h.grab()), key=lambda w: -w[0])
-    h.click(x1 - 36, y0 + 34, 1.4)  # back to the full window
-    time.sleep(1)
+    h.click(*INSPECTOR_OPEN, 1.2)
+    time.sleep(.5)
     h.click(*PANIC, 1.6)
 
 
@@ -116,8 +184,8 @@ def place_widget(h):
     """Off camera: puts the widget off the edges, where the app opens it again later."""
     h.click(*SHOW_PANEL, .3)
     time.sleep(.6)
-    h.click(*TO_WIDGET, .3)
-    time.sleep(1.5)
+    to_widget(h, .3)
+    time.sleep(.6)
     x0, y0, x1, y1 = min(drive.windows(h.grab()), key=lambda w: -w[0])
     # Its lower part is under the picture's edge: its height is measured once it's moved.
     h.move(x0 + 200, y0 + 40, .3)
@@ -129,9 +197,8 @@ def place_widget(h):
     time.sleep(.4)
     h.drag(x0 + 200 + (1920 - drive.EDGE - x1), y0 + 40 + (1080 - drive.EDGE - y1), .6)
     time.sleep(.6)
-    x0, y0, x1, y1 = min(drive.windows(h.grab()), key=lambda w: -w[0])
-    h.click(x1 - 36, y0 + 34, .4)
-    time.sleep(1.2)
+    to_full(h, .4)
+    time.sleep(.6)
     h.click(*SHOW_PANEL, .4)
     time.sleep(1)
 

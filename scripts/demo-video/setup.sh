@@ -17,7 +17,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wine wine64 xvfb mesa-vulk
   pulseaudio pulseaudio-utils ffmpeg fonts-inter libcairo2 python3-venv unzip curl >/dev/null
 
 [ -x venv/bin/python ] || python3 -m venv venv
-venv/bin/pip -q install numpy scipy pillow python-xlib soundfile sherpa-onnx
+venv/bin/pip -q install numpy scipy pillow python-xlib cairosvg soundfile sherpa-onnx
 
 if [ "$(cat app/.tag 2>/dev/null)" != "$TAG" ]; then
   zip=seraphim-$TAG-windows-x64.zip
