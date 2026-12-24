@@ -4,7 +4,7 @@
 
 import { draw } from "./draw.js";
 import { Desktop } from "./live.js";
-import { Player } from "./video.js";
+import { Player, dressStage } from "./video.js";
 import {
   canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
   running, SECTIONS,
@@ -351,6 +351,10 @@ const desktops = {
   watch: new Desktop($("watch-stage"), () => drawScreens()),
   live: new Desktop($("live-stage"), () => drawScreens()),
 };
+// Turned, the stage goes by the page's size: it's no longer the stage's own.
+new ResizeObserver(() => {
+  if (me?.role === "watch") dressStage($("watch-stage"), $("watch"), show?.screens[0]);
+}).observe($("watch"));
 function rest(where) {
   players[where].stop();
   desktops[where].stop();
@@ -392,6 +396,7 @@ function drawScreens() {
     $("no-screen").hidden = Boolean(s);
     $("watch-screen").style.display = s ? "" : "none";
     rest("live");
+    dressStage($("watch-stage"), $("watch"), s);
     drawLive("watch", s, at, "#000000");
     drawWatched(s?.live.media);
     return;

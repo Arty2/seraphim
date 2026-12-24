@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
-## v0.5.11 · unreleased
+## v0.5.12 · unreleased
 
 ### New
 - Joined displays: an app's own maximize button now fills both. Restoring puts the window back where it was. Settings → Application → Maximize across Joined Displays turns it off; `seraphim-cli setting maximize_across` too
@@ -11,6 +11,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Virtual screens have a letter in a square with a cut corner, A, B…, instead of V1, V2, and are dashed until a device shows them. `seraphim-cli` takes either: `timer A 5`. Docks and adapters no longer cut a number's corner
 - Canvas: duplicates stand by the display they copy, with no line, also while disconnected; a device that controls the show has a card under the main display
 - Inspector: the power button is an icon at the nickname, in the Live color while the display is on, Preview's while it warms up and white while it's off
+- Virtual screens: 720p or 1080p for the desktop they mirror; Fit, Cover or Stretch for devices of another shape; and a quarter turn at a time, for a TV mounted on its side
 - Volumes are one field, dragged or typed, without the presets menu. The whole logo has the Live color while something is live
 
 ### Fixed
@@ -18,7 +19,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - With displays joined, making the window very small, or leaving the widget, could crash Seraphim. After any crash the pointer comes back if Find My Mouse's big arrow was up, and mpv closes too
 - A clock, Noise or an animated picture that opens on an empty screen moves at once. A video paused for long stays in the previews
 - Undoing Apply puts HDR and scale back even when Windows refuses the old resolutions
-- Devices: a display's live picture or a video no longer stays frozen after the Wi-Fi drops for a moment, a slow device catches up sooner, and a virtual screen that follows a duplicate display shows its live picture, not black
+- Devices: a display's live picture or a video no longer stays frozen after the Wi-Fi drops for a moment, a slow device catches up sooner, and a virtual screen that mirrors a duplicate shows its live picture, not black
 - Playlists, loops and the waiting music go on while Seraphim is in the tray or minimized. Media whose file is missing no longer puts the screen's last media Live instead; `seraphim-cli media` says the file isn't there
 - Security: the updater refuses an older version offered as a newer one, and a yt-dlp settings file (`yt-dlp.conf`) in the folder Seraphim was started from, or among downloaded videos, is no longer used; it could run any program. The log no longer holds a setup's name or the path of a file that couldn't be opened
 - `seraphim-cli` can reach Seraphim again after another program held its connection without reading the reply

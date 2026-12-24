@@ -158,6 +158,26 @@ pub trait Tell {
     fn pattern(&self, p: crate::patterns::Pattern) -> Option<String>;
 }
 
+fn whole() -> ImageFit {
+    ImageFit::Fit
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls it with a reference"
+)]
+fn is_whole(f: &ImageFit) -> bool {
+    *f == whole()
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls it with a reference"
+)]
+fn is_upright(deg: &u32) -> bool {
+    *deg == 0
+}
+
 /// One screen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScreenState {
@@ -173,6 +193,13 @@ pub struct ScreenState {
     /// media is moved, and tiled, in that one's pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<(u32, u32)>,
+    /// How its picture fills a device of another shape, and its desktop fills it: a virtual
+    /// screen's; `fit` when it isn't told.
+    #[serde(default = "whole", skip_serializing_if = "is_whole")]
+    pub fit: ImageFit,
+    /// How far a device turns the picture clockwise, degrees in quarters.
+    #[serde(default, skip_serializing_if = "is_upright")]
+    pub turned_deg: u32,
     pub audience: bool,
     /// A device may choose it, or be given it to show ([`crate::show::Show::is_open_to_devices`]).
     pub open: bool,
@@ -396,6 +423,8 @@ impl ScreenState {
             width,
             height,
             copy_of: None,
+            fit: whole(),
+            turned_deg: 0,
             audience: false,
             open: false,
             desktop: None,
@@ -433,6 +462,26 @@ impl ScreenState {
 mod tests {
     use super::*;
     use crate::show::ClockMode;
+
+    #[test]
+    fn a_fit_and_a_turn_are_told_only_when_there_are_some() {
+        let s = screen("a", "V1", &Screen::default());
+        let told = serde_json::to_value(&s).unwrap();
+        assert!(told.get("fit").is_none() && told.get("turned_deg").is_none());
+        let s = ScreenState {
+            fit: ImageFit::Cover,
+            turned_deg: 90,
+            ..s
+        };
+        let told = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            (&told["fit"], &told["turned_deg"]),
+            (&"cover".into(), &90.into())
+        );
+        assert_eq!(told["width"], 1920);
+        let back: ScreenState = serde_json::from_value(told).unwrap();
+        assert_eq!((back.fit, back.turned_deg), (s.fit, s.turned_deg));
+    }
 
     fn screen(id: &str, key: &str, s: &Screen) -> ScreenState {
         ScreenState::new(

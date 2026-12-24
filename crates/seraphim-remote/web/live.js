@@ -19,6 +19,9 @@ const BEHIND = { far: 1, late: 0.3, at: 0.1, faster: 1.1 };
 /** Seconds of the film kept behind, and how much more before they're let go. */
 const KEPT = { behind: 5, more: 10 };
 
+/** A virtual screen's fits, as the page's styles call them. */
+const FILLS = { cover: "cover", stretch: "fill" };
+
 /** The browser can't play it, now or later. */
 class Unplayable extends Error {}
 
@@ -178,5 +181,7 @@ export class Desktop {
 
   place() {
     placeBox(this.box, this.svg, this.screen, "#000000");
+    // The display's shape in the virtual screen's: a copy's fit goes for both.
+    if (this.video) this.video.style.objectFit = FILLS[this.screen.fit] ?? "contain";
   }
 }

@@ -3815,7 +3815,7 @@ checksum = "cd0b0ec5f1c1ca621c432a25813d8d60c88abe6d3e08a3eb9cf37d97a0fe3d73"
 
 [[package]]
 name = "seraphim-app"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3843,7 +3843,7 @@ dependencies = [
 
 [[package]]
 name = "seraphim-cli"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "seraphim-core",
  "seraphim-win",
@@ -3854,7 +3854,7 @@ dependencies = [
 
 [[package]]
 name = "seraphim-core"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "base64",
  "crc32fast",
@@ -3876,7 +3876,7 @@ dependencies = [
 
 [[package]]
 name = "seraphim-remote"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "seraphim-core",
  "serde",
@@ -3887,7 +3887,7 @@ dependencies = [
 
 [[package]]
 name = "seraphim-win"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "seraphim-core",
  "thiserror 2.0.21",

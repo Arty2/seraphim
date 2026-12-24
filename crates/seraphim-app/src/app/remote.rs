@@ -17,6 +17,7 @@ use seraphim_core::remote::state::{
     VERSION,
 };
 use seraphim_core::remote::videos::{self, Counted, Playing};
+use seraphim_core::settings::ScreenResolution;
 use seraphim_remote::{DeviceView, Server};
 
 use super::SeraphimApp;
@@ -464,6 +465,8 @@ impl SeraphimApp {
             s.copy_of = self
                 .followed(v)
                 .map(|d| (d.rect.w.unsigned_abs(), d.rect.h.unsigned_abs()));
+            s.fit = v.fit;
+            s.turned_deg = v.turned_deg;
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
             s.open = self.show.is_open_to_devices(&id);
@@ -585,8 +588,20 @@ impl SeraphimApp {
             return None;
         }
         let there = self.monitors().iter().any(|m| m.key.id() == source);
+        // Each size is a film of its own; screens that share both share it.
+        let size = match self.sent_at(&s.id) {
+            ScreenResolution::P720 => "",
+            ScreenResolution::P1080 => " 1080p",
+        };
         (s.audience && there && s.shows_desktop())
-            .then(|| videos::id(&self.remote.salt, &format!("desktop {source}")))
+            .then(|| videos::id(&self.remote.salt, &format!("desktop {source}{size}")))
+    }
+
+    /// How large the desktop is sent for screen `id`: a virtual one's resolution.
+    fn sent_at(&self, id: &str) -> ScreenResolution {
+        self.show
+            .virtual_screen(id)
+            .map_or(ScreenResolution::P720, |v| v.resolution())
     }
 
     /// The displays whose desktops `state` says devices may have.
@@ -599,7 +614,7 @@ impl SeraphimApp {
                 let desktop = s.desktop.clone()?;
                 let source = self.show.source(&s.id);
                 let m = self.monitors().iter().find(|m| m.key.id() == source)?;
-                Some((desktop, (m.gdi_name.clone(), m.rect)))
+                Some((desktop, (m.gdi_name.clone(), m.rect, self.sent_at(&s.id))))
             })
             .collect()
     }

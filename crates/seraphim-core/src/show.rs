@@ -2734,8 +2734,11 @@ mod tests {
             ..Default::default()
         };
         assert!(s.takes_input());
+        let has_font = crate::glyphs::test_font();
         let with_clock = compose(&s, 64, 36, None, now).unwrap();
-        assert!(with_clock.chunks(4).any(|p| p[0] == 255), "white digits");
+        if has_font {
+            assert!(with_clock.chunks(4).any(|p| p[0] == 255), "white digits");
+        }
         s.pattern = Some(Pattern::Gray50);
         let grey = compose(&s, 64, 36, None, now).unwrap();
         assert!(grey.chunks(4).all(|p| p == [128, 128, 128, 255]));

@@ -21,6 +21,75 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
 
+**Two security audits** (in v0.5.12; one of what comes from outside: the remote, the updater, PJLink,
+pipes, links; one of what's local: FFI, files, child processes, logs, CI, dependencies. Core,
+remote and CLI tests on Linux, clippy for Windows; **not run on Windows**). Fixed:
+- The updater ties the attestation to the version: its subject must be named as the release's
+  zip (`names_the_file` in `core/update/attest.rs`), so an old attested zip can't pass as new.
+- yt-dlp read a `yt-dlp.conf` from the current folder and from the download folder, and one can
+  run commands (seen with yt-dlp 2026.12.12 on Linux, as is that the new arguments stop it). mpv
+  and yt-dlp start in their own folder (`in_own_folder` in `win/video.rs`), and the download
+  folder is in the file name's template (`core/video.rs`, `download_args`), not in `-P`.
+- CI's actions are pinned to commits; `scripts/gates.sh` checks.
+- The log no longer holds a setup's name, an undone change's description, the path of a file or
+  folder that couldn't be opened, or a monitor's device path (this one only at debug level).
+- A video frame's size is checked without wrapping round (`bgrx_to_rgba`).
+- SECURITY.md says what Seraphim does today. `cargo deny` found nothing.
+- Known and kept: the PIN has four digits, so it rests on its waits and on new devices only
+  watching; PJLink isn't encrypted.
+- Next: TESTING.md, "Links after the security audit"; the next update from a release.
+
+**Two more security audits and a code review** (in v0.5.12; core, remote and CLI tests on Linux,
+clippy for Windows; **not run on Windows**, and none of the four fixes has a test that ran: they're
+in window and display code, and the ruler's test only runs in Windows CI).
+- The audits (the scripts, CI and the release job, the updater's install and unzip, the devices'
+  page; then `apply`, `pattern`, `tls`, `credentials`, `snap`, the settings files, media decoding
+  and the control pipe) found nothing to fix.
+- The review read the views, core `layout` and `settings`, win `display`, `apply`, `pattern`. Fixed:
+  a layer that opens moving stood still until the next change (`time_next_frame` in `pattern.rs`);
+  a video paused over 30 s left the previews after the next change of its screen (`sync_capture`);
+  Undo of an Apply left HDR and scale when Windows refused the modes (`apply::restore`); a straight
+  ruler line's typed length was cut to a display's biggest side (`views/measure.rs`).
+- Known and kept: the updater's Install doesn't say so when putting the old copy back fails too.
+- Not read: win `volume_keys`, `sync_audio`, `music_stream`, `noise_audio`, `ddc`, `edges`, `crash`,
+  `camera_effects`, `overlay`, `pointer`; parts of `capture`, `winlist`, `shell`.
+- Next: TESTING.md, "The code review's fixes".
+
+**Virtual screens: resolution, fit and turn** (in v0.5.12; core and remote tests on Linux, the page in
+Chromium at every fit and turn, clippy for Windows; **not run on Windows: neither the settings' look nor
+the encoder at 1080p**). Next: TESTING.md, "Virtual screen's picture".
+- `VirtualScreen::resolution`, `fit`, `turned_deg`; the page's part is `dressStage` in `web/video.js`.
+- A 720p and a 1080p device on one display are two films, each captured and encoded.
+- Only for virtual screens: a device put on a display itself gets 720p, whole and upright.
+
+**Streaming to devices, three reviews** (in v0.5.12; remote tests on Linux, the page in Chromium with the
+demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
+or on a phone, tablet or TV**).
+- A link lost without a word is noticed and asked for again: the live desktop (`QUIET_MS` in
+  `web/live.js`), and a video that waits for bytes (`STUCK_MS` in `web/video.js`; seen for one lost before
+  its first byte, not for one lost while it plays).
+- A late device skips to the newest picture that stands on its own (`LATE` in `remote/src/live.rs`).
+- A hidden page lets go of the live desktop, so the PC stops encoding it.
+- Safari's whole-file way no longer takes an error's text for the video, and stops reading when
+  another is shown: not tried in Safari.
+- Videos have an `ETag` and answer `If-Range`: one replaced under its name isn't mixed with the old.
+- Pictures for the encoder are resized by `fast_image_resize` and turned to NV12 by `yuv`
+  (`Nv12` in `core/remote/live.rs`): about 3 ms instead of 6 for 1080p to 720p, on Linux.
+- Next: TESTING.md, the live desktop and a video on a real phone, with its Wi-Fi off and on again.
+
+**The app and the devices' page, three more reviews** (in v0.5.12; the page in Chromium against the old
+one, core, remote and CLI tests on Linux, clippy for Windows; **the app's part has no test and wasn't run
+on Windows**).
+- Sounds go on in the tray and minimized: playlists, loops, the waiting music's ducking
+  (`sound_events`, `sound_lengths_step`, `music_step` are in `logic`, not `ui`).
+- A virtual screen that follows a duplicate gets its live desktop; one that follows a display
+  that's away no longer asks for a video that isn't served.
+- Media whose file isn't there is refused (`can_show`); before, the screen's last media went Live.
+- Play lifts only the black Stop made, also after the panic button or Blackout Others.
+- Apply from its question starts Undo at the newest History entry, as plain Apply does.
+- The page: a screen's button isn't replaced under a finger, one event stream however often it starts.
+- Next: a playlist started from a phone with Seraphim in the tray; `seraphim-cli media 1 2` with that file moved away.
+
 **v0.5.11, for the pre-release `v0.5.11-beta`: `--demo` shows a hall, and apps' maximize fills
 a joined pair** (core and CLI tests on Linux,
 clippy for Windows, `--demo --screenshots` of a debug build under Wine; **not run on
@@ -64,69 +133,6 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
 - To see on Windows too: Win+Shift+arrow on a window that's across the pair. It goes across
   again when it lands on the other half than the one it was maximized on, else it stays there.
 - Left: the README's pictures still show the old five displays.
-
-**Two security audits** (in v0.5.11; one of what comes from outside: the remote, the updater, PJLink,
-pipes, links; one of what's local: FFI, files, child processes, logs, CI, dependencies. Core,
-remote and CLI tests on Linux, clippy for Windows; **not run on Windows**). Fixed:
-- The updater ties the attestation to the version: its subject must be named as the release's
-  zip (`names_the_file` in `core/update/attest.rs`), so an old attested zip can't pass as new.
-- yt-dlp read a `yt-dlp.conf` from the current folder and from the download folder, and one can
-  run commands (seen with yt-dlp 2026.12.12 on Linux, as is that the new arguments stop it). mpv
-  and yt-dlp start in their own folder (`in_own_folder` in `win/video.rs`), and the download
-  folder is in the file name's template (`core/video.rs`, `download_args`), not in `-P`.
-- CI's actions are pinned to commits; `scripts/gates.sh` checks.
-- The log no longer holds a setup's name, an undone change's description, the path of a file or
-  folder that couldn't be opened, or a monitor's device path (this one only at debug level).
-- A video frame's size is checked without wrapping round (`bgrx_to_rgba`).
-- SECURITY.md says what Seraphim does today. `cargo deny` found nothing.
-- Known and kept: the PIN has four digits, so it rests on its waits and on new devices only
-  watching; PJLink isn't encrypted.
-- Next: TESTING.md, "Links after the security audit"; the next update from a release.
-
-**Two more security audits and a code review** (in v0.5.11; core, remote and CLI tests on Linux,
-clippy for Windows; **not run on Windows**, and none of the four fixes has a test that ran: they're
-in window and display code, and the ruler's test only runs in Windows CI).
-- The audits (the scripts, CI and the release job, the updater's install and unzip, the devices'
-  page; then `apply`, `pattern`, `tls`, `credentials`, `snap`, the settings files, media decoding
-  and the control pipe) found nothing to fix.
-- The review read the views, core `layout` and `settings`, win `display`, `apply`, `pattern`. Fixed:
-  a layer that opens moving stood still until the next change (`time_next_frame` in `pattern.rs`);
-  a video paused over 30 s left the previews after the next change of its screen (`sync_capture`);
-  Undo of an Apply left HDR and scale when Windows refused the modes (`apply::restore`); a straight
-  ruler line's typed length was cut to a display's biggest side (`views/measure.rs`).
-- Known and kept: the updater's Install doesn't say so when putting the old copy back fails too.
-- Not read: win `volume_keys`, `sync_audio`, `music_stream`, `noise_audio`, `ddc`, `edges`, `crash`,
-  `camera_effects`, `overlay`, `pointer`; parts of `capture`, `winlist`, `shell`.
-- Next: TESTING.md, "The code review's fixes".
-
-**Streaming to devices, three reviews** (in v0.5.10; remote tests on Linux, the page in Chromium with the
-demo behind a proxy that goes silent, clippy for Windows; **not run on Windows, through Schannel
-or on a phone, tablet or TV**).
-- A link lost without a word is noticed and asked for again: the live desktop (`QUIET_MS` in
-  `web/live.js`), and a video that waits for bytes (`STUCK_MS` in `web/video.js`; seen for one lost before
-  its first byte, not for one lost while it plays).
-- A late device skips to the newest picture that stands on its own (`LATE` in `remote/src/live.rs`).
-- A hidden page lets go of the live desktop, so the PC stops encoding it.
-- Safari's whole-file way no longer takes an error's text for the video, and stops reading when
-  another is shown: not tried in Safari.
-- Videos have an `ETag` and answer `If-Range`: one replaced under its name isn't mixed with the old.
-- Pictures for the encoder are resized by `fast_image_resize` and turned to NV12 by `yuv`
-  (`Nv12` in `core/remote/live.rs`): about 3 ms instead of 6 for 1080p to 720p, on Linux.
-- Next: TESTING.md, the live desktop and a video on a real phone, with its Wi-Fi off and on again.
-
-**The app and the devices' page, three more reviews** (in v0.5.10; the page in Chromium against the old
-one, core, remote and CLI tests on Linux, clippy for Windows; **the app's part has no test and wasn't run
-on Windows**).
-- Sounds go on in the tray and minimized: playlists, loops, the waiting music's ducking
-  (`sound_events`, `sound_lengths_step`, `music_step` are in `logic`, not `ui`).
-- A virtual screen that follows a duplicate gets its live desktop; one that follows a display
-  that's away no longer asks for a video that isn't served.
-- Media whose file isn't there is refused (`can_show`); before, the screen's last media went Live.
-- Play lifts only the black Stop made, also after the panic button or Blackout Others.
-- Apply from its question starts Undo at the newest History entry, as plain Apply does.
-- The page: a screen's button isn't replaced under a finger, one event stream however often it starts.
-- Next: a playlist started from a phone with Seraphim in the tray; `seraphim-cli media 1 2` with that file moved away.
-
 
 **The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):
 a narrated 1080p film of `--demo` under Wine, with its SRT. Made with a build of v0.5.9 on

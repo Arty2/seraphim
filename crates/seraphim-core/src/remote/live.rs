@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+use crate::settings::ScreenResolution;
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use yuv::{
@@ -17,20 +18,35 @@ pub const FPS: u32 = 30;
 /// A picture that starts afresh comes this often, in pictures: a device that joins, or
 /// one that fell behind, goes on from the last one.
 pub const KEY_EVERY: u32 = 2 * FPS;
-/// The most a picture is sent as, longer and shorter side, pixels. Windows encodes it on
-/// the processor, beside the show.
-const MOST: (u32, u32) = (1280, 720);
-/// Bits a second.
-pub const BITRATE: u32 = 4_000_000;
 /// MP4's clock, ticks a second: divides evenly by [`FPS`].
 const TICKS: u32 = 90_000;
 
-/// The size a `w` × `h` screen is sent at: its shape, within [`MOST`], never larger than
+impl ScreenResolution {
+    /// The longer and the shorter side, pixels. No more than 1080p: Windows encodes the
+    /// desktop on the processor, beside the show.
+    pub const fn sides(self) -> (u32, u32) {
+        match self {
+            Self::P720 => (1280, 720),
+            Self::P1080 => (1920, 1080),
+        }
+    }
+
+    /// Bits a second: about as many a pixel.
+    pub const fn bitrate(self) -> u32 {
+        match self {
+            Self::P720 => 4_000_000,
+            Self::P1080 => 8_000_000,
+        }
+    }
+}
+
+/// The size a `w` × `h` screen is sent at: its shape, within `most`, never larger than
 /// it is, both sides even as H.264 needs them.
-pub fn fitted(w: u32, h: u32) -> (u32, u32) {
+pub fn fitted(w: u32, h: u32, most: ScreenResolution) -> (u32, u32) {
+    let most = most.sides();
     let (long, short) = (f64::from(w.max(h).max(1)), f64::from(w.min(h).max(1)));
-    let k = (f64::from(MOST.0) / long)
-        .min(f64::from(MOST.1) / short)
+    let k = (f64::from(most.0) / long)
+        .min(f64::from(most.1) / short)
         .min(1.0);
     let even = |side: u32| {
         let halves = (f64::from(side) * k / 2.0).round() as u32;
@@ -353,6 +369,7 @@ mod tests {
 
     #[test]
     fn a_screen_is_sent_in_its_shape_and_never_larger() {
+        use ScreenResolution::{P720, P1080};
         for (screen, sent) in [
             ((1920, 1080), (1280, 720)),
             ((3840, 2160), (1280, 720)),
@@ -362,9 +379,16 @@ mod tests {
             ((3440, 1440), (1280, 536)),
             ((800, 601), (800, 600)),
         ] {
-            assert_eq!(fitted(screen.0, screen.1), sent, "{screen:?}");
+            assert_eq!(fitted(screen.0, screen.1, P720), sent, "{screen:?}");
         }
-        assert_eq!(fitted(0, 0), (2, 2));
+        for (screen, sent) in [
+            ((3840, 2160), (1920, 1080)),
+            ((1200, 1920), (1080, 1728)),
+            ((1280, 720), (1280, 720)),
+        ] {
+            assert_eq!(fitted(screen.0, screen.1, P1080), sent, "{screen:?}");
+        }
+        assert_eq!(fitted(0, 0, P720), (2, 2));
     }
 
     #[test]
