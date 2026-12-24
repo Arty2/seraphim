@@ -48,12 +48,11 @@ impl<S: Subscriber> Layer<S> for Recent {
             event.metadata().target(),
             text.0.trim()
         );
-        if let Ok(mut r) = RECENT.lock() {
-            if r.len() == KEEP {
-                r.pop_front();
-            }
-            r.push_back(line);
+        let mut r = seraphim_core::locks::lock(&RECENT);
+        if r.len() == KEEP {
+            r.pop_front();
         }
+        r.push_back(line);
     }
 }
 
@@ -74,22 +73,20 @@ static LAST_CRASH: Mutex<Option<String>> = Mutex::new(None);
 
 /// The report of a crash since the last start, for the Debug report.
 pub fn set_last_crash(report: String) {
-    if let Ok(mut c) = LAST_CRASH.lock() {
-        *c = Some(report);
-    }
+    *seraphim_core::locks::lock(&LAST_CRASH) = Some(report);
 }
 
 /// The crash report announced at this start, if any.
 pub fn last_crash() -> Option<String> {
-    LAST_CRASH.lock().ok()?.clone()
+    seraphim_core::locks::lock(&LAST_CRASH).clone()
 }
 
 /// Oldest first.
 pub fn recent() -> Vec<String> {
-    RECENT
-        .lock()
-        .map(|r| r.iter().cloned().collect())
-        .unwrap_or_default()
+    seraphim_core::locks::lock(&RECENT)
+        .iter()
+        .cloned()
+        .collect()
 }
 
 /// Errors and warnings logged this session: (errors, warnings).

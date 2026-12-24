@@ -53,7 +53,7 @@ pub(super) fn icon_pixels(
     type Cache = std::collections::HashMap<(&'static str, u32), std::sync::Arc<egui::ColorImage>>;
     static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    if let Some(img) = cache.lock().ok()?.get(&(icon.name(), side)) {
+    if let Some(img) = seraphim_core::locks::lock(cache).get(&(icon.name(), side)) {
         return Some(std::sync::Arc::clone(img));
     }
     let img = std::sync::Arc::new(
@@ -68,7 +68,7 @@ pub(super) fn icon_pixels(
         )
         .ok()?,
     );
-    let mut cache = cache.lock().ok()?;
+    let mut cache = seraphim_core::locks::lock(cache);
     if cache.len() >= MARK_CACHE_MAX {
         cache.clear();
     }
@@ -89,7 +89,7 @@ pub fn mark_silhouette(
         std::collections::HashMap<(&'static str, u32, u32), std::sync::Arc<egui::ColorImage>>;
     static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    if let Some(img) = cache.lock().ok()?.get(&(icon.name(), side, grow)) {
+    if let Some(img) = seraphim_core::locks::lock(cache).get(&(icon.name(), side, grow)) {
         return Some(std::sync::Arc::clone(img));
     }
     let img = icon_pixels(icon, side)?;
@@ -152,7 +152,7 @@ pub fn mark_silhouette(
         }
     }
     let out = std::sync::Arc::new(out);
-    let mut cache = cache.lock().ok()?;
+    let mut cache = seraphim_core::locks::lock(cache);
     // Sizes come and go (a mask dragged changes the clock's): only the latest few kept.
     if cache.len() >= MARK_CACHE_MAX {
         cache.clear();

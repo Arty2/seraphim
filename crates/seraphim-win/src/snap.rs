@@ -93,9 +93,7 @@ impl Aspect {
 /// Keeps the window to `aspect` while it's resized, or lets it be any shape (`None`).
 /// The widget sets it every frame.
 pub fn set_aspect(aspect: Option<Aspect>) {
-    if let Ok(mut a) = ASPECT.lock() {
-        *a = aspect;
-    }
+    *seraphim_core::locks::lock(&ASPECT) = aspect;
 }
 
 /// Keeps the window without any frame until told otherwise: winit writes the caption and
@@ -109,9 +107,7 @@ pub(crate) fn set_frame_hidden(hidden: bool) {
 /// Where the Maximize button is now, in client pixels (left, top, right, bottom), or
 /// `None` while it isn't shown (widget mode). The title bar sets it every frame.
 pub fn set_maximize_rect(rect: Option<[i32; 4]>) {
-    if let Ok(mut r) = RECT.lock() {
-        *r = rect;
-    }
+    *seraphim_core::locks::lock(&RECT) = rect;
     if rect.is_none() {
         set(&HOVER, false);
         set(&PRESS, false);
@@ -142,7 +138,7 @@ fn wake() {
 
 /// Whether the screen point in a mouse message's `lparam` is over the button.
 fn over(hwnd: HWND, lparam: LPARAM) -> bool {
-    let Some([l, t, r, b]) = RECT.lock().ok().and_then(|r| *r) else {
+    let Some([l, t, r, b]) = *seraphim_core::locks::lock(&RECT) else {
         return false;
     };
     // Screen coordinates, signed 16-bit each (GET_X_LPARAM / GET_Y_LPARAM).
@@ -168,7 +164,7 @@ unsafe extern "system" fn proc_(
     let on_button = wparam.0 == HTMAXBUTTON as usize;
     match msg {
         WM_SIZING => {
-            let aspect = ASPECT.lock().ok().and_then(|a| *a);
+            let aspect = *seraphim_core::locks::lock(&ASPECT);
             if let Some(aspect) = aspect {
                 // SAFETY: for WM_SIZING, lparam points at the window's proposed RECT,
                 // which the handler may change in place.

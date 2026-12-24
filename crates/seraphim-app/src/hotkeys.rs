@@ -77,9 +77,7 @@ impl Hotkeys {
             if self.current.is_some() {
                 let _ = self.manager.unregister_all(&self.registered);
                 self.registered.clear();
-                if let Ok(mut guard) = self.ids.lock() {
-                    guard.clear();
-                }
+                seraphim_core::locks::lock(&self.ids).clear();
                 // The warning signs stay as they were.
                 self.current = None;
             }
@@ -125,9 +123,7 @@ impl Hotkeys {
                 }
             }
         }
-        if let Ok(mut guard) = self.ids.lock() {
-            *guard = ids;
-        }
+        *seraphim_core::locks::lock(&self.ids) = ids;
         self.current = Some(keys.clone());
     }
 

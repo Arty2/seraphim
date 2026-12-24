@@ -59,7 +59,7 @@ impl UsageMonitor {
 
     /// The latest reading (none until the second sample).
     pub fn latest(&self) -> Option<Usage> {
-        *self.shared.latest.lock().ok()?
+        *seraphim_core::locks::lock(&self.shared.latest)
     }
 
     pub fn set_notify(&self, on: bool) {
@@ -102,9 +102,7 @@ fn run(interval: Duration, stop: &mpsc::Receiver<()>, shared: &Shared, on_change
             "usage"
         );
         let changed = {
-            let Ok(mut latest) = shared.latest.lock() else {
-                return;
-            };
+            let mut latest = seraphim_core::locks::lock(&shared.latest);
             let changed = latest.is_none_or(|l| l.reads_differently(&u));
             *latest = Some(u);
             changed

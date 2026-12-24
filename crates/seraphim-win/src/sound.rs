@@ -219,7 +219,7 @@ impl Sounds {
 
     /// How far what plays now has got, if anything plays (or is paused).
     pub fn progress(&self) -> Option<Progress> {
-        self.progress.lock().ok().and_then(|p| *p)
+        *seraphim_core::locks::lock(&self.progress)
     }
 
     /// The button whose sound plays now, if any.
@@ -644,15 +644,13 @@ fn run(
         }
         awake.keep(&mut output, now);
         let now = current.map_or(NONE, |v| v.slot);
-        if let Ok(mut p) = progress.lock() {
-            *p = current.map(|v| Progress {
-                slot: v.slot,
-                id: v.id,
-                position: position(&v.player).unwrap_or_default(),
-                length: length(&v.player),
-                paused: v.paused,
-            });
-        }
+        *seraphim_core::locks::lock(progress) = current.map(|v| Progress {
+            slot: v.slot,
+            id: v.id,
+            position: position(&v.player).unwrap_or_default(),
+            length: length(&v.player),
+            paused: v.paused,
+        });
         if playing.swap(now, Ordering::Relaxed) != now {
             wake();
         }
