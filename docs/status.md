@@ -5,6 +5,12 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**Captions on the canvas no longer overlap each other** (core tests on Linux, clippy for
+Windows; **not run on Windows or in `--demo`**). `core::layout::label_slots` kept a display's
+labels clear of other displays, not of their labels: in the demo, in pixels, display 4's specs
+were drawn over display 2's. Now they go inside display 4. Next: `--demo`, the canvas in
+pixels, in a window about 1300 × 720 points. Left: a duplicate's floating box isn't counted.
+
 **v0.5.7, for the pre-release `v0.5.7-beta`: the Table's Inspector, small layout and Add Planned Display row** (core
 and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**; mockup
 `design/mockups/table-inspector.html`). Next: TESTING.md, the Table lines.
