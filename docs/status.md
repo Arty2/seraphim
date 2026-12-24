@@ -6,13 +6,13 @@ lives in Git and `CHANGELOG.md`.
 ## Now
 
 **`--demo` shows a small hall** (v0.5.9, unreleased; core and CLI tests on Linux, clippy for
-Windows): a portrait display, the operator's (primary), and two 4K projectors for the audience,
+Windows; a CI build filmed under Wine): a portrait display, the operator's (primary), and two 4K projectors for the audience,
 on one baseline. It has no duplicate, laptop panel or ultrawide any more: stage Duplicate in
 the Inspector to see one. Left: the README's pictures still show the old five displays.
 
 **The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):
-a narrated 1080p film of `--demo` under Wine, with its SRT. Made with v0.5.8-beta on Linux.
-It shows the canvas in cm: in pixels, that version draws display 4's captions over display 2's.
+a narrated 1080p film of `--demo` under Wine, with its SRT. Made with a build of v0.5.9 on
+Linux: it needs that version's two projectors.
 
 **Captions on the canvas no longer overlap each other** (core tests on Linux, clippy for
 Windows; **not run on Windows or in `--demo`**). `core::layout::label_slots` kept a display's

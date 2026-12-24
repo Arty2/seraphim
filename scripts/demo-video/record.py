@@ -24,10 +24,13 @@ REST = 1.1  # between parts
 # Places in the app's window, as they are in a --stills picture.
 VIEW, INTERACTIVE, TO_WIDGET = (441, 84), (740, 84), (1821, 84)
 TIMER_FIELD, NEXT_ON = (300, 607), (186, 439)
-HILL_TITLE, HILL_DROP = (1640, 490), (1085, 392)
-MAXIMIZE_TICK = (1428, 772)  # in the menu a right-click at HILL_TITLE opens
-# Display 1's mark (the audience sees it) and its eye (blackout).
-MARK, EYE = (967, 341), (1220, 349)
+# With the Show panel closed: the video's window on the portrait display and where it's
+# dropped; both projectors' marks (the audience sees them) and eyes (blackout), and the right
+# one's Show button.
+HILL_TITLE, HILL_DROP = (284, 524), (1010, 440)
+MAXIMIZE_TICK = (319, 804)  # in the menu a right-click at HILL_TITLE opens
+MARKS, EYES = [(806, 344), (1343, 344)], [(1207, 352), (1744, 352)]
+SHOW_RIGHT = (1788, 352)
 # The Show panel: the button that detaches it, where it is held and put, then its close button.
 DETACH, PANEL_GRIP, PANEL_PUT, PANEL_CLOSE = (543, 161), (430, 161), (990, 141), (1163, 144)
 # In the Show panel, scrolled to its end.
@@ -35,11 +38,11 @@ PANEL, COLOR_BARS, PATTERN_LIVE = (400, 800), (457, 832), (532, 707)
 # The panic button, with the Show panel gone (it is closed for the widget).
 SHOW_PANEL, MUSIC, PANIC = (107, 161), (107, 288), (181, 924)
 
-# The Inspector, with the Show panel gone, and display 2 with the Inspector open.
-INSPECTOR, INSPECTOR_OPEN, DISPLAY_2 = (1813, 161), (1387, 161), (1210, 560)
+# The Inspector, with the Show panel gone, and the portrait display.
+INSPECTOR, INSPECTOR_OPEN, PORTRAIT = (1813, 161), (1387, 161), (260, 560)
 SETTINGS, SPECS = (1484, 267), (1572, 267)
-ORIENTATION, PORTRAIT, APPLY, DISCARD = (1719, 845), (1668, 681), (1772, 1002), (1667, 1002)
-BRIGHTNESS, DIMMER = (1736, 758), (1650, 758)  # its slider, with the settings scrolled down
+ORIENTATION, LANDSCAPE, APPLY, DISCARD = (1719, 845), (1679, 621), (1772, 1002), (1667, 1002)
+BRIGHTNESS, DIMMER = (1667, 807), (1628, 807)  # its slider, with the settings scrolled down
 
 
 def is_full(h):
@@ -65,15 +68,16 @@ def is_blue(h, x, y, size):
     return ((part[..., 2] > 200) & (part[..., 0] < 100)).sum() > 20
 
 
-def open_panel(h):
+def set_panel(h, is_open):
+    """Off camera: opens or closes the Show panel by its button, and sees that it did."""
     x, y = SHOW_PANEL
     for _ in range(3):
-        if is_blue(h, x - 24, y - 24, 48):
+        if is_blue(h, x - 24, y - 24, 48) == is_open:
             return
         h.click(x, y, .4)
         h.move(x + 700, y + 40, .3)
         time.sleep(1)
-    raise SystemExit("the Show panel didn't open")
+    raise SystemExit("the Show panel's button didn't answer")
 
 
 def to_widget(h, secs):
@@ -92,31 +96,35 @@ def part_open(h):
 
 
 def part_layout(h):
-    h.move(790, 460, 1.8)
-    h.move(1090, 520, 1.3)
-    h.move(1560, 560, 1.4)
-    h.move(1000, 730, 1.6)
+    h.move(284, 480, 1.8)
+    h.move(560, 600, 1.2)
+    h.move(1010, 520, 1.4)
+    h.move(1550, 520, 1.6)
 
 
 def part_table(h):
     h.click(*VIEW)
     time.sleep(1.6)
     h.move(900, 310, 1.2)
-    h.move(900, 480, 2.2)
+    h.move(900, 405, 2.2)
 
 
 def part_audience(h):
     h.click(*VIEW)
     time.sleep(.6)
-    h.move(1100, 480, 1.4)
-    time.sleep(2.2)
-    h.click(*MARK, 1.4)
+    h.move(1010, 540, 1.2)
+    h.move(1550, 540, 1.2)
+    time.sleep(.4)
+    for mark in MARKS:
+        h.click(*mark, 1.1)
+        time.sleep(.3)
 
 
 def part_blackout(h):
-    h.click(*EYE, 1.4)
-    time.sleep(1)
-    h.move(1250, 640, 1.6)
+    for eye in EYES:
+        h.click(*eye, 1.1)
+        time.sleep(.3)
+    h.move(1300, 800, 1.6)
 
 
 def part_interactive(h):
@@ -135,19 +143,22 @@ def part_maximize(h):
 
 
 def part_reveal(h):
-    h.click(*EYE, 1.4)
-    time.sleep(.8)
-    h.move(1250, 640, 1.6)
+    for eye in EYES:
+        h.click(*eye, 1.1)
+        time.sleep(.3)
+    h.move(1300, 800, 1.6)
 
 
 def part_timer(h):
+    h.click(*SHOW_RIGHT, 1.2)
+    time.sleep(.8)
     h.click(*TIMER_FIELD, 1.2)
     time.sleep(.3)
     h.type("15")
     time.sleep(.3)
     h.key("Return")
     time.sleep(.6)
-    h.move(1010, 690, 1.4)
+    h.move(1630, 680, 1.4)
 
 
 def part_next(h):
@@ -162,7 +173,7 @@ def part_next(h):
 def part_live(h):
     h.click(*PATTERN_LIVE, 1.2)
     time.sleep(.5)
-    h.move(1130, 690, 1.6)
+    h.move(1630, 680, 1.6)
 
 
 def part_music(h):
@@ -191,7 +202,7 @@ def part_inspector(h):
     time.sleep(.8)
     h.click(*INSPECTOR, 1)
     time.sleep(.5)
-    h.click(*DISPLAY_2, 1.2)
+    h.click(*PORTRAIT, 1.2)
 
 
 def part_specs(h):
@@ -204,7 +215,7 @@ def part_turn(h):
     h.click(*SETTINGS, 1)
     h.click(*ORIENTATION, 1.2)
     time.sleep(.3)
-    h.click(*PORTRAIT, .7)
+    h.click(*LANDSCAPE, .7)
     time.sleep(1.2)
     h.move(*APPLY, 1.6)
     time.sleep(2.6)
@@ -237,7 +248,7 @@ def part_close(h):
 
 def place_widget(h):
     """Off camera: puts the widget off the edges, where the app opens it again later."""
-    h.click(*SHOW_PANEL, .3)
+    set_panel(h, False)
     time.sleep(.6)
     to_widget(h, .3)
     time.sleep(.6)
@@ -254,7 +265,6 @@ def place_widget(h):
     time.sleep(.6)
     to_full(h, .4)
     time.sleep(.6)
-    open_panel(h)
 
 
 def set_double_click(h):
@@ -272,6 +282,9 @@ def set_double_click(h):
             raise SystemExit("the window menu's Maximize wasn't ticked")
         h.click(x, y, .4)
         time.sleep(.6)
+    # In front of all the others, or the demo would drop it behind the projector's own.
+    h.click(*HILL_TITLE, .3)
+    time.sleep(1)
     h.click(*INTERACTIVE, .4)
     time.sleep(.5)
 
@@ -310,7 +323,7 @@ def main():
     h = drive.start()
     place_widget(h)
     set_double_click(h)
-    open_panel(h)
+    set_panel(h, False)
     h.move(1700, 1000, .3)
     h.path.clear()
     h.clicks.clear()

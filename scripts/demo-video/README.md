@@ -1,12 +1,12 @@
 # The demo video
 
 Makes the narrated show-and-tell video of Seraphim (1080p, 30 fps) and its subtitles (SRT),
-from a released build in `--demo`. It runs on Linux without a screen, under Wine; nothing is
-built. Tried on Ubuntu 24.04 with v0.5.8-beta.
+from a build in `--demo`. It runs on Linux without a screen, under Wine; nothing is
+built. Tried on Ubuntu 24.04 with a build of v0.5.9, whose demo has the two projectors.
 
 ```
 export DEMO_WORK=~/.cache/seraphim-demo-video   # everything it downloads and makes goes here
-bash setup.sh v0.5.8-beta                       # once, or again for another release
+bash setup.sh <tag or folder>                    # v0.5.9 or later: a release's tag, or an unpacked build
 py=$DEMO_WORK/venv/bin/python
 $py say.py                # the narration
 $py record.py --stills    # a picture after each part (3 minutes): look before a real take
@@ -42,9 +42,13 @@ The video isn't kept in the repository.
 - The background is plain petrol blue. The film fades in from black, and out to black at the
   end, where the app's logo stands in the middle for the last line. No name, no address, no
   effects on the picture.
-- Display 1 is marked for the audience and blacked out before a window is moved there. The
-  window fills it in the dark, and only then does the picture come back. As display 1 is the
-  only one marked, the panic button darkens that one alone.
+- The demo's displays are a small hall: the operator's portrait and main displays, and two
+  projectors on the right.
+- Both projectors are marked for the audience and blacked out before a window is moved there.
+  It fills one in the dark, and only then does the picture come back. The panic button darkens
+  just those two, as they are marked.
+- The Show panel stays closed, for a larger canvas, until the right projector's Show button
+  opens it: the timer and the color bars are then on that projector.
 - A double-click on a video player sends it F11, its own full screen, which the demo's drawn
   windows don't act on. So before the film starts, `record.py` ticks Maximize for it in the
   window's menu, as anybody can.
@@ -54,8 +58,6 @@ The video isn't kept in the repository.
 - No taskbar. The widget and other small windows stay `EDGE` away from the picture's edges.
 - The Show panel, detached, is dragged clear of the widget's corner before the widget opens,
   and closed after it.
-- The layout is in real sizes (cm). In pixels, at this window size, the captions under
-  displays 2 and 4 overlap.
 - The waiting music is the app's own, a new piece in each take. In `--demo` the panic button
   leaves the sound alone, so `compose.py` quiets it there, as the real one mutes it.
 - What isn't the app's: the pointer, its rings, the round corners, the border and the shadow
