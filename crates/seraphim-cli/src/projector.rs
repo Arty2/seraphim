@@ -641,7 +641,7 @@ fn follow(
     }
 }
 
-/// The reply with its error, for stderr: `{"version":1,"error":{…},…the reply}`.
+/// The reply with its error, for stderr: `{"version":2,"error":{…},…the reply}`.
 pub fn error_reply(e: &CliError, partial: &Value) -> Value {
     let mut v = e.to_json();
     if let (Value::Object(o), Value::Object(p)) = (&mut v, partial) {

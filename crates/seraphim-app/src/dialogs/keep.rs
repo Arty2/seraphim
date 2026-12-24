@@ -58,8 +58,16 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::RevertApplied);
             }
         });
-    // Esc or Enter reverts, like Windows' own dialog.
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)) {
+    // Esc or Enter reverts, like Windows' own dialog: a new press, not the Ctrl+Enter that
+    // applied still held.
+    let none = egui::Modifiers::NONE;
+    if ctx.input_mut(|i| {
+        let (escape, enter) = (
+            crate::app::press_once(i, none, egui::Key::Escape),
+            crate::app::press_once(i, none, egui::Key::Enter),
+        );
+        escape || enter
+    }) {
         out.push(Command::RevertApplied);
     }
 }

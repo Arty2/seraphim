@@ -209,6 +209,7 @@ fn arguments() {
     for bad in [
         &["stage"][..],
         &["live", "focused", "--front"],
+        &["displays", "--front"],
         &["displays", "x"],
         &["--data"],
         &["--nope"],
@@ -659,7 +660,10 @@ fn control_commands_start_seraphim() {
 
     let app = asleep(Ok(false));
     let e = run(&panic, &app, None).unwrap_err();
-    assert_eq!(e, CliError::NotFound("Seraphim isn't running".into()));
+    assert_eq!(
+        e,
+        CliError::Failed("Seraphim is running but didn't answer".into())
+    );
     assert_eq!(app.sent.get(), 1);
 
     let app = asleep(Err("seraphim.exe isn't beside seraphim-cli.exe".into()));
@@ -802,6 +806,8 @@ fn reset_for_a_known_start() {
 struct Updating {
     asked: std::cell::Cell<u32>,
     answers: u32,
+    /// What `state` says of the update meanwhile.
+    step: &'static str,
 }
 
 impl Source for Updating {
@@ -829,7 +835,10 @@ impl Source for Updating {
             n if n >= self.answers => {
                 Some(r#"{"version":1,"ok":true,"data":{"version":"v1.1.0"}}"#.into())
             }
-            _ => Some(r#"{"version":1,"ok":true,"data":{"version":"v1.0.0"}}"#.into()),
+            _ => Some(format!(
+                r#"{{"version":1,"ok":true,"data":{{"version":"v1.0.0","update":{{"step":"{}"}}}}}}"#,
+                self.step
+            )),
         }
     }
 
@@ -844,6 +853,7 @@ fn update_waits_for_the_new_version() {
     let app = Updating {
         asked: std::cell::Cell::new(0),
         answers: 4,
+        step: "downloading",
     };
     let v = run(&wait, &app, None).unwrap();
     assert_eq!(v["data"]["installed"], true);
@@ -852,8 +862,18 @@ fn update_waits_for_the_new_version() {
     let never = Updating {
         asked: std::cell::Cell::new(0),
         answers: u32::MAX,
+        step: "downloading",
     };
     assert_eq!(run(&wait, &never, None).unwrap_err().exit_code(), 4);
+
+    // It says it failed: known at the first ask, not after five minutes.
+    let failed = Updating {
+        asked: std::cell::Cell::new(0),
+        answers: u32::MAX,
+        step: "failed",
+    };
+    let e = run(&wait, &failed, None).unwrap_err();
+    assert_eq!((e.exit_code(), failed.asked.get()), (4, 1));
 
     // Without --wait: the reply as it came.
     let v = run(&args(&["update"]).unwrap().command, &app, None).unwrap();
@@ -885,6 +905,7 @@ fn new_commands_and_near_misses() {
     assert!(near("displys").contains("did you mean displays?"));
     assert!(near("screensh").contains("did you mean screenshot?"));
     assert!(near("brightnes").contains("did you mean brightness?"));
+    assert!(near("projecter").contains("did you mean projector?"));
     assert_eq!(near("fly"), "unknown command fly");
     assert_eq!(args(&["completions", "bash"]).unwrap_err().exit_code(), 2);
     // Every command the help lists is one did-you-mean knows.
@@ -901,6 +922,86 @@ fn new_commands_and_near_misses() {
             "{c} completes"
         );
     }
+    // Every setting, in the help and completed.
+    for s in seraphim_core::control::SETTINGS {
+        assert!(seraphim_cli::USAGE.contains(s), "{s} in the help");
+        assert!(
+            seraphim_cli::COMPLETIONS.contains(&format!("'{s}'")),
+            "{s} completes"
+        );
+    }
+}
+
+/// After `--` a word may start with a dash, or be an option's name.
+#[test]
+fn words_that_look_like_options() {
+    let a = args(&[
+        "--pretty",
+        "timer",
+        "1",
+        "message",
+        "--",
+        "- break -",
+        "--demo",
+    ])
+    .unwrap();
+    assert!(a.pretty && !a.demo);
+    let Command::Control { request, .. } = a.command else {
+        panic!("not a control command")
+    };
+    let sent = serde_json::to_value(request).unwrap();
+    assert_eq!(sent["timer"]["text"], "- break - --demo");
+    args(&["timer", "1", "message", "- break -"]).unwrap_err();
+}
+
+/// What was asked for shows in a table too, not only that it's done.
+#[test]
+fn answers_as_tables() {
+    let table = |words: &[&str], data: Value| {
+        let v = serde_json::json!({ "version": 2, "ok": true, "data": data });
+        seraphim_cli::table::render(&args(words).unwrap().command, &v)
+    };
+    let state = serde_json::json!({
+        "screens": [{ "number": 1, "pattern": "grid" }, { "number": 2 }],
+        "virtual_screens": [{ "id": "V1", "letter": "A", "blackout": true }],
+        "sounds": { "playing": 3 }, "music": { "playing": true }, "queued": 2,
+    });
+    assert_eq!(
+        table(&["state"], state),
+        "1  grid\n2  —\nA  blackout\nqueued  2\nsound  3\nmusic  playing\n"
+    );
+    assert_eq!(
+        table(
+            &["update", "check"],
+            serde_json::json!({ "latest": "v2", "newer": true })
+        ),
+        "latest  v2\nnewer   yes\n"
+    );
+    assert_eq!(
+        table(
+            &["setting", "fade_ms", "500"],
+            serde_json::json!({ "fade_ms": 500 })
+        ),
+        "fade_ms  500\n"
+    );
+    let done = serde_json::json!({ "version": 2, "ok": true });
+    let panic = args(&["panic"]).unwrap().command;
+    assert_eq!(seraphim_cli::table::render(&panic, &done), "Done.\n");
+}
+
+/// A command that can't be read still answers in the format asked for.
+#[test]
+fn a_usage_error_keeps_the_format() {
+    let said = |words: &[&str]| {
+        let out = Process::new(exe()).args(words).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert_eq!(
+        said(&["--format", "table", "fly"]),
+        "error: unknown command fly\n"
+    );
+    serde_json::from_str::<Value>(&said(&["fly"])).unwrap();
 }
 
 /// A name with an escape sequence (from an EDID or an imported profile) never reaches
@@ -910,4 +1011,92 @@ fn tables_never_print_control_characters() {
     let v = serde_json::json!({ "version": 1, "error": { "code": "x", "message": "bad\u{1b}]0;owned\u{7}name" } });
     let t = seraphim_cli::table::error(&v);
     assert!(!t.chars().any(|c| c.is_control() && c != '\n'), "{t:?}");
+}
+
+/// The Windows test script, which CI only parses.
+const TEST_SCRIPT: &str = include_str!("../../../scripts/seraphim-demo-test.ps1");
+
+/// One `@('word', …)` of the test script that starts with a command.
+struct Call {
+    /// The words, with a display for the script's own; `None` when one is worked out there.
+    words: Option<Vec<String>>,
+    command: String,
+    /// The title of the check it's in.
+    check: &'static str,
+    /// In the list of what must be turned away.
+    bad: bool,
+}
+
+fn calls_in_the_test_script() -> Vec<Call> {
+    let (from, to) = {
+        let from = TEST_SCRIPT.find("foreach ($bad in @(").expect("the list");
+        let to = TEST_SCRIPT[from..].find(")) {").expect("its end") + from;
+        (from, to)
+    };
+    let mut calls = Vec::new();
+    for (at, _) in TEST_SCRIPT.match_indices("@('") {
+        let Some(end) = TEST_SCRIPT[at..].find(')') else {
+            continue;
+        };
+        let inside = &TEST_SCRIPT[at + 2..at + end];
+        let words: Vec<&str> = inside.split(", ").collect();
+        let plain = |w: &&str| w.trim_matches(['\'', '"']).to_owned();
+        let command = words
+            .iter()
+            .map(plain)
+            .find(|w| !w.starts_with("--") && w != "table" && w != "xml");
+        // `$missing = @('a', 'b') | …`: a list of names, not a call.
+        let list = TEST_SCRIPT[at + end + 1..].starts_with(" |");
+        let Some(command) = command.filter(|_| !list) else {
+            continue;
+        };
+        let known = seraphim_cli::COMMANDS.contains(&command.as_str());
+        let bad = (from..to).contains(&at);
+        let line = TEST_SCRIPT[..at].rfind('\n').map_or(0, |n| n + 1);
+        let called = TEST_SCRIPT[line..at].contains("Invoke-Cli");
+        if !(known || bad || called) {
+            continue;
+        }
+        let whole = !inside.contains('(') && words.iter().all(|w| w.starts_with(['\'', '"']));
+        let words = whole
+            .then(|| {
+                words
+                    .iter()
+                    .map(|w| plain(w).replace("$A", "1").replace("$B", "2"))
+            })
+            .map(Iterator::collect)
+            .filter(|w: &Vec<String>| w.iter().all(|w| !w.contains('$')));
+        let title = TEST_SCRIPT[..at].rfind("Check ").unwrap_or(0);
+        let check = TEST_SCRIPT[title..].lines().next().unwrap_or_default();
+        calls.push(Call {
+            words,
+            command,
+            check,
+            bad,
+        });
+    }
+    calls
+}
+
+/// Every command is tried on Windows, and what the script types is what the CLI takes
+/// (or, where the check says so, turns away).
+#[test]
+fn the_windows_test_script_tries_every_command() {
+    let calls = calls_in_the_test_script();
+    for c in seraphim_cli::COMMANDS {
+        assert!(calls.iter().any(|x| x.command == *c), "{c} is never tried");
+    }
+    let mut read = 0;
+    for call in &calls {
+        let Some(words) = &call.words else { continue };
+        read += 1;
+        let refused = args(&words.iter().map(String::as_str).collect::<Vec<_>>()).is_err();
+        let expected = call.bad
+            || call.check.contains("exit 2")
+            || call.check.contains("near miss")
+            || call.check.contains("as a table is a plain line");
+        assert!(!refused || expected, "{words:?} in {}", call.check);
+        assert!(refused || !call.bad, "{words:?} is taken");
+    }
+    assert!(read > 100, "only {read} calls read");
 }

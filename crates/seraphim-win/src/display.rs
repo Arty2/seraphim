@@ -676,7 +676,8 @@ fn read_edid(device_path: &str) -> Option<Vec<u8>> {
         )
     };
     if r != ERROR_SUCCESS || size == 0 {
-        tracing::debug!("no EDID for {device_path}: {r:?}");
+        // Not whose: the path is the monitor's device id.
+        tracing::debug!(code = r.0, "a monitor has no EDID");
         return None;
     }
     let mut buf = vec![0u8; size as usize];

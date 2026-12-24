@@ -231,6 +231,28 @@ Tick what works; note what doesn't.
       pointer is there.
 - [ ] **mpv after a crash**: play a video with mpv, end `seraphim.exe` in Task Manager: no
       `mpv.exe` is left. A video that ends or is changed still closes its mpv.
+- [ ] **Links after the security audit**: play a link with mpv and download one: both work, also
+      with yt-dlp beside Seraphim and mpv elsewhere on PATH, and with Seraphim started from a
+      terminal in another folder. Put a `yt-dlp.conf` holding `--exec "before_dl:calc"` in that
+      folder and in the `images` folder: no calculator opens.
+- [ ] **The code review's fixes**: on a screen with nothing on it, show a clock, then Noise, then
+      an animated GIF: each moves at once. Pause a video for a minute, then add a message to its
+      screen: the preview still has the video's picture. Change HDR and scale, Apply, unplug a
+      display, Undo: HDR and scale are back on the others. Draw a straight ruler line and type
+      20000 px: it's that long.
+- [ ] **The six reviews' fixes** (needs two displays, a third to connect):
+      - A video on one display, then connect and disconnect another: the video goes on, and its
+        window is still over its display. Black out a display and do the same: it stays black.
+      - Change the resolution, press Ctrl+Enter and keep it held a second: the Keep dialog stays
+        and counts down. Esc reverts. Hold Space over a tile with a timer: it starts, once.
+        Hold Ctrl+Z after a few edits: it goes on undoing.
+      - Noise with sound, then unplug the headphones it plays on: the hiss is on the other output
+        within a second or two.
+      - With Seraphim pinned, double-click another window's preview to maximize it, twice, then
+        click a third window: it covers the other one, which isn't always on top.
+      - Hold Ctrl+Shift+0, let go of Ctrl first, then 0: typing 0 elsewhere works as before.
+      - `seraphim-cli update` on a slow network: once it says there was no answer, Seraphim
+        doesn't install and restart by itself later.
 - [ ] **px / cm**: the button at the canvas's top left is as square as the Inspector's at the top
       right, its text in the middle, in px, cm and in.
 - [ ] **HDR and scale**: change each and Apply: as before.
@@ -488,10 +510,10 @@ of the first saved profile (skipped with none; an unknown one refused), `watch`'
 line, and in real mode `displays --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; ChArUco about a third lit; Black all black; `red`, not a pattern,
-refused) and pattern off; Preview and Live (`live <monitor> pattern|all on|off`: in Preview, the screen keeps the pattern, `state` lists it under `preview`, and `on` takes it out again; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
+refused) and pattern off; Preview and Live (`live <display> pattern|all on|off`: in Preview, the screen keeps the pattern, `state` lists it under `preview`, and `on` takes it out again; an unknown section refused); a paused countdown in yellow; the `assets\sounds\` and `assets\patterns\` folders and their
 numbered files; an unknown pattern,
 display, profile or command is refused with the right exit code; audience on and off
-(demo); `live <monitor> timer|media|mask|pattern off` then `toggle`; the timer's typed
+(demo); `live <display> timer|media|mask|pattern off` then `toggle`; the timer's typed
 forms (`7m30`, `start 2m`, `pause` twice, `stopwatch`, a nonsense one refused); the
 soundboard and the waiting music, aloud for a few seconds (skipped on real screens while
 something already plays): sound 3 plays and stops, Loop on a built-in sound refused, an
@@ -499,7 +521,13 @@ empty button not found, `sound 0 play` with its piece, `shuffle` (demo only: on 
 screens it would replace the piece kept), `sound 0` off and on with the same piece, a
 sound over the music (both play) and `sound stop all` stopping both; a countdown starts, pauses (yellow), resets, shows a message, counts to a time, turns into
 the clock and goes off, its message staying alone until an empty one takes it away; a screenshot never replaces a file unless `--replace`; every
-screen touched is put back (Preview included, each section's switch too; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Then go through
+screen touched is put back (Preview included, each section's switch too; on a real screen with a section in Preview, the pattern and timer checks are left out); and in demo mode a screenshot of each view. Also the CLI's own answers: `state` as a table,
+`setting` with all and with one, `completions powershell` parses, no arguments prints the help, mistakes
+in a command line end with exit code 2, an address outside the local network refused for `projector`.
+In demo mode only: panic, `mask`, `clear`, a message that starts with a dash (after `--`), the media's
+settings, the virtual screens by letter and by id, screenshots of a virtual screen, of all and as JPG,
+`focus`, `maximize_across`, brightness and contrast, volume, mute, `cue`, `identify`, `window`,
+`profile load`, `reset queue`, Sync Settings, and last `restart` and `quit`. Then go through
 the sections below for what they can't reach.
 
 ### Where testing stands (runs of 2026-11-25, build 65f7ca6)

@@ -214,6 +214,8 @@ fn take_stop_all(vk: u32) -> bool {
     // SAFETY: plain queries; the high bit means the key is down.
     let held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
     if !(held(VK_CONTROL) && held(VK_SHIFT) && !held(VK_MENU)) {
+        // Windows gets this press (Ctrl let go of while 0 is held), so its key-up too.
+        with_held(|h| h.retain(|&v| v != vk));
         return false;
     }
     SHARED.with(|s| {
@@ -224,6 +226,7 @@ fn take_stop_all(vk: u32) -> bool {
         // SAFETY: a plain query.
         let front = unsafe { GetForegroundWindow() };
         if front != HWND(shared.window as *mut std::ffi::c_void) {
+            with_held(|h| h.retain(|&v| v != vk));
             return false;
         }
         shared.stops.fetch_add(1, Ordering::Relaxed);

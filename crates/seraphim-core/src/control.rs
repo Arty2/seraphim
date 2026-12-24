@@ -26,6 +26,21 @@ pub enum Target {
     Focused,
 }
 
+/// As it's typed: `9`, `A`, `all`, an id.
+impl std::fmt::Display for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(n) => write!(f, "{n}"),
+            Self::Id(id) => f.write_str(
+                &crate::virtuals::letter_of_id(id).map_or_else(|| id.clone(), |l| l.to_string()),
+            ),
+            Self::All => f.write_str("all"),
+            Self::Audience => f.write_str("audience"),
+            Self::Focused => f.write_str("focused"),
+        }
+    }
+}
+
 /// On, off, or the other way round.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -520,6 +535,11 @@ impl Request {
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
             Self::Mask { change, .. } => matches!(change, MaskChange::Shape { .. }),
+            // No text: the message taken away.
+            Self::Timer {
+                timer: Timer::Message { text },
+                ..
+            } => !text.is_empty(),
             Self::Timer { timer, .. } => !matches!(
                 timer,
                 Timer::Off | Timer::Pause | Timer::Reset | Timer::Lap | Timer::Adjust { .. }
@@ -727,9 +747,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
     let w: Vec<&str> = words.iter().map(String::as_str).collect();
     match w.as_slice() {
         ["blackout", "others", t, ..] if matches!(*t, "on" | "off" | "toggle") => {
-            Err("blackout others <monitor> [on|off|toggle]".into())
+            Err("blackout others <display> [on|off|toggle]".into())
         }
-        ["blackout", "others"] => Err("blackout others <monitor> [on|off|toggle]".into()),
+        ["blackout", "others"] => Err("blackout others <display> [on|off|toggle]".into()),
         ["blackout", "others", t, rest @ ..] if rest.len() <= 1 => Ok(Request::BlackoutOthers {
             target: parse_target(t),
             state: parse_switch(rest.first().copied())?,
@@ -778,9 +798,12 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         }),
         ["cameras"] => Ok(Request::Cameras),
         ["media", t, "play"] => Ok(media_set(t, MediaChange::Pause(Switch::Off))),
-        ["media", t, what @ ("pause" | "loop" | "mute" | "white"), rest @ ..]
-            if rest.len() <= 1 =>
-        {
+        [
+            "media",
+            t,
+            what @ ("pause" | "loop" | "mute" | "white"),
+            rest @ ..,
+        ] if rest.len() <= 1 => {
             let to = parse_switch(rest.first().copied())?;
             Ok(media_set(
                 t,
@@ -792,12 +815,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 },
             ))
         }
-        ["media", t, "volume", pct] => {
-            parse_percent_in(pct, crate::settings::VIDEO_VOLUME).map(|p| media_set(t, MediaChange::Volume(p)))
-        }
-        ["media", t, "size", pct] => {
-            parse_percent_in(pct, crate::settings::IMAGE_SCALE).map(|p| media_set(t, MediaChange::Size(p)))
-        }
+        ["media", t, "volume", pct] => parse_percent_in(pct, crate::settings::VIDEO_VOLUME)
+            .map(|p| media_set(t, MediaChange::Volume(p))),
+        ["media", t, "size", pct] => parse_percent_in(pct, crate::settings::IMAGE_SCALE)
+            .map(|p| media_set(t, MediaChange::Size(p))),
         ["media", t, "seek", at] => parse_position(at)
             .map(|ms| media_set(t, MediaChange::Seek(ms)))
             .ok_or_else(|| format!("{at}: seconds, or like 1:30")),
@@ -827,7 +848,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                         .ok()
                         .filter(|n| (1..=crate::settings::MEDIA_SLOTS).contains(n))
                         .ok_or_else(|| {
-                            format!("{n}: 1 to {} (the media places), or off", crate::settings::MEDIA_SLOTS)
+                            format!(
+                                "{n}: 1 to {} (the media places), or off",
+                                crate::settings::MEDIA_SLOTS
+                            )
                         })?,
                 ),
             },
@@ -892,11 +916,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                     "next" => FocusTo::Next,
                     "back" => FocusTo::Back,
                     "off" => FocusTo::Off,
-                    s => FocusTo::Section(
-                        crate::show::Section::from_name(s).ok_or_else(|| {
-                            format!("{s}: timer, media, mask, pattern, next, back or off")
-                        })?,
-                    ),
+                    s => FocusTo::Section(crate::show::Section::from_name(s).ok_or_else(|| {
+                        format!("{s}: timer, media, mask, pattern, next, back or off")
+                    })?),
                 },
                 front: false,
             })
@@ -1062,7 +1084,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 }
                 _ => {
                     return Err(
-                        "timer <monitor> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | set 15 | add 5m | sub 1m | pause | reset | message … | off"
+                        "timer <display> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | set 15 | add 5m | sub 1m | pause | reset | message … | off"
                             .into(),
                     );
                 }
@@ -1073,10 +1095,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 hold: false,
             })
         }
-        _ => Err(
-            "panic | blackout | pattern | media | audience | timer | clear | cue | sound | volume | mute | sync settings | sync offset | live | focus | profile load | state | screenshot | restart | quit | update | identify | window | setting | brightness | contrast"
-                .into(),
-        ),
+        [] => Err("no command".into()),
+        [command, ..] => Err(format!(
+            "{command}: not in that form; `seraphim-cli help` has each command's"
+        )),
     }
 }
 
@@ -1140,6 +1162,7 @@ mod tests {
             "media 1 2",
             "media 1 camera USB Camera",
             "timer 1 start 15m",
+            "timer 1 message Q&A next",
             "sound 3",
             "sound 0",
             "sound 0 shuffle",
@@ -1172,6 +1195,7 @@ mod tests {
             "reset",
             "reset blackouts",
             "timer 1 off",
+            "timer 1 message",
             "timer 1 pause",
             "timer 1 reset",
             "timer 1 lap",
@@ -1187,6 +1211,21 @@ mod tests {
         ] {
             assert!(!starts(off), "{off}");
         }
+    }
+
+    #[test]
+    fn a_target_reads_as_it_is_typed() {
+        for typed in ["9", "A", "all", "audience", "focused", "DEL-D271-00001001"] {
+            assert_eq!(parse_target(typed).to_string(), typed);
+        }
+        assert_eq!(parse_target("a"), parse_target("A"));
+    }
+
+    #[test]
+    fn a_command_in_the_wrong_form_says_which() {
+        let words = ["panic", "on", "now"].map(str::to_owned);
+        assert!(parse(&words).unwrap_err().starts_with("panic: "));
+        parse(&[]).unwrap_err();
     }
 
     #[test]

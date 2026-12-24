@@ -71,14 +71,15 @@ pub fn snapshot() -> Result<Snapshot, ApplyError> {
     })
 }
 
-/// Puts a snapshot back: topology and modes, then HDR.
+/// Puts a snapshot back: topology and modes, then HDR and scale, which are put back even
+/// when Windows refuses the first two.
 pub fn restore(s: &Snapshot) -> Result<(), ApplyError> {
-    set(
+    let modes = set(
         &s.paths,
         &s.modes,
         SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_SAVE_TO_DATABASE,
     )
-    .map_err(ApplyError::Failed)?;
+    .map_err(ApplyError::Failed);
     for &(adapter, id, on) in &s.hdr {
         if advanced_color(adapter, id).hdr_enabled != on {
             set_hdr(adapter, id, on);
@@ -89,7 +90,7 @@ pub fn restore(s: &Snapshot) -> Result<(), ApplyError> {
             set_scale(adapter, id, rel);
         }
     }
-    Ok(())
+    modes
 }
 
 /// Asks Windows whether it would accept the setup, without changing anything.

@@ -8,7 +8,9 @@
 //!
 //! - the signing certificate was issued by Fulcio (its intermediate, under its root);
 //! - to a GitHub-hosted run of this repository's `ci.yml`;
-//! - the statement is signed by that certificate's key and names the zip's SHA-256;
+//! - the statement is signed by that certificate's key and names the zip: its SHA-256 and
+//!   its file name, which has the version (an older release's zip, listed as a newer one,
+//!   is refused);
 //! - Rekor logged the signature (its signed entry timestamp checks) while the
 //!   certificate was valid, and the log entry is this signature.
 //!
@@ -73,11 +75,11 @@ pub enum Refused {
     NotLogged,
 }
 
-/// Checks GitHub's attestations for the zip with SHA-256 `sha256`, built by `repo`.
+/// Checks GitHub's attestations for the zip `name` with SHA-256 `sha256`, built by `repo`.
 ///
 /// `json` answers `GET /repos/{repo}/attestations/sha256:{hex}`; `repo` is
 /// "owner/name". One bundle that checks is enough; otherwise the first one's reason.
-pub fn verify(json: &str, sha256: &str, repo: &str) -> Result<(), Refused> {
+pub fn verify(json: &str, sha256: &str, name: &str, repo: &str) -> Result<(), Refused> {
     let answer: serde_json::Value = serde_json::from_str(json).map_err(|_why| Refused::Missing)?;
     let list = answer
         .get("attestations")
@@ -89,7 +91,7 @@ pub fn verify(json: &str, sha256: &str, repo: &str) -> Result<(), Refused> {
         let result = a
             .get("bundle")
             .ok_or(Refused::Unreadable)
-            .and_then(|b| verify_bundle(b, sha256, repo));
+            .and_then(|b| verify_bundle(b, sha256, name, repo));
         match result {
             Ok(()) => return Ok(()),
             Err(e) => {
@@ -121,7 +123,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// One Sigstore bundle (`application/vnd.dev.sigstore.bundle…`).
-fn verify_bundle(bundle: &serde_json::Value, sha256: &str, repo: &str) -> Result<(), Refused> {
+fn verify_bundle(
+    bundle: &serde_json::Value,
+    sha256: &str,
+    name: &str,
+    repo: &str,
+) -> Result<(), Refused> {
     if !text(bundle, &["mediaType"])?.starts_with("application/vnd.dev.sigstore.bundle") {
         return Err(Refused::Unreadable);
     }
@@ -152,7 +159,7 @@ fn verify_bundle(bundle: &serde_json::Value, sha256: &str, repo: &str) -> Result
     let signature = p256::ecdsa::Signature::from_der(&sig).map_err(|_why| Refused::BadSignature)?;
     key.verify(&pae(payload_type, &payload), &signature)
         .map_err(|_why| Refused::BadSignature)?;
-    names_the_file(payload_type, &payload, sha256)?;
+    names_the_file(payload_type, &payload, sha256, name)?;
     logged(material, &leaf, &leaf_der, &payload, sig_b64)
 }
 
@@ -240,8 +247,14 @@ fn leaf_key(leaf: &Certificate) -> Result<p256::ecdsa::VerifyingKey, Refused> {
     .map_err(|_why| Refused::BadSignature)
 }
 
-/// The in-toto statement is SLSA provenance and one of its subjects is the zip.
-fn names_the_file(payload_type: &str, payload: &[u8], sha256: &str) -> Result<(), Refused> {
+/// The in-toto statement is SLSA provenance and one of its subjects is the zip, by hash
+/// and by name: CI names it for the version it built.
+fn names_the_file(
+    payload_type: &str,
+    payload: &[u8],
+    sha256: &str,
+    name: &str,
+) -> Result<(), Refused> {
     if payload_type != "application/vnd.in-toto+json" {
         return Err(Refused::Unreadable);
     }
@@ -260,6 +273,7 @@ fn names_the_file(payload_type: &str, payload: &[u8], sha256: &str) -> Result<()
                 s.pointer("/digest/sha256")
                     .and_then(serde_json::Value::as_str)
                     .is_some_and(|d| d.eq_ignore_ascii_case(sha256))
+                    && s.get("name").and_then(serde_json::Value::as_str) == Some(name)
             })
         });
     if named {
@@ -351,6 +365,7 @@ mod tests {
     /// GitHub's answer for v0.4.7-beta's zip (its signed URL removed).
     const REAL: &str = include_str!("../../tests/update/attestation-v0.4.7-beta.json");
     const ZIP: &str = "56f6b16158bd82185da77e66ac462af6c14884443dbdce324bd95894179827f5";
+    const NAME: &str = "seraphim-v0.4.7-beta-windows-x64.zip";
     const REPO: &str = "Arty2/seraphim";
 
     #[test]
@@ -363,29 +378,37 @@ mod tests {
 
     #[test]
     fn a_real_release_attestation_checks() {
-        assert_eq!(verify(REAL, ZIP, REPO), Ok(()));
-        assert_eq!(verify(REAL, &ZIP.to_uppercase(), REPO), Ok(()));
+        assert_eq!(verify(REAL, ZIP, NAME, REPO), Ok(()));
+        assert_eq!(verify(REAL, &ZIP.to_uppercase(), NAME, REPO), Ok(()));
     }
 
     #[test]
     fn another_file_or_repository_is_refused() {
         let other = ZIP.replace('5', "6");
-        assert_eq!(verify(REAL, &other, REPO), Err(Refused::OtherFile));
+        assert_eq!(verify(REAL, &other, NAME, REPO), Err(Refused::OtherFile));
         assert_eq!(
-            verify(REAL, ZIP, "someone/seraphim"),
+            verify(REAL, ZIP, NAME, "someone/seraphim"),
             Err(Refused::OtherBuilder)
         );
     }
 
     #[test]
+    fn an_older_release_listed_as_a_newer_one_is_refused() {
+        // Attested and unchanged, but another version than the release says.
+        for name in ["seraphim-v9.9.9-windows-x64.zip", "seraphim.exe", ""] {
+            assert_eq!(verify(REAL, ZIP, name, REPO), Err(Refused::OtherFile));
+        }
+    }
+
+    #[test]
     fn nothing_listed_is_refused() {
         assert_eq!(
-            verify(r#"{"attestations":[]}"#, ZIP, REPO),
+            verify(r#"{"attestations":[]}"#, ZIP, NAME, REPO),
             Err(Refused::Missing)
         );
-        assert_eq!(verify("not json", ZIP, REPO), Err(Refused::Missing));
+        assert_eq!(verify("not json", ZIP, NAME, REPO), Err(Refused::Missing));
         assert_eq!(
-            verify(r#"{"attestations":[{"bundle":{}}]}"#, ZIP, REPO),
+            verify(r#"{"attestations":[{"bundle":{}}]}"#, ZIP, NAME, REPO),
             Err(Refused::Unreadable)
         );
     }
@@ -406,7 +429,7 @@ mod tests {
             statement[at] ^= 1;
             *payload = B64.encode(statement).into();
         });
-        assert_eq!(verify(&json, ZIP, REPO), Err(Refused::BadSignature));
+        assert_eq!(verify(&json, ZIP, NAME, REPO), Err(Refused::BadSignature));
     }
 
     #[test]
@@ -418,13 +441,13 @@ mod tests {
             raw[last] ^= 1;
             *sig = B64.encode(raw).into();
         });
-        assert_eq!(verify(&json, ZIP, REPO), Err(Refused::BadSignature));
+        assert_eq!(verify(&json, ZIP, NAME, REPO), Err(Refused::BadSignature));
         // The root's own certificate in the leaf's place: not one the intermediate issued.
         let json = edited(|b| {
             *b.pointer_mut("/verificationMaterial/certificate/rawBytes")
                 .unwrap() = FULCIO_ROOT.into();
         });
-        assert_eq!(verify(&json, ZIP, REPO), Err(Refused::NotFulcio));
+        assert_eq!(verify(&json, ZIP, NAME, REPO), Err(Refused::NotFulcio));
     }
 
     #[test]
@@ -432,7 +455,7 @@ mod tests {
         let json = edited(|b| {
             *b.pointer_mut("/verificationMaterial/tlogEntries").unwrap() = serde_json::json!([]);
         });
-        assert_eq!(verify(&json, ZIP, REPO), Err(Refused::NotLogged));
+        assert_eq!(verify(&json, ZIP, NAME, REPO), Err(Refused::NotLogged));
         // A later time breaks the log's signature over it.
         let json = edited(|b| {
             let t = b
@@ -441,6 +464,6 @@ mod tests {
             let later = t.as_str().unwrap().parse::<u64>().unwrap() + 3600;
             *t = later.to_string().into();
         });
-        assert_eq!(verify(&json, ZIP, REPO), Err(Refused::NotLogged));
+        assert_eq!(verify(&json, ZIP, NAME, REPO), Err(Refused::NotLogged));
     }
 }

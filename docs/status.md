@@ -5,6 +5,9 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.5.12, for the pre-release `v0.5.12-beta`**: the sections below marked "in v0.5.12". Next: the demo
+script on Windows, then TESTING.md, "The six reviews' fixes".
+
 **v0.5.10, for the pre-release `v0.5.10-beta`: recovery, from the Rust review** (core and remote
 tests on Linux, clippy for Windows; the pipe and job tests run in CI on Windows; **not run on
 Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
@@ -20,6 +23,61 @@ Windows by a person**). Next: TESTING.md, "v0.5.10, recovery".
 - Smaller: pipe clients open with identification only; a poisoned lock is taken all the same
   (`core/locks.rs`); the remote's stop can't be missed; the updater's files are on the disk
   before its journal says so; the canvas's px / cm button is square.
+
+**Two security audits** (in v0.5.12; one of what comes from outside: the remote, the updater, PJLink,
+pipes, links; one of what's local: FFI, files, child processes, logs, CI, dependencies. Core,
+remote and CLI tests on Linux, clippy for Windows; **not run on Windows**). Fixed:
+- The updater ties the attestation to the version: its subject must be named as the release's
+  zip (`names_the_file` in `core/update/attest.rs`), so an old attested zip can't pass as new.
+- yt-dlp read a `yt-dlp.conf` from the current folder and from the download folder, and one can
+  run commands (seen with yt-dlp 2026.12.12 on Linux, as is that the new arguments stop it). mpv
+  and yt-dlp start in their own folder (`in_own_folder` in `win/video.rs`), and the download
+  folder is in the file name's template (`core/video.rs`, `download_args`), not in `-P`.
+- CI's actions are pinned to commits; `scripts/gates.sh` checks.
+- The log no longer holds a setup's name, an undone change's description, the path of a file or
+  folder that couldn't be opened, or a monitor's device path (this one only at debug level).
+- A video frame's size is checked without wrapping round (`bgrx_to_rgba`).
+- SECURITY.md says what Seraphim does today. `cargo deny` found nothing.
+- Known and kept: the PIN has four digits, so it rests on its waits and on new devices only
+  watching; PJLink isn't encrypted.
+- Next: TESTING.md, "Links after the security audit"; the next update from a release.
+
+**Six code reviews: the CLI, the app's displays, keys and setups, the devices' page** (in v0.5.12; core,
+remote and CLI tests on Linux, clippy for Windows; the test script's CLI-only checks in PowerShell 7 on
+Linux. **Not run on Windows**: the script's demo and real checks, and every fix in the app and
+`seraphim-win`).
+- The CLI's fixes have tests in `cli/tests/cli.rs`; one checks that `seraphim-demo-test.ps1` calls every
+  command, and that each literal call parses unless it expects exit code 2.
+- Displays: a reading that fails keeps the last good one and is tried again (`watcher.rs`, 5 times, a
+  second apart); before, blackouts, staged changes and joins went. Output windows whose display didn't
+  change stay open (`relayer_screens`, `PatternWindow::put_back`); before, each display change started
+  every video over.
+- Keys: a key held down counts once, but for Undo, Redo and the arrows (`app/keys.rs`, `press_once`).
+  Ctrl+Enter held after Apply reverted it in the Keep dialog.
+- Setups: taking out the displays that aren't connected keeps a connected one that duplicated one of them; HDR the
+  display no longer offers isn't a difference. Both have tests.
+- Maximizing another app's window from its preview no longer leaves it always on top
+  (`winlist::leave_topmost`, as sending a window to a display already did).
+- Noise's hiss starts again on the current sound output after its device goes; an `update` whose caller
+  was told there was no answer no longer installs later.
+- The remote's server and page had nothing to fix.
+- Next: `scripts\seraphim-demo-test.ps1` on Windows, then TESTING.md, "The six reviews' fixes".
+
+**Two more security audits and a code review** (in v0.5.12; core, remote and CLI tests on Linux,
+clippy for Windows; **not run on Windows**, and none of the four fixes has a test that ran: they're
+in window and display code, and the ruler's test only runs in Windows CI).
+- The audits (the scripts, CI and the release job, the updater's install and unzip, the devices'
+  page; then `apply`, `pattern`, `tls`, `credentials`, `snap`, the settings files, media decoding
+  and the control pipe) found nothing to fix.
+- The review read the views, core `layout` and `settings`, win `display`, `apply`, `pattern`. Fixed:
+  a layer that opens moving stood still until the next change (`time_next_frame` in `pattern.rs`);
+  a video paused over 30 s left the previews after the next change of its screen (`sync_capture`);
+  Undo of an Apply left HDR and scale when Windows refused the modes (`apply::restore`); a straight
+  ruler line's typed length was cut to a display's biggest side (`views/measure.rs`).
+- Known and kept: the updater's Install doesn't say so when putting the old copy back fails too.
+- Not read in any review yet: win `edges`, `crash`, `camera_effects`, `overlay`, `pointer`; parts of
+  `capture`, `shell`.
+- Next: TESTING.md, "The code review's fixes".
 
 **Virtual screens: resolution, fit and turn** (in v0.5.12; core and remote tests on Linux, the page in
 Chromium at every fit and turn, clippy for Windows; **not run on Windows: neither the settings' look nor
@@ -54,8 +112,6 @@ on Windows**).
 - Play lifts only the black Stop made, also after the panic button or Blackout Others.
 - Apply from its question starts Undo at the newest History entry, as plain Apply does.
 - The page: a screen's button isn't replaced under a finger, one event stream however often it starts.
-- Not read: views (but for the devices' and virtual screens'), core `layout` and `settings`, win `display`, `apply`,
-  `pattern`.
 - Next: a playlist started from a phone with Seraphim in the tray; `seraphim-cli media 1 2` with that file moved away.
 
 **v0.5.11, for the pre-release `v0.5.11-beta`: `--demo` shows a hall, and apps' maximize fills

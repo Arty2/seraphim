@@ -283,7 +283,8 @@ pub fn open(target: &str) {
     };
     // ShellExecuteW returns a value > 32 on success.
     if r.0 as isize <= 32 {
-        tracing::warn!("ShellExecuteW({target}) failed with code {}", r.0 as isize);
+        // Not what: it can be a path under the user's folder.
+        tracing::warn!(code = r.0 as isize, "opening a link, file or folder failed");
     }
 }
 

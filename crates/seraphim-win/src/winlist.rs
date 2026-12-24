@@ -245,6 +245,33 @@ pub fn move_pointer(x: i32, y: i32) {
     }
 }
 
+/// Whether a window stays above the normal ones.
+fn topmost(hwnd: isize) -> bool {
+    // SAFETY: a plain query on a window handle.
+    unsafe { GetWindowLongW(h(hwnd), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+}
+
+/// After putting a window just below another: below a topmost one (Seraphim pinned or over
+/// its overlays, the taskbar) Windows makes it topmost too, so back to the normal band
+/// unless it `was_topmost`.
+fn leave_topmost(hwnd: isize, was_topmost: bool) {
+    if was_topmost || !topmost(hwnd) {
+        return;
+    }
+    // SAFETY: a plain call on a window handle; failures are harmless.
+    let _ = unsafe {
+        SetWindowPos(
+            h(hwnd),
+            Some(HWND_NOTOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
+}
+
 /// Runs `f` on a short-lived thread of its own: changing another app's window waits for
 /// that app, and a hung one mustn't freeze Seraphim.
 fn off_thread(name: &str, f: impl FnOnce() + Send + 'static) {
@@ -268,6 +295,7 @@ fn toggle_maximize_now(hwnd: isize) {
         // whose preview was double-clicked).
         let above = GetWindow(w, GW_HWNDPREV).ok();
         let foreground = GetForegroundWindow();
+        let was_topmost = topmost(hwnd);
         let cmd = if IsZoomed(w).as_bool() {
             SW_RESTORE
         } else {
@@ -284,6 +312,7 @@ fn toggle_maximize_now(hwnd: isize) {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             );
+            leave_topmost(hwnd, was_topmost);
         }
         if foreground != w && !foreground.is_invalid() {
             let _ = SetForegroundWindow(foreground);
@@ -361,10 +390,6 @@ pub fn send_beside(
     then: Option<WindowCommand>,
 ) {
     off_thread("move-window", move || {
-        let topmost = |w: isize| {
-            // SAFETY: a plain query on a window handle.
-            unsafe { GetWindowLongW(h(w), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
-        };
         let was_topmost = topmost(hwnd);
         move_to(hwnd, rect, me_maximized);
         if let Some(cmd) = then {
@@ -386,19 +411,7 @@ pub fn send_beside(
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                 );
-                // Just below a topmost Seraphim (pinned, or over its overlays), Windows
-                // makes it topmost too: not what it was, so back to the normal band.
-                if !was_topmost && topmost(hwnd) {
-                    let _ = SetWindowPos(
-                        h(hwnd),
-                        Some(HWND_NOTOPMOST),
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                    );
-                }
+                leave_topmost(hwnd, was_topmost);
             }
         }
     });

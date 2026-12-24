@@ -162,6 +162,29 @@ pub enum DownloadError {
     Failed(String),
 }
 
+/// Has `exe` start in its own folder, not in the one Seraphim was started from: yt-dlp (mpv
+/// runs it for links) reads a `yt-dlp.conf` in the current folder, which can run any
+/// command, and Seraphim may have been started from a folder of downloads.
+///
+/// Seraphim's folder goes first on its PATH: a yt-dlp or ffmpeg kept there is found
+/// wherever `exe` is.
+fn in_own_folder(command: &mut Command, exe: &Path) {
+    if let Some(dir) = exe.parent() {
+        command.current_dir(dir);
+    }
+    let ours = std::env::current_exe().ok();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = ours
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(std::env::split_paths(&path));
+    if let Ok(path) = std::env::join_paths(dirs) {
+        command.env("PATH", path);
+    }
+}
+
 /// Downloads the video at `link` into `dir` with yt-dlp and returns the file it made.
 ///
 /// It waits until the download is done, so call it on a worker. It takes the best video
@@ -173,25 +196,10 @@ pub enum DownloadError {
 /// When yt-dlp can't be started or makes no file.
 pub fn download(ytdlp: &Path, link: &str, dir: &Path) -> Result<PathBuf, DownloadError> {
     use std::os::windows::process::CommandExt;
-    let out = Command::new(ytdlp)
-        .args([
-            "--no-playlist",
-            "--no-progress",
-            "--quiet",
-            "--no-warnings",
-            "--no-simulate",
-            "--windows-filenames",
-            // The printed path in UTF-8 (read as such below), not the console's code
-            // page, so a title outside it still names the file that was made.
-            "--encoding",
-            "utf-8",
-            "--print",
-            "after_move:filepath",
-            "-o",
-            "%(title).80B.%(ext)s",
-            "-P",
-        ])
-        .arg(dir)
+    let mut command = Command::new(ytdlp);
+    in_own_folder(&mut command, ytdlp);
+    let out = command
+        .args(core_video::download_args(dir))
         .arg("--")
         .arg(link)
         .stdin(Stdio::null())
@@ -790,7 +798,9 @@ impl Mpv {
                 camera_size: spec.camera_size,
             },
         );
-        let mut process = Command::new(exe)
+        let mut command = Command::new(exe);
+        in_own_folder(&mut command, exe);
+        let mut process = command
             .args(args)
             .arg(format!("--start={start:.3}"))
             .arg("--")

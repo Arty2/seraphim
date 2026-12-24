@@ -5,7 +5,7 @@
 //! then re-enumerates and reports. It also hears when Windows turns the displays off and
 //! on (`GUID_CONSOLE_DISPLAY_STATE`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
@@ -28,6 +28,11 @@ use crate::display;
 
 const DEBOUNCE_MS: u32 = 300;
 const TIMER_ID: usize = 1;
+/// How long after a reading that failed it's tried again: Windows can refuse one while the
+/// displays change, and may say nothing more once they have.
+const RETRY_MS: u32 = 1000;
+/// How often in a row, before waiting for the next change.
+const RETRIES: u8 = 5;
 /// Posted by [`Watcher::refresh`].
 const WM_REFRESH: u32 = WM_APP + 1;
 
@@ -47,6 +52,8 @@ type PowerCallback = Box<dyn Fn(bool)>;
 
 thread_local! {
     static ON_CHANGE: RefCell<Option<Callback>> = const { RefCell::new(None) };
+    /// The tries left after a failed reading.
+    static TRIES: Cell<u8> = const { Cell::new(RETRIES) };
     static ON_POWER: RefCell<Option<PowerCallback>> = const { RefCell::new(None) };
 }
 
@@ -67,7 +74,7 @@ impl Watcher {
                 // (registry and driver queries that can take a while).
                 let hwnd = create_window();
                 let _ = tx.send(hwnd.map(|h| h.0 as isize));
-                on_change(display::enumerate().map_err(|e| e.to_string()));
+                on_change(read(hwnd));
                 ON_CHANGE.with(|c| *c.borrow_mut() = Some(Box::new(on_change)));
                 ON_POWER.with(|c| *c.borrow_mut() = Some(Box::new(on_power)));
                 if let Some(h) = hwnd {
@@ -130,6 +137,19 @@ impl Drop for Watcher {
     }
 }
 
+/// Reads the displays; when that fails, has `hwnd` read them again a little later.
+fn read(hwnd: Option<HWND>) -> Report {
+    let report = display::enumerate().map_err(|e| e.to_string());
+    if report.is_ok() {
+        TRIES.set(RETRIES);
+    } else if let Some(left) = TRIES.get().checked_sub(1) {
+        TRIES.set(left);
+        // SAFETY: a timer on this thread's own window.
+        unsafe { SetTimer(hwnd, TIMER_ID, RETRY_MS, None) };
+    }
+    report
+}
+
 fn create_window() -> Option<HWND> {
     // SAFETY: standard window class registration and creation on this thread. The window
     // is never shown, but being top-level it receives display broadcasts.
@@ -176,6 +196,7 @@ fn pump() {
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_DISPLAYCHANGE | WM_DEVICECHANGE | WM_SETTINGCHANGE | WM_REFRESH => {
+            TRIES.set(RETRIES);
             // Restarting the timer debounces bursts (a dock connecting sends dozens).
             // SAFETY: timer on our own window.
             unsafe { SetTimer(Some(hwnd), TIMER_ID, DEBOUNCE_MS, None) };
@@ -213,7 +234,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         WM_TIMER if wparam.0 == TIMER_ID => {
             // SAFETY: timer on our own window.
             let _ = unsafe { KillTimer(Some(hwnd), TIMER_ID) };
-            let report = display::enumerate().map_err(|e| e.to_string());
+            let report = read(Some(hwnd));
             ON_CHANGE.with(|c| {
                 if let Some(f) = c.borrow_mut().as_mut() {
                     f(report);

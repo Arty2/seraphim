@@ -291,7 +291,7 @@ pub(crate) fn show(
                     Part::Length => parse_length(&e.text).map(|v| {
                         let (_, kind) = length(space, unit, a, b);
                         let len = to_world_len(space, kind, v, mid(a, b));
-                        space.fit(a, longer(a, b, len))
+                        space.drawn(a, longer(a, b, len))[1]
                     }),
                     Part::Size => parse_size(&e.text).map(|s| space.sized(unit, a, b, s)),
                 };
@@ -750,6 +750,10 @@ mod tests {
             [(0.0, 0.0), (7680.0, 4320.0)]
         );
         assert_eq!(px.drawn((0.0, 0.0), (15_360.0, 0.0))[1], (15_360.0, 0.0));
+        // So does one typed longer: a diagonal no bigger than a display, a straight line any.
+        let typed = |b, len| px.drawn((0.0, 0.0), longer((0.0, 0.0), b, len))[1];
+        assert_eq!(typed((100.0, 0.0), 20_000.0), (20_000.0, 0.0));
+        assert!(typed((160.0, 90.0), 20_000.0).0 <= f64::from(PLANNED_MAX_PX));
     }
 
     #[test]

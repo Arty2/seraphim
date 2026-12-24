@@ -86,6 +86,11 @@ pub fn id_of_letter(letter: &str) -> Option<String> {
         .map(id)
 }
 
+/// The letter of the virtual screen with this id (`V1`: `A`); `None` for any other id.
+pub fn letter_of_id(screen: &str) -> Option<char> {
+    (1..=MOST).find(|n| id(*n) == screen).map(letter)
+}
+
 /// The number of a virtual screen's key, if it's one.
 pub fn number_of(key: &MonitorKey) -> Option<u32> {
     key.device_path

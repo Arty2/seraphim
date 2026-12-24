@@ -134,6 +134,18 @@ if need assets/i18n/en/seraphim.ftl; then
     || fail "ids the code asks for that seraphim.ftl lacks:$missing"
 fi
 
+# --- CI runs only the actions it was reviewed with ---------------------------------------
+# A tag can be moved to other code, which would then run with the release's rights: each
+# `uses:` names a full commit, its version in a comment.
+WORKFLOW="${WORKFLOW:-.github/workflows/ci.yml}"
+if need "$WORKFLOW"; then
+  uses=$(tr -d '\r' < "$WORKFLOW" | grep -E '^[ -]*uses:')
+  loose=$(grep -vE '@[0-9a-f]{40} # v[0-9]' <<< "$uses")
+  if [ -z "$uses" ]; then fail "no actions found in $WORKFLOW"
+  elif [ -z "$loose" ]; then ok "every action is pinned to a commit"
+  else fail "actions not pinned to a commit (uses: owner/name@<40 hex> # v1.2.3): $loose"; fi
+fi
+
 # --- The instructions file stays short -------------------------------------------------
 if need AGENTS.md; then
   lines=$(wc -l < AGENTS.md)

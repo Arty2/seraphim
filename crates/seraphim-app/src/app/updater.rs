@@ -164,10 +164,12 @@ impl SeraphimApp {
                     "installing": waiter.install && newer,
                 })),
             };
-            if waiter.install && newer {
+            // One told already that Seraphim didn't answer (a slow network) isn't followed by
+            // a restart nobody expects.
+            let told = waiter.reply_to.send(reply).is_ok();
+            if told && waiter.install && newer {
                 self.update_then_restart = true;
             }
-            let _ = waiter.reply_to.send(reply);
         }
         if !self.update_then_restart {
             return;

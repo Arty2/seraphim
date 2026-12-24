@@ -107,6 +107,10 @@ impl SeraphimApp {
         if self.update_status != "checking" {
             self.dispatch(ctx, Command::CheckUpdates);
         }
+        // It didn't start: nothing would answer.
+        if self.update_status != "checking" {
+            return Err(Reply::failed("the update check didn't start"));
+        }
         Ok(())
     }
 
@@ -170,7 +174,7 @@ impl SeraphimApp {
                 .collect(),
         };
         if found.is_empty() {
-            return Err(Reply::not_found(format!("no display {target:?}")));
+            return Err(Reply::not_found(format!("no display {target}")));
         }
         Ok(found)
     }
@@ -579,7 +583,10 @@ impl SeraphimApp {
                     Switch::Toggle => !self.settings.ui.show_preview,
                 };
                 // Off throws away what waits in Preview, as the Show panel's Preview toggle.
-                self.dispatch(ctx, Command::SetShowPreview(on));
+                // On already: an empty section someone put Live stays Live.
+                if !on || !self.settings.ui.show_preview {
+                    self.dispatch(ctx, Command::SetShowPreview(on));
+                }
                 Reply::ok()
             }
             Request::Audience { target, state } => {
@@ -950,9 +957,16 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::ProfileLoad { name } => {
-                if !self.profiles.iter().any(|p| p.name == name) {
-                    return Reply::not_found(format!("no profile {name}"));
-                }
+                // As `queue` finds it: as typed, else whatever its capitals.
+                let found = |same: &dyn Fn(&str) -> bool| {
+                    let p = self.profiles.iter().find(|p| same(&p.name));
+                    p.map(|p| p.name.clone())
+                };
+                let Some(name) =
+                    found(&|n| n == name).or_else(|| found(&|n| n.eq_ignore_ascii_case(&name)))
+                else {
+                    return Reply::not_found(format!("no profile named {name:?}"));
+                };
                 self.dispatch(ctx, Command::SelectProfile(name));
                 Reply::ok()
             }
