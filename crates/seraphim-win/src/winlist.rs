@@ -25,10 +25,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW,
     GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_BOTTOM,
-    HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
-    SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOWPLACEMENT,
-    WM_SYSCOMMAND, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed,
+    PostMessageW, SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
+    ShowWindow, WINDOWPLACEMENT, WM_SYSCOMMAND, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -109,19 +109,32 @@ fn placed(hwnd: HWND) -> Option<Placed> {
 }
 
 /// Restores, moves and maximizes windows as `moves` say, one after the other; none comes
-/// to the front, and the keyboard stays where it was. It waits for their apps.
+/// to the front, and the keyboard stays where it was.
+///
+/// It waits for their apps, but for one that hangs, whose window stays: the others would
+/// wait with it.
 pub fn carry_out(moves: &[Move]) {
     // SAFETY: plain calls on window handles; failures are logged or harmless.
     unsafe {
         let foreground = GetForegroundWindow();
         for m in moves {
             let w = h(m.hwnd);
+            if IsHungAppWindow(w).as_bool() {
+                tracing::warn!("a window not moved: its app doesn't respond");
+                continue;
+            }
             if IsIconic(w).as_bool() || IsZoomed(w).as_bool() {
                 let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
             }
             // Twice: on a display of another scale the app sizes itself first.
             for _ in 0..2 {
-                let Some(b) = borders(m.hwnd) else {
+                // A maximized one's place has them already: added again, it would grow by
+                // them each time its display goes.
+                let b = if m.maximized {
+                    (0, 0, 0, 0)
+                } else if let Some(b) = borders(m.hwnd) {
+                    b
+                } else {
                     break;
                 };
                 let r = m.rect;

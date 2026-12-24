@@ -63,7 +63,7 @@ pub struct Placed {
     pub hwnd: isize,
     /// Where it's seen; minimized, where it would be.
     pub rect: IRect,
-    /// Where it is when not maximized.
+    /// Where it is when not maximized: while it is, with the invisible borders Windows counts.
     pub normal: IRect,
     pub maximized: bool,
     pub minimized: bool,
@@ -98,7 +98,7 @@ impl Placed {
 }
 
 /// A window to put at `rect`, restored first if it's minimized, and maximized there if
-/// `maximized`.
+/// `maximized` (`rect` is then a [`Placed::normal`], borders and all).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Move {
     pub hwnd: isize,
@@ -160,6 +160,22 @@ impl Keeper {
         let Some((_, noted)) = self.notes.iter().find(|(s, _)| all(s)) else {
             return;
         };
+        // Those of a display gone before, moved to one that goes now, aren't moved by hand
+        // when Windows moves them off it: they leave it too, and wait for their own still.
+        for g in &mut self.gone {
+            for (was, after) in &mut g.windows {
+                let stood = after.is_some_and(|a| {
+                    gone.iter().any(|(_, screen)| on(&a.rect, screen))
+                        && (noted.iter()).any(|w| w.hwnd == was.hwnd && w.stands_as(&a))
+                });
+                if stood {
+                    *after = None;
+                    if g.next == Next::Nothing {
+                        g.next = Next::Leave(at);
+                    }
+                }
+            }
+        }
         for (key, screen) in gone {
             let held = |w: &Placed| {
                 let mut windows = self.gone.iter().flat_map(|g| &g.windows);
@@ -429,6 +445,27 @@ mod tests {
         let moves = k.due(now, WORK, &w);
         make(&moves, &mut w);
         assert_eq!(w, [there]);
+    }
+
+    #[test]
+    fn one_whose_second_display_goes_too_still_returns_to_its_own() {
+        let now = Instant::now();
+        let start = window(1, IRect::new(2000, 200, 600, 400));
+        let mut w = [start];
+        let mut k = gone(&mut w, now);
+        // It stands on the main display, which goes next; Windows moves it to a third.
+        let third = IRect::new(-1920, 0, 1920, 1080);
+        k.seen(vec![third, MAIN], w.to_vec());
+        k.left(&[("MAIN".into(), MAIN)], now);
+        w[0] = window(1, IRect::new(-1900, 10, 600, 400));
+        let moves = k.due(now, third, &w);
+        assert_eq!(moves.len(), 1);
+        make(&moves, &mut w);
+        k.moved(&moves, &w);
+        k.back("SIDE", SIDE, now);
+        let moves = k.due(now, third, &w);
+        make(&moves, &mut w);
+        assert_eq!(w, [start]);
     }
 
     #[test]
