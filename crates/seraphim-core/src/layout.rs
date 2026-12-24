@@ -212,6 +212,18 @@ pub fn tight_size(
     Some((around_w + w * scale, around_h + h * scale))
 }
 
+/// Whether some tile's header goes under it, needing room below the layout: one with
+/// another tile above it and none below ([`label_slots`] puts it there).
+pub fn header_goes_below(tiles: &[RectF]) -> bool {
+    const EPS: f64 = 1e-6;
+    let over = |a: &RectF, b: &RectF| {
+        a.x < b.right() - EPS && a.right() > b.x + EPS && a.bottom() <= b.y + EPS
+    };
+    tiles
+        .iter()
+        .any(|t| tiles.iter().any(|o| over(o, t)) && !tiles.iter().any(|o| over(t, o)))
+}
+
 /// Where a tile's header or spec lines go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
@@ -231,6 +243,72 @@ pub struct Labels {
     pub specs: Slot,
 }
 
+/// The room a label takes outside tile `t` in `slot`: `h` tall and, beside the tile, `side`
+/// wide, `after` further from where it would start (past a header there). `None` inside.
+fn label_box(t: &RectF, slot: Slot, h: f64, side: f64, after: f64) -> Option<RectF> {
+    match slot {
+        Slot::Above => Some(RectF::new(t.x, t.y - after - h, t.w, h)),
+        Slot::Below => Some(RectF::new(t.x, t.bottom() + after, t.w, h)),
+        Slot::Right => Some(RectF::new(t.right(), t.y + after, side, h)),
+        Slot::Left => Some(RectF::new(t.x - side, t.y + after, side, h)),
+        Slot::Inside => None,
+    }
+}
+
+/// How much two label boxes or tiles may overlap and still count as only touching.
+const EPS: f64 = 1e-6;
+
+/// Whether two rectangles overlap, not only touch.
+fn overlap(a: &RectF, b: &RectF) -> bool {
+    a.x < b.right() - EPS
+        && b.x < a.right() - EPS
+        && a.y < b.bottom() - EPS
+        && b.y < a.bottom() - EPS
+}
+
+/// The free room on each side of a tile, up to the next tile or the area's edge.
+struct Room {
+    up: f64,
+    down: f64,
+    right: f64,
+    left: f64,
+}
+
+/// The [`Room`] around tile `i`, for labels `labels_h` tall together.
+fn room(tiles: &[RectF], i: usize, area: RectF, labels_h: f64) -> Room {
+    let t = tiles[i];
+    let others = || {
+        tiles
+            .iter()
+            .enumerate()
+            .filter(move |&(j, _)| j != i)
+            .map(|(_, o)| o)
+    };
+    let across = |o: &RectF| o.x < t.right() - EPS && o.right() > t.x + EPS;
+    // Side labels hang from the tile's top and can reach below a short tile: a
+    // neighbour level with any of that strip is in the way.
+    let side_bottom = t.bottom().max(t.y + labels_h);
+    let beside = |o: &RectF| o.y < side_bottom - EPS && o.bottom() > t.y + EPS;
+    Room {
+        up: others()
+            .filter(|o| across(o) && o.bottom() <= t.y + EPS)
+            .map(|o| t.y - o.bottom())
+            .fold(t.y - area.y, f64::min),
+        down: others()
+            .filter(|o| across(o) && o.y >= t.bottom() - EPS)
+            .map(|o| o.y - t.bottom())
+            .fold(area.bottom() - t.bottom(), f64::min),
+        right: others()
+            .filter(|o| beside(o) && o.x >= t.right() - EPS)
+            .map(|o| o.x - t.right())
+            .fold(area.right() - t.right(), f64::min),
+        left: others()
+            .filter(|o| beside(o) && o.right() <= t.x + EPS)
+            .map(|o| t.x - o.right())
+            .fold(t.x - area.x, f64::min),
+    }
+}
+
 /// Places each tile's header and spec lines where its neighbours leave room.
 ///
 /// The header is `head` tall and the spec lines `foot`; beside a tile either takes `side`
@@ -238,69 +316,69 @@ pub struct Labels {
 /// above, specs below), the opposite one, the right, the left, and last inside the tile.
 /// Specs never stack above a header; on a side they sit under the header when it's there
 /// too and the tile is tall enough.
+///
+/// Labels don't overlap each other either: headers are placed before specs, and of each,
+/// those with room on their own side first, whatever the tiles' order.
 pub fn label_slots(tiles: &[RectF], area: RectF, head: f64, foot: f64, side: f64) -> Vec<Labels> {
-    const EPS: f64 = 1e-6;
-    (0..tiles.len())
-        .map(|i| {
-            let t = tiles[i];
-            let others = || {
-                tiles
-                    .iter()
-                    .enumerate()
-                    .filter(move |&(j, _)| j != i)
-                    .map(|(_, o)| o)
-            };
-            let across = |o: &RectF| o.x < t.right() - EPS && o.right() > t.x + EPS;
-            // Side labels hang from the tile's top and can reach below a short tile: a
-            // neighbour level with any of that strip is in the way.
-            let side_bottom = t.bottom().max(t.y + head + foot);
-            let beside = |o: &RectF| o.y < side_bottom - EPS && o.bottom() > t.y + EPS;
-            let up = others()
-                .filter(|o| across(o) && o.bottom() <= t.y + EPS)
-                .map(|o| t.y - o.bottom())
-                .fold(t.y - area.y, f64::min);
-            let down = others()
-                .filter(|o| across(o) && o.y >= t.bottom() - EPS)
-                .map(|o| o.y - t.bottom())
-                .fold(area.bottom() - t.bottom(), f64::min);
-            let right = others()
-                .filter(|o| beside(o) && o.x >= t.right() - EPS)
-                .map(|o| o.x - t.right())
-                .fold(area.right() - t.right(), f64::min);
-            let left = others()
-                .filter(|o| beside(o) && o.right() <= t.x + EPS)
-                .map(|o| t.x - o.right())
-                .fold(t.x - area.x, f64::min);
-            let header = if up >= head - EPS {
-                Slot::Above
-            } else if down >= head - EPS {
-                Slot::Below
-            } else if right >= side - EPS {
-                Slot::Right
-            } else if left >= side - EPS {
-                Slot::Left
-            } else {
-                Slot::Inside
-            };
-            let down_left = down - if header == Slot::Below { head } else { 0.0 };
-            let up_left = up - if header == Slot::Above { head } else { 0.0 };
-            // On a side shared with the header, the specs go under it: the tile must be
-            // tall enough for both.
-            let fits_beside = |s: Slot| header != s || t.h >= head + foot - EPS;
-            let specs = if down_left >= foot - EPS {
-                Slot::Below
-            } else if header != Slot::Above && up_left >= foot - EPS {
-                Slot::Above
-            } else if right >= side - EPS && fits_beside(Slot::Right) {
-                Slot::Right
-            } else if left >= side - EPS && fits_beside(Slot::Left) {
-                Slot::Left
-            } else {
-                Slot::Inside
-            };
-            Labels { header, specs }
-        })
-        .collect()
+    let rooms: Vec<Room> = (0..tiles.len())
+        .map(|i| room(tiles, i, area, head + foot))
+        .collect();
+    let mut labels = vec![
+        Labels {
+            header: Slot::Inside,
+            specs: Slot::Inside,
+        };
+        tiles.len()
+    ];
+    let mut taken: Vec<RectF> = Vec::with_capacity(2 * tiles.len());
+    // Takes the first of `slots` no other label is in, or else leaves the label inside.
+    let mut take = |t: &RectF, slots: &[(Slot, bool)], h: f64, header: Option<Slot>| {
+        for &(slot, fits) in slots {
+            let after = if header == Some(slot) { head } else { 0.0 };
+            if let Some(b) = label_box(t, slot, h, side, after).filter(|_| fits)
+                && !taken.iter().any(|o| overlap(o, &b))
+            {
+                taken.push(b);
+                return slot;
+            }
+        }
+        Slot::Inside
+    };
+
+    let mut order: Vec<usize> = (0..tiles.len()).collect();
+    order.sort_by_key(|&i| rooms[i].up < head - EPS);
+    for &i in &order {
+        let r = &rooms[i];
+        let slots = [
+            (Slot::Above, r.up >= head - EPS),
+            (Slot::Below, r.down >= head - EPS),
+            (Slot::Right, r.right >= side - EPS),
+            (Slot::Left, r.left >= side - EPS),
+        ];
+        labels[i].header = take(&tiles[i], &slots, head, None);
+    }
+
+    let below = |i: usize, header: Slot| {
+        rooms[i].down - if header == Slot::Below { head } else { 0.0 } >= foot - EPS
+    };
+    order.sort_by_key(|&i| !below(i, labels[i].header));
+    for &i in &order {
+        let (r, header) = (&rooms[i], labels[i].header);
+        // On a side shared with the header, the specs go under it: the tile must be
+        // tall enough for both.
+        let fits_beside = |s: Slot| header != s || tiles[i].h >= head + foot - EPS;
+        let slots = [
+            (Slot::Below, below(i, header)),
+            (Slot::Above, header != Slot::Above && r.up >= foot - EPS),
+            (
+                Slot::Right,
+                r.right >= side - EPS && fits_beside(Slot::Right),
+            ),
+            (Slot::Left, r.left >= side - EPS && fits_beside(Slot::Left)),
+        ];
+        labels[i].specs = take(&tiles[i], &slots, foot, Some(header));
+    }
+    labels
 }
 
 /// Where a window lands when sent from monitor `from` to monitor `to`.
@@ -861,6 +939,87 @@ mod tests {
         assert_ne!(l[1].specs, Slot::Right);
     }
 
+    /// Where a label goes, as [`label_slots`] keeps it free.
+    fn boxes(tiles: &[RectF], labels: &[Labels], head: f64, foot: f64, side: f64) -> Vec<RectF> {
+        tiles
+            .iter()
+            .zip(labels)
+            .flat_map(|(t, l)| {
+                [
+                    label_box(t, l.header, head, side, 0.0),
+                    label_box(
+                        t,
+                        l.specs,
+                        foot,
+                        side,
+                        if l.header == l.specs { head } else { 0.0 },
+                    ),
+                ]
+            })
+            .flatten()
+            .collect()
+    }
+
+    #[test]
+    fn side_labels_avoid_a_neighbours_labels() {
+        // The demo's displays in pixels, in a window about 1300 points wide: the short
+        // display 4 has no room for its specs below, and display 2's are at its right.
+        let area = RectF::new(469.0, 87.0, 881.0, 557.0);
+        let tiles = [
+            RectF::new(650.0, 257.0, 341.0, 192.0),
+            RectF::new(992.0, 289.0, 306.0, 128.0),
+            RectF::new(522.0, 239.0, 127.0, 227.0),
+            RectF::new(721.0, 450.0, 200.0, 133.0),
+        ];
+        let below = Labels {
+            header: Slot::Above,
+            specs: Slot::Below,
+        };
+        // Whichever display comes first, the one with its usual place keeps it.
+        for order in [[0, 1, 2, 3], [3, 2, 1, 0]] {
+            let l = label_slots(&order.map(|i| tiles[i]), area, 40.0, 47.0, 210.0);
+            let of = |i: usize| l[order.iter().position(|&o| o == i).unwrap()];
+            assert_eq!(of(1), below);
+            assert_eq!(of(2), below);
+            assert_eq!(
+                of(3),
+                Labels {
+                    header: Slot::Below,
+                    specs: Slot::Inside
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn labels_in_a_gap_between_tiles_share_it_or_move() {
+        // 60 between the two: the lower one's header fits, the upper one's specs don't too.
+        let area = RectF::new(0.0, 0.0, 600.0, 1000.0);
+        let tiles = [
+            RectF::new(100.0, 100.0, 400.0, 200.0),
+            RectF::new(100.0, 360.0, 400.0, 200.0),
+        ];
+        let l = label_slots(&tiles, area, 40.0, 47.0, 210.0);
+        assert_eq!(l[1].header, Slot::Above);
+        assert_eq!(l[0].specs, Slot::Inside);
+    }
+
+    proptest! {
+        #[test]
+        fn labels_never_overlap(world in desktop(), w in 300.0..1600.0f64, h in 300.0..1000.0f64) {
+            let area = RectF::new(0.0, 0.0, w, h);
+            let world: Vec<RectF> = world.into_iter().map(RectF::from).collect();
+            let tiles = fit(&world, area, BANDS).rects;
+            let l = label_slots(&tiles, area, 40.0, 47.0, 210.0);
+            let b = boxes(&tiles, &l, 40.0, 47.0, 210.0);
+            for (i, x) in b.iter().enumerate() {
+                for y in &b[i + 1..] {
+                    prop_assert!(!overlap(x, y), "{x:?} {y:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn sending_to_an_empty_rectangle_doesnt_panic() {
         let w = IRect::new(0, 0, 800, 600);
@@ -1099,6 +1258,28 @@ mod tests {
         assert!((fitted.rects[0].x - 12.0).abs() < 1e-9);
         assert!((fitted.rects[1].right() - (w - 12.0)).abs() < 1e-9);
         assert!(tight_size(&[], bands, 0.0, Some(10.0), 0.0).is_none());
+    }
+
+    #[test]
+    fn a_header_goes_below_only_under_another_tile() {
+        let tile = |x: f64, y: f64| RectF::new(x, y, 1920.0, 1080.0);
+        assert!(!header_goes_below(&[tile(0.0, 0.0), tile(1920.0, 300.0)]));
+        assert!(header_goes_below(&[tile(0.0, 0.0), tile(500.0, 1080.0)]));
+        // Touching at a corner only: nothing is above it.
+        assert!(!header_goes_below(&[tile(0.0, 0.0), tile(1920.0, 1080.0)]));
+        // The room it asks for is where the header then goes, clear of the other tile.
+        let world = [tile(0.0, 0.0), tile(0.0, 1080.0)];
+        let bands = Bands {
+            header: 24.0,
+            footer: 24.0,
+            margin: 12.0,
+            max_scale: 1.0,
+        };
+        let (w, h) = tight_size(&world, bands, 0.0, Some(300.0), 0.0).unwrap();
+        let area = RectF::new(0.0, 0.0, w, h);
+        let slots = label_slots(&fit(&world, area, bands).rects, area, 24.0, 0.0, 72.0);
+        assert_eq!(slots[0].header, Slot::Above);
+        assert_eq!(slots[1].header, Slot::Below);
     }
 
     #[test]

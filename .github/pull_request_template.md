@@ -2,7 +2,7 @@
 Title: what changes, in one plain line. Write for a reader who hasn't seen the code:
 short sentences, everyday words, no praise. The diff shows the rest.
 Open this as a draft. Every push runs the checks; marking it ready for review builds
-seraphim.exe once.
+seraphim.exe once, unless a beta has built that commit.
 -->
 
 ## Summary

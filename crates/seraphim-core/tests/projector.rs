@@ -336,14 +336,37 @@ fn a_watched_projector_is_asked_until_nobody_watches() {
     use Act::Say;
     let (address, heard) = serve(true, &[Say("0"), Say("1")]);
     let mut p = projectors(&knowing(&address), quick());
-    p.watch(Some(&address)).unwrap();
+    p.watch(&[&address]).unwrap();
     until(&p, &address, |s| s.power == Some(Power::On));
-    p.watch(None).unwrap();
+    p.watch(&[]).unwrap();
     // One look may still be on its way.
     std::thread::sleep(Duration::from_millis(200));
     let then = heard.lock().unwrap().len();
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(heard.lock().unwrap().len(), then);
+}
+
+#[test]
+fn several_are_watched_and_each_let_go_of_alone() {
+    use Act::Say;
+    let (a, heard_a) = serve(true, &[Say("0")]);
+    let (b, heard_b) = serve(true, &[Say("1")]);
+    let vault = knowing(&a);
+    vault
+        .save(&credential_name(&b), &Secret::new(PASSWORD.into()))
+        .unwrap();
+    let mut p = projectors(&vault, quick());
+    p.watch(&[&a, &b]).unwrap();
+    until(&p, &a, |s| s.power == Some(Power::Standby));
+    until(&p, &b, |s| s.power == Some(Power::On));
+    p.watch(&[&b]).unwrap();
+    // One look may still be on its way.
+    std::thread::sleep(Duration::from_millis(200));
+    let count = |h: &Arc<Mutex<Vec<String>>>| h.lock().unwrap().len();
+    let (then_a, then_b) = (count(&heard_a), count(&heard_b));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(count(&heard_a), then_a);
+    assert!(count(&heard_b) > then_b);
 }
 
 #[test]
@@ -354,7 +377,7 @@ fn a_watched_projector_isnt_asked_again_with_a_password_it_refused() {
         .save(&credential_name(&address), &Secret::new("old".into()))
         .unwrap();
     let mut p = projectors(&vault, quick());
-    p.watch(Some(&address)).unwrap();
+    p.watch(&[&address]).unwrap();
     until(&p, &address, |s| s.failure == Some(Failure::Refused));
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(heard.lock().unwrap().len(), 1);
@@ -501,7 +524,7 @@ fn a_failed_order_is_still_said_after_a_look() {
     let mut p = projectors(&knowing(&address), quick());
     p.power(&address, Target::On).unwrap();
     until(&p, &address, settled);
-    p.watch(Some(&address)).unwrap();
+    p.watch(&[&address]).unwrap();
     let s = until(&p, &address, |s| s.report.is_some());
     assert_eq!(
         s.failure,
@@ -532,7 +555,7 @@ fn a_forgotten_password_goes_even_if_the_projector_is_silent() {
     let address = listener.local_addr().unwrap().to_string();
     let vault = knowing(&address);
     let mut p = projectors(&vault, quick());
-    p.watch(Some(&address)).unwrap();
+    p.watch(&[&address]).unwrap();
     p.forget(&address).unwrap();
     p.finish_forgetting(Duration::from_millis(50));
     assert!(vault.0.lock().unwrap().is_empty());

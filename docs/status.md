@@ -9,6 +9,32 @@ lives in Git and `CHANGELOG.md`.
 a narrated 1080p film of `--demo` under Wine, with its SRT. Made with v0.5.8-beta on Linux.
 It shows the canvas in cm: in pixels, that version draws display 4's captions over display 2's.
 
+**Captions on the canvas no longer overlap each other** (core tests on Linux, clippy for
+Windows; **not run on Windows or in `--demo`**). `core::layout::label_slots` kept a display's
+labels clear of other displays, not of their labels: in the demo, in pixels, display 4's specs
+were drawn over display 2's. Now they go inside display 4. Next: `--demo`, the canvas in
+pixels, in a window about 1300 × 720 points. Left: a duplicate's floating box isn't counted.
+
+**CI does the same work once** (`scripts/ci-plan.sh`, its rules in `ci-plan.test.sh`, replayed
+on the last 12 merges; **the beta and merge paths haven't run on GitHub yet**). A beta takes
+the pull request's pass, or waits for it, and is refused from a branch behind main; marking
+ready builds only a commit without a build; main is checked only when a merge or push made
+files that haven't passed. Look at the Plan job's summary on the next beta and merge.
+
+**v0.5.8, for the pre-release `v0.5.8-beta`: the widget's badges, borders, Power On and frame**
+(core tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**). Next:
+TESTING.md, "Widget mode", the shadow first: earlier fixes for it were never confirmed on
+Windows.
+- Badge rows go where `layout::label_slots` finds room, as the canvas's headers; the widget is
+  taller by a row when one goes below (`layout::header_goes_below`).
+- Borders are inside each tile, so touching ones sit side by side.
+- Power On in a tile (`PowerButton::waking`): a disconnected projector, a connected one that
+  says it's off (`Projectors::watch` takes several, all the widget's), or a display asleep
+  over DDC/CI (`ddc::is_asleep`). No standby there: its question has no room in the widget.
+- The shadow: rounded corners bring one of their own, and winit wrote the frame's styles back
+  on each change of level. Hidden, the corners are square and the main window's subclass keeps
+  the styles off (`snap::set_frame_hidden`). See-through drawing itself is unchanged.
+
 **v0.5.7, for the pre-release `v0.5.7-beta`: the Table's Inspector, small layout and Add Planned Display row** (core
 and CLI tests on Linux, clippy for Windows; **not run on Windows or in `--demo`**; mockup
 `design/mockups/table-inspector.html`). Next: TESTING.md, the Table lines.

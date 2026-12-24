@@ -1,8 +1,8 @@
 //! Widget mode (mockups 10, 11): the monitors' live previews to scale in a small window
 //! with no taskbar button. On hover, Show (the Show panel, floating beside it) and
 //! Interactive sit top-left; Pin and "exit widget mode" top-right, on a band kept clear
-//! of the tiles. Each tile has its number, its Show square and, on hover, its eye; an
-//! audience screen's tile has a red border. With Interactive on, the
+//! of the tiles. Each tile has its number, its Show square and, on hover, its eye, above
+//! it or where its neighbours leave room; one that's off has Power On in its middle. An audience screen's tile has a red border. With Interactive on, the
 //! previews work as on the canvas: hover outlines a window, click focuses, drag moves
 //! (onto another tile: sends it there), double-click maximizes. Drag the background to
 //! move the widget; double-click it or use the tray icon to return to the full window.
@@ -15,7 +15,7 @@ use egui::{
     Align2, CentralPanel, Color32, CornerRadius, Frame, Id, Rect, Sense, Stroke, StrokeKind, Ui,
     pos2, vec2,
 };
-use seraphim_core::layout::{self, Bands, RectF};
+use seraphim_core::layout::{self, Bands, RectF, Slot};
 use seraphim_core::model::Monitor;
 
 use crate::app::{Command, SeraphimApp};
@@ -29,6 +29,10 @@ const BADGE: f32 = 20.0;
 pub const CONTROLS_H: f32 = 44.0;
 /// Between the eye and the Show square on a tile's badge row, points.
 const SQUARE_GAP: f32 = 4.0;
+/// Between a tile and its badge row, points.
+const ROW_GAP: f32 = 4.0;
+/// A badge row with room for the number, the eye and the Show square.
+const ROW_W: f32 = 3.0 * BADGE + 2.0 * SQUARE_GAP;
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // See-through until hovered, where the setting asks (Settings → Interactive).
@@ -67,7 +71,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             }
             let mut taken = Vec::new();
             if !monitors.is_empty() {
-                let hovered = ui.rect_contains_pointer(rect);
+                let hovered = hovered(ui, app, rect);
                 // The profile's monitors that aren't connected, after the others.
                 let gone = app.stand_ins();
                 let all: Vec<&Monitor> = monitors.iter().copied().chain(&gone).collect();
@@ -76,7 +80,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             // Kept while one of their menus is open (the frame rate's): the pointer on
             // its way into the menu is over the menu's own layer, not the widget's, and
             // without its button the menu would close.
-            if ui.rect_contains_pointer(rect) || egui::Popup::is_any_open(ui.ctx()) {
+            if hovered(ui, app, rect) || egui::Popup::is_any_open(ui.ctx()) {
                 controls(ui, app, rect, out);
                 taken.push(Rect::from_min_size(
                     rect.min,
@@ -92,14 +96,28 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         });
 }
 
-/// Room round the tiles: their badge rows above, a margin all round. As large as the
-/// widget is made: it keeps the monitors' shape ([`aspect`]), so they fill it.
-const BANDS: Bands = Bands {
-    header: (BADGE + 4.0) as f64,
-    footer: 0.0,
-    margin: 12.0,
-    max_scale: 1.0,
-};
+/// Whether the pointer is over the widget; on its frame too, where egui has lost it.
+fn hovered(ui: &Ui, app: &SeraphimApp, rect: Rect) -> bool {
+    ui.rect_contains_pointer(rect)
+        || (app.widget_hovered() && ui.ctx().pointer_hover_pos().is_none())
+}
+
+/// Room round the tiles: their badge rows above (and below, where a tile under another
+/// has its own there), a margin all round. As large as the widget is made: it keeps the
+/// monitors' shape ([`aspect`]), so they fill it.
+fn bands(world: &[RectF]) -> Bands {
+    let row = f64::from(BADGE + ROW_GAP);
+    Bands {
+        header: row,
+        footer: if layout::header_goes_below(world) {
+            row
+        } else {
+            0.0
+        },
+        margin: 12.0,
+        max_scale: 1.0,
+    }
+}
 
 /// The monitors the widget shows, on the desktop: the connected ones, then the current
 /// profile's disconnected ones where it has them.
@@ -118,9 +136,10 @@ fn world(app: &SeraphimApp) -> Vec<RectF> {
 
 /// The widget's size, `width` points wide, that fits its monitors tightly.
 pub fn tight(app: &SeraphimApp, width: f32) -> Option<egui::Vec2> {
+    let world = world(app);
     layout::tight_size(
-        &world(app),
-        BANDS,
+        &world,
+        bands(&world),
         f64::from(CONTROLS_H),
         Some(f64::from(width)),
         0.0,
@@ -138,10 +157,11 @@ pub fn aspect(app: &SeraphimApp, ppp: f32) -> Option<seraphim_win::snap::Aspect>
         - world.iter().map(|r| r.y).reduce(f64::min)?;
     let ratio = w / h.max(1e-6);
     let ppp = f64::from(ppp);
+    let bands = bands(&world);
     Some(seraphim_win::snap::Aspect {
         ratio,
-        extra_w: 2.0 * BANDS.margin * ppp,
-        extra_h: (f64::from(CONTROLS_H) + 2.0 * BANDS.margin + BANDS.header + BANDS.footer) * ppp,
+        extra_w: 2.0 * bands.margin * ppp,
+        extra_h: (f64::from(CONTROLS_H) + 2.0 * bands.margin + bands.header + bands.footer) * ppp,
     })
 }
 
@@ -162,7 +182,16 @@ fn tiles(
         f64::from(rect.width()),
         f64::from((rect.height() - CONTROLS_H).max(1.0)),
     );
-    let fitted = layout::fit(&world, area, BANDS);
+    let fitted = layout::fit(&world, area, bands(&world));
+    // Tiles touch: a badge row that would fall on a neighbour goes below its tile, beside
+    // it, or last inside it, as the canvas's headers do.
+    let slots = layout::label_slots(
+        &fitted.rects,
+        area,
+        f64::from(BADGE + ROW_GAP),
+        0.0,
+        f64::from(ROW_W + ROW_GAP),
+    );
     let ppp = ui.pixels_per_point();
     let mut tile_px: HashMap<String, u32> = HashMap::new();
     let rects: Vec<Rect> = fitted
@@ -173,6 +202,11 @@ fn tiles(
                 .round_to_pixels(ppp)
         })
         .collect();
+    let rows: Vec<Rect> = rects
+        .iter()
+        .zip(&slots)
+        .map(|(r, l)| row_at(*r, l.header))
+        .collect();
     // Interactive mode, as on the canvas: each preview and the desktop area it shows.
     let interactive = app.interactive_active() && app.widget.is_some();
     let map: Vec<(Rect, seraphim_core::model::IRect)> = monitors
@@ -180,9 +214,12 @@ fn tiles(
         .zip(&rects)
         .map(|(m, r)| (*r, m.rect))
         .collect();
-    for (m, &r) in monitors.iter().zip(&rects) {
+    for (((m, &r), &row), slot) in monitors.iter().zip(&rects).zip(&rows).zip(&slots) {
+        let inside = slot.header == Slot::Inside;
         if seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some() {
-            gone_tile(ui, app, m, r, hovered, out);
+            gone_tile(ui, app, m, r, out);
+            power_on(ui, app, m, clear_of(r, row, inside), true, out);
+            badge_row(ui, app, m, row, inside, hovered, out);
             continue;
         }
         tile_px.insert(m.gdi_name.clone(), (r.width() * ppp).round() as u32);
@@ -201,35 +238,6 @@ fn tiles(
         if interactive && app.previews.texture(&m.gdi_name).is_some() {
             super::canvas::interactive(ui, app, m, r, &map, true, out);
         }
-        // An audience screen's red (tally) border, as on the canvas.
-        let audience = app.is_audience(&m.key);
-        let border = if audience {
-            Stroke::new(2.0, theme::DANGER)
-        } else {
-            Stroke::new(1.0, theme::LINE2)
-        };
-        ui.painter()
-            .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Outside);
-        // Number badge above the tile's left edge.
-        let badge = Rect::from_min_size(pos2(r.left(), r.top() - BADGE - 4.0), vec2(BADGE, BADGE));
-        let link = m.link();
-        crate::widgets::number_badge(
-            ui,
-            badge,
-            m.number,
-            egui::FontId::new(11.0, theme::semibold()),
-            Color32::from_rgb(0x33, 0x33, 0x33),
-            Color32::from_rgb(0x4a, 0x4a, 0x4a),
-            link.is_dock_or_adapter(),
-        );
-        let tip = match crate::specs::link_label(&app.i18n, &link) {
-            Some(t) => format!("{}\n{t}", crate::specs::title(m)),
-            None => crate::specs::title(m),
-        };
-        ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
-            .on_hover_text(tip);
-        let blacked = app.is_blacked_out(&m.gdi_name);
-        let duplicate = app.is_duplicate(m);
         let level = app.blackout_level(&m.gdi_name);
         if level > 0.0 {
             if level < 1.0 {
@@ -241,26 +249,17 @@ fn tiles(
                 Color32::from_black_alpha((super::canvas::BLACKOUT_DIM * level).round() as u8),
             );
         }
-        // At the right of the badge row: the Show square (what the screen shows; a click
-        // opens the Show panel for it), where the tile is wide enough for the number, the
-        // eye and it; then the eye, on hover or always while it's on (mockup 10).
-        let mut right = r.right();
-        if !duplicate && r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
-            let square = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
-            super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
-            right = square.left() - SQUARE_GAP;
-        }
-        if !duplicate && (hovered || blacked) {
-            let eye = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
-            crate::widgets::blackout_eye(
-                ui,
-                app,
-                &m.gdi_name,
-                eye,
-                Id::unique(("widget_eye", &m.key)),
-                out,
-            );
-        }
+        power_on(ui, app, m, clear_of(r, row, inside), false, out);
+        // An audience screen's red (tally) border. Inside the tile: tiles touch, and
+        // outside it would run over the neighbour's.
+        let border = if app.is_audience(&m.key) {
+            Stroke::new(2.0, theme::DANGER)
+        } else {
+            Stroke::new(1.0, theme::LINE2)
+        };
+        ui.painter()
+            .rect_stroke(r, CornerRadius::ZERO, border, StrokeKind::Inside);
+        badge_row(ui, app, m, row, inside, hovered, out);
     }
     if interactive {
         super::canvas::window_drag_ghost(ui, &map);
@@ -268,35 +267,124 @@ fn tiles(
     // The capture side sizes frames to the tiles.
     ui.ctx()
         .data_mut(|d| d.insert_temp(Id::unique(previews::TILE_PX_KEY), tile_px));
-    // Each tile with its badge row above it: what has tips of its own.
-    rects
-        .iter()
-        .map(|r| Rect::from_min_max(pos2(r.left(), r.top() - BADGE - 4.0), r.max))
-        .collect()
+    // Each tile and its badge row: what has tips of its own.
+    rects.iter().chain(&rows).copied().collect()
 }
 
-/// A disconnected monitor's tile: an opaque dark box (never see-through, whatever the
-/// widget's setting) with a dashed outline, its screen-off mark where the number goes,
-/// and its Show square and eye, which set up its screen for when it's back.
-fn gone_tile(
+/// Where the badge row of the tile `r` is, in its slot.
+fn row_at(r: Rect, slot: Slot) -> Rect {
+    let (min, w) = match slot {
+        Slot::Above => (pos2(r.left(), r.top() - ROW_GAP - BADGE), r.width()),
+        Slot::Below => (pos2(r.left(), r.bottom() + ROW_GAP), r.width()),
+        Slot::Right => (pos2(r.right() + ROW_GAP, r.top()), ROW_W),
+        Slot::Left => (pos2(r.left() - ROW_GAP - ROW_W, r.top()), ROW_W),
+        Slot::Inside => (r.min + vec2(ROW_GAP, ROW_GAP), r.width() - 2.0 * ROW_GAP),
+    };
+    Rect::from_min_size(min, vec2(w.max(BADGE), BADGE))
+}
+
+/// The tile `r` less its badge row, when that's `inside` it.
+fn clear_of(r: Rect, row: Rect, inside: bool) -> Rect {
+    if inside {
+        Rect::from_min_max(pos2(r.left(), row.bottom().min(r.bottom())), r.max)
+    } else {
+        r
+    }
+}
+
+/// How much a connected display's preview is dimmed under Power On.
+const OFF_DIM: u8 = 150;
+/// How wide clicks are taken round Power On: wider than its label.
+const POWER_W: f32 = 140.0;
+/// How long after a click there more are taken, seconds: as long as a double-click.
+const POWER_HOLD: f64 = 0.6;
+
+/// Power On in the middle of `room`, the tile of a display that's off, or how long a
+/// projector has been on its way. Nothing where that has no room.
+fn power_on(
     ui: &mut Ui,
     app: &SeraphimApp,
     m: &Monitor,
-    r: Rect,
+    room: Rect,
+    gone: bool,
+    out: &mut Vec<Command>,
+) {
+    // As tall as on the canvas, or as the room there is.
+    let height = room.size().min_elem().min(super::canvas::BADGE);
+    if height < BADGE {
+        return;
+    }
+    let button = super::power::PowerButton::waking(app, m, gone);
+    let id = Id::unique(("widget_power", &m.key));
+    let held = id.with("held");
+    let now = ui.input(|i| i.time);
+    let clicked: Option<f64> = ui.data(|d| d.get_temp(held));
+    // A double-click's second click, with the button gone or busy by then: not the
+    // background's, which would leave the widget.
+    if button.is_some() || clicked.is_some_and(|at| now - at < POWER_HOLD) {
+        let at = Rect::from_center_size(room.center(), vec2(POWER_W, height));
+        ui.interact(at.intersect(room), held, Sense::click());
+    }
+    let Some(button) = button else {
+        return;
+    };
+    if !gone {
+        ui.painter()
+            .rect_filled(room, CornerRadius::ZERO, Color32::from_black_alpha(OFF_DIM));
+    }
+    let before = out.len();
+    button.show_centred(ui, room, height, id, out);
+    if out.len() > before {
+        ui.data_mut(|d| d.insert_temp(held, now));
+    }
+}
+
+/// A tile's badge row: its number at the left; at
+/// the right the Show square (what the screen shows; a click opens the Show panel for
+/// it), where there's room for all three, and the eye, on hover or always while it's on
+/// (mockup 10).
+fn badge_row(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    row: Rect,
+    inside: bool,
     hovered: bool,
     out: &mut Vec<Command>,
 ) {
-    ui.painter()
-        .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
-    let color = if app.is_audience(&m.key) {
-        theme::DANGER
-    } else if app.selected.as_ref() == Some(&m.key) {
-        theme::accent()
-    } else {
-        theme::TEXT3
-    };
-    super::canvas::dashed_rect(ui, r, color);
-    let badge = Rect::from_min_size(pos2(r.left(), r.top() - BADGE - 4.0), vec2(BADGE, BADGE));
+    if inside {
+        // Readable over the preview.
+        ui.painter()
+            .rect_filled(row, CornerRadius::ZERO, Color32::from_black_alpha(150));
+    }
+    let badge = Rect::from_min_size(row.min, vec2(BADGE, BADGE));
+    number(ui, app, m, badge);
+    if app.is_duplicate(m) {
+        return;
+    }
+    let mut right = row.right();
+    if row.width() >= ROW_W {
+        let square = Rect::from_min_size(pos2(right - BADGE, row.top()), vec2(BADGE, BADGE));
+        super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
+        right = square.left() - SQUARE_GAP;
+    }
+    if hovered || app.is_blacked_out(&m.gdi_name) {
+        let eye = Rect::from_min_size(pos2(right - BADGE, row.top()), vec2(BADGE, BADGE));
+        crate::widgets::blackout_eye(
+            ui,
+            app,
+            &m.gdi_name,
+            eye,
+            Id::unique(("widget_eye", &m.key)),
+            out,
+        );
+    }
+}
+
+/// The number square, in `badge`; the screen-off mark for a display that isn't connected.
+fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
+    let gone = seraphim_core::profiles::stand_in_id(&m.gdi_name).is_some();
+    let link = m.link();
     crate::widgets::number_badge(
         ui,
         badge,
@@ -304,8 +392,40 @@ fn gone_tile(
         egui::FontId::new(11.0, theme::semibold()),
         Color32::from_rgb(0x33, 0x33, 0x33),
         Color32::from_rgb(0x4a, 0x4a, 0x4a),
-        false,
+        !gone && link.is_dock_or_adapter(),
     );
+    if gone {
+        return;
+    }
+    let tip = match crate::specs::link_label(&app.i18n, &link) {
+        Some(t) => format!("{}\n{t}", crate::specs::title(m)),
+        None => crate::specs::title(m),
+    };
+    ui.interact(badge, Id::unique(("widget_badge", &m.key)), Sense::hover())
+        .on_hover_text(tip);
+}
+
+/// A disconnected monitor's tile: an opaque dark box (never see-through, whatever the
+/// widget's setting) with a dashed outline, yellow while a projector is on its way on. Its
+/// badge row is drawn after it, as every tile's.
+fn gone_tile(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, r: Rect, out: &mut Vec<Command>) {
+    ui.painter()
+        .rect_filled(r, CornerRadius::ZERO, Color32::from_rgb(0x26, 0x26, 0x2a));
+    let warming = app
+        .projector_address(&m.key)
+        .and_then(|a| app.projector_status(a))
+        .is_some_and(|s| s.switching().is_some());
+    let color = if warming {
+        theme::WARNING
+    } else if app.is_audience(&m.key) {
+        theme::DANGER
+    } else if app.selected.as_ref() == Some(&m.key) {
+        theme::accent()
+    } else {
+        theme::TEXT3
+    };
+    // Its 1-point line half in: inside the tile, as the others' borders.
+    super::canvas::dashed_rect(ui, r.shrink(0.5), color);
     let resp = ui
         .interact(r, Id::unique(("widget_gone", &m.key)), Sense::click())
         .on_hover_text(format!(
@@ -315,25 +435,6 @@ fn gone_tile(
         ));
     if resp.clicked() {
         out.push(Command::Select(m.key.clone()));
-    }
-    let blacked = app.is_blacked_out(&m.gdi_name);
-    let duplicate = app.is_duplicate(m);
-    let mut right = r.right();
-    if !duplicate && r.width() >= 3.0 * BADGE + 2.0 * SQUARE_GAP {
-        let square = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
-        super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
-        right = square.left() - SQUARE_GAP;
-    }
-    if !duplicate && (hovered || blacked) {
-        let eye = Rect::from_min_size(pos2(right - BADGE, badge.top()), vec2(BADGE, BADGE));
-        crate::widgets::blackout_eye(
-            ui,
-            app,
-            &m.gdi_name,
-            eye,
-            Id::unique(("widget_gone_eye", &m.key)),
-            out,
-        );
     }
 }
 

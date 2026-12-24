@@ -2,6 +2,14 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
 
+## v0.5.8 · 2026-12-24
+
+### New
+- Widget: a display that's off has Power On in the middle of its tile, for projectors (PJLink) and displays that can be woken over DDC/CI
+
+### Fixed
+- Widget: the number, eye and Show square of a display under another go below it, no longer over the other's picture; borders no longer overlap; the shadow and border stay away until it's hovered, pinned too
+
 ## v0.5.7 · 2026-12-23
 
 ### New
