@@ -1497,7 +1497,7 @@ fn space_out(world: &mut [RectF], n: usize) {
 const MIRROR_RISE: f32 = 64.0;
 /// Room kept for it under the tiles: the header its source has there, itself, and the sound's
 /// link.
-const MIRROR_DROP: f32 = 140.0;
+const MIRROR_DROP: f32 = 146.0;
 /// Padding between the collapsed tile's border and its header.
 const MIRROR_PAD: Vec2 = vec2(10.0, 8.0);
 

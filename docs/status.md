@@ -37,7 +37,7 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   one that's off, disconnected or a virtual screen no device shows, the icon, dashed and
   see-through; a duplicate, a card by its source's labels with no line, disconnected ones of
   the setup too; the devices that control the show, a card under the main display.
-- The sound's link leaves the button and meets the tile upright, with rounded corners
+- The sound's link leaves the button and meets the tile upright, with smooth corners
   (`audio::link`), with an open arrowhead. Volumes are one field (`widgets::volume_field`),
   with no presets. The ꙮ is all in the Live color while something is live.
 - Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
