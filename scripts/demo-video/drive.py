@@ -79,6 +79,15 @@ class Hands:
         time.sleep(.09)
         self.button(False)
 
+    def double_click(self, x, y, secs=None):
+        self.move(x, y, secs)
+        time.sleep(.3)
+        for _ in range(2):
+            self.button(True)
+            time.sleep(.06)
+            self.button(False)
+            time.sleep(.09)
+
     def drag(self, x, y, secs=1.2):
         """From where the pointer is."""
         self.button(True)
@@ -169,18 +178,6 @@ def start():
     hands.move(x1 - 3, y1 - 3, .4)
     hands.drag(WINDOW[2] - 3, WINDOW[3] - 3, .6)
     time.sleep(1)
-    time.sleep(1)
-    # Real sizes (cm) instead of pixels: at this window size, the captions under displays 2
-    # and 4 run into each other in pixels.
-    hands.move(691, 161, .4)
-    time.sleep(.5)
-    before = hands.grab()[140:185, 665:725]
-    for _ in range(4):  # the first click after a resize can go unheard
-        hands.click(691, 161, .2)
-        time.sleep(1)
-        after = hands.grab()[140:185, 665:725]
-        if np.abs(after[:, -3:].astype(int) - before[:, -3:]).sum() > 500:  # "cm" is wider
-            break
     hands.path.clear()
     hands.clicks.clear()
     return hands

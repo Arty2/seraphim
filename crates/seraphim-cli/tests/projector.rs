@@ -387,8 +387,8 @@ fn the_demo_projector_is_listed_against_the_serial() {
     )
     .unwrap();
     let displays = v["displays"].as_array().unwrap();
-    assert_eq!(displays.len(), 1, "the demo's one Epson");
-    assert_eq!(displays[0]["matches"], false);
+    assert_eq!(displays.len(), 2, "the demo's two Epsons");
+    assert!(displays.iter().all(|d| d["matches"] == false));
     let table =
         seraphim_cli::table::render(&Command::Projector(args(&addr, Action::Probe, false)), &v);
     assert!(table.contains("->  %1CLSS ?"));
