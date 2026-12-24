@@ -239,7 +239,7 @@ pub fn remote_screens(monitors: &[Monitor]) -> [crate::virtuals::VirtualScreen; 
 }
 
 /// The device that controls the show.
-pub const CONTROLLER: &str = "PHONE";
+pub const CONTROLLER: &str = "REMOTE";
 
 /// The foyer's number: the remote screen that a device shows.
 pub const FOYER: u32 = 1;

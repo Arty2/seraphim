@@ -7,6 +7,8 @@
 //!
 //! Everything applies live; Windows stays the source of truth.
 
+use std::f32::consts::TAU;
+
 use egui::{
     Align, Color32, CornerRadius, Frame, Layout, Margin, Panel, Pos2, Rect, RectAlign, Response,
     Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
@@ -393,36 +395,16 @@ pub fn arrow_tip(tile: Rect, header_below: bool) -> Pos2 {
 }
 
 /// The link from the mute button to the output monitor's tile, at `tip`: up from the
-/// button, level under the tiles' labels and straight up to the tile, in smooth bends;
+/// button, level under the tiles' labels and straight up to the tile, with rounded corners;
 /// [`link_arrow`] adds the arrowhead on top afterwards. Only a monitor output gets one:
 /// any other device has no cable.
 /// `warn`: the output is a monitor without speakers; the cable is the warning colour.
 pub fn link(ui: &Ui, silenced: bool, tip: Pos2, mute: Rect, selected: bool, warn: bool) {
-    /// The most of the way each bend takes, points: long, so it eases in and out.
-    const BEND: f32 = 130.0;
     let from = pos2(mute.center().x, mute.top());
-    let drop = from.y - tip.y;
-    if drop <= 10.0 {
+    if from.y <= tip.y + 10.0 {
         return;
     }
-    let level = from.y - LINK_RISE.min(drop / 2.0);
-    let across = tip.x - from.x;
-    let run = BEND.min(across.abs() / 2.0) * across.signum();
-    let rise = BEND.min(level - tip.y);
-    let mut points = vec![from];
-    bend(
-        &mut points,
-        from,
-        pos2(from.x, level),
-        pos2(from.x + run, level),
-    );
-    bend(
-        &mut points,
-        pos2(tip.x - run, level),
-        pos2(tip.x, level),
-        pos2(tip.x, level - rise),
-    );
-    points.push(tip);
+    let points = s_curve(tip, from);
     let stroke = link_stroke(selected, warn);
     if silenced {
         ui.painter()
@@ -433,22 +415,41 @@ pub fn link(ui: &Ui, silenced: bool, tip: Pos2, mute: Rect, selected: bool, warn
 }
 
 /// How far above the mute button the link runs level, points.
-pub const LINK_RISE: f32 = 26.0;
+pub const LINK_RISE: f32 = 42.0;
 
-/// Adds to `points` the bend from `start` to `end` round the corner at `at`: a cubic curve
-/// whose handles reach most of the way to it, so it leaves both straight lines gently.
-fn bend(points: &mut Vec<Pos2>, start: Pos2, at: Pos2, end: Pos2) {
-    /// How far the handles reach to the corner. A quarter circle's 0.55 would turn at
-    /// once where it meets a line.
-    const REACH: f32 = 0.75;
-    const STEPS: u8 = 32;
-    let curve = egui::epaint::CubicBezierShape::from_points_stroke(
-        [start, start.lerp(at, REACH), end.lerp(at, REACH), end],
-        false,
-        Color32::TRANSPARENT,
-        Stroke::NONE,
-    );
-    points.extend((1..=STEPS).map(|i| curve.sample(f32::from(i) / f32::from(STEPS))));
+/// Down from `a`, across [`LINK_RISE`] above `b`, and down into it, with rounded corners.
+fn s_curve(a: Pos2, b: Pos2) -> Vec<Pos2> {
+    let mid = b.y - LINK_RISE.min((b.y - a.y) / 2.0);
+    let dx = b.x - a.x;
+    if dx.abs() < 2.0 {
+        return vec![a, b];
+    }
+    let r = 36.0f32
+        .min(dx.abs() / 2.0)
+        .min(mid - a.y)
+        .min(b.y - mid)
+        .max(0.0);
+    let sx = dx.signum();
+    let mut pts = vec![a];
+    arc(&mut pts, pos2(a.x + sx * r, mid - r), r, sx, true);
+    arc(&mut pts, pos2(b.x - sx * r, mid + r), r, sx, false);
+    pts.push(b);
+    pts
+}
+
+/// Quarter circle around `c`. First corner turns from going down to going sideways;
+/// the second from sideways to down.
+fn arc(pts: &mut Vec<Pos2>, c: Pos2, r: f32, sx: f32, first: bool) {
+    const N: usize = 10;
+    for i in 0..=N {
+        let t = i as f32 / N as f32 * TAU / 4.0;
+        let (x, y) = if first {
+            (c.x - sx * r * t.cos(), c.y + r * t.sin())
+        } else {
+            (c.x + sx * r * t.sin(), c.y - r * t.cos())
+        };
+        pts.push(pos2(x, y));
+    }
 }
 
 /// The link's line: the warning colour, the accent while its display is selected, else

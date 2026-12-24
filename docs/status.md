@@ -29,7 +29,7 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   CONFIDENCE (32", with the timer), full HD panels run at 1600 × 900 so the canvas draws them
   smaller than the projectors. BACKSTAGE duplicates CONFIDENCE but isn't connected (the setup
   "Hall" has it); FOYER is a virtual screen (A) that follows the projectors, TABLET one (B)
-  that follows CONFIDENCE with no device on it; PHONE is a device in control. The copies are
+  that follows CONFIDENCE with no device on it; REMOTE is a device in control. The copies are
   only drawn: a real virtual screen's tile shows no desktop, and a display that copies the pair
   is a proposal, [virtual-duplicate.md](proposals/virtual-duplicate.md).
 - Each kind has its look on the canvas: a display, a number in a square; a virtual screen, a
@@ -37,7 +37,7 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   one that's off, disconnected or a virtual screen no device shows, the icon, dashed and
   see-through; a duplicate, a card by its source's labels with no line, disconnected ones of
   the setup too; the devices that control the show, a card under the main display.
-- The sound's link leaves the button and meets the tile upright, in two cubic bends
+- The sound's link leaves the button and meets the tile upright, with rounded corners
   (`audio::link`), with an open arrowhead. Volumes are one field (`widgets::volume_field`),
   with no presets. The ꙮ is all in the Live color while something is live.
 - Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen

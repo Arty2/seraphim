@@ -53,7 +53,7 @@ the log. Settings → Debug leaves out names, serials, ids and paths, so it's sa
 
 `seraphim.exe --demo` opens Seraphim with four made-up displays (two
 projectors for the audience joined into one screen; the operator's and the speaker's under them), a duplicate of the speaker's
-that isn't connected, two virtual screens (the foyer's, and a tablet with no device on it) and a phone in control, drawn desktops instead of live previews,
+that isn't connected, two virtual screens (the foyer's, and a tablet with no device on it) and a remote control, drawn desktops instead of live previews,
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
@@ -261,7 +261,7 @@ Tick what works; note what doesn't.
 ### Test now: v0.5.5, PJLink in the app (needs the projector on the network)
 
 - [ ] **Connect**: select the projector's display, Inspector → PJLink: address, password,
-      Connect. The tab gets a green open lock; model, name, serial, class and hours show.
+      Connect. The tab gets a link icon, in its label's color (none when it refuses the password); model, name, serial, class and hours show.
       Hover the serial: does it say it's the same as the display's? Restart Seraphim: still
       connected, nothing asked. A wrong password says so and isn't kept.
 - [ ] **Credential Manager** (Windows Credentials) lists "Seraphim projector …" with no
@@ -1559,7 +1559,7 @@ request #3, in rough order of risk.
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
       `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
       "built" and the date, and the build; it has a HOW TO USE section.
-- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): CONTROL, EPSON L and EPSON R joined, CONTROL and CONFIDENCE (with a timer) under the middle of them, BACKSTAGE dashed under CONFIDENCE, PHONE under CONTROL, and at the right A, FOYER, and TABLET, dashed; both projectors red (audience); the ꙮ all in the Live color; no Main Display switch on A; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): CONTROL, EPSON L and EPSON R joined, CONTROL and CONFIDENCE (with a timer) under the middle of them, BACKSTAGE dashed under CONFIDENCE, REMOTE under CONTROL, and at the right A, FOYER, and TABLET, dashed; both projectors red (audience); the ꙮ all in the Live color; no Main Display switch on A; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] EPSON R starts off, dashed, with the disconnected icon for its number: the canvas's grid shows through it, with Power On in its middle, and EPSON L's
       picture fades out over the overlap. Inspector → Mode → Fade off: no fade; on again.

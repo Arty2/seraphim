@@ -6,10 +6,11 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - Joined displays: an app's own maximize button now fills both. Restoring puts the window back where it was. Settings → Application → Maximize across Joined Displays turns it off; `seraphim-cli setting maximize_across` too
-- Demo mode shows a small hall: the operator's display, two projectors joined into one screen for the audience, the speaker's display with the timer, a duplicate, two virtual screens and a phone in control. One projector starts off, to be switched on from the canvas. The video player plays a film, and fills the screen when maximized
+- Demo mode shows a small hall: the operator's display, two projectors joined into one screen for the audience, the speaker's display with the timer, a duplicate, two virtual screens and a remote control. One projector starts off, to be switched on from the canvas. The video player plays a film, and fills the screen when maximized
 - Canvas: a display that's off has Power On in the middle of its tile, with nothing behind it, in the widget too. While one of two overlapping projectors is off, the other's picture fades out over the overlap; Fade, under Overlap, turns that off. The seam is a thin dashed line in the border's color
 - Virtual screens have a letter in a square with a cut corner, A, B…, instead of V1, V2, and are dashed until a device shows them. `seraphim-cli` takes either: `timer A 5`. Docks and adapters no longer cut a number's corner
 - Canvas: duplicates stand by the display they copy, with no line, also while disconnected; a device that controls the show has a card under the main display
+- Inspector: the power button is an icon at the nickname, in the Live color while the display is on, Preview's while it warms up and white while it's off
 - Volumes are one field, dragged or typed, without the presets menu. The whole logo has the Live color while something is live
 
 ### Fixed
