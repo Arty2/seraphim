@@ -7,7 +7,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ### New
 - When a display disconnects, the windows on it go to the main display, and back when it's connected again, except those you moved since. Settings → General → Move Windows From a Disconnected Display turns it off; `seraphim-cli setting windows_follow` too
 - Virtual screens look and work like the other displays: the same header with renaming, Mode, and orientation (landscape, portrait, flipped). Under the name stand the browser and address of the device that shows it, for a remote control too. One that shows another display stands above or below it, as a duplicate does; the Inspector says whose picture it is, not the canvas. Own Show is now Virtual Screen, the first choice under Duplicate, and a new one is called Screen A
-- Inspector: "Duplicate of" or "Joined with" and the other display's name, under its connection. For joined displays, Desktop too is now Virtual Desktop
+- Inspector: "Duplicate of" or "Joined with" and the other display's name, under its connection. For joined displays, Desktop too is now Virtual Desktop, and the number of one joined to its left has that corner cut off
 - Canvas: double-click an empty spot to sketch, and a slanted line shows both diagonals of its rectangle. The seam shows only while Seam Line is on. A disconnected display's border, number and texts are one gray, and a click on a virtual screen's disconnected icon deletes it
 - Devices is first in the toolbar, and while it's off its address, QR code and PIN are there, grayed out. Its link has a Share button, and × or Esc closes it. On a watching device, Debug (bottom left) tells how its picture comes. Add Virtual Screen opens the new one's settings in the Inspector
 - The toolbar's Preview button is hidden while the previews are on; Settings → Previews → Preview Button in the Toolbar brings it back
@@ -20,7 +20,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - Devices: a display's live picture no longer goes black for a moment when its film starts over, a device stays on a virtual screen that starts to duplicate a display, and a browser on this PC no longer shows the display it's on, over and over. On a controlling device, sounds no longer lie over Stop and the volume, and Next stands beside Live, crossed out while Preview is off. On the canvas, a remote control's card no longer lies under a virtual screen's
 - Widget: when the pointer leaves, it turns transparent at once, no longer with square corners and its background for a moment
 - The detached Show panel's title in the taskbar no longer changes every second with the timer, which may be what made the panel flash. Its top edge is as thin as the others
-- `seraphim-cli focus off` takes the focus off, and the window has its size again after the widget
+- `seraphim-cli profile save` and `profile delete` that fail say why, with no message box on the PC to wait for. `focus off` takes the focus off, and the window has its size again after the widget
 - Releases have no hash files: GitHub shows the same SHA-256 beside the zip. The test scripts and their list are in `testing`, beside the app
 
 ## v0.5.12 · 2026-12-24

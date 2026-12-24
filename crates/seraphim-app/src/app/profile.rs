@@ -81,6 +81,16 @@ impl SeraphimApp {
     /// Saves the current setup as `name` and makes it the active profile.
     /// Returns whether it saved.
     pub(super) fn save_profile(&mut self, name: &str) -> bool {
+        let saved = self.try_save_profile(name);
+        if let Err(e) = &saved {
+            self.profile_error("profile-save-failed", name, e);
+        }
+        saved.is_ok()
+    }
+
+    /// As [`Self::save_profile`], the error left to the caller: `seraphim-cli` is told it,
+    /// with no message on the screen for a script to wait on.
+    pub(super) fn try_save_profile(&mut self, name: &str) -> std::io::Result<()> {
         let mut p = Profile::from_current(name, self.monitors()).with_joins(&self.joins);
         // Saved over the current setup: its monitors that aren't connected (anticipated
         // ones too) stay, but for those staged to leave it; what's staged for them is
@@ -117,8 +127,8 @@ impl SeraphimApp {
                 d.input = s.input;
             }
         }
-        let saved = self.store_profile(p);
-        if saved {
+        let saved = self.try_store_profile(p);
+        if saved.is_ok() {
             self.settings.ui.profile = name.to_owned();
             self.hand_over_matched(&handed);
             for key in taken.iter().flat_map(|t| &t.forgotten) {
@@ -327,14 +337,34 @@ impl SeraphimApp {
     /// Writes a profile and puts it in the list (replacing one of the same name). If the
     /// write fails the list is left alone and the user is told. Returns whether it saved.
     pub(crate) fn store_profile(&mut self, p: Profile) -> bool {
-        if let Err(e) = self.profile_store.save(&p) {
-            self.profile_error("profile-save-failed", &p.name, &e);
-            return false;
+        let name = p.name.clone();
+        let stored = self.try_store_profile(p);
+        if let Err(e) = &stored {
+            self.profile_error("profile-save-failed", &name, e);
         }
+        stored.is_ok()
+    }
+
+    fn try_store_profile(&mut self, p: Profile) -> std::io::Result<()> {
+        self.profile_store.save(&p)?;
         self.profiles.retain(|o| o.name != p.name);
         self.profiles.push(p);
         self.sort_profiles();
-        true
+        Ok(())
+    }
+
+    /// Deletes the saved profile `name`. Only what's gone from disk leaves the list.
+    pub(super) fn delete_profile(&mut self, name: &str) -> std::io::Result<()> {
+        self.profile_store.delete(name)?;
+        let gone = self.profiles.iter().find(|p| p.name == name).cloned();
+        self.profiles.retain(|p| p.name != name);
+        if self.settings.ui.profile == name {
+            self.settings.ui.profile.clear();
+        }
+        for d in gone.into_iter().flat_map(|p| p.displays) {
+            self.drop_planned(&d.key);
+        }
+        Ok(())
     }
 
     /// Logs a profile file error and shows it.

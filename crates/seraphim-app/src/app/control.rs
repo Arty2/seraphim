@@ -964,6 +964,10 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::ProfileSave { name, replace } => {
+                // As the Save button, off then: it would save a setup of nothing.
+                if self.monitors().is_empty() {
+                    return Reply::failed("not saved: the displays couldn't be read");
+                }
                 let name = match self.profile_named(&name) {
                     Some(taken) if !replace => {
                         return Reply::failed(format!(
@@ -972,21 +976,25 @@ impl SeraphimApp {
                     }
                     taken => taken.unwrap_or(name),
                 };
-                if self.save_profile(&name) {
-                    Reply::ok()
-                } else {
-                    Reply::failed("not saved: the log says why")
+                match self.try_save_profile(&name) {
+                    Ok(()) => Reply::ok(),
+                    Err(e) => {
+                        tracing::error!(error = %e, "seraphim-cli: setup not saved");
+                        Reply::failed(format!("not saved: {e}"))
+                    }
                 }
             }
             Request::ProfileDelete { name } => {
                 let Some(name) = self.profile_named(&name) else {
                     return Reply::not_found(format!("no profile named {name:?}"));
                 };
-                self.dispatch(ctx, Command::DeleteProfile(name.clone()));
-                if self.profile_named(&name).is_some() {
-                    return Reply::failed("not deleted: the log says why");
+                match self.delete_profile(&name) {
+                    Ok(()) => Reply::ok(),
+                    Err(e) => {
+                        tracing::error!(error = %e, "seraphim-cli: setup not deleted");
+                        Reply::failed(format!("not deleted: {e}"))
+                    }
                 }
-                Reply::ok()
             }
             Request::State => Reply::with(self.control_state(ctx)),
             Request::Restart => {

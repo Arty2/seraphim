@@ -461,6 +461,7 @@ fn number_square(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         header_badge_font(),
         theme::accent(),
         theme::accent(),
+        app.joined_left(&m.key),
     );
     if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
         ui.interact(

@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::layout::bring_window;
-use crate::model::IRect;
+use crate::model::{IRect, Monitor, follow, renamed};
 
 /// Between a display's return and looking at its windows: Windows puts back those it
 /// remembers itself, a little after.
@@ -18,6 +18,44 @@ pub const RETURN_WAIT: Duration = Duration::from_secs(2);
 const LAYOUTS: usize = 6;
 /// A window this near where it was put, pixels, wasn't moved by hand since.
 const SAME_PLACE: i32 = 3;
+
+/// The displays of `previous` whose windows lost their place in `now`: gone, with no
+/// duplicate left that still shows the same area.
+pub fn went<'a>(previous: &'a [Monitor], now: &[Monitor]) -> Vec<&'a Monitor> {
+    let renamed = renamed(previous, now);
+    let here = |m: &Monitor| {
+        now.iter().any(|n| n.key == m.key) || renamed.iter().any(|(was, _)| **was == m.key)
+    };
+    let shown = |m: &Monitor| {
+        let mut all = previous.iter();
+        all.any(|d| d.mirror_of == Some(m.number) && here(d))
+    };
+    previous
+        .iter()
+        .filter(|m| m.mirror_of.is_none() && !here(m) && !shown(m))
+        .collect()
+}
+
+/// The display that `was`, gone before `previous`, is in `now`; `None` while it's away, or
+/// duplicates another.
+pub fn came_back<'a>(
+    was: &Monitor,
+    previous: &[Monitor],
+    now: &'a [Monitor],
+) -> Option<&'a Monitor> {
+    let back = now.iter().find(|n| n.key == was.key).or_else(|| {
+        // Its port may differ; an identical one that was here all along isn't it.
+        let renamed = renamed(previous, now);
+        let new: Vec<Monitor> = (now.iter())
+            .filter(|n| !previous.iter().any(|p| p.key == n.key))
+            .filter(|n| !renamed.iter().any(|(_, is)| **is == n.key))
+            .cloned()
+            .collect();
+        let key = &follow(was, &new)?.key;
+        now.iter().find(|n| &n.key == key)
+    });
+    back.filter(|m| m.mirror_of.is_none())
+}
 
 /// A window, and how it stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +147,13 @@ impl Keeper {
     /// The displays `gone` (their keys, and where they were) went together: what was on
     /// them goes to the main one at `at`.
     pub fn left(&mut self, gone: &[(String, IRect)], at: Instant) {
-        self.gone.retain(|g| !gone.iter().any(|(k, _)| *k == g.key));
+        let went = |g: &Gone| gone.iter().any(|(k, _)| *k == g.key);
+        // One that went again before its windows returned: they wait for it still.
+        self.gone
+            .retain(|g| !went(g) || matches!(g.next, Next::Return(..)));
+        for g in self.gone.iter_mut().filter(|g| went(g)) {
+            g.next = Next::Leave(at);
+        }
         // From before the first of them went, had they gone one by one: Windows moves a
         // window from the first to the next.
         let all = |s: &[IRect]| gone.iter().all(|(_, screen)| s.contains(screen));
@@ -119,7 +163,10 @@ impl Keeper {
         for (key, screen) in gone {
             let held = |w: &Placed| {
                 let mut windows = self.gone.iter().flat_map(|g| &g.windows);
-                windows.any(|(h, _)| h.hwnd == w.hwnd)
+                // Not one moved by hand since: it's this display's now.
+                windows.any(|(h, after)| {
+                    h.hwnd == w.hwnd && after.is_none_or(|after| w.stands_as(&after))
+                })
             };
             let windows: Vec<_> = (noted.iter())
                 .filter(|w| !w.minimized && on(&w.rect, screen) && !held(w))
@@ -138,7 +185,7 @@ impl Keeper {
 
     /// The display `key` is back, at `screen`: its windows return at `at`.
     pub fn back(&mut self, key: &str, screen: IRect, at: Instant) {
-        if let Some(g) = self.gone.iter_mut().find(|g| g.key == key) {
+        for g in self.gone.iter_mut().filter(|g| g.key == key) {
             g.next = Next::Return(at, screen);
         }
     }
@@ -160,7 +207,8 @@ impl Keeper {
             match g.next {
                 Next::Leave(at) if at <= now => {
                     g.next = Next::Nothing;
-                    for (was, _) in &g.windows {
+                    // Those moved already stay where they are.
+                    for (was, _) in g.windows.iter().filter(|(_, after)| after.is_none()) {
                         // Closed since.
                         if windows.iter().any(|w| w.hwnd == was.hwnd) {
                             moves.push(sent(was, g.screen, main));
@@ -343,6 +391,81 @@ mod tests {
         let w = [window(1, IRect::new(10, 10, 600, 400))];
         let moves = k.due(now, WORK, &w);
         assert_eq!(moves[0].rect, IRect::new(-2560 + 80, 200, 600, 400));
+    }
+
+    #[test]
+    fn a_display_that_goes_again_before_they_return_still_gets_them_back() {
+        let now = Instant::now();
+        let start = window(1, IRect::new(2000, 200, 600, 400));
+        let mut w = [start];
+        let mut k = gone(&mut w, now);
+        k.back("SIDE", SIDE, now + RETURN_WAIT);
+        // Noted while it was back, its window not on it yet.
+        k.seen(vec![MAIN, SIDE], w.to_vec());
+        k.left(&[side()], now);
+        assert!(k.due(now, WORK, &w).is_empty(), "moved already");
+        k.back("SIDE", SIDE, now);
+        let moves = k.due(now, WORK, &w);
+        make(&moves, &mut w);
+        assert_eq!(w, [start]);
+    }
+
+    #[test]
+    fn one_moved_by_hand_to_another_display_is_that_ones() {
+        let now = Instant::now();
+        let mut w = [window(1, IRect::new(2000, 200, 600, 400))];
+        let mut k = gone(&mut w, now);
+        // SIDE stays away; the window is put on another display, which goes too.
+        let other = IRect::new(-1920, 0, 1920, 1080);
+        let there = window(1, IRect::new(-1800, 100, 600, 400));
+        w[0] = there;
+        k.seen(vec![other, MAIN], w.to_vec());
+        k.left(&[("OTHER".into(), other)], now);
+        let moves = k.due(now, WORK, &w);
+        assert_eq!(moves.len(), 1);
+        make(&moves, &mut w);
+        k.moved(&moves, &w);
+        k.back("OTHER", other, now);
+        let moves = k.due(now, WORK, &w);
+        make(&moves, &mut w);
+        assert_eq!(w, [there]);
+    }
+
+    #[test]
+    fn one_of_two_identical_displays_goes_and_comes_back() {
+        let mut both: Vec<Monitor> = crate::demo::monitors().into_iter().take(3).collect();
+        both[2].key = both[1].key.clone();
+        for (i, m) in both.iter_mut().enumerate() {
+            m.mirror_of = None;
+            m.device_path = format!("port {i}");
+        }
+        // Told apart by port, and so for good.
+        crate::model::disambiguate_keys(&mut both);
+        for gone in [1, 2] {
+            let mut left = both.clone();
+            let was = left.remove(gone);
+            let keys: Vec<_> = went(&both, &left).iter().map(|m| &m.key).collect();
+            assert_eq!(keys, [&was.key]);
+            assert_eq!(came_back(&was, &both, &left), None, "that's the other");
+            assert_eq!(came_back(&was, &left, &both), Some(&was));
+        }
+    }
+
+    #[test]
+    fn a_display_whose_duplicate_stays_keeps_its_windows() {
+        let mut before: Vec<Monitor> = crate::demo::monitors().into_iter().take(3).collect();
+        for m in &mut before {
+            m.mirror_of = None;
+        }
+        before[2].mirror_of = Some(before[1].number);
+        let mut after = before.clone();
+        after.remove(1);
+        after[1].mirror_of = None;
+        assert!(went(&before, &after).is_empty());
+        // The last one that shows it goes too.
+        let last = went(&after, &after[..1]);
+        assert_eq!(last.len(), 1);
+        assert_eq!(last[0].key, before[2].key);
     }
 
     #[test]

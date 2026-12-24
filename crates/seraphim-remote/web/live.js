@@ -81,12 +81,14 @@ export class Desktop {
 
   /** Lets go of every video but the one that shows. */
   drop() {
-    for (const v of [...this.box.children]) {
-      if (v === this.video) continue;
-      v.removeAttribute("src");
-      v.load();
-      v.remove();
-    }
+    for (const v of [...this.box.children]) if (v !== this.video) this.take(v);
+  }
+
+  /** Takes one video out, and lets go of its film. */
+  take(v) {
+    v.removeAttribute("src");
+    v.load();
+    v.remove();
   }
 
   /** Shows `screen`'s desktop while there's one to show; whether it's in the picture. */
@@ -112,6 +114,7 @@ export class Desktop {
     this.going = going;
     const { signal } = going;
     let url = null;
+    let video = null;
     let began = null;
     let quiet = 0;
     const heard = (ms) => {
@@ -135,7 +138,7 @@ export class Desktop {
       const source = new Source();
       url = URL.createObjectURL(source);
       this.told.kind = kind;
-      const video = silentVideo();
+      video = silentVideo();
       // An iPhone plays one of these only when it can't go to a TV.
       video.disableRemotePlayback = true;
       video.addEventListener("loadeddata", () => {
@@ -185,6 +188,8 @@ export class Desktop {
       clearTimeout(quiet);
       if (url) URL.revokeObjectURL(url);
       going.abort();
+      // One that never showed; the last picture stays a while, below.
+      if (video && this.video !== video) this.take(video);
     }
     if (this.going !== going) return;
     // Over: the desktop was covered, or the link went. The next state says which; until
@@ -196,7 +201,13 @@ export class Desktop {
     if (this.failed) return;
     // Counted from the first end: tries that fail don't keep it.
     this.held ??= setTimeout(() => {
-      this.clear();
+      this.held = null;
+      this.shows = false;
+      this.box.hidden = true;
+      // Only the old picture: the next film may be starting beside it.
+      const old = this.video;
+      this.video = null;
+      if (old) this.take(old);
       this.changed();
     }, HOLD_MS);
     const played = began !== null && performance.now() - began > AGAIN.after;

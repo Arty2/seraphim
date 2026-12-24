@@ -1948,6 +1948,7 @@ fn header(
         egui::FontId::new(BADGE_FONT, theme::semibold()),
         fill,
         stroke,
+        app.joined_left(&m.key),
     );
     // Taken over from an anticipated monitor, until saved: a small accent dot on the
     // number's corner.
@@ -2628,6 +2629,7 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, dashed: bool, m: &Monitor) {
             // As an unselected tile's number.
             Color32::from_rgb(0x3a, 0x3a, 0x3a),
             Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            false,
         );
         let text_left = badge.right() + 7.0;
         let text_w = r.right() - 8.0 - text_left;

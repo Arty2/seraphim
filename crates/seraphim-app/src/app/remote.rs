@@ -48,6 +48,8 @@ const PORT_TRY_EVERY: Duration = Duration::from_millis(250);
 const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
 /// How often it's looked at which displays this PC's own browsers are on.
 const WINDOWS_EVERY: Duration = Duration::from_secs(1);
+/// File Explorer's program, as [`seraphim_win::winlist::TopWindow`] names it.
+const FILE_EXPLORER: &str = "explorer.exe";
 /// How long after the devices' file couldn't be saved it's tried again.
 const SAVE_RETRY: Duration = Duration::from_secs(5);
 
@@ -826,6 +828,8 @@ fn hold_back(server: &Server, sources: &HashMap<String, super::live::Source>) ->
         let windows = seraphim_win::winlist::top_windows();
         let pages: Vec<_> = windows
             .iter()
+            // A folder called Seraphim has the page's title in File Explorer.
+            .filter(|w| w.exe != FILE_EXPLORER)
             .filter(|w| seraphim_core::remote::is_page_title(&w.title))
             .map(|w| (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2))
             .collect();

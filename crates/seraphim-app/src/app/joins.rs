@@ -371,6 +371,16 @@ impl SeraphimApp {
         crate::views::power::PowerButton::waking(self, m, false).is_some()
     }
 
+    /// Whether `key` is joined with the display on its left, as staged.
+    pub fn joined_left(&self, key: &MonitorKey) -> bool {
+        use seraphim_core::join::{Axis, join_of};
+        // Most aren't joined: no copy of the setup for them.
+        join_of(&self.joins, key).is_some()
+            && self
+                .join_span(&self.staging.overlay(self.monitors()), key)
+                .is_some_and(|s| s.axis == Axis::Across && s.slices[1].0 == *key)
+    }
+
     /// That pair as it lies in `monitors` (the staged setup, say).
     pub fn join_span(
         &self,

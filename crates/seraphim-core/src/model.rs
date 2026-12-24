@@ -126,6 +126,33 @@ pub fn follow<'a>(was: &Monitor, now: &'a [Monitor]) -> Option<&'a Monitor> {
         .copied()
 }
 
+/// The keys before and now of the monitors whose key only gained or lost its port.
+///
+/// Each of `now` is one monitor's only: one with the serial of another still here is gone,
+/// though [`follow`] would find the other.
+pub fn renamed<'a>(
+    previous: &'a [Monitor],
+    now: &'a [Monitor],
+) -> Vec<(&'a MonitorKey, &'a MonitorKey)> {
+    let here = |list: &[Monitor], k: &MonitorKey| list.iter().any(|m| &m.key == k);
+    let mut renamed: Vec<(&MonitorKey, &MonitorKey)> = Vec::new();
+    // On the same output first: of two with one serial, the one still here must not be
+    // taken for the one that left, whose place it may have now.
+    for same_output in [true, false] {
+        for p in previous.iter().filter(|p| !here(now, &p.key)) {
+            if !renamed.iter().any(|(was, _)| *was == &p.key)
+                && let Some(c) = follow(p, now)
+                && (!same_output || c.gdi_name == p.gdi_name)
+                && !here(previous, &c.key)
+                && !renamed.iter().any(|(_, now)| *now == &c.key)
+            {
+                renamed.push((&p.key, &c.key));
+            }
+        }
+    }
+    renamed
+}
+
 /// FNV-1a, 32-bit: a short, stable hash for ids (not for security).
 fn fnv1a(s: &str) -> u32 {
     s.bytes().fold(0x811C_9DC5, |h, b| {

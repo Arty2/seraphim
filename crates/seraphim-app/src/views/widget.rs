@@ -357,7 +357,7 @@ fn chips(ui: &Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) -> Vec<
         m.nickname = prefs.and_then(|p| p.nickname.clone());
         let badge = chip(ui, &m, at(first + i), true, out);
         let stroke = super::canvas::gone_color(app, &m);
-        crate::widgets::number_badge(ui, badge, 0, badge_font(), BADGE_FILL, stroke);
+        crate::widgets::number_badge(ui, badge, 0, badge_font(), BADGE_FILL, stroke, false);
     }
     (0..n).map(at).collect()
 }
@@ -516,6 +516,7 @@ fn number(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         } else {
             Color32::from_rgb(0x4a, 0x4a, 0x4a)
         },
+        app.joined_left(&m.key),
     );
     if gone {
         return;

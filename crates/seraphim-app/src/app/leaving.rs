@@ -5,8 +5,8 @@
 use std::time::{Duration, Instant};
 
 use egui::Context;
-use seraphim_core::leaving::{Keeper, Placed};
-use seraphim_core::model::{IRect, Monitor, MonitorKey, follow};
+use seraphim_core::leaving::{Keeper, Placed, came_back, went};
+use seraphim_core::model::{IRect, Monitor, MonitorKey};
 use seraphim_win::leaving::WindowKeeper;
 
 use super::SeraphimApp;
@@ -44,21 +44,15 @@ impl SeraphimApp {
             self.leaving.gone.clear();
             return;
         }
-        let had: Vec<Monitor> = (self.monitors().iter())
-            .filter(|m| m.mirror_of.is_none())
-            .cloned()
-            .collect();
-        let went: Vec<Monitor> = had
-            .iter()
-            .filter(|m| follow(m, now).is_none())
-            .cloned()
-            .collect();
+        let had = self.monitors().to_vec();
+        let went: Vec<Monitor> = went(&had, now).into_iter().cloned().collect();
         let wait = Duration::from_secs(u64::from(self.settings.window.disconnect_grace_s));
         if !went.is_empty() {
             let rects: Vec<(String, IRect)> = went.iter().map(|m| (m.key.id(), m.rect)).collect();
             if self.is_demo() {
                 let windows = self.windows.iter().map(placed).collect();
-                let screens = had.iter().map(|m| m.rect).collect();
+                let own = had.iter().filter(|m| m.mirror_of.is_none());
+                let screens = own.map(|m| m.rect).collect();
                 self.leaving.demo.seen(screens, windows);
                 self.leaving.demo.left(&rects, Instant::now() + wait);
             } else if let Some(k) = &self.leaving.keeper {
@@ -70,7 +64,7 @@ impl SeraphimApp {
         }
         let mut back = Vec::new();
         self.leaving.gone.retain(|was| {
-            let here = follow(was, now).filter(|m| m.mirror_of.is_none());
+            let here = came_back(was, &had, now);
             back.extend(here.map(|m| (was.key.id(), m.rect)));
             here.is_none()
         });

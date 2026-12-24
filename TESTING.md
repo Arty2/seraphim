@@ -248,6 +248,8 @@ Tick what works; note what doesn't.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
       (Safari too). Preview off: Next stays beside Live, crossed out;
       on a wide screen they're side by side too.
+- [ ] Two displays joined side by side: the right one's number square has its bottom left corner cut off, on the
+      canvas, in the Inspector, the table, the Show panel and the widget.
 - [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
       Previews → Preview Button in the Toolbar keeps it there.
 - [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it
