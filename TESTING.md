@@ -216,6 +216,25 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: v0.6.0 (needs two displays)
+- [ ] Put four windows on the second display: one plain, one maximized, one you'll move, one
+      minimized. Unplug it. Within the disconnect delay and a few seconds the first three are on the main
+      display, wholly on it, the maximized one still maximized; the minimized one stays minimized, and
+      the keyboard stays in the window it was in.
+- [ ] Move the third by hand, then plug the display in again. In a few seconds the first two are
+      where they were, as large as before; the third stays.
+- [ ] The same with a display at another scale (150 % beside 100 %), and with displays on a dock
+      unplugged together.
+- [ ] Settings → General → Move Windows From a Disconnected Display off: Windows does what it did.
+- [ ] Demo: right-click CONFIDENCE's or a projector's tile → Disconnect (Demo): its windows move to the
+      main display. Right-click its dashed outline → Connect (Demo): they return.
+- [ ] Widget, transparent until hovered: move the pointer off it. It clears at once: no square corners,
+      and no background left for a moment.
+- [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it
+      does, send the log.
+- [ ] A virtual screen with a device on it: browser and address under its name, Rename as on other
+      displays, Join in Mode grayed out. Turn it to portrait: a phone held upright fills up.
+
 ### Test now: v0.5.10, recovery
 
 - [ ] **Graphics driver reset**: with previews on, press Win+Ctrl+Shift+B: within a few seconds

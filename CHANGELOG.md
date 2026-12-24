@@ -1,6 +1,23 @@
 # Changelog
 
-What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. Seraphim shows this file in Settings → About.
+What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
+
+## v0.6.0 · unreleased
+
+### New
+- When a display disconnects, the windows on it go to the main display, and back when it's connected again, except those you moved since. Settings → General → Move Windows From a Disconnected Display turns it off; `seraphim-cli setting windows_follow` too
+- Virtual screens look and work like the other displays: the same header with renaming, Mode, and orientation (landscape, portrait, flipped). Under the name stand the browser and address of the device that shows it, for a remote control too. One that shows another display stands above or below it, as a duplicate does
+- Inspector: "Duplicate of" or "Joined with" and the other display's name, under its connection. For joined displays, Desktop too is now Virtual Desktop
+- Canvas: double-click an empty spot to sketch, and a slanted line shows both diagonals of its rectangle. The seam shows only while Seam Line is on. A disconnected display's border, number and texts are one gray, and a click on a virtual screen's disconnected icon deletes it
+- Settings → About: the version opens its release page on GitHub; the changelog is no longer in the app
+- Demo mode: right-click a display to disconnect or connect it. CONTROL is now OPERATOR
+- `seraphim-cli profile save` and `profile delete`, and `demo-display` for the demo. `state` gives a virtual screen's `orientation`, in place of `portrait` and `turned_deg`
+
+### Fixed
+- Widget: when the pointer leaves, it turns transparent at once, no longer with square corners and its background for a moment
+- The detached Show panel's title in the taskbar no longer changes every second with the timer, which may be what made the panel flash
+- `seraphim-cli focus off` takes the focus off, and the window has its size again after the widget
+- Releases have no hash files: GitHub shows the same SHA-256 beside the zip. The test scripts and their list are in `testing`, beside the app
 
 ## v0.5.12 · 2026-12-24
 

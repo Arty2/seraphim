@@ -445,9 +445,9 @@ impl Args {
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
                 | "profile" | "state" | "screenshot" | "sound" | "media" | "mask" | "sync"
-                | "cameras" | "reset" | "restart" | "update" | "quit" | "identify" | "window"
-                | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute"
-                | "focus",
+                | "cameras" | "reset" | "restart" | "update" | "quit" | "identify" | "demo-display"
+                | "window" | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume"
+                | "mute" | "focus",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.

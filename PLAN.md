@@ -111,7 +111,7 @@ This document covers how to build it.
   blackout controls appear on hover.
 - **Window:** custom chrome (no standard title bar), pin on top, always-on tray icon,
   global shortcuts.
-- **App info:** Settings window, and About page.
+- **App info:** Settings window and About page.
 
 ### Not in v1
 - Automation: a CLI that can do what the app does (M9, §8). No MCP server.

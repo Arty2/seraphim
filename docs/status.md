@@ -5,6 +5,20 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.6.0, unreleased: the owner's list** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on
+Linux, clippy for Windows; **not run on Windows**). Next: the demo script on Windows, then TESTING.md,
+"Test now: v0.6.0".
+- Windows of a disconnected display (`core/leaving.rs`, `win/leaving.rs`, `app/leaving.rs`): a thread notes
+  where the windows are every 2 s, since Windows has moved them by the time the loss is heard of. They go to
+  the main display after the disconnect delay, and return 2 s after the display does, so Windows can put its
+  own back first; one that stands elsewhere than where it was put was moved by hand and stays.
+  In the demo a display disconnects from its menu or by `seraphim-cli demo-display 2 off`.
+- Virtual screens have a `Rotation` (old files with `portrait` and `turned_deg` still read), and the server
+  keeps each connected device's browser and address in memory only: not saved, logged or sent to devices.
+- The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
+- The detached Show panel that flashed: the cause isn't proven. Its title no longer ticks, and the log
+  says when its level among the windows changes. If it still flashes, read that first.
+
 **v0.5.12, for the pre-release `v0.5.12-beta`**: the sections below marked "in v0.5.12". Next: the demo
 script on Windows, then TESTING.md, "The six reviews' fixes".
 

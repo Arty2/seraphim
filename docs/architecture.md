@@ -42,6 +42,7 @@ crates/
 │  ├─ layout.rs     snapping, guides, nudge, normalisation, canvas fit (property-tested)
 │  ├─ staging.rs    Staging (target per monitor), planned and matched monitors → Change list, per-change revert
 │  ├─ grace.rs      a disconnected display held in place for a delay; the connection log
+│  ├─ leaving.rs    a disconnected display's windows: which were on it, where they go, which return
 │  ├─ camera_effects.rs  the camera effects by name, a set of them
 │  ├─ duplicate.rs  why a duplicate may not work (other card, USB, rate, HDR, shape)
 │  ├─ join.rs       two monitors joined into one screen: can_join, span (slices, overlap),
@@ -105,6 +106,7 @@ crates/
 │  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
 │  ├─ job.rs        programs that end with Seraphim (mpv)
 │  ├─ maximize.rs   apps' own maximize taken across a joined pair (window events)
+│  ├─ leaving.rs    the thread that notes where windows are and moves them for core's leaving.rs
 │  ├─ winlist.rs    window enumeration, focus, move, window menu commands, keystrokes
 │  ├─ shell.rs      taskbar, Start with Windows, message boxes   os.rs  Windows build check
 │  ├─ update.rs     WinHTTP update check thread; the updater's download
