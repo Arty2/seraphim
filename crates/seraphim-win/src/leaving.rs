@@ -6,7 +6,7 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use seraphim_core::leaving::{Keeper, RETURN_WAIT};
+use seraphim_core::leaving::{Keeper, Placed, RETURN_WAIT};
 use seraphim_core::model::IRect;
 use windows::Win32::Foundation::{LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
@@ -19,7 +19,8 @@ use crate::winlist;
 const NOTE_EVERY: Duration = Duration::from_secs(2);
 
 enum Told {
-    Left(Vec<(String, IRect)>, Instant),
+    /// The displays gone, where every one was before, and when their windows move.
+    Left(Vec<(String, IRect)>, Vec<IRect>, Instant),
     Back(String, IRect),
 }
 
@@ -41,11 +42,13 @@ impl WindowKeeper {
         Ok(Self { tell })
     }
 
-    /// The displays `gone` (their keys, and where they were) went: what was on them goes
-    /// to the main one in `wait`, unless they're back.
-    pub fn left(&self, gone: Vec<(String, IRect)>, wait: Duration) {
+    /// The displays `gone` (their keys, and where they were) went, from among those
+    /// at `before`: what was on them goes to the main one in `wait`, unless they're back.
+    pub fn left(&self, gone: Vec<(String, IRect)>, before: Vec<IRect>, wait: Duration) {
         // The thread ends only with this.
-        let _ = self.tell.send(Told::Left(gone, Instant::now() + wait));
+        let _ = self
+            .tell
+            .send(Told::Left(gone, before, Instant::now() + wait));
     }
 
     /// The display `key` is back, at `screen`.
@@ -59,10 +62,10 @@ fn keep(told: &Receiver<Told>) {
     loop {
         // Only of a layout that stood still meanwhile: Windows moves them as it changes.
         let before = screens();
-        let windows = winlist::placed_windows();
+        let mut windows = winlist::placed_windows();
         let after = screens();
         if before == after && !before.is_empty() {
-            act(&mut keeper, &windows);
+            act(&mut keeper, &before, &mut windows);
             keeper.seen(before, windows);
         }
         let due = keeper
@@ -70,7 +73,7 @@ fn keep(told: &Receiver<Told>) {
             .map(|at| at.saturating_duration_since(Instant::now()));
         let wait = due.map_or(NOTE_EVERY, |d| d.min(NOTE_EVERY));
         match told.recv_timeout(wait) {
-            Ok(Told::Left(gone, at)) => keeper.left(&gone, at),
+            Ok(Told::Left(gone, before, at)) => keeper.left(&gone, &before, at),
             Ok(Told::Back(key, screen)) => {
                 keeper.back(&key, screen, Instant::now() + RETURN_WAIT);
             }
@@ -80,18 +83,22 @@ fn keep(told: &Receiver<Told>) {
     }
 }
 
-/// Makes the moves that are due.
-fn act(keeper: &mut Keeper, windows: &[seraphim_core::leaving::Placed]) {
+/// Makes the moves that are due, with displays at `screens`; `windows` are then as they
+/// stand after.
+fn act(keeper: &mut Keeper, screens: &[IRect], windows: &mut Vec<Placed>) {
     // The main display always has the desktop's first pixel.
     let Some(main) = winlist::work_area(IRect::new(0, 0, 1, 1)) else {
         return;
     };
-    let moves = keeper.due(Instant::now(), main, windows);
+    let now = Instant::now();
+    keeper.put_off(now, screens);
+    let moves = keeper.due(now, main, windows);
     if moves.is_empty() {
         return;
     }
     winlist::carry_out(&moves);
-    keeper.moved(&moves, &winlist::placed_windows());
+    *windows = winlist::placed_windows();
+    keeper.moved(&moves, windows);
     tracing::info!(
         moved = moves.len(),
         "windows moved: their display disconnected, or is back"

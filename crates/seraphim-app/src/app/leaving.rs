@@ -49,14 +49,16 @@ impl SeraphimApp {
         let wait = Duration::from_secs(u64::from(self.settings.window.disconnect_grace_s));
         if !went.is_empty() {
             let rects: Vec<(String, IRect)> = went.iter().map(|m| (m.key.id(), m.rect)).collect();
+            let own = had.iter().filter(|m| m.mirror_of.is_none());
+            let screens: Vec<IRect> = own.map(|m| m.rect).collect();
             if self.is_demo() {
                 let windows = self.windows.iter().map(placed).collect();
-                let own = had.iter().filter(|m| m.mirror_of.is_none());
-                let screens = own.map(|m| m.rect).collect();
-                self.leaving.demo.seen(screens, windows);
-                self.leaving.demo.left(&rects, Instant::now() + wait);
+                self.leaving.demo.seen(screens.clone(), windows);
+                self.leaving
+                    .demo
+                    .left(&rects, &screens, Instant::now() + wait);
             } else if let Some(k) = &self.leaving.keeper {
-                k.left(rects, wait);
+                k.left(rects, screens, wait);
             }
             let ids: Vec<String> = went.iter().map(|m| m.key.id()).collect();
             self.leaving.gone.retain(|g| !ids.contains(&g.key.id()));

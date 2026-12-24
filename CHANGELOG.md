@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
-## v0.6.0 · unreleased
+## v0.6.0 · 2026-12-24
 
 ### New
 - When a display disconnects, the windows on it go to the main display, and back when it's connected again, except those you moved since. Settings → General → Move Windows From a Disconnected Display turns it off; `seraphim-cli setting windows_follow` too

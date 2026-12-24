@@ -225,6 +225,10 @@ Tick what works; note what doesn't.
       where they were, as large as before; the third stays.
 - [ ] The same with a display at another scale (150 % beside 100 %), and with displays on a dock
       unplugged together.
+- [ ] Unplug the main display and plug it in again: its windows return to it, the other display's stay on theirs.
+- [ ] A maximized window, unplugged and plugged in three times: restored down, it's as large as before.
+- [ ] Unplug a display, plug it in for a second, unplug it, plug it in: its windows return, none is out of sight.
+- [ ] Two displays that duplicate each other beside the main one, one of them unplugged: the windows on them stay.
 - [ ] Settings → General → Move Windows From a Disconnected Display off: Windows does what it did.
 - [ ] Demo: right-click CONFIDENCE's or a projector's tile → Disconnect (Demo): its windows move to the
       main display. Right-click its dashed outline → Connect (Demo): they return.

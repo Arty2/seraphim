@@ -144,9 +144,9 @@ impl Keeper {
         self.notes.truncate(LAYOUTS);
     }
 
-    /// The displays `gone` (their keys, and where they were) went together: what was on
-    /// them goes to the main one at `at`.
-    pub fn left(&mut self, gone: &[(String, IRect)], at: Instant) {
+    /// The displays `gone` (their keys, and where they were) went together, from among those
+    /// at `before`, in any order: what was on them goes to the main one at `at`.
+    pub fn left(&mut self, gone: &[(String, IRect)], before: &[IRect], at: Instant) {
         let went = |g: &Gone| gone.iter().any(|(k, _)| *k == g.key);
         // One that went again before its windows returned: they wait for it still.
         self.gone
@@ -156,8 +156,13 @@ impl Keeper {
         }
         // From before the first of them went, had they gone one by one: Windows moves a
         // window from the first to the next.
+        // The layout before is looked for first: with the main display gone, one as large
+        // has its place, and a note made since would have that one's windows.
+        let same = |s: &[IRect]| s.len() == before.len() && s.iter().all(|r| before.contains(r));
         let all = |s: &[IRect]| gone.iter().all(|(_, screen)| s.contains(screen));
-        let Some((_, noted)) = self.notes.iter().find(|(s, _)| all(s)) else {
+        let mut notes = self.notes.iter();
+        let exact = notes.clone().find(|(s, _)| same(s));
+        let Some((_, noted)) = exact.or_else(|| notes.find(|(s, _)| all(s))) else {
             return;
         };
         // Those of a display gone before, moved to one that goes now, aren't moved by hand
@@ -206,6 +211,19 @@ impl Keeper {
         }
     }
 
+    /// Before [`Self::due`], with displays at `screens`: windows due back on one that went
+    /// again, before that's told, wait on. Nothing goes where no display is.
+    pub fn put_off(&mut self, now: Instant, screens: &[IRect]) {
+        for g in &mut self.gone {
+            if let Next::Return(at, screen) = g.next
+                && at <= now
+                && !screens.iter().any(|s| on(&screen, s))
+            {
+                g.next = Next::Return(now + RETURN_WAIT, screen);
+            }
+        }
+    }
+
     /// When [`Self::due`] next has something to say.
     pub fn next_due(&self) -> Option<Instant> {
         let times = self.gone.iter().filter_map(|g| match g.next {
@@ -237,7 +255,8 @@ impl Keeper {
                             continue;
                         };
                         let there = !is.minimized && on(&is.rect, &screen);
-                        let by_hand = after.is_some_and(|a| !is.stands_as(&a));
+                        let by_hand = after
+                            .is_some_and(|a| !is.stands_as(&a) && !carried(&self.notes, &a, is));
                         if !there && !by_hand {
                             moves.push(returned(was, g.screen, screen));
                         }
@@ -262,6 +281,30 @@ impl Keeper {
             }
         }
     }
+}
+
+/// Whether a window that stood as `after` stands as `is` only because its display is at
+/// another place since the layout changed: the main one is always at the desktop's origin,
+/// so when it's back the others move, and Windows takes their windows with them.
+fn carried(notes: &VecDeque<(Vec<IRect>, Vec<Placed>)>, after: &Placed, is: &Placed) -> bool {
+    let Some((now, _)) = notes.front() else {
+        return false;
+    };
+    let Some((before, windows)) = notes.iter().find(|(s, _)| s != now) else {
+        return false;
+    };
+    // Not one moved by hand before that.
+    if !(windows.iter()).any(|w| w.hwnd == is.hwnd && w.stands_as(after)) {
+        return false;
+    }
+    let under = |all: &[IRect], r: &IRect| all.iter().find(|s| on(r, s)).copied();
+    let (Some(was), Some(to)) = (under(before, &after.rect), under(now, &is.rect)) else {
+        return false;
+    };
+    let mut there = *after;
+    there.rect.x += to.x - was.x;
+    there.rect.y += to.y - was.y;
+    (was.w, was.h) == (to.w, to.h) && is.stands_as(&there)
 }
 
 /// `w`, from the display at `from`, at the same relative place on `to`, no larger than it.
@@ -320,7 +363,7 @@ mod tests {
         let mut k = Keeper::default();
         k.seen(vec![MAIN, SIDE], windows.to_vec());
         k.seen(vec![MAIN], Vec::new());
-        k.left(&[side()], now);
+        k.left(&[side()], &[MAIN, SIDE], now);
         assert_eq!(k.next_due(), Some(now));
         let moves = k.due(now, WORK, windows);
         make(&moves, windows);
@@ -346,7 +389,7 @@ mod tests {
         w[1].minimized = true;
         let mut k = Keeper::default();
         k.seen(vec![MAIN, SIDE], start.to_vec());
-        k.left(&[side()], now + RETURN_WAIT);
+        k.left(&[side()], &[MAIN, SIDE], now + RETURN_WAIT);
         assert!(k.due(now, WORK, &w).is_empty(), "not yet");
         let moves = k.due(now + RETURN_WAIT, WORK, &w);
         assert_eq!(moves.len(), 2);
@@ -400,7 +443,7 @@ mod tests {
         let start = window(1, IRect::new(2000, 200, 600, 400));
         let mut k = Keeper::default();
         k.seen(vec![MAIN, SIDE], vec![start]);
-        k.left(&[side()], now + RETURN_WAIT);
+        k.left(&[side()], &[MAIN, SIDE], now + RETURN_WAIT);
         // Back at another place among the displays.
         let moved = IRect::new(-2560, 0, 2560, 1440);
         k.back("SIDE", moved, now);
@@ -418,7 +461,7 @@ mod tests {
         k.back("SIDE", SIDE, now + RETURN_WAIT);
         // Noted while it was back, its window not on it yet.
         k.seen(vec![MAIN, SIDE], w.to_vec());
-        k.left(&[side()], now);
+        k.left(&[side()], &[MAIN, SIDE], now);
         assert!(k.due(now, WORK, &w).is_empty(), "moved already");
         k.back("SIDE", SIDE, now);
         let moves = k.due(now, WORK, &w);
@@ -436,7 +479,7 @@ mod tests {
         let there = window(1, IRect::new(-1800, 100, 600, 400));
         w[0] = there;
         k.seen(vec![other, MAIN], w.to_vec());
-        k.left(&[("OTHER".into(), other)], now);
+        k.left(&[("OTHER".into(), other)], &[other, MAIN], now);
         let moves = k.due(now, WORK, &w);
         assert_eq!(moves.len(), 1);
         make(&moves, &mut w);
@@ -456,7 +499,7 @@ mod tests {
         // It stands on the main display, which goes next; Windows moves it to a third.
         let third = IRect::new(-1920, 0, 1920, 1080);
         k.seen(vec![third, MAIN], w.to_vec());
-        k.left(&[("MAIN".into(), MAIN)], now);
+        k.left(&[("MAIN".into(), MAIN)], &[third, MAIN], now);
         w[0] = window(1, IRect::new(-1900, 10, 600, 400));
         let moves = k.due(now, third, &w);
         assert_eq!(moves.len(), 1);
@@ -466,6 +509,68 @@ mod tests {
         let moves = k.due(now, third, &w);
         make(&moves, &mut w);
         assert_eq!(w, [start]);
+    }
+
+    #[test]
+    fn the_main_displays_windows_go_and_return_though_the_other_takes_its_place() {
+        let now = Instant::now();
+        // Two as large: when the main one goes, the other is where it was.
+        let other = IRect::new(1920, 0, 1920, 1080);
+        let start = [
+            window(1, IRect::new(100, 100, 600, 400)),
+            window(2, IRect::new(2000, 200, 600, 400)),
+            window(3, IRect::new(300, 300, 600, 400)),
+        ];
+        let at = |x| window(2, IRect::new(x, 200, 600, 400));
+        let mut k = Keeper::default();
+        k.seen(vec![MAIN, other], start.to_vec());
+        // Noted since, before the loss is told.
+        let mut w = [start[0], at(80), start[2]];
+        k.seen(vec![MAIN], w.to_vec());
+        k.left(&[("MAIN".into(), MAIN)], &[other, MAIN], now);
+        let moves = k.due(now, WORK, &w);
+        let moved = |m: &[Move]| m.iter().map(|m| m.hwnd).collect::<Vec<_>>();
+        assert_eq!(moved(&moves), [1, 3], "not the other display's own");
+        make(&moves, &mut w);
+        k.moved(&moves, &w);
+        // One is moved by hand.
+        w[2].rect.x += 200;
+        k.seen(vec![MAIN], w.to_vec());
+        // It's back; the other moves aside, its windows with it.
+        for w in &mut w {
+            w.rect.x += 1920;
+        }
+        k.back("MAIN", MAIN, now);
+        k.seen(vec![MAIN, other], w.to_vec());
+        let moves = k.due(now, WORK, &w);
+        assert_eq!(moved(&moves), [1]);
+        assert_eq!(moves[0].rect, start[0].rect);
+    }
+
+    #[test]
+    fn windows_wait_for_a_display_that_went_again_before_it_was_told() {
+        let now = Instant::now();
+        let start = window(1, IRect::new(2000, 100, 600, 400));
+        let mut w = [start];
+        let mut k = Keeper::default();
+        k.seen(vec![MAIN, SIDE], w.to_vec());
+        k.left(&[side()], &[MAIN, SIDE], now);
+        let moves = k.due(now, WORK, &w);
+        make(&moves, &mut w);
+        k.moved(&moves, &w);
+        // Back, and gone again as they're due.
+        k.back("SIDE", SIDE, now);
+        k.seen(vec![MAIN, SIDE], w.to_vec());
+        k.put_off(now, &[MAIN]);
+        assert_eq!(k.due(now, WORK, &w), []);
+        k.left(&[side()], &[MAIN, SIDE], now);
+        assert_eq!(k.due(now, WORK, &w), []);
+        // Back to stay.
+        k.back("SIDE", SIDE, now);
+        k.put_off(now, &[MAIN, SIDE]);
+        let moves = k.due(now, WORK, &w);
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].rect, start.rect);
     }
 
     #[test]
@@ -518,16 +623,16 @@ mod tests {
         k.seen(vec![MAIN, SIDE], vec![a, window(2, a.rect)]);
         k.seen(vec![MAIN], vec![]);
         // The order they're told in doesn't matter.
-        k.left(&[side(), ("FAR".into(), far)], now);
+        k.left(&[side(), ("FAR".into(), far)], &[far, SIDE, MAIN], now);
         assert_eq!(k.gone.len(), 2);
         assert_eq!(k.gone[0].windows, [(a, None)]);
         assert_eq!(k.gone[1].windows, [(b, None)]);
         // Told one at a time, a window stays the first's.
         let mut k = Keeper::default();
         k.seen(vec![MAIN, SIDE, far], vec![a, b]);
-        k.left(&[("FAR".into(), far)], now);
+        k.left(&[("FAR".into(), far)], &[MAIN, SIDE, far], now);
         k.seen(vec![MAIN, SIDE], vec![a, window(2, a.rect)]);
-        k.left(&[side()], now);
+        k.left(&[side()], &[MAIN, SIDE], now);
         assert_eq!(k.gone[1].windows, [(a, None)]);
     }
 }
