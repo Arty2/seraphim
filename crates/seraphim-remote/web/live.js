@@ -9,10 +9,13 @@ const Source = globalThis.ManagedMediaSource ?? globalThis.MediaSource;
 /** It's asked for again this long after it ended or didn't come. */
 const RETRY_MS = 1500;
 /** Sooner when it had played this long: a display changed, say, and its film starts over. */
-const AGAIN = { after: 5000, ms: 200 };
+const AGAIN = { after: 1000, ms: 200 };
 /** Nothing for this long is a lost link, which the browser may never say: the PC sends
     pictures all the time. The first takes longer than live.rs's WAIT at most. */
 const QUIET_MS = { first: 15000, next: 5000 };
+/** How long the last picture stays when the film ends, while the next one starts: black in
+    between would flash. */
+const HOLD_MS = 4000;
 /** Seconds behind the newest picture: further, it jumps there; further than `late`, it
     plays a little faster. */
 const BEHIND = { far: 1, late: 0.3, at: 0.1, faster: 1.1 };
@@ -39,7 +42,11 @@ export class Desktop {
     this.failed = false;
     this.shows = false;
     this.screen = null;
-    addEventListener("pointerdown", () => this.video?.play().catch(() => {}));
+    /** For Debug: what it does, what it plays, how often it began and why it last ended. */
+    this.told = { state: "off", kind: "", began: 0, ended: "" };
+    addEventListener("pointerdown", () => {
+      for (const v of this.box.children) v.play().catch(() => {});
+    });
     // Out of sight it isn't asked for: the PC encodes it only while it's watched.
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) this.stop();
@@ -55,17 +62,31 @@ export class Desktop {
     this.id = null;
     this.screen = null;
     this.failed = false;
+    this.told.state = "off";
     this.clear();
   }
 
   clear() {
+    this.letGo();
     this.shows = false;
     this.box.hidden = true;
-    if (!this.video) return;
-    this.video.removeAttribute("src");
-    this.video.load();
-    this.video.remove();
     this.video = null;
+    this.drop();
+  }
+
+  letGo() {
+    clearTimeout(this.held);
+    this.held = null;
+  }
+
+  /** Lets go of every video but the one that shows. */
+  drop() {
+    for (const v of [...this.box.children]) {
+      if (v === this.video) continue;
+      v.removeAttribute("src");
+      v.load();
+      v.remove();
+    }
   }
 
   /** Shows `screen`'s desktop while there's one to show; whether it's in the picture. */
@@ -103,28 +124,36 @@ export class Desktop {
     const settled = () => new Promise((done, bad) => { waits = { done, bad }; });
     signal.addEventListener("abort", () => waits?.bad(signal.reason), { once: true });
     heard(QUIET_MS.first);
+    this.told.state = "starting";
+    let why = "ended";
     try {
       if (!Source) throw new Unplayable();
       const r = await fetch(`/live/${this.id}`, { signal });
-      if (!r.ok) throw new Error(r.status);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const kind = r.headers.get("Content-Type");
       if (!Source.isTypeSupported(kind)) throw new Unplayable();
       const source = new Source();
       url = URL.createObjectURL(source);
-      this.clear();
+      this.told.kind = kind;
       const video = silentVideo();
       // An iPhone plays one of these only when it can't go to a TV.
       video.disableRemotePlayback = true;
       video.addEventListener("loadeddata", () => {
-        if (this.video !== video) return;
+        if (this.going !== going) return;
         began = performance.now();
+        // Only now does the last picture before it go.
+        this.letGo();
+        this.video = video;
+        this.drop();
+        this.told.state = "playing";
+        this.told.began += 1;
         this.shows = true;
         this.box.hidden = false;
         this.place();
         this.changed();
       });
-      this.video = video;
-      this.box.append(video);
+      // Under the one that shows, until it has a picture itself.
+      this.box.prepend(video);
       const opened = settled();
       source.addEventListener("sourceopen", () => waits.done(), { once: true });
       video.src = url;
@@ -149,6 +178,7 @@ export class Desktop {
         }
       }
     } catch (e) {
+      why = signal.aborted ? "no picture came" : `${e.name === "Error" ? "" : `${e.name} `}${e.message}`;
       // Not when it has played: then it can, and one piece was bad.
       if (this.going === going) this.failed = e instanceof Unplayable && began === null;
     } finally {
@@ -157,10 +187,18 @@ export class Desktop {
       going.abort();
     }
     if (this.going !== going) return;
-    // Over: the desktop was covered, or the link went. The next state says which.
-    this.clear();
+    // Over: the desktop was covered, or the link went. The next state says which; until
+    // then the last picture stays, but not for long.
+    this.told.state = this.failed ? "can't play" : "waiting";
+    this.told.ended = `${new Date().toLocaleTimeString()} ${why}`;
+    if (this.failed) this.clear();
     this.changed();
     if (this.failed) return;
+    // Counted from the first end: tries that fail don't keep it.
+    this.held ??= setTimeout(() => {
+      this.clear();
+      this.changed();
+    }, HOLD_MS);
     const played = began !== null && performance.now() - began > AGAIN.after;
     this.retry = setTimeout(() => this.id && this.start(), played ? AGAIN.ms : RETRY_MS);
   }
@@ -168,6 +206,7 @@ export class Desktop {
   /** Stays near the newest picture. */
   keepUp(video, buffer) {
     const { buffered } = buffer;
+    this.behind = buffered.length ? buffered.end(buffered.length - 1) - video.currentTime : null;
     if (!buffered.length) return;
     const last = buffered.length - 1;
     const end = buffered.end(last);
@@ -183,5 +222,21 @@ export class Desktop {
     placeBox(this.box, this.svg, this.screen, "#000000");
     // The display's shape in the virtual screen's: a copy's fit goes for both.
     if (this.video) this.video.style.objectFit = FILLS[this.screen.fit] ?? "contain";
+  }
+
+  /** For Debug, line by line. */
+  debug() {
+    const { state, kind, began, ended } = this.told;
+    if (state === "off") return [state];
+    const v = this.video;
+    const q = v?.getVideoPlaybackQuality?.();
+    return [
+      state,
+      v && `${v.videoWidth} × ${v.videoHeight}, ${(this.behind ?? 0).toFixed(2)} s behind, × ${v.playbackRate}`,
+      q && `${q.totalVideoFrames} pictures, ${q.droppedVideoFrames} dropped`,
+      kind,
+      `began ${began} ×`,
+      ended && `ended ${ended}`,
+    ].filter(Boolean);
   }
 }

@@ -6,7 +6,7 @@ lives in Git and `CHANGELOG.md`.
 ## Now
 
 **v0.6.0, unreleased: the owner's list** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on
-Linux, clippy for Windows, `--demo --screenshots` and `demo-display` under Wine; **not run on Windows**). Next: the
+Linux, clippy for Windows, `--demo` under Wine, by hand and by `--screenshots`, and the devices' page in Chromium with made-up shows; **not run on Windows**). Next: the
 demo script on Windows, then TESTING.md, "Test now: v0.6.0".
 - Windows of a disconnected display (`core/leaving.rs`, `win/leaving.rs`, `app/leaving.rs`): a thread notes
   where the windows are every 2 s, since Windows has moved them by the time the loss is heard of. They go to
@@ -15,6 +15,13 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   In the demo a display disconnects from its menu or by `seraphim-cli demo-display 2 off`.
 - Virtual screens have a `Rotation` (old files with `portrait` and `turned_deg` still read), and the server
   keeps each connected device's browser and address in memory only: not saved, logged or sent to devices.
+- A device's live picture (`web/live.js`): the last picture stays until the next film has one, or 4 s; a
+  capture goes on 3 s unwatched (`LINGER`); a film described anew goes on (`remote/live.rs` in core took the
+  encoder's own description for the first picture and the picture's for later ones, so where they differ
+  every film ended at its second key picture, 2 s in). That this is what flashed on the owner's device isn't
+  proven; the page's Debug counts the starts and says why the last one ended.
+- A browser on this PC doesn't get the live picture of the display it's on (`hold_back` in `app/remote.rs`),
+  known by its window's title, as Windows doesn't say which window a connection is of.
 - The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
 - Devices moved from the Show panel's title bar to the toolbar (`views/devices.rs`); the virtual screens' settings
   are only in the Inspector. The README's pictures were taken of v0.6.0 under Wine, built for

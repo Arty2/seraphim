@@ -315,6 +315,14 @@ pub struct Reached {
     pub address: std::net::IpAddr,
 }
 
+impl Reached {
+    /// Whether it's a browser on the PC Seraphim runs on.
+    pub fn is_this_pc(&self) -> bool {
+        // Only a PC's own addresses can be taken on it; nothing is sent.
+        self.address.is_loopback() || std::net::UdpSocket::bind((self.address, 0)).is_ok()
+    }
+}
+
 /// The browser and the address of `devices`, as one line each: the first's, and how many
 /// more there are ("Chrome", "192.168.1.20 +2"). Empty when not known.
 pub fn reached(devices: &[Reached]) -> (String, String) {
@@ -476,6 +484,17 @@ mod tests {
             browser_from_agent("Gecko/20100101 Firefox/140.0"),
             Some("Firefox")
         );
+    }
+
+    #[test]
+    fn a_browser_on_this_pc_is_told_from_another_device() {
+        let at = |address: [u8; 4]| Reached {
+            browser: None,
+            address: address.into(),
+        };
+        assert!(at([127, 0, 0, 1]).is_this_pc());
+        // One for examples: no PC has it.
+        assert!(!at([192, 0, 2, 1]).is_this_pc());
     }
 
     #[test]

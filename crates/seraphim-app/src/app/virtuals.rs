@@ -27,6 +27,12 @@ pub(super) fn is_virtual_name(gdi: &str) -> bool {
 }
 
 impl SeraphimApp {
+    /// What a virtual screen is called until it's renamed: by its letter.
+    pub fn virtual_name(&self, v: &VirtualScreen) -> String {
+        self.i18n
+            .t_args("virtual-name", &[("letter", v.letter().into())])
+    }
+
     /// The virtual screens as displays, right of `displays`: where the canvas has each, at
     /// [`VirtualScreen::tile`]'s size there.
     pub fn virtual_monitors(&self, displays: &[IRect]) -> Vec<(&VirtualScreen, Monitor)> {
@@ -42,11 +48,10 @@ impl SeraphimApp {
         let all = self.show.virtual_screens.iter().filter(|v| wanted(v));
         let all: Vec<_> = all.collect();
         let sizes: Vec<_> = all.iter().map(|v| v.tile()).collect();
-        let unnamed = self.i18n.t("virtual-screen");
         virtuals::beside(displays, &sizes)
             .into_iter()
             .zip(all)
-            .map(|(r, v)| (v, v.monitor((r.x, r.y), &unnamed)))
+            .map(|(r, v)| (v, v.monitor((r.x, r.y), &self.virtual_name(v))))
             .collect()
     }
 
@@ -95,7 +100,7 @@ impl SeraphimApp {
         if v.follows.is_some() {
             return self.followed(v);
         }
-        Some(v.monitor((0, 0), &self.i18n.t("virtual-screen")))
+        Some(v.monitor((0, 0), &self.virtual_name(v)))
     }
 
     /// Whether virtual screen `v` is black: with the display it follows, or by itself.
@@ -131,6 +136,7 @@ impl SeraphimApp {
 
     pub(super) fn edit_virtual(&mut self, edit: Edit) {
         self.demo_redraw = true;
+        let by_default = self.watched_by_default();
         let find = |list: &mut Vec<VirtualScreen>, n: u32, f: &dyn Fn(&mut VirtualScreen)| {
             if let Some(v) = list.iter_mut().find(|v| v.number == n) {
                 f(v);
@@ -154,6 +160,7 @@ impl SeraphimApp {
             Edit::Resolution(n, r) => find(list, n, &|v| v.resolution = Some(r)),
             Edit::Fit(n, f) => find(list, n, &|v| v.fit = f),
             Edit::Follow(n, id) => {
+                self.remote.stay_on(n, by_default.as_deref());
                 find(list, n, &|v| v.follows.clone_from(&id));
                 if id.is_some() {
                     // The audience's mark is the followed display's.

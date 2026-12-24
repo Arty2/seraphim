@@ -15,7 +15,7 @@ mod serve;
 mod video;
 mod words;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -136,6 +136,9 @@ struct Inner {
     streams: HashMap<DeviceId, usize>,
     /// Where the connected ones are.
     reached: HashMap<DeviceId, Reached>,
+    /// Devices whose windows are on this PC's own displays, and the live pictures of those
+    /// displays: they don't get them.
+    held_back: (HashSet<DeviceId>, HashSet<String>),
     /// How often each device was asked to flash.
     flashes: HashMap<DeviceId, u32>,
     /// Every open socket, to close them all when the server stops.
@@ -240,6 +243,7 @@ impl Server {
                 attempts: Attempts::default(),
                 streams: HashMap::new(),
                 reached: HashMap::new(),
+                held_back: Default::default(),
                 flashes: HashMap::new(),
                 sockets: HashMap::new(),
                 next_socket: 0,
@@ -304,6 +308,20 @@ impl Server {
     /// app makes these, and no others.
     pub fn watched_live(&self) -> Vec<String> {
         self.shared.lives.watched()
+    }
+
+    /// `devices` don't get the live pictures `ids`: their windows are on those displays, and
+    /// would show themselves.
+    pub fn hold_back(&self, devices: HashSet<DeviceId>, ids: HashSet<String>) {
+        let mut i = self.shared.lock();
+        let held = (devices, ids);
+        if i.held_back == held {
+            return;
+        }
+        i.held_back = held;
+        i.revision += 1;
+        drop(i);
+        self.shared.changed.notify_all();
     }
 
     /// Where the pieces of live picture `id` go, from the thread that makes them: in place

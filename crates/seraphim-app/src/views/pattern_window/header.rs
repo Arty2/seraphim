@@ -488,9 +488,11 @@ pub(super) fn composite(
                 }
                 // Where Seraphim's own windows sit: Preview outlines them, as the canvas
                 // does; Live shows them as the audience sees them, outlined in white.
-                if live {
+                // A virtual screen, or one that isn't connected, has no windows on it.
+                let there = seraphim_core::profiles::stand_in_id(&m.gdi_name).is_none();
+                if there && live {
                     own_windows_live(ui, &p, app, m, r);
-                } else {
+                } else if there {
                     crate::views::canvas::self_marker(ui, app, m, r);
                 }
             } else {

@@ -72,8 +72,15 @@ impl Live {
     }
 
     fn add(&mut self, piece: Piece) {
+        let mut bytes = piece.bytes;
         if let Some(s) = piece.start {
-            self.over();
+            if self.start.as_ref().is_some_and(|now| now.0 == s.codec) {
+                // The same film, described anew: a browser takes that in the middle of it.
+                // Ending it here would leave every device black for a moment.
+                bytes = [s.bytes.as_slice(), &bytes].concat();
+            } else {
+                self.over();
+            }
             self.start = Some(Arc::new((s.codec, s.bytes)));
         }
         if piece.key {
@@ -83,7 +90,7 @@ impl Live {
             self.first = self.key;
             self.key = self.first + self.pieces.len() as u64;
         }
-        self.pieces.push(piece.bytes.into());
+        self.pieces.push(bytes.into());
     }
 
     /// Where a device that wants piece `next` goes on from: there, or, too far behind, from
@@ -291,10 +298,18 @@ mod tests {
         l.add(piece(4, true, false));
         assert_eq!((l.first, l.key, l.pieces.len()), (2, 4, 3));
         assert_eq!(*l.pieces[2], [4]);
-        // The encoder starts over: nothing before goes with what comes.
+        // Described anew, it's the same film, with the description in it.
         let run = l.run;
         l.add(piece(5, true, true));
-        assert_eq!((l.first, l.key, l.pieces.len()), (5, 5, 1));
+        assert_eq!((l.run, l.pieces.last().map(|p| p.len())), (run, Some(2)));
+        // Another codec: nothing before goes with what comes.
+        let mut other = piece(5, true, true);
+        other.start = Some(Start {
+            codec: "avc1.42c028".into(),
+            bytes: vec![5],
+        });
+        l.add(other);
+        assert_eq!((l.first, l.key, l.pieces.len()), (6, 6, 1));
         assert_ne!(l.run, run);
     }
 

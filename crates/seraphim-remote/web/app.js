@@ -78,8 +78,13 @@ let retry = 0;
 let starts = 0;
 /** The PIN a link brought, until it's known whether this device needs one. */
 let linked = null;
+/** For Debug: the last word from the PC, a round trip to it, how often this joined. */
+let heardAt = 0;
+let trip = 0;
+let joined = 0;
 
 function heard() {
+  heardAt = performance.now();
   clearTimeout(quiet);
   quiet = setTimeout(lose, QUIET_MS);
 }
@@ -113,6 +118,7 @@ async function start() {
   if (status === 401) return pin ? join(pin, false) : askPin();
   events?.close();
   events = new EventSource("/events");
+  joined += 1;
   events.onerror = lose;
   heard();
   events.addEventListener("ping", heard);
@@ -148,10 +154,11 @@ async function setClock() {
     for (let i = 0; i < CLOCK_SAMPLES; i += 1) {
       const from = performance.now();
       const { ms } = await (await fetch("/time")).json();
-      const trip = performance.now() - from;
-      if (trip < best) {
-        best = trip;
-        offset = ms + trip / 2 - Date.now();
+      const took = performance.now() - from;
+      if (took < best) {
+        best = took;
+        trip = took;
+        offset = ms + took / 2 - Date.now();
       }
     }
   } catch {
@@ -360,6 +367,48 @@ function rest(where) {
   desktops[where].stop();
 }
 
+/** Debug's lines: what this device shows, over what link, and how its pictures come. For
+    reading out or a screenshot; nothing of it leaves the device. */
+function drawDebug() {
+  if ($("debug-panel").hidden || !show) return;
+  const s = show.screens[0];
+  const { innerWidth: w, innerHeight: h, devicePixelRatio: k } = window;
+  const v = players.watch;
+  const rows = [
+    ["remote-debug-screen", s && [
+      `${s.key.replace(/^V(\d+)$/, (_, n) => String.fromCharCode(64 + Number(n)))}, ${s.width} × ${s.height}`,
+      s.copy_of && `copy of ${s.copy_of.join(" × ")}`,
+      `${s.fit ?? "fit"}, turned ${s.turned_deg ?? 0}°`,
+      s.blackout && "black",
+    ]],
+    ["remote-debug-page", [`${w} × ${h}, × ${Math.round(k * 100) / 100}`]],
+    ["remote-debug-link", [
+      body.classList.contains("lost") ? "lost" : "connected",
+      `last word ${((performance.now() - heardAt) / 1000).toFixed(0)} s ago, round trip ${Math.round(trip)} ms`,
+      `clock ${Math.round(offset)} ms off, joined ${joined} ×`,
+    ]],
+    ["remote-debug-desktop", s?.shows_itself ? ["this window is on it"] : desktops.watch.debug()],
+    ["remote-debug-video", v.id ? [
+      v.failed ? "can't play" : v.shows ? "playing" : "waiting",
+      `${v.video.videoWidth} × ${v.video.videoHeight}, at ${v.video.currentTime.toFixed(2)} s, × ${v.video.playbackRate}`,
+    ] : ["off"]],
+  ];
+  $("debug-panel").replaceChildren(...rows.flatMap(([id, lines]) => {
+    const [dt, dd] = [document.createElement("dt"), document.createElement("dd")];
+    dt.textContent = t(id);
+    dd.textContent = lines ? lines.filter(Boolean).join("\n") : "none";
+    return [dt, dd];
+  }));
+}
+setInterval(drawDebug, 500);
+$("debug").onclick = () => {
+  const panel = $("debug-panel");
+  panel.hidden = !panel.hidden;
+  $("debug").setAttribute("aria-pressed", !panel.hidden);
+  $("debug").classList.toggle("on", !panel.hidden);
+  drawDebug();
+};
+
 /** Draws what a screen shows, its video or its desktop moving behind it. */
 function drawLive(where, s, at, desktop) {
   const player = players[where];
@@ -394,6 +443,7 @@ function drawScreens() {
   if (me.role === "watch") {
     const s = show.screens[0];
     $("no-screen").hidden = Boolean(s);
+    $("shows-itself").hidden = !s?.shows_itself;
     $("watch-screen").style.display = s ? "" : "none";
     rest("live");
     dressStage($("watch-stage"), $("watch"), s);
@@ -529,10 +579,12 @@ function updateControl() {
   const next = show.preview_on;
   const set = SECTIONS.filter((x) => has(s.own, x) || has(s.live, x));
   const live = set.some((x) => !s.staged[x]);
-  $("next-picture").hidden = !next;
+  // Off, its place stays, crossed out as on the PC.
+  $("next-picture").disabled = !next;
+  $("next-picture").classList.toggle("off", !next);
   $("preview").classList.toggle("on", next);
   for (const b of all("#all-switch button")) b.disabled = !next;
-  light("all-switch", live);
+  light("all-switch", live || !next);
   // A virtual screen is never set with the displays.
   const own = s.key.startsWith("V");
   $("sync").classList.toggle("on", show.sync && !own);

@@ -289,11 +289,11 @@ mod tests {
         assert_eq!(s.key().id(), "V12");
         assert!(crate::remote::is_virtual(&s.key().id()));
         assert_eq!(number_of(&s.key()), Some(12));
-        let m = s.monitor((5, 6), "Virtual Screen");
+        let m = s.monitor((5, 6), "Screen L");
         assert_eq!(crate::profiles::stand_in_id(&m.gdi_name), Some("V12"));
         assert_eq!(m.rect, IRect::new(5, 6, 1080, 1920));
         assert_eq!(m.nickname.as_deref(), Some("Lectern"));
-        assert_eq!(v(1).monitor((0, 0), "Virtual Screen").nickname, None);
+        assert_eq!(v(1).monitor((0, 0), "Screen L").nickname, None);
         assert_eq!(number_of(&crate::profiles::planned_key(1)), None);
     }
 

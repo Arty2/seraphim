@@ -2394,6 +2394,7 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("drawing or showing a frame");
         let ctx = ui.ctx().clone();
         let mut cmds = Vec::new();
+        crate::views::devices::escape_closes(&ctx);
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),

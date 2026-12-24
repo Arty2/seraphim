@@ -202,8 +202,10 @@ impl Writer {
         let mut key = false;
         for u in units(encoded) {
             match u[0] & 0x1F {
-                SEQUENCE => sequence = sequence.or(Some(u)),
-                PICTURE => parameters = parameters.or(Some(u)),
+                // The last ones: the encoder's description of itself, put before its first
+                // picture, may differ a little from the one in the picture, which holds.
+                SEQUENCE => sequence = Some(u),
+                PICTURE => parameters = Some(u),
                 kind @ (SLICE | KEY_SLICE) => {
                     key |= kind == KEY_SLICE;
                     sample.extend((u.len() as u32).to_be_bytes());
@@ -465,6 +467,16 @@ mod tests {
         let next = w.picture(&[0, 0, 0, 1, 0x41, 5]).unwrap();
         assert!(!next.key && next.start.is_none());
         // The same description again isn't told again.
+        assert!(w.picture(&key(&[0x65, 7])).unwrap().start.is_none());
+    }
+
+    #[test]
+    fn the_description_in_the_picture_goes_before_the_encoders_own() {
+        let mut w = Writer::new((1280, 720));
+        // The encoder's own first, a byte off, then the picture's, as every later one has.
+        let mut first = vec![0, 0, 0, 1, 0x67, 0x42, 0xC0, 0x1F, 0x99];
+        first.extend(key(&[0x65, 7]));
+        assert!(w.picture(&first).unwrap().start.is_some());
         assert!(w.picture(&key(&[0x65, 7])).unwrap().start.is_none());
     }
 

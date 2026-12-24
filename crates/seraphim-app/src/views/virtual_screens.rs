@@ -256,7 +256,7 @@ pub(super) fn card(
     head: Rect,
     out: &mut Vec<Command>,
 ) {
-    let m = v.monitor((0, 0), &app.i18n.t("virtual-screen"));
+    let m = v.monitor((0, 0), &app.virtual_name(v));
     let gone = watching(app, v).is_empty();
     let id = Id::unique(("virtual duplicate", v.number));
     let resp = ui.interact(r, id, Sense::click());
@@ -282,7 +282,7 @@ pub(super) fn card(
 
 /// One under the widget's tiles: its square and name. A click selects it.
 pub(super) fn chip(ui: &Ui, app: &SeraphimApp, v: &VirtualScreen, r: Rect, out: &mut Vec<Command>) {
-    let m = v.monitor((0, 0), &app.i18n.t("virtual-screen"));
+    let m = v.monitor((0, 0), &app.virtual_name(v));
     let gone = watching(app, v).is_empty();
     let color = border(app, v, gone);
     let badge = super::widget::chip(ui, &m, r, gone, out);
@@ -413,7 +413,8 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Co
     let i18n = &app.i18n;
     let none = || (0usize, i18n.t("mirror-none"));
     let mut ids: Vec<String> = Vec::new();
-    let mut options = vec![none()];
+    // Not None: it shows its own picture, as a virtual screen.
+    let mut options = vec![(0, i18n.t("virtual-screen"))];
     let connected = app.monitors().iter().filter(|m| m.mirror_of.is_none());
     for m in connected {
         ids.push(m.key.id());
@@ -499,7 +500,7 @@ fn inspector_header(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut
     use super::inspector::{
         BADGE_GAP, HEADER_BADGE, HEADER_H, HEADER_INSET, RELATION_GAP, RELATION_H,
     };
-    let m = v.monitor((0, 0), &app.i18n.t("virtual-screen"));
+    let m = v.monitor((0, 0), &app.virtual_name(v));
     let devices = watching(app, v);
     let gone = devices.is_empty();
     let relation = relation(app, v);
@@ -520,7 +521,8 @@ fn inspector_header(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut
     }
     let bin = Rect::from_min_size(pos2(rect.right() - side, badge.top()), vec2(side, side));
     let at = egui::UiBuilder::new().max_rect(bin);
-    ui.scope_builder(at, |ui| remove_button(ui, app, v, out));
+    // Not `scope_builder`: what comes after would start under the button, in the header.
+    remove_button(&mut ui.new_child(at), app, v, out);
     let end = bin.left() - 8.0;
     let audience = audience(app, v);
     let renamed = super::inspector::name_in_place(ui, app, &m, audience, gone, badge, end);

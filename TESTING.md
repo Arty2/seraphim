@@ -235,6 +235,19 @@ Tick what works; note what doesn't.
 - [ ] The Show panel has no ×. Holding Ctrl+Shift, docked or detached, its dock button is an × that closes it.
 - [ ] The detached Show panel's edge is one thin line, as thick at the top as at the sides.
 - [ ] Devices, off: address, QR code, PIN and Add Virtual Screen are there, grayed out; on: they work.
+- [ ] Devices: × at the right of its On / Off switch closes it, and so does Esc, which then does nothing
+      else: a docked Show panel stays, and Esc twice doesn't go to the widget.
+- [ ] **Virtual screen that duplicates** (A, on a phone or tablet): Duplicate display 2, an audience display
+      with nothing over it. The desktop plays without going black, for a few minutes. If it flashes, tap the
+      screen, press Debug (bottom left) and send a picture of it: "began" and "ended" say why. Then
+      Duplicate → Virtual Screen: the device shows A's own picture, not the desktop. Close its page: A can
+      still be picked in the Show panel's list and given a pattern.
+- [ ] The same in a browser on this PC, its window on display 2: a note instead of the desktop, within a
+      second or two. Drag the window to another display: the desktop comes.
+- [ ] A watching device's buttons: Debug at the left; the gear, then Full Screen with its name, at the right.
+- [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
+      (Safari too). Preview off: Next stays beside Live, crossed out;
+      on a wide screen they're side by side too.
 - [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
       Previews → Preview Button in the Toolbar keeps it there.
 - [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it

@@ -1562,7 +1562,8 @@ struct Floating {
 /// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`): just above
 /// the tile and labels of the monitor it copies (`tiles[source]`, `placed[source]`), or else
 /// just under them, whichever is in `area` and clear of `tiles` and of every other label.
-/// With room for neither, at the top of `area`, or under the first of `tiles` it can be. `under_first`: the other way round.
+/// With room for neither, at the top of `area`, or under the first of `tiles` it can be. `under_first`: the other way round,
+/// and moved aside where others have the place.
 fn floating(
     placed: &[Placed],
     source: usize,
@@ -1593,8 +1594,26 @@ fn floating(
     if under_first {
         places.reverse();
     }
+    // Placed last, it makes way for the duplicates' row: to a side of what's there, the
+    // nearest first.
+    let mut beside: Vec<Rect> = Vec::new();
+    if under_first {
+        for p in &places {
+            let row = tiles.iter().filter(|t| t.y_range().intersects(p.y_range()));
+            beside.extend(
+                row.flat_map(|t| [t.left() - box_w - FLOAT_GAP, t.right() + FLOAT_GAP])
+                    .filter(|l| area.left() <= *l && l + box_w <= area.right())
+                    .map(|l| Rect::from_min_size(pos2(l, p.top()), size)),
+            );
+        }
+        beside.sort_by(|a, b| {
+            let from = |r: &Rect| r.center().distance(tiles[source].center());
+            from(a).total_cmp(&from(b))
+        });
+    }
     let tile = places
         .into_iter()
+        .chain(beside)
         .chain([at(area.top())])
         .chain(tiles.iter().map(|t| at(t.bottom() + FLOAT_DROP)))
         .find(free)

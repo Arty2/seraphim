@@ -34,6 +34,17 @@ pub fn popup_id() -> Id {
     Id::unique("devices_popup")
 }
 
+/// Esc closes the panel, and does nothing else then: called before anything else reads the
+/// keys. In a name being typed it's the field's.
+pub fn escape_closes(ctx: &egui::Context) {
+    if egui::Popup::is_id_open(ctx, popup_id())
+        && !ctx.text_edit_focused()
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        egui::Popup::close_id(ctx, popup_id());
+    }
+}
+
 /// The Devices button and its popover.
 pub fn button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let on = app.remote.is_on();
@@ -72,6 +83,14 @@ fn popover(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.horizontal(|ui| {
         crate::widgets::caps_heading(ui, &t("devices"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if Btn::icon(Icon::Close)
+                .kind(Kind::Quiet)
+                .tip(&t("close"))
+                .show(ui)
+                .clicked()
+            {
+                ui.close();
+            }
             if crate::widgets::toggle(ui, on, true)
                 .on_hover_text(t("devices-switch-tip"))
                 .clicked()
