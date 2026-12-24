@@ -79,11 +79,11 @@ impl PowerButton {
             let asleep = app.ddc_of(m)?.power.is_some_and(is_asleep);
             return asleep.then(|| Self::over_ddc(app, m)).flatten();
         };
-        // One never heard from is on: Windows sees its display. What it last said counts,
-        // however long ago: the widget keeps asking, so an old answer means silence.
+        // One not heard from lately is on, as Windows sees its display: a picture that may
+        // be showing isn't dimmed over an old answer. The widget keeps asking.
         let status = app.projector_status(address)?;
         let off = status
-            .power
+            .power_now()
             .is_some_and(|p| !matches!(p, Power::On | Power::WarmingUp));
         (off || status.switching().is_some())
             .then(|| Self::disconnected(app, &m.key))
