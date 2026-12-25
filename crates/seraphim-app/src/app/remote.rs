@@ -2,7 +2,7 @@
 //! tells it what the screens show and carries out what devices ask, as `seraphim-cli`'s
 //! requests (docs/proposals/remote-control.md).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, TcpStream};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -46,6 +46,10 @@ const PORT_TRIES: u32 = 20;
 const PORT_TRY_EVERY: Duration = Duration::from_millis(250);
 /// How often the PC's addresses are read again while Devices is open.
 const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
+/// How often it's looked at which displays this PC's own browsers are on.
+const WINDOWS_EVERY: Duration = Duration::from_secs(1);
+/// File Explorer's program, as [`seraphim_win::winlist::TopWindow`] names it.
+const FILE_EXPLORER: &str = "explorer.exe";
 /// How long after the devices' file couldn't be saved it's tried again.
 const SAVE_RETRY: Duration = Duration::from_secs(5);
 
@@ -100,6 +104,8 @@ pub struct Remote {
     counted: HashMap<String, Counted>,
     /// The displays' live pictures being sent.
     lives: super::live::Lives,
+    /// When the windows on this PC's displays were last looked at ([`SeraphimApp::hold_back`]).
+    windows_seen: Option<Instant>,
 }
 
 /// What Devices shows of a server that's on.
@@ -174,6 +180,24 @@ impl Remote {
 
     pub(super) fn displays_changed(&mut self) {
         self.lives.displays_changed();
+    }
+
+    /// Devices that show virtual screen `n` only because it's the first there is
+    /// (`by_default`) stay on it: once it follows a display, that display would be the
+    /// first, and they'd be on it for good.
+    pub(super) fn stay_on(&self, n: u32, by_default: Option<&str>) {
+        let id = seraphim_core::virtuals::id(n);
+        let Step::On(r) = &self.step else {
+            return;
+        };
+        if by_default != Some(&id) {
+            return;
+        }
+        for d in r.server.devices() {
+            if d.connected && d.role == Role::Watch && d.screen.is_none() {
+                r.server.set_screen(d.id, Some(id.clone()));
+            }
+        }
     }
 
     pub(super) fn drop_still(&mut self, name: &str) {
@@ -326,7 +350,7 @@ impl SeraphimApp {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        if egui::Popup::is_id_open(ctx, crate::views::pattern_window::devices::popup_id()) {
+        if egui::Popup::is_id_open(ctx, crate::views::devices::popup_id()) {
             self.remote_seen(ctx);
         }
         // Another port in Settings: on again there (a failed one is tried again too).
@@ -371,7 +395,19 @@ impl SeraphimApp {
             r.server.set_videos(self.remote_videos());
             let sources = self.live_sources(&state);
             r.server.publish(state);
-            self.remote.lives.tick(&r.server, &sources);
+            if self.remote.lives.tick(&r.server, &sources) {
+                ctx.request_repaint_after(super::live::LINGER);
+            }
+            if self
+                .remote
+                .windows_seen
+                .is_none_or(|t| t.elapsed() >= WINDOWS_EVERY)
+            {
+                self.remote.windows_seen = Some(Instant::now());
+                if hold_back(&r.server, &sources) {
+                    ctx.request_repaint_after(WINDOWS_EVERY);
+                }
+            }
         }
     }
 
@@ -466,7 +502,7 @@ impl SeraphimApp {
                 .followed(v)
                 .map(|d| (d.rect.w.unsigned_abs(), d.rect.h.unsigned_abs()));
             s.fit = v.fit;
-            s.turned_deg = v.turned_deg;
+            s.turned_deg = u32::from(v.rotation.degrees());
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
             s.open = self.show.is_open_to_devices(&id);
@@ -776,6 +812,34 @@ impl SeraphimApp {
             Ask::On(_) | Ask::Address(_) => {}
         }
     }
+}
+
+/// Keeps the live picture of a display from a browser that's on that display, on this PC:
+/// it would show itself, over and over. By the page's title, as Windows doesn't say which
+/// window a connection is of. Whether there's such a device, to look again.
+fn hold_back(server: &Server, sources: &HashMap<String, super::live::Source>) -> bool {
+    let here = server
+        .devices()
+        .into_iter()
+        .filter(|d| d.reached.is_some_and(|r| r.is_this_pc()));
+    let here: HashSet<DeviceId> = here.map(|d| d.id).collect();
+    let mut shown = HashSet::new();
+    if !here.is_empty() {
+        let windows = seraphim_win::winlist::top_windows();
+        let pages: Vec<_> = windows
+            .iter()
+            // A folder called Seraphim has the page's title in File Explorer.
+            .filter(|w| w.exe != FILE_EXPLORER)
+            .filter(|w| seraphim_core::remote::is_page_title(&w.title))
+            .map(|w| (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2))
+            .collect();
+        let on = |(_, rect, _): &super::live::Source| pages.iter().any(|p| rect.contains(p.0, p.1));
+        let on = sources.iter().filter(|(_, s)| on(s));
+        shown.extend(on.map(|(id, _)| id.clone()));
+    }
+    let any = !here.is_empty();
+    server.hold_back(here, shown);
+    any
 }
 
 fn rgb_text(c: egui::Color32) -> String {

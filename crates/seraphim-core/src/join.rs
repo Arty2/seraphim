@@ -30,8 +30,7 @@ pub struct Join {
     /// (bezel compensation). 0 for a plain join.
     #[serde(default)]
     pub overlap_px: i32,
-    /// Show a dashed line at the seam on the screens themselves (the canvas always shows
-    /// it). Off by default: on projectors the audience would see it.
+    /// Show a dashed line at the seam, on the screens themselves and on the canvas. Off by default: on projectors the audience would see it.
     #[serde(default)]
     pub seam: bool,
     /// The desktop too: the following screen (right or lower) shows a live copy of the

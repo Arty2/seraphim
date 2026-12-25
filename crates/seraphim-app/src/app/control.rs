@@ -957,18 +957,44 @@ impl SeraphimApp {
                 Reply::ok()
             }
             Request::ProfileLoad { name } => {
-                // As `queue` finds it: as typed, else whatever its capitals.
-                let found = |same: &dyn Fn(&str) -> bool| {
-                    let p = self.profiles.iter().find(|p| same(&p.name));
-                    p.map(|p| p.name.clone())
-                };
-                let Some(name) =
-                    found(&|n| n == name).or_else(|| found(&|n| n.eq_ignore_ascii_case(&name)))
-                else {
+                let Some(name) = self.profile_named(&name) else {
                     return Reply::not_found(format!("no profile named {name:?}"));
                 };
                 self.dispatch(ctx, Command::SelectProfile(name));
                 Reply::ok()
+            }
+            Request::ProfileSave { name, replace } => {
+                // As the Save button, off then: it would save a setup of nothing.
+                if self.monitors().is_empty() {
+                    return Reply::failed("not saved: the displays couldn't be read");
+                }
+                let name = match self.profile_named(&name) {
+                    Some(taken) if !replace => {
+                        return Reply::failed(format!(
+                            "a profile named {taken:?} exists (--replace saves over it)"
+                        ));
+                    }
+                    taken => taken.unwrap_or(name),
+                };
+                match self.try_save_profile(&name) {
+                    Ok(()) => Reply::ok(),
+                    Err(e) => {
+                        tracing::error!(error = %e, "seraphim-cli: setup not saved");
+                        Reply::failed(format!("not saved: {e}"))
+                    }
+                }
+            }
+            Request::ProfileDelete { name } => {
+                let Some(name) = self.profile_named(&name) else {
+                    return Reply::not_found(format!("no profile named {name:?}"));
+                };
+                match self.delete_profile(&name) {
+                    Ok(()) => Reply::ok(),
+                    Err(e) => {
+                        tracing::error!(error = %e, "seraphim-cli: setup not deleted");
+                        Reply::failed(format!("not deleted: {e}"))
+                    }
+                }
             }
             Request::State => Reply::with(self.control_state(ctx)),
             Request::Restart => {
@@ -983,6 +1009,23 @@ impl SeraphimApp {
             Request::Quit => {
                 self.quit_asked = true;
                 ctx.request_repaint();
+                Reply::ok()
+            }
+            Request::DemoDisplay { number, on } => {
+                if !self.is_demo() {
+                    return Reply::failed("only the demo's displays disconnect by a command");
+                }
+                let Some(key) = self.demo_display(number) else {
+                    return Reply::not_found(format!("no display {number}"));
+                };
+                // Already as asked.
+                if on != self.demo_unplugged(&key) {
+                    return Reply::ok();
+                }
+                if !on && !self.demo_can_unplug(&key) {
+                    return Reply::failed("not the main display, nor one another duplicates");
+                }
+                self.dispatch(ctx, Command::DemoConnect(key, on));
                 Reply::ok()
             }
             Request::Identify { state } => {
@@ -1152,6 +1195,13 @@ impl SeraphimApp {
                 let mut s = shown(&m.key.id(), &m.gdi_name);
                 s["number"] = json!(m.number);
                 s["primary"] = json!(m.primary);
+                if self.is_demo() {
+                    let here = |w: &&seraphim_win::winlist::TopWindow| {
+                        let r = w.rect;
+                        m.rect.contains(r.x + r.w / 2, r.y + r.h / 2)
+                    };
+                    s["windows"] = json!(self.windows.iter().filter(here).count());
+                }
                 s["output_open"] = json!(self.outputs.contains_key(&m.gdi_name));
                 s
             })
@@ -1167,10 +1217,9 @@ impl SeraphimApp {
                 s["id"] = json!(id);
                 s["letter"] = json!(v.letter());
                 s["name"] = json!(v.name);
-                s["portrait"] = json!(v.portrait);
+                s["orientation"] = json!(v.rotation);
                 s["resolution"] = json!(v.resolution());
                 s["fit"] = json!(v.fit);
-                s["turned_deg"] = json!(v.turned_deg);
                 s["follows"] = json!(v.follows);
                 s["blackout"] = json!(self.virtual_black(v));
                 s

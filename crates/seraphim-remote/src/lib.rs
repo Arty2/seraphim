@@ -15,7 +15,7 @@ mod serve;
 mod video;
 mod words;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use seraphim_core::control::{Reply, Request};
-use seraphim_core::remote::devices::{DeviceId, Devices, Role};
+use seraphim_core::remote::devices::{DeviceId, Devices, Reached, Role};
 use seraphim_core::remote::live::Piece;
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::{Attempts, Pin};
@@ -115,6 +115,8 @@ pub struct DeviceView {
     pub connected: bool,
     /// Unix seconds.
     pub last_seen: i64,
+    /// While it's connected.
+    pub reached: Option<Reached>,
 }
 
 struct Inner {
@@ -132,6 +134,11 @@ struct Inner {
     attempts: Attempts,
     /// Event streams open, by device.
     streams: HashMap<DeviceId, usize>,
+    /// Where the connected ones are.
+    reached: HashMap<DeviceId, Reached>,
+    /// Devices whose windows are on this PC's own displays, and the live pictures of those
+    /// displays: they don't get them.
+    held_back: (HashSet<DeviceId>, HashSet<String>),
     /// How often each device was asked to flash.
     flashes: HashMap<DeviceId, u32>,
     /// Every open socket, to close them all when the server stops.
@@ -235,6 +242,8 @@ impl Server {
                 pin,
                 attempts: Attempts::default(),
                 streams: HashMap::new(),
+                reached: HashMap::new(),
+                held_back: Default::default(),
                 flashes: HashMap::new(),
                 sockets: HashMap::new(),
                 next_socket: 0,
@@ -301,6 +310,20 @@ impl Server {
         self.shared.lives.watched()
     }
 
+    /// `devices` don't get the live pictures `ids`: their windows are on those displays, and
+    /// would show themselves.
+    pub fn hold_back(&self, devices: HashSet<DeviceId>, ids: HashSet<String>) {
+        let mut i = self.shared.lock();
+        let held = (devices, ids);
+        if i.held_back == held {
+            return;
+        }
+        i.held_back = held;
+        i.revision += 1;
+        drop(i);
+        self.shared.changed.notify_all();
+    }
+
     /// Where the pieces of live picture `id` go, from the thread that makes them: in place
     /// of any before.
     pub fn live(&self, id: &str) -> LiveOut {
@@ -359,6 +382,7 @@ impl Server {
                 remembered: d.remembered,
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,
+                reached: i.reached.get(&id).copied(),
             })
             .collect()
     }

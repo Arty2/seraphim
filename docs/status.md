@@ -5,6 +5,32 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.6.0, for the pre-release `v0.6.0-beta`: the owner's list and three code reviews** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on
+Linux, clippy for Windows, `--demo` under Wine, by hand and by `--screenshots`, and the devices' page in Chromium with made-up shows; **not run on Windows**). Next: the
+demo script on Windows, then TESTING.md, "Test now: v0.6.0".
+- Windows of a disconnected display (`core/leaving.rs`, `win/leaving.rs`, `app/leaving.rs`): a thread notes
+  where the windows are every 2 s, since Windows has moved them by the time the loss is heard of. They go to
+  the main display after the disconnect delay, and return 2 s after the display does, so Windows can put its
+  own back first; one that stands elsewhere than where it was put was moved by hand and stays,
+  unless it only moved along with its display (that Windows does so when the main display returns isn't checked).
+  In the demo a display disconnects from its menu or by `seraphim-cli demo-display 2 off`.
+- Virtual screens have a `Rotation` (old files with `portrait` and `turned_deg` still read), and the server
+  keeps each connected device's browser and address in memory only: not saved, logged or sent to devices.
+- A device's live picture (`web/live.js`): the last picture stays until the next film has one, or 4 s; a
+  capture goes on 3 s unwatched (`LINGER`); a film described anew goes on (`remote/live.rs` in core took the
+  encoder's own description for the first picture and the picture's for later ones, so where they differ
+  every film ended at its second key picture, 2 s in). That this is what flashed on the owner's device isn't
+  proven; the page's Debug counts the starts and says why the last one ended.
+- A browser on this PC doesn't get the live picture of the display it's on (`hold_back` in `app/remote.rs`),
+  known by its window's title, as Windows doesn't say which window a connection is of.
+- The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
+- Devices moved from the Show panel's title bar to the toolbar (`views/devices.rs`); the virtual screens' settings
+  are only in the Inspector. The README's pictures were taken of v0.6.0 under Wine, built for
+  `x86_64-pc-windows-gnu`, with Selawik (Microsoft's free font of Segoe UI's widths) for Segoe UI.
+- The detached Show panel's top edge was two lines, Windows' and ours; ours is gone.
+- The detached Show panel that flashed: the cause isn't proven. Its title no longer ticks, and the log
+  says when its level among the windows changes. If it still flashes, read that first.
+
 **v0.5.12, for the pre-release `v0.5.12-beta`**: the sections below marked "in v0.5.12". Next: the demo
 script on Windows, then TESTING.md, "The six reviews' fixes".
 
@@ -156,7 +182,6 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   captions of overlapping tiles fell on each other.
 - To see on Windows too: Win+Shift+arrow on a window that's across the pair. It goes across
   again when it lands on the other half than the one it was maximized on, else it stays there.
-- Left: the README's pictures still show the old five displays.
 
 **The demo video** can be made again from [`scripts/demo-video/`](../scripts/demo-video/README.md):
 a narrated 1080p film of `--demo` under Wine, with its SRT. Made with a build of v0.5.9 on

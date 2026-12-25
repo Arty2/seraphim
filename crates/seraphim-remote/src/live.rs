@@ -52,6 +52,8 @@ struct Live {
     first: u64,
     /// … and that of the last that stands on its own.
     key: u64,
+    /// The piece `start` came with: a device that skips it needs `start` again.
+    described: u64,
     watching: usize,
     /// Who makes it now; none when nobody does.
     maker: Option<u64>,
@@ -72,8 +74,16 @@ impl Live {
     }
 
     fn add(&mut self, piece: Piece) {
+        let mut bytes = piece.bytes;
+        let described = piece.start.is_some();
         if let Some(s) = piece.start {
-            self.over();
+            if self.start.as_ref().is_some_and(|now| now.0 == s.codec) {
+                // The same film, described anew: a browser takes that in the middle of it.
+                // Ending it here would leave every device black for a moment.
+                bytes = [s.bytes.as_slice(), &bytes].concat();
+            } else {
+                self.over();
+            }
             self.start = Some(Arc::new((s.codec, s.bytes)));
         }
         if piece.key {
@@ -83,7 +93,17 @@ impl Live {
             self.first = self.key;
             self.key = self.first + self.pieces.len() as u64;
         }
-        self.pieces.push(piece.bytes.into());
+        if described {
+            self.described = self.first + self.pieces.len() as u64;
+        }
+        self.pieces.push(bytes.into());
+    }
+
+    /// The film's head, for a device that wanted piece `next` and goes on from `from`, when
+    /// it was described anew in between.
+    fn missed(&self, next: u64, from: u64) -> Option<Arc<(String, Vec<u8>)>> {
+        let missed = (next..from).contains(&self.described);
+        self.start.clone().filter(|_| missed)
     }
 
     /// Where a device that wants piece `next` goes on from: there, or, too far behind, from
@@ -245,10 +265,10 @@ pub(crate) fn send(
                 }
                 let from = l.from(next);
                 let new = l.pieces.get((from - l.first) as usize..)?;
-                (!new.is_empty()).then(|| Some((from, new.to_vec())))
+                (!new.is_empty()).then(|| Some((l.missed(next, from), from, new.to_vec())))
             })
             .flatten();
-        let Some((from, pieces)) = pieces else {
+        let Some((head, from, pieces)) = pieces else {
             return Ok(());
         };
         if checked.elapsed() >= CHECK_EVERY {
@@ -258,6 +278,9 @@ pub(crate) fn send(
             checked = Instant::now();
         }
         next = from + pieces.len() as u64;
+        if let Some(head) = head {
+            to.write_all(&head.1)?;
+        }
         to.write_all(&pieces.concat())?;
         to.flush()?;
     }
@@ -291,10 +314,22 @@ mod tests {
         l.add(piece(4, true, false));
         assert_eq!((l.first, l.key, l.pieces.len()), (2, 4, 3));
         assert_eq!(*l.pieces[2], [4]);
-        // The encoder starts over: nothing before goes with what comes.
+        // Described anew, it's the same film, with the description in it.
         let run = l.run;
         l.add(piece(5, true, true));
-        assert_eq!((l.first, l.key, l.pieces.len()), (5, 5, 1));
+        assert_eq!((l.run, l.pieces.last().map(|p| p.len())), (run, Some(2)));
+        // A device that skips that piece gets the description by itself.
+        let at = l.described;
+        assert!(l.missed(at, at + 1).is_some());
+        assert!(l.missed(at, at).is_none() && l.missed(at + 1, at + 2).is_none());
+        // Another codec: nothing before goes with what comes.
+        let mut other = piece(5, true, true);
+        other.start = Some(Start {
+            codec: "avc1.42c028".into(),
+            bytes: vec![5],
+        });
+        l.add(other);
+        assert_eq!((l.first, l.key, l.pieces.len()), (6, 6, 1));
         assert_ne!(l.run, run);
     }
 

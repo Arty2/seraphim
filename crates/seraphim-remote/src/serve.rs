@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Envelope, Reply, VERSION};
 use seraphim_core::remote::Refused;
-use seraphim_core::remote::devices::{DeviceId, Role, TokenHash, name_from_agent, says_something};
+use seraphim_core::remote::devices::{
+    DeviceId, Reached, Role, TokenHash, browser_from_agent, name_from_agent, says_something,
+};
 use seraphim_core::remote::state::State;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -128,7 +130,7 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
         match Request::read(&mut stream, &mut rest, Instant::now() + REQUEST_WAIT) {
             Ok(r) if r.method == Method::Get && r.path == "/events" => {
                 // It ends when the device goes; an error only says so.
-                let _ = events(shared, &mut *stream, &r);
+                let _ = events(shared, &mut *stream, &r, from);
                 return;
             }
             Ok(r) if r.method == Method::Get && r.path.starts_with(LIVE) => {
@@ -409,8 +411,9 @@ struct Stream<'a> {
 }
 
 impl<'a> Stream<'a> {
-    fn open(shared: &'a Shared, id: DeviceId) -> Self {
+    fn open(shared: &'a Shared, id: DeviceId, reached: Reached) -> Self {
         shared.change(|i| {
+            i.reached.insert(id, reached);
             *i.streams.entry(id).or_default() += 1;
             if let Some(d) = i.devices.get_mut(id) {
                 d.last_seen = unix_now();
@@ -428,6 +431,7 @@ impl Drop for Stream<'_> {
                 *n -= 1;
                 if *n == 0 {
                     i.streams.remove(&self.id);
+                    i.reached.remove(&self.id);
                 }
             }
             if let Some(d) = i.devices.get_mut(self.id) {
@@ -442,10 +446,15 @@ impl Drop for Stream<'_> {
 pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
     use std::borrow::Cow;
     let d = i.devices.get(id)?;
-    Some(match d.role {
+    let mut state = match d.role {
         Role::Control => Cow::Borrowed(&*i.state),
         Role::Watch => Cow::Owned(i.state.for_watch(d.screen.as_deref())),
-    })
+    };
+    let (devices, desktops) = &i.held_back;
+    if devices.contains(&id) && !desktops.is_empty() {
+        state.to_mut().hold_back(desktops);
+    }
+    Some(state)
 }
 
 /// What one device sees now: itself, and the show.
@@ -465,12 +474,16 @@ fn view(i: &crate::Inner, id: DeviceId) -> Option<Value> {
 
 /// The show's state for as long as the device stays: whole, after every change it can
 /// see.
-fn events(shared: &Shared, to: &mut dyn Connection, r: &Request) -> io::Result<()> {
+fn events(shared: &Shared, to: &mut dyn Connection, r: &Request, from: IpAddr) -> io::Result<()> {
     let mut to = to;
     let Some(id) = device(shared, r) else {
         return Response::status(401).write(&mut to, false);
     };
-    let _open = Stream::open(shared, id);
+    let reached = Reached {
+        browser: browser_from_agent(r.header("user-agent").unwrap_or_default()),
+        address: from,
+    };
+    let _open = Stream::open(shared, id, reached);
     http::write_events_head(&mut to)?;
     let mut sent = None;
     let mut last = None;

@@ -44,6 +44,7 @@ mod ddc;
 mod downloads;
 mod joins;
 mod keys;
+mod leaving;
 mod live;
 pub mod marks;
 mod masks;
@@ -92,6 +93,8 @@ pub enum Command {
     Remote(remote::Ask),
     /// The virtual screens: a new one, or one changed or taken out.
     Virtual(virtuals::Edit),
+    /// Disconnects a display of the demo's, or connects it again.
+    DemoConnect(MonitorKey, bool),
     /// The answer to "Save before quitting?".
     Exit(ExitChoice),
     ToggleView,
@@ -483,6 +486,8 @@ pub struct SeraphimApp {
     pub maximized: bool,
     /// The window's smallest size last set (`keep_min_size`); `None` sets it afresh.
     min_size: Option<egui::Vec2>,
+    /// The size asked for on leaving the widget, until `keep_min_size` has counted with it.
+    returning_to: Option<egui::Vec2>,
     hidden: bool,
     /// In widget mode: the full window's place to go back to.
     pub widget: Option<WidgetRestore>,
@@ -506,6 +511,8 @@ pub struct SeraphimApp {
     pub planned_choice: Option<(MonitorKey, Vec<MonitorKey>)>,
     /// Whether the widget's border and shadow are shown now (`None`: not set yet).
     widget_framed: Option<bool>,
+    /// Frames drawn see-through since the pointer left the widget, its frame still there.
+    widget_cleared: u32,
     pub profiles: Vec<Profile>,
     profile_store: ProfileStore,
     /// When `seraphim.conf.toml` was last written.
@@ -610,6 +617,8 @@ pub struct SeraphimApp {
     restage: Option<Vec<seraphim_core::staging::MonitorSetup>>,
     /// Disconnected displays keeping their place, and the log of comings and goings.
     pub grace: seraphim_core::grace::Grace,
+    /// Windows leaving a disconnected display, and returning with it.
+    leaving: leaving::Leaving,
     /// Staged edits a disconnect dropped, staged again if the display is back by then.
     lost_edits: Vec<(std::time::Instant, seraphim_core::staging::LostEdits)>,
     /// Monitors joined into one screen (Seraphim's own, saved in profiles): in effect at
@@ -1138,6 +1147,7 @@ impl SeraphimApp {
             live_geometry,
             maximized: false,
             min_size: None,
+            returning_to: None,
             hidden: in_tray,
             widget: None,
             widget_size: egui::vec2(420.0, 200.0),
@@ -1148,6 +1158,7 @@ impl SeraphimApp {
             prepared_seen: Vec::new(),
             planned_choice: None,
             widget_framed: None,
+            widget_cleared: 0,
             // The demo fills this in right after.
             displays: if demo || watcher.is_some() {
                 Displays::Reading
@@ -1271,6 +1282,7 @@ impl SeraphimApp {
             staging: seraphim_core::staging::Staging::default(),
             restage: None,
             grace: Default::default(),
+            leaving: Default::default(),
             lost_edits: Vec::new(),
             joins: Vec::new(),
             spanned: std::collections::HashMap::new(),
@@ -1572,13 +1584,15 @@ impl SeraphimApp {
     /// Takes the newest display report and keeps the selection valid.
     fn poll_displays(&mut self, ctx: &Context) {
         // The newest reading; one that failed doesn't hide a good one just before it.
-        let Some(report) = self.reports.try_iter().reduce(|before, now| {
+        let read = self.reports.try_iter().reduce(|before, now| {
             if now.is_err() && before.is_ok() {
                 before
             } else {
                 now
             }
-        }) else {
+        });
+        let demo = self.leaving.demo_report.take().map(Ok);
+        let Some(report) = read.or(demo) else {
             return;
         };
         match report {
@@ -1595,6 +1609,7 @@ impl SeraphimApp {
                     return;
                 }
                 self.follow_projectors(&monitors);
+                self.windows_follow(&monitors);
                 self.previews.displays_changed();
                 self.remote.displays_changed();
                 tracing::info!(
@@ -2016,7 +2031,12 @@ impl SeraphimApp {
 }
 
 /// Between looks at whether the pointer has left the widget's frame.
-const FRAME_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
+const FRAME_LOOK: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// See-through frames drawn before the widget's border, shadow and round corners go. Windows
+/// takes those off at once, but shows a drawn frame only up to two later: taken off first,
+/// they'd leave the old background there, square, until then.
+const CLEARED_FRAMES: u32 = 3;
 
 impl eframe::App for SeraphimApp {
     /// Runs every frame, and also while the window is hidden in the tray.
@@ -2036,6 +2056,7 @@ impl eframe::App for SeraphimApp {
         if let Some(next) = self.grace.next_release() {
             ctx.request_repaint_after(next.saturating_duration_since(now));
         }
+        self.windows_follow_tick(ctx);
         // Settings → History's limit on the waiting music's pieces.
         self.music_pieces
             .set_limit(self.settings.safety.music_kept as usize);
@@ -2373,6 +2394,7 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("drawing or showing a frame");
         let ctx = ui.ctx().clone();
         let mut cmds = Vec::new();
+        crate::views::devices::escape_closes(&ctx);
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
@@ -2448,7 +2470,14 @@ impl eframe::App for SeraphimApp {
                 self.widget_under_panel(&ctx);
             }
             // Its border and shadow only while hovered (or held, as when resizing).
-            let framed = self.widget_hovered || ctx.input(|i| i.pointer.any_down());
+            let mut framed = self.widget_hovered || ctx.input(|i| i.pointer.any_down());
+            if framed || self.widget_framed != Some(true) || !self.widget_see_through() {
+                self.widget_cleared = 0;
+            } else if self.widget_cleared < CLEARED_FRAMES {
+                self.widget_cleared += 1;
+                framed = true;
+                ctx.request_repaint();
+            }
             if let Some(h) = self.hwnd
                 && self.widget_framed != Some(framed)
             {
@@ -2635,6 +2664,8 @@ impl eframe::App for SeraphimApp {
 pub struct WidgetRestore {
     rect: egui::Rect,
     maximized: bool,
+    /// The Show panel was docked in it.
+    show_docked: bool,
 }
 
 /// What's waiting for a second confirmation because an audience screen would see it.

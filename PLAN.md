@@ -111,7 +111,7 @@ This document covers how to build it.
   blackout controls appear on hover.
 - **Window:** custom chrome (no standard title bar), pin on top, always-on tray icon,
   global shortcuts.
-- **App info:** Settings window, changelog popover and About page.
+- **App info:** Settings window and About page.
 
 ### Not in v1
 - Automation: a CLI that can do what the app does (M9, §8). No MCP server.
@@ -143,7 +143,6 @@ This document covers how to build it.
 | Persistence | `serde`, `serde_json`, `directories` |
 | Localisation | `fluent-bundle`, `unic-langid` |
 | Images (test pattern) | `image` (PNG/JPEG/BMP/WebP decoding) |
-| Markdown (changelog) | Own small renderer in `chrome.rs` |
 | Errors / logs | `thiserror`, `anyhow` (app only), `tracing`, `tracing-appender` (rolling file in `%LOCALAPPDATA%\Seraphim\logs`) |
 | Build resources | `winresource` (embeds `assets/icon/seraphim.ico`, version info, manifest) |
 | Tests | `proptest` (layout maths, settings validation) |
@@ -287,10 +286,10 @@ through the same Apply and countdown flow. The history size is set in Settings �
     never moves.
   - Below a width threshold, toolbar and bottom-bar labels collapse to icons.
   - Display titles and subtitles cut off with "…", and the full text shows on hover.
-- **Version** comes from `env!("CARGO_PKG_VERSION")`. Clicking it opens the
-  `CHANGELOG.md` popover. A blue dot appears on first run after an update.
+- **Version** comes from `env!("CARGO_PKG_VERSION")`. Clicking it opens
+  About, where the version links to its release on GitHub. A blue dot appears on first run after an update.
 - **About** shows the title, version, the two-line description, `https://heracl.es/seraphim`,
-  changelog, licences and the credit line.
+  licences and the credit line.
 
 ---
 

@@ -286,7 +286,7 @@ choice!(
 choice!(
     /// The Settings window section last looked at; reopening Settings returns to it.
     SettingsSection {
-        /// The version, updates and the changelog.
+        /// The version and updates.
         About = "about",
         /// Starting, closing and the window itself.
         General = "general",
@@ -895,6 +895,8 @@ pub struct PreviewSettings {
     pub cursor: PreviewCursor,
     /// A screen's own picture on its tile: see-through or solid.
     pub overlays: PreviewOverlays,
+    /// The toolbar has the Preview button while the previews are on too.
+    pub toolbar_button: bool,
     pub widget_fps: u32,
     /// The widget's Adaptive (its default): still screens slow down from
     /// [`ADAPTIVE_FPS`], as in the full window.
@@ -946,6 +948,8 @@ pub struct WindowSettings {
     pub remember_geometry: bool,
     /// Seconds a disconnected display keeps its place on the canvas ([`DISCONNECT_GRACE_S`]).
     pub disconnect_grace_s: u32,
+    /// Windows on a display that disconnects go to the main one, and back with it.
+    pub windows_follow: bool,
     pub close_button: CloseButton,
     /// The accent color: selection, lit buttons, what's chosen.
     pub accent: Accent,
@@ -1155,6 +1159,7 @@ impl Default for Settings {
                 quality: PreviewQuality::default(),
                 cursor: PreviewCursor::default(),
                 overlays: PreviewOverlays::default(),
+                toolbar_button: false,
                 widget_fps: ADAPTIVE_FPS,
                 widget_fps_adaptive: true,
             },
@@ -1182,6 +1187,7 @@ impl Default for Settings {
                 update_channel_picked: false,
                 remember_geometry: true,
                 disconnect_grace_s: 3,
+                windows_follow: true,
                 close_button: CloseButton::default(),
                 accent: Accent::default(),
                 accent_custom: Rgb::CYAN,
@@ -1239,6 +1245,7 @@ impl Settings {
         v.choice("preview", "quality", &mut p.quality);
         v.choice("preview", "cursor", &mut p.cursor);
         v.choice("preview", "overlays", &mut p.overlays);
+        v.bool("preview", "toolbar_button", &mut p.toolbar_button);
         v.one_of("preview", "widget_fps", &mut p.widget_fps, WIDGET_FPS);
         v.bool("preview", "widget_fps_adaptive", &mut p.widget_fps_adaptive);
 
@@ -1299,6 +1306,7 @@ impl Settings {
             &mut w.disconnect_grace_s,
             DISCONNECT_GRACE_S,
         );
+        v.bool("window", "windows_follow", &mut w.windows_follow);
         v.choice("window", "close_button", &mut w.close_button);
         v.choice("window", "accent", &mut w.accent);
         v.color("window", "accent_custom", &mut w.accent_custom);
@@ -1466,6 +1474,7 @@ impl Settings {
                 w.start_with_windows = dw.start_with_windows;
                 w.remember_geometry = dw.remember_geometry;
                 w.disconnect_grace_s = dw.disconnect_grace_s;
+                w.windows_follow = dw.windows_follow;
                 w.hide_from_capture = dw.hide_from_capture;
                 w.maximize_across = dw.maximize_across;
                 w.close_button = dw.close_button;
@@ -2817,9 +2826,11 @@ mod tests {
         };
         s.preview.cursor = PreviewCursor::Off;
         s.preview.overlays = PreviewOverlays::Opaque;
+        s.preview.toolbar_button = true;
         s.window.hide_from_capture = false;
         s.window.maximize_across = false;
         s.window.widget_transparent = true;
+        s.window.windows_follow = false;
         s.window.update_channel = UpdateChannel::PreRelease;
         s.window.update_channel_picked = true;
         s.window_actions.custom = "F9, Ctrl+Alt+P".into();

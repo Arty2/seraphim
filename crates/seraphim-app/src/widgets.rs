@@ -952,7 +952,7 @@ pub fn toggle_worded(ui: &mut Ui, on: bool, enabled: bool, custom_on: Option<&st
         theme::TEXT2,
     );
     // The knob slides only just after a click. Its id is the widget's place in the
-    // page's order, which shifts when something above opens (the changelog), and a
+    // page's order, which shifts when something above opens (a folded part), and a
     // toggle would otherwise slide from another one's state.
     let clicked_at = resp.id.with("toggle_clicked_at");
     let now = ui.input(|i| i.time);
@@ -1779,7 +1779,8 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
 }
 
 /// A monitor's number in a square box (`.num`); 0, a disconnected monitor's or one's that's
-/// off, shows an icon.
+/// off, shows an icon. `joined_left`: joined with the display on its left, so its corner
+/// on that side is cut off.
 pub fn number_badge(
     ui: &Ui,
     rect: Rect,
@@ -1787,22 +1788,27 @@ pub fn number_badge(
     font: FontId,
     fill: Color32,
     stroke: Color32,
+    joined_left: bool,
 ) {
-    let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::ZERO, fill);
-    p.rect_stroke(
-        rect,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, stroke),
-        StrokeKind::Inside,
-    );
+    if joined_left {
+        paint_cut_square(ui, rect, Cut::Left, fill, stroke);
+    } else {
+        let p = ui.painter();
+        p.rect_filled(rect, CornerRadius::ZERO, fill);
+        p.rect_stroke(
+            rect,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, stroke),
+            StrokeKind::Inside,
+        );
+    }
     if number == 0 {
         // The disconnected-screen icon.
         let side = (font.size * 1.2).min(rect.width());
         Icon::ScreenOff.paint(
             ui,
             Rect::from_center_size(rect.center(), Vec2::splat(side)),
-            Color32::WHITE,
+            theme::GONE,
         );
     } else {
         centred_text(ui, rect, &number.to_string(), font, Color32::WHITE);
@@ -1812,29 +1818,54 @@ pub fn number_badge(
 /// A virtual screen's square: its bottom right corner cut off, so it's told apart from a
 /// display's at a glance.
 fn paint_remote_square(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
+    paint_cut_square(ui, rect, Cut::Right, fill, stroke);
+}
+
+/// Which bottom corner of a square is cut off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cut {
+    Left,
+    Right,
+}
+
+/// A square with a bottom corner cut off.
+fn paint_cut_square(ui: &Ui, rect: Rect, corner: Cut, fill: Color32, stroke: Color32) {
     /// The cut's size, as a share of the width.
     const CUT: f32 = 0.3;
     let cut = (rect.width() * CUT).round();
     // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
     let r = rect.shrink(0.5);
-    ui.painter().add(egui::Shape::convex_polygon(
-        vec![
+    let points = match corner {
+        Cut::Right => vec![
             r.left_top(),
             r.right_top(),
             pos2(r.right(), r.bottom() - cut),
             pos2(r.right() - cut, r.bottom()),
             r.left_bottom(),
         ],
+        Cut::Left => vec![
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            pos2(r.left() + cut, r.bottom()),
+            pos2(r.left(), r.bottom() - cut),
+        ],
+    };
+    ui.painter().add(egui::Shape::convex_polygon(
+        points,
         fill,
         Stroke::new(1.0, stroke),
     ));
 }
 
 /// A virtual screen's square while no device shows it: the disconnected-screen icon.
-pub fn remote_off_badge(ui: &Ui, rect: Rect, stroke: Color32) {
+pub fn remote_off_badge(ui: &Ui, rect: Rect, stroke: Color32, color: Color32) {
+    /// The icon's share of a square too small for its usual size.
+    const SHARE: f32 = 0.7;
     paint_remote_square(ui, rect, Color32::TRANSPARENT, stroke);
-    let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
-    Icon::ScreenOff.paint(ui, icon, theme::TEXT2);
+    let side = theme::ICON.min(rect.width() * SHARE);
+    let icon = Rect::from_center_size(rect.center(), Vec2::splat(side));
+    Icon::ScreenOff.paint(ui, icon, color);
 }
 
 /// The square of the devices that control the show, as a virtual screen's.

@@ -161,7 +161,9 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 /// that isn't connected (`gone`) has no number: its square's border, in it the button that
 /// takes it out of the profile, and DISCONNECTED under it. At the right, Standby / Power On.
 fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec<Command>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
+    let relation = relation(app, m, gone);
+    let height = HEADER_H + relation.as_ref().map_or(0.0, |_| RELATION_H);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let rect = rect.shrink2(vec2(HEADER_INSET, 0.0));
     let badge_side = HEADER_BADGE;
     let badge = Rect::from_min_size(
@@ -184,7 +186,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
         // In its place the disconnected-screen icon, which takes it out of the setup.
         if app.read_only() {
             let at = Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON));
-            Icon::ScreenOff.paint(ui, at, theme::TEXT2);
+            Icon::ScreenOff.paint(ui, at, theme::GONE);
         } else {
             crate::views::canvas::forget_button(
                 ui,
@@ -192,7 +194,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
                 badge,
                 Id::unique(("inspector forget", &m.key)),
                 &m.key,
-                theme::TEXT2,
+                theme::GONE,
                 out,
             );
         }
@@ -212,103 +214,9 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     });
     let left = badge.right() + BADGE_GAP;
     let width = power_left - 8.0 - left;
-    // As the tile's header: the ☐ / ★ just below the badge's top, the title's capitals
-    // centred on it, in the same font.
-    let title_font = theme::title();
-    let cap = title_font.size * crate::widgets::CAP_HEIGHT;
-    let marker = Rect::from_min_size(
-        pos2(left, badge.top() + crate::views::canvas::MARKER_DROP),
-        egui::Vec2::splat(theme::ICON_SMALL),
-    );
-    let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
-    crate::widgets::monitor_marker(ui, marker, m.primary, app.is_audience(&m.key), color);
-    let title = specs::title(m);
-    let title_left = marker.right() + MARK_GAP;
-    let edit_id = egui::Id::unique(("nickname_edit", &m.key));
-    let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
-    let probe = ui
-        .painter()
-        .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
-    let title_top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
-    let line_h = probe.size().y;
-    if let Some(mut buf) = editing {
-        // Edited in place: the same font, at the title's place, with no box around it.
-        // Enter saves (empty goes back to the model), Esc cancels.
-        let r = Rect::from_min_size(pos2(title_left, title_top), vec2(width - 30.0, line_h));
-        // A child Ui, so the header's height stays as allocated: `put` would move
-        // the cursor back up to the box's bottom and the tabs over the subtitle.
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
-        let resp = child.add_sized(
-            r.size(),
-            egui::TextEdit::singleline(&mut buf)
-                .font(title_font)
-                .frame(egui::Frame::NONE)
-                .margin(egui::Margin::ZERO)
-                .hint_text(app.i18n.t("nickname-hint"))
-                .char_limit(seraphim_core::settings::NICKNAME_MAX),
-        );
-        // An underline shows it's being edited.
-        ui.painter()
-            .hline(r.x_range(), r.bottom(), Stroke::new(1.0, theme::accent()));
-        if !resp.has_focus() && !resp.lost_focus() {
-            resp.request_focus();
-        }
-        let (enter, esc) = ui.input(|i| {
-            (
-                i.key_pressed(egui::Key::Enter),
-                i.key_pressed(egui::Key::Escape),
-            )
-        });
-        if esc {
-            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
-        } else if enter || resp.lost_focus() {
-            out.push(Command::SetNickname(m.key.clone(), buf));
-            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
-        } else {
-            ui.ctx().data_mut(|d| d.insert_temp(edit_id, buf));
-        }
-    } else {
-        let tg = truncated(ui, &title, title_font, theme::TEXT, width - 40.0);
-        let title_rect = Rect::from_min_size(pos2(title_left, title_top), tg.size());
-        let elided = tg.elided;
-        ui.painter().galley(title_rect.min, tg, theme::TEXT);
-        // Cut short: the whole name on hover.
-        if elided {
-            ui.interact(
-                title_rect,
-                egui::Id::unique(("inspector_title", &m.key)),
-                Sense::hover(),
-            )
-            .on_hover_text(&title);
-        }
-        // Nickname button (Carbon text--wrap) right after the title, centred on its
-        // capitals (as the marker is).
-        let nb = Rect::from_center_size(
-            pos2(title_rect.right() + 13.0, marker.center().y),
-            vec2(14.0, 14.0),
-        );
-        let resp = ui.interact(
-            nb.expand(3.0),
-            egui::Id::unique(("nickname_btn", &m.key)),
-            Sense::click(),
-        );
-        Icon::TextWrap.paint(
-            ui,
-            nb,
-            if resp.hovered() {
-                theme::TEXT
-            } else {
-                theme::TEXT3
-            },
-        );
-        if resp
-            .on_hover_text(app.i18n.t("nickname-tip"))
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            let current = m.nickname.clone().unwrap_or_default();
-            ui.ctx().data_mut(|d| d.insert_temp(edit_id, current));
-        }
+    let audience = app.is_audience(&m.key);
+    if let Some(name) = name_in_place(ui, app, m, audience, gone, badge, power_left - 8.0) {
+        out.push(Command::SetNickname(m.key.clone(), name));
     }
 
     // What it is, as under the tile's name; the port and card are on line two.
@@ -397,6 +305,150 @@ fn header(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut Vec
     } else if cut {
         hover.on_hover_text(conn);
     }
+    // Whose picture it has, or which one it makes one screen with.
+    if let Some(what) = &relation {
+        let g = truncated(ui, what, sub_font(), theme::accent(), rect.width());
+        let at = pos2(badge.left(), conn_rect.bottom() + RELATION_GAP);
+        ui.painter().galley(at, g, theme::accent());
+    }
+}
+
+/// The mark and the name beside a header's number square, and the button that changes the
+/// name in place; the new name once it's typed. `right`: where the row ends. A virtual
+/// screen's header has it too.
+pub(super) fn name_in_place(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    m: &Monitor,
+    audience: bool,
+    gone: bool,
+    badge: Rect,
+    right: f32,
+) -> Option<String> {
+    let left = badge.right() + BADGE_GAP;
+    let width = right - left;
+    // As the tile's header: the ☐ / ★ just below the badge's top, the title's capitals
+    // centred on it, in the same font.
+    let title_font = theme::title();
+    let cap = title_font.size * crate::widgets::CAP_HEIGHT;
+    let marker = Rect::from_min_size(
+        pos2(left, badge.top() + crate::views::canvas::MARKER_DROP),
+        egui::Vec2::splat(theme::ICON_SMALL),
+    );
+    let color = if m.primary { theme::TEXT } else { theme::TEXT3 };
+    crate::widgets::monitor_marker(ui, marker, m.primary, audience, color);
+    let title = specs::title(m);
+    let title_color = if gone { theme::GONE } else { theme::TEXT };
+    let mut renamed = None;
+    let title_left = marker.right() + MARK_GAP;
+    let edit_id = egui::Id::unique(("nickname_edit", &m.key));
+    let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
+    let probe = ui
+        .painter()
+        .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
+    let title_top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
+    let line_h = probe.size().y;
+    if let Some(mut buf) = editing {
+        // Edited in place: the same font, at the title's place, with no box around it.
+        // Enter saves (empty goes back to the model), Esc cancels.
+        let r = Rect::from_min_size(pos2(title_left, title_top), vec2(width - 30.0, line_h));
+        // A child Ui, so the header's height stays as allocated: `put` would move
+        // the cursor back up to the box's bottom and the tabs over the subtitle.
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        let resp = child.add_sized(
+            r.size(),
+            egui::TextEdit::singleline(&mut buf)
+                .font(title_font)
+                .frame(egui::Frame::NONE)
+                .margin(egui::Margin::ZERO)
+                .hint_text(app.i18n.t("nickname-hint"))
+                .char_limit(seraphim_core::settings::NICKNAME_MAX),
+        );
+        // An underline shows it's being edited.
+        ui.painter()
+            .hline(r.x_range(), r.bottom(), Stroke::new(1.0, theme::accent()));
+        if !resp.has_focus() && !resp.lost_focus() {
+            resp.request_focus();
+        }
+        let (enter, esc) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if esc {
+            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
+        } else if enter || resp.lost_focus() {
+            renamed = Some(buf);
+            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(edit_id, buf));
+        }
+    } else {
+        let tg = truncated(ui, &title, title_font, title_color, width - 40.0);
+        let title_rect = Rect::from_min_size(pos2(title_left, title_top), tg.size());
+        let elided = tg.elided;
+        ui.painter().galley(title_rect.min, tg, title_color);
+        // Cut short: the whole name on hover.
+        if elided {
+            ui.interact(
+                title_rect,
+                egui::Id::unique(("inspector_title", &m.key)),
+                Sense::hover(),
+            )
+            .on_hover_text(&title);
+        }
+        // Nickname button (Carbon text--wrap) right after the title, centred on its
+        // capitals (as the marker is).
+        let nb = Rect::from_center_size(
+            pos2(title_rect.right() + 13.0, marker.center().y),
+            vec2(14.0, 14.0),
+        );
+        let resp = ui.interact(
+            nb.expand(3.0),
+            egui::Id::unique(("nickname_btn", &m.key)),
+            Sense::click(),
+        );
+        Icon::TextWrap.paint(
+            ui,
+            nb,
+            if resp.hovered() {
+                theme::TEXT
+            } else {
+                theme::TEXT3
+            },
+        );
+        if resp
+            .on_hover_text(app.i18n.t("nickname-tip"))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            let current = m.nickname.clone().unwrap_or_default();
+            ui.ctx().data_mut(|d| d.insert_temp(edit_id, current));
+        }
+    }
+    renamed
+}
+
+/// Between the connection's line and the one that says what a display duplicates.
+pub(super) const RELATION_GAP: f32 = 2.0;
+/// The header's extra height for that line.
+pub(super) const RELATION_H: f32 = 16.0;
+
+/// "Duplicate of 2" or "Joined with 3"; `None` for a display on its own.
+fn relation(app: &SeraphimApp, m: &Monitor, gone: bool) -> Option<String> {
+    let says = |id: &str, n: u32| app.i18n.t_args(id, &[("n", n.into())]);
+    let source = if gone {
+        crate::views::canvas::gone_source(app, &m.key)
+    } else {
+        m.mirror_of
+    };
+    if let Some(n) = source {
+        return Some(says("mirror-of", n));
+    }
+    let with = seraphim_core::join::join_of(&app.joins, &m.key)?.partner(&m.key)?;
+    let with = app.monitors().iter().find(|o| &o.key == with)?;
+    Some(says("joined-with", with.number))
 }
 
 /// A connected monitor's number badge, with the link's tip.
@@ -409,6 +461,7 @@ fn number_square(ui: &Ui, app: &SeraphimApp, m: &Monitor, badge: Rect) {
         header_badge_font(),
         theme::accent(),
         theme::accent(),
+        app.joined_left(&m.key),
     );
     if let Some(t) = crate::specs::link_label(&app.i18n, &link) {
         ui.interact(
@@ -438,7 +491,7 @@ pub(crate) fn sub_font() -> egui::FontId {
 }
 
 /// The header's height: the badge row and the connection line under it.
-const HEADER_H: f32 = 80.0;
+pub(super) const HEADER_H: f32 = 80.0;
 
 /// Settings · Specs · PJLink (with a link after it while a projector lets Seraphim in), and Copy
 /// on the first two, the projector's power button on the third.
@@ -1154,15 +1207,25 @@ fn role_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, gone: bool, out: &mut 
             ));
         }
     });
-    let audience = app.is_audience(&m.key);
-    edit_row(ui, &t("k-audience"), false, |ui| {
-        let resp =
-            crate::widgets::toggle(ui, audience, true).on_hover_text(t("audience-toggle-tip"));
+    audience_row(ui, app, &m.key, out);
+    ui.add_space(8.0);
+}
+
+/// Whether the audience sees this screen.
+pub(super) fn audience_row(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    key: &seraphim_core::model::MonitorKey,
+    out: &mut Vec<Command>,
+) {
+    let audience = app.is_audience(key);
+    edit_row(ui, &app.i18n.t("k-audience"), false, |ui| {
+        let resp = crate::widgets::toggle(ui, audience, true)
+            .on_hover_text(app.i18n.t("audience-toggle-tip"));
         if resp.clicked() {
-            out.push(Command::ToggleAudience(m.key.clone()));
+            out.push(Command::ToggleAudience(key.clone()));
         }
     });
-    ui.add_space(8.0);
 }
 
 fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut Vec<Command>) {

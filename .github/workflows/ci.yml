@@ -11,14 +11,14 @@ name: CI
 #   - Actions → CI → "Run workflow" on a branch,
 #   - a pull request carrying the `build` label (and its later pushes while labelled),
 #   - a version tag like v0.1.0, which also publishes a GitHub Release with the zips
-#     and SHA256SUMS.txt (PLAN.md §11.3: portable zip only); a tag with a suffix
+#     (PLAN.md §11.3: portable zip only); a tag with a suffix
 #     (v0.2.0-alpha.1) publishes a pre-release, for testing; its branch must have all of
 #     main in it. "Run workflow" with a
 #     Release tag does the same without pushing a tag: the release job makes the tag on
 #     the commit it built.
 # Apply (changing the displays) is in every build: it's the app's default feature.
-# Every build lists the SHA-256 of its exe and zip in the run summary; a release ships a
-# .sha256 next to its zip and SHA256SUMS.txt; on a public repository builds carry a signed
+# Every build lists the SHA-256 of its exe and zip in the run summary; a release has no hash
+# files, as GitHub shows each download's SHA-256 (the updater reads that one); on a public repository builds carry a signed
 # provenance attestation. A run's artifact is the plain folder (no zip inside a zip).
 # Pushes to other branches run nothing.
 # Actions are pinned to commits (scripts/gates.sh checks). To move one to a newer version:
@@ -189,27 +189,25 @@ jobs:
 
       # One folder with everything in it, no zip inside a zip: a run's artifact is this
       # folder (GitHub zips it for download), and a release's zip is made from it. The
-      # hashes live outside: in the run summary, and as .sha256 files next to the release
-      # zip and in SHA256SUMS.txt.
+      # hashes live outside: in the run summary, and what GitHub shows beside a release's zip.
       - name: Package and hash
         shell: pwsh
         run: |
           $version = if ($env:RELEASE_TAG) { $env:RELEASE_TAG } else { "dev-$("${{ github.sha }}".Substring(0, 7))" }
           $name = "seraphim-$version-windows-${{ matrix.arch }}"
           $dir = "stage/$name"
-          New-Item -ItemType Directory -Force -Path "$dir/licenses", dist | Out-Null
+          New-Item -ItemType Directory -Force -Path "$dir/licenses", "$dir/testing", dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/seraphim.exe" $dir
           Copy-Item "target/${{ matrix.target }}/release/seraphim-cli.exe" $dir
           Copy-Item "assets/dist/seraphim.exe--demo.bat" $dir
           Copy-Item LICENSE "$dir/licenses/LICENSE.txt"
           Copy-Item assets/icons/carbon/LICENSE "$dir/licenses/IBM-Carbon-Icons-Apache-2.0.txt"
           Copy-Item assets/demo/README.md "$dir/licenses/Demo-film-CC-BY-3.0.txt"
-          Copy-Item TESTING.md $dir
           # The shipped sounds and patterns (made by tools/make-assets), read from beside the exe.
           New-Item -ItemType Directory -Force -Path "$dir/assets" | Out-Null
           Copy-Item -Recurse assets/sounds, assets/patterns "$dir/assets"
-          # The automated tests, beside the exes they look for.
-          Copy-Item scripts/seraphim-demo-test.ps1, scripts/seraphim-real-test.ps1 $dir
+          # The checklist and the automated tests; the scripts look for the exes one folder up.
+          Copy-Item TESTING.md, scripts/seraphim-demo-test.ps1, scripts/seraphim-real-test.ps1 "$dir/testing"
           # README.txt with the release details filled in, CRLF for Notepad.
           $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
           $when = if ($env:RELEASE_TAG) { "released" } else { "built" }
@@ -220,11 +218,9 @@ jobs:
             -replace '\{\{BUILD\}\}', "${{ github.sha }}".Substring(0, 12) `
             -replace '\{\{ZIP\}\}', "$name.zip"
           [IO.File]::WriteAllText("$((Resolve-Path $dir).Path)/README.txt", ($readme -replace "`r?`n", "`r`n"))
-          # sha256sum format ("<hash>  <file>"), so `sha256sum -c` works too.
           $exe = (Get-FileHash "$dir/seraphim.exe" -Algorithm SHA256).Hash.ToLower()
           Compress-Archive -Path "$dir/*" -DestinationPath "dist/$name.zip"
           $zip = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
-          [IO.File]::WriteAllText("$((Resolve-Path dist).Path)/$name.zip.sha256", "$zip  $name.zip`n")
           "name=$name" >> $env:GITHUB_ENV
           @(
             "### $name",
@@ -267,14 +263,12 @@ jobs:
           path: stage/${{ env.name }}/
           if-no-files-found: error
 
-      # The release zip and its hash, for the release job only.
+      # The release zip, for the release job only.
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: env.RELEASE_TAG != ''
         with:
           name: release-${{ env.name }}
-          path: |
-            dist/${{ env.name }}.zip
-            dist/${{ env.name }}.zip.sha256
+          path: dist/${{ env.name }}.zip
           if-no-files-found: error
           compression-level: 0
 
@@ -307,11 +301,9 @@ jobs:
           path: dist
           pattern: release-*
           merge-multiple: true
-      - name: Check hashes and write SHA256SUMS.txt
+      - name: Write the release's notes
         working-directory: dist
         run: |
-          sha256sum -c *.sha256
-          cat *.zip.sha256 > SHA256SUMS.txt
           # The notes start with this version's changelog (v0.4.9-beta → `## v0.4.9 ·`),
           # without its heading, which the release has as its title; then a rule, which
           # Seraphim's update check reads as the changelog's end.
@@ -328,21 +320,11 @@ jobs:
             echo
             echo '---'
             echo
-            echo "### SHA-256"
-            echo
-            echo '```'
-            cat SHA256SUMS.txt
-            echo '```'
-            echo
-            echo 'Check a download in PowerShell: `Get-FileHash .\<file>.zip -Algorithm SHA256`, or with `sha256sum -c SHA256SUMS.txt`.'
-          } >> notes.md
-          {
-            echo
             echo '> [!WARNING]'
             echo '> **Seraphim is not code-signed yet, so Windows may block it.** Allow it once:'
             echo '> - **SmartScreen** ("Windows protected your PC"): choose **More info**, then **Run anyway**.'
             echo '> - **Downloaded zip**: before extracting, right-click the `.zip`, choose **Properties**, tick **Unblock** under Security, then OK. Or in PowerShell: `Unblock-File .\<file>.zip`.'
-            echo '> - Check the download against the SHA-256 above if you want to be sure it is the one published here.'
+            echo '> - To be sure the download is the one published here, compare `Get-FileHash .\<file>.zip` with the SHA-256 GitHub shows beside it under Assets.'
           } >> notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Create GitHub release
@@ -355,6 +337,6 @@ jobs:
           case "$RELEASE_TAG" in *-*) pre="--prerelease" ;; esac
           # A pushed tag must exist; one from Run workflow is made on the commit built.
           if [ "${{ github.ref_type }}" = tag ]; then tag="--verify-tag"; else tag="--target ${{ github.sha }}"; fi
-          gh release create "$RELEASE_TAG" dist/*.zip dist/*.zip.sha256 dist/SHA256SUMS.txt \
+          gh release create "$RELEASE_TAG" dist/*.zip \
             --repo "${{ github.repository }}" --title "Seraphim $RELEASE_TAG" \
             --notes-file dist/notes.md --generate-notes $tag $pre

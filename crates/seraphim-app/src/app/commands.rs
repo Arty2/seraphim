@@ -15,6 +15,7 @@ impl SeraphimApp {
         match cmd {
             Command::Remote(ask) => self.remote_ask(ctx, ask),
             Command::Virtual(edit) => self.edit_virtual(edit),
+            Command::DemoConnect(key, on) => self.demo_connect(ctx, &key, on),
             Command::ToggleView => {
                 ui.view = match ui.view {
                     View::Graphical => View::Tabular,
@@ -593,18 +594,8 @@ impl SeraphimApp {
                 }
             }
             Command::DeleteProfile(name) => {
-                // Only what's gone from disk leaves the list.
-                if let Err(e) = self.profile_store.delete(&name) {
+                if let Err(e) = self.delete_profile(&name) {
                     self.profile_error("profile-delete-failed", &name, &e);
-                    return;
-                }
-                let gone = self.profiles.iter().find(|p| p.name == name).cloned();
-                self.profiles.retain(|p| p.name != name);
-                if self.settings.ui.profile == name {
-                    self.settings.ui.profile.clear();
-                }
-                for d in gone.into_iter().flat_map(|p| p.displays) {
-                    self.drop_planned(&d.key);
                 }
             }
             Command::UpdateProfileFromCurrent(name) => {

@@ -83,11 +83,6 @@ impl Previews {
         self.textures.insert(gdi_name.to_owned(), texture);
     }
 
-    /// Takes out a picture put in with [`Previews::set_still`].
-    pub fn drop_still(&mut self, gdi_name: &str) {
-        self.textures.remove(gdi_name);
-    }
-
     /// After a display change: every capture starts afresh (a monitor that came back is
     /// a new capture source); the textures stay until new frames replace them.
     pub fn displays_changed(&mut self) {

@@ -1,5 +1,5 @@
 //! Custom window chrome (PLAN.md §5 "Custom chrome", mockups `.tb`): the toolbar doubles
-//! as the title bar, plus resize edges and the changelog popover.
+//! as the title bar, plus resize edges.
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
@@ -14,8 +14,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
 use seraphim_core::keymap::Action;
-
-const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
 /// Room the window buttons take at the toolbar's right end, with its margin.
 const WINDOW_BUTTONS_W: f32 = 3.0 * (theme::BUTTON_H + 8.0) + 8.0;
@@ -43,6 +41,8 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let s = &app.settings.ui;
     let table = s.view == View::Tabular;
+    // While they're off it's there whatever the setting, so they can come back.
+    let preview_button = app.settings.preview.toolbar_button || !s.preview;
 
     // The window buttons keep the right end; the rest is the left group's.
     let right_w = WINDOW_BUTTONS_W;
@@ -52,7 +52,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // Labels collapse to icons when the left group wouldn't fit beside the right one (it
     // would run under the window buttons): the width it took with labels is remembered,
     // so the labels come back once there's room again.
-    let full_w_id = Id::unique(("toolbar_full_width", table));
+    let full_w_id = Id::unique(("toolbar_full_width", table, preview_button));
     let full_w: Option<f32> = ui.ctx().data(|d| d.get_temp(full_w_id));
     let room = left_rect.width() - LOGO_INSET;
     let narrow = rect.width() < theme::NARROW_W || full_w.is_some_and(|w| w > room);
@@ -65,11 +65,16 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // width less the other buttons' labels.
     let keep_view_label = narrow && {
         let label_w = |b: Btn<'_>| b.width(ui) - theme::BUTTON_H;
-        let others = if table {
+        let preview = if preview_button {
             label_w(Btn::new(Icon::Image, &t("preview")))
         } else {
+            0.0
+        };
+        let others = if table {
+            preview
+        } else {
             let fps = fps_label(app, s.fps, s.fps_adaptive);
-            label_w(Btn::new(Icon::Image, &t("preview")))
+            preview
                 + label_w(Btn::new(Icon::Cursor1, &t("interactive")))
                 + label_w(Btn::new(Icon::Video, &fps).chevron())
         };
@@ -82,6 +87,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
             brand(ui, app, out);
+            crate::views::devices::button(ui, app, out);
 
             // As wide whichever view it names, so the buttons after it don't move.
             let view_w = [
@@ -116,12 +122,13 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 Icon::NoImage
             };
             let preview = t("preview");
-            if Btn::new(preview_icon, &preview)
-                .on(s.preview)
-                .tip(&tip_with_keys(app, &t("preview-tip"), Action::Previews))
-                .icon_only(narrow)
-                .show(ui)
-                .clicked()
+            if preview_button
+                && Btn::new(preview_icon, &preview)
+                    .on(s.preview)
+                    .tip(&tip_with_keys(app, &t("preview-tip"), Action::Previews))
+                    .icon_only(narrow)
+                    .show(ui)
+                    .clicked()
             {
                 out.push(Command::TogglePreview);
             }
@@ -142,7 +149,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 }
             };
             if table {
-                // Tabular │ Preview · ⚙: Interactive and the frame rate don't apply here, so they're hidden rather than greyed.
+                // Devices · Tabular · ⚙: Interactive and the frame rate don't apply here, so they're hidden rather than greyed.
                 ui.add_space(GEAR_SPACE);
                 settings_button(ui, out);
                 crate::views::usage::in_row(ui, app);
@@ -208,7 +215,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     );
 }
 
-/// ꙮ, the SERAPHIM wordmark and the version label (click for the changelog). ꙮ's centre
+/// ꙮ, the SERAPHIM wordmark and the version label (click for Settings → About). ꙮ's centre
 /// eye turns red while anything is Live ([`on_air`]).
 fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     on_air(ui, app, out);
@@ -231,7 +238,7 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let wordmark_baseline = wr.min.y + crate::widgets::baseline(&galley);
     ui.painter().galley(wr.min, galley, theme::TEXT);
 
-    // "•" after the version, in the accent, when a newer release is out; the changelog
+    // "•" after the version, in the accent, when a newer release is out; About
     // says which. The version itself takes the colour it's painted with (hover).
     let mut job = LayoutJob::default();
     let format = |color| TextFormat {
@@ -273,12 +280,8 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let resp = resp
         .on_hover_text(tip)
         .on_hover_cursor(CursorIcon::PointingHand);
-    // Settings → About: the changelog, and the update when there is one.
+    // Settings → About: the update when there is one, and this version's page.
     if resp.clicked() {
-        // With the changelog unfolded.
-        ui.ctx().data_mut(|d| {
-            d.insert_temp(crate::dialogs::settings::changelog_open_id(), true);
-        });
         out.push(Command::OpenSettingsAt(
             seraphim_core::settings::SettingsSection::About,
         ));
@@ -663,69 +666,6 @@ pub(crate) fn update_said(
         Updater::Ready(tag) if *tag == u.tag => Some((t("update-ready"), theme::TEXT2)),
         Updater::Failed(id) => Some((t(id), theme::WARNING)),
         _ => None,
-    }
-}
-
-/// Draws the changelog: each `## ` release heading, its `### ` tags and its bullets, the
-/// bullets hanging in the margin so wrapped lines line up with the first.
-pub(crate) fn render_changelog(ui: &mut Ui) {
-    render_changelog_text(ui, CHANGELOG);
-}
-
-/// A release's heading as the changelog draws it: its version, then `· ` and its date in
-/// small type; both in `color` when there's one, else the text's and the third text's.
-pub(crate) fn changelog_heading(ui: &mut Ui, version: &str, date: &str, color: Option<Color32>) {
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        let mut name =
-            egui::RichText::new(version).font(egui::FontId::new(13.5, theme::semibold()));
-        if let Some(c) = color {
-            name = name.color(c);
-        }
-        ui.label(name);
-        if !date.is_empty() {
-            ui.label(
-                egui::RichText::new(format!("· {date}"))
-                    .font(theme::small())
-                    .color(color.unwrap_or(theme::TEXT3)),
-            );
-        }
-    });
-}
-
-/// Draws changelog text in `CHANGELOG.md`'s form (`## ` headings, `### ` tags, `- `
-/// bullets); other lines are left out.
-pub(crate) fn render_changelog_text(ui: &mut Ui, text: &str) {
-    for line in text.lines() {
-        let line = line.trim_end();
-        if let Some(h) = line.strip_prefix("## ") {
-            let (version, rest) = h.split_once(" · ").unwrap_or((h, ""));
-            changelog_heading(ui, version, rest, None);
-        } else if let Some(tag) = line.strip_prefix("### ") {
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(tag.to_uppercase())
-                    .font(egui::FontId::new(10.0, theme::semibold()))
-                    .color(theme::TEXT3),
-            );
-        } else if let Some(item) = line.strip_prefix("- ") {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let font = egui::FontId::new(12.5, egui::FontFamily::Proportional);
-                ui.add_sized(
-                    vec2(16.0, font.size + 4.0),
-                    egui::Label::new(
-                        egui::RichText::new("•")
-                            .font(font.clone())
-                            .color(theme::TEXT3),
-                    ),
-                );
-                ui.add(
-                    egui::Label::new(egui::RichText::new(item).font(font).color(theme::TEXT2))
-                        .wrap(),
-                );
-            });
-        }
     }
 }
 

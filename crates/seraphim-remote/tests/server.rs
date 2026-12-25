@@ -442,6 +442,8 @@ fn a_device_that_goes_is_not_connected() {
     let mut e = Events::open(&s, &cookie);
     e.until("event: state");
     assert!(s.devices()[0].connected);
+    let at = s.devices()[0].reached.unwrap();
+    assert!(at.address.is_loopback());
     e.0.shutdown(Shutdown::Both).unwrap();
     // It's noticed when something is next written to it.
     let mut n = 0;
@@ -450,6 +452,7 @@ fn a_device_that_goes_is_not_connected() {
         s.publish(show(&n.to_string()));
         !s.devices()[0].connected
     });
+    assert_eq!(s.devices()[0].reached, None, "forgotten with it");
 }
 
 #[test]
@@ -749,6 +752,12 @@ fn a_live_picture_goes_only_where_the_desktop_shows_and_only_while_watched() {
     let mut later = Events(c, String::new());
     let got = later.until("<three>");
     assert!(got.contains("<head><three>"), "{got}");
+
+    // Its window goes to the display it shows: told so, it gets no more of it.
+    let id = s.devices()[0].id;
+    s.hold_back([id].into(), ["abc".to_owned()].into());
+    assert_eq!(get(&s, "/live/abc", &cookie).status, 404);
+    s.hold_back(Default::default(), Default::default());
 
     // A timer covers the desktop: no more of it goes out.
     s.publish(show("Welcome"));

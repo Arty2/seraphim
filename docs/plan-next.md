@@ -14,7 +14,9 @@ sections were removed (in git history, `docs/archive/plan-next-built.md` at 41ef
    what covers it (0e, built).
 3. **Remote control** (section 2). The waiting music is built and has no open questions.
 
-**Next:** [monitor-controls.md](proposals/monitor-controls.md), parts C and D: laptop
+**First:** [plan-v0.6.0.md](plan-v0.6.0.md), the owner's list of 2026-12-24.
+
+**Then:** [monitor-controls.md](proposals/monitor-controls.md), parts C and D: laptop
 brightness, speaker volume, CLI words, then the widget and Table work. A and B (the DDC/CI
 guard, steadier readings) are built in v0.5.4.
 

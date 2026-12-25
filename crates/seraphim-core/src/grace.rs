@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::model::{Monitor, MonitorKey, follow};
+use crate::model::{Monitor, MonitorKey, renamed};
 
 /// Changes kept for the Debug report: enough to show a flaky cable, small to copy.
 const LOG_SIZE: usize = 50;
@@ -43,7 +43,7 @@ impl Grace {
     /// `delay` (not at all when it's zero), and those back are let go.
     ///
     /// One whose key only gained or lost its port (an identical display arrived or left)
-    /// is still here ([`follow`]).
+    /// is still here ([`renamed`]).
     ///
     /// Held ones move with the others, so they stay beside them if Windows shifts the
     /// desktop (the primary leaving moves every remaining display).
@@ -56,22 +56,7 @@ impl Grace {
         unix_secs: u64,
     ) {
         let here = |list: &[Monitor], k: &MonitorKey| list.iter().any(|m| &m.key == k);
-        // (Key before, key now.)
-        let mut renamed: Vec<(&MonitorKey, &MonitorKey)> = Vec::new();
-        // On the same output first: of two with one serial, the one still here must not be
-        // taken for the one that left, whose place it may have now.
-        for same_output in [true, false] {
-            for p in previous.iter().filter(|p| !here(current, &p.key)) {
-                if !renamed.iter().any(|(was, _)| *was == &p.key)
-                    && let Some(c) = follow(p, current)
-                    && (!same_output || c.gdi_name == p.gdi_name)
-                    && !here(previous, &c.key)
-                    && !renamed.iter().any(|(_, now)| *now == &c.key)
-                {
-                    renamed.push((&p.key, &c.key));
-                }
-            }
-        }
+        let renamed = renamed(previous, current);
         let now_called = |k: &MonitorKey| {
             let now = renamed.iter().find(|(was, _)| *was == k);
             now.map_or_else(|| k.clone(), |(_, now)| (*now).clone())

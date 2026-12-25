@@ -131,6 +131,9 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   preview [on|off|toggle]             The Show panel's Preview: off puts everything Live
                                       and throws away what waited in Preview
   profile load <name>                 Stage the setup in Seraphim (as Load Setup)
+  profile save <name>                 Save the displays as they are as a setup, and make it
+                                      the current one; over one of that name with --replace
+  profile delete <name>               Delete the saved setup
   reset [queue|preview|blackouts]     A known start for a script: the Queue emptied,
                                       what waits in Preview thrown away, every blackout
                                       (the panic button's too) lifted; or only the one named
@@ -146,11 +149,13 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   quit                                Seraphim quits (settings and the show saved; changes
                                       waiting in the Queue not applied)
   identify [on|off|toggle]            The big numbers on every screen (Identify)
+  demo-display <number> on|off        In the demo only: disconnect a made-up display, or
+                                      connect it again
   window show|hide|widget             The full window in front, into the tray, or the widget
   setting [<name> [<value>]]          Read every setting it takes, one, or set one:
                                       hide_from_capture, check_updates, start_with_windows,
                                       remember_geometry, widget_transparent,
-                                      maximize_across (on|off),
+                                      windows_follow, maximize_across (on|off),
                                       update_channel (stable|prerelease), fade_ms,
                                       keep_awake (on|off), timer_warning_min (0:
                                       automatic)
@@ -440,9 +445,9 @@ impl Args {
             Some(
                 "panic" | "blackout" | "pattern" | "audience" | "timer" | "live" | "preview"
                 | "profile" | "state" | "screenshot" | "sound" | "media" | "mask" | "sync"
-                | "cameras" | "reset" | "restart" | "update" | "quit" | "identify" | "window"
-                | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume" | "mute"
-                | "focus",
+                | "cameras" | "reset" | "restart" | "update" | "quit" | "identify" | "demo-display"
+                | "window" | "setting" | "brightness" | "contrast" | "clear" | "cue" | "volume"
+                | "mute" | "focus",
             ) => {
                 let mut request = seraphim_core::control::parse(&words).map_err(CliError::Usage)?;
                 // The app saves where it's told: a path from here, made whole.
@@ -451,6 +456,11 @@ impl Args {
                 } = &mut request
                 {
                     *path = absolute(path)?;
+                    *r = replace;
+                }
+                if let seraphim_core::control::Request::ProfileSave { replace: r, .. } =
+                    &mut request
+                {
                     *r = replace;
                 }
                 if let seraphim_core::control::Request::Focus { front: f, .. } = &mut request {
@@ -517,8 +527,17 @@ impl Args {
         if front && !is_focus {
             return Err(CliError::Usage("--front goes with focus".into()));
         }
-        if replace && !is_screenshot {
-            return Err(CliError::Usage("--replace goes with screenshot".into()));
+        let is_save = matches!(
+            command,
+            Command::Control {
+                request: seraphim_core::control::Request::ProfileSave { .. },
+                ..
+            }
+        );
+        if replace && !is_screenshot && !is_save {
+            return Err(CliError::Usage(
+                "--replace goes with screenshot or profile save".into(),
+            ));
         }
         Ok(Self {
             demo,
@@ -566,6 +585,7 @@ pub const COMMANDS: &[&str] = &[
     "restart",
     "quit",
     "identify",
+    "demo-display",
     "window",
     "setting",
     "brightness",

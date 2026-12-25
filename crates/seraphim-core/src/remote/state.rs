@@ -197,7 +197,8 @@ pub struct ScreenState {
     /// screen's; `fit` when it isn't told.
     #[serde(default = "whole", skip_serializing_if = "is_whole")]
     pub fit: ImageFit,
-    /// How far a device turns the picture clockwise, degrees in quarters.
+    /// How a virtual screen stands, clockwise: 90 or 270 is upright, its longer side too. A
+    /// device lying on its side turns the picture by it.
     #[serde(default, skip_serializing_if = "is_upright")]
     pub turned_deg: u32,
     pub audience: bool,
@@ -207,6 +208,10 @@ pub struct ScreenState {
     /// for one devices can't have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<String>,
+    /// The device's window is on the display it would show live, which would show itself
+    /// ([`State::hold_back`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shows_itself: bool,
     /// Black, whatever its layers are.
     pub blackout: bool,
     /// What the screen shows.
@@ -351,6 +356,17 @@ impl State {
             .any(|s| !s.open && (all || named.as_deref() == Some(&*s.key)))
     }
 
+    /// Takes the live pictures `ids` out: they'd show the window that shows them, over and
+    /// over.
+    pub fn hold_back(&mut self, ids: &std::collections::HashSet<String>) {
+        for s in &mut self.screens {
+            if s.desktop.as_ref().is_some_and(|d| ids.contains(d)) {
+                s.desktop = None;
+                s.shows_itself = true;
+            }
+        }
+    }
+
     /// Whether a device sent this state may have the live picture `id`.
     pub fn streams(&self, id: &str) -> bool {
         self.screens
@@ -428,6 +444,7 @@ impl ScreenState {
             audience: false,
             open: false,
             desktop: None,
+            shows_itself: false,
             blackout: s.blackout,
             live: Layers::of(&s.live(), tell, true),
             staged: s.staged,
@@ -653,6 +670,21 @@ mod tests {
         for id in ["next", "grid", "place", ""] {
             assert!(!watch.draws(id), "{id}");
         }
+    }
+
+    #[test]
+    fn a_window_isnt_shown_the_display_its_on() {
+        let mut one = screen("a", "1", &Screen::default());
+        one.desktop = Some("one".into());
+        let mut two = screen("b", "2", &Screen::default());
+        two.desktop = Some("two".into());
+        let mut s = State {
+            screens: vec![one, two],
+            ..State::default()
+        };
+        s.hold_back(&["one".to_owned()].into());
+        assert!(!s.streams("one") && s.streams("two"));
+        assert!(s.screens[0].shows_itself && !s.screens[1].shows_itself);
     }
 
     #[test]

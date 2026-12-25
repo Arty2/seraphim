@@ -100,6 +100,8 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         // Named one by one, so a new request is refused until someone decides.
         Request::Audience { .. }
         | Request::ProfileLoad { .. }
+        | Request::ProfileSave { .. }
+        | Request::ProfileDelete { .. }
         | Request::Camera { .. }
         | Request::Cameras
         | Request::Reset { .. }
@@ -107,6 +109,7 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         | Request::State
         | Request::Restart
         | Request::Quit
+        | Request::DemoDisplay { .. }
         | Request::Identify { .. }
         | Request::Window { .. }
         | Request::Setting { .. }
@@ -157,6 +160,16 @@ pub fn is_virtual(id: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Whether a window with this title shows the devices' page: a browser puts its own name,
+/// and how many more pages it has, after the page's.
+pub fn is_page_title(window: &str) -> bool {
+    /// `remote-title`, which the page takes for its own.
+    const PAGE: &str = "Seraphim";
+    window
+        .strip_prefix(PAGE)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+}
+
 fn in_range(t: &Timer) -> Result<(), Refused> {
     let length = |s: i64| (0..=MAX_COUNTDOWN_SECS).contains(&s);
     let time = |m: u32| m <= 24 * 60;
@@ -186,6 +199,21 @@ mod tests {
     fn p(s: &str) -> Request {
         let words: Vec<String> = s.split(' ').map(str::to_owned).collect();
         crate::control::parse(&words).unwrap()
+    }
+
+    #[test]
+    fn the_page_is_known_by_its_title() {
+        for yes in [
+            "Seraphim",
+            "Seraphim - Google Chrome",
+            "Seraphim and 2 more pages - Personal - Microsoft Edge",
+            "Seraphim — Mozilla Firefox",
+        ] {
+            assert!(is_page_title(yes), "{yes}");
+        }
+        for no in ["", "Seraphims", "Arty2/seraphim - Google Chrome"] {
+            assert!(!is_page_title(no), "{no}");
+        }
     }
 
     #[test]
@@ -220,6 +248,8 @@ mod tests {
             "state",
             "setting check_updates off",
             "profile load Stage",
+            "profile save Stage",
+            "profile delete Stage",
             "brightness 1 0",
             "screenshot 1 a.png",
             "window hide",

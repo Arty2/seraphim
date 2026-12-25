@@ -30,13 +30,12 @@ What the build can and can't change on your PC:
    **Run workflow** → branch `main` → **Run workflow**. Wait about 15 minutes for both
    jobs (Check, Build x64) to get a green tick, then open the run.
    - Or tag a test release instead (`git tag v0.1.0-rc.1 && git push --tags`): the same
-     build, published as a GitHub Release with the zip, its `.sha256` and
-     `SHA256SUMS.txt`.
+     build, published as a GitHub Release with the zip.
 2. Under **Artifacts** at the bottom of the run, download
    `seraphim-dev-<commit>-windows-x64`. It's a zip of the app's folder (nothing zipped
    inside it).    (CI builds x64 only; on an ARM64 PC, build locally, section 1.)
 3. Extract it anywhere. Inside: `seraphim.exe`, `seraphim-cli.exe`,
-   `seraphim.exe--demo.bat`, `README.txt`, `TESTING.md` and `licenses\`. Check
+   `seraphim.exe--demo.bat`, `README.txt`, `testing\` (this list and the test scripts) and `licenses\`. Check
    `seraphim.exe`'s hash against the run's **Summary** page (*Verifying a download*
    below).
 4. Run `seraphim.exe--demo.bat` first (demo mode, below), then `seraphim.exe`. Windows
@@ -58,7 +57,7 @@ fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
 each main view there and quits (`--scene 15-show-preview` saves only that one). The README's pictures are the ones this saves on Windows, on a real PC during the
-demo test (`views\` in its results) or on a GitHub Windows runner, copied unrenamed into `docs/screenshots/`
+demo test (`views\` in its results) or on a GitHub Windows runner, or under Wine (`scripts/demo-video/`), copied unrenamed into `docs/screenshots/`
 (`15-show-preview`, `06-tabular`, `09-profiles`, `23-widget`):
 the Show panel in Preview and Live and with each timer, its media (a picture), masks and
 Black menu, and the panel floating (drawn inside the main window).
@@ -66,24 +65,22 @@ Black menu, and the panel floating (drawn inside the main window).
 ### Verifying a download
 
 Each build prints the SHA-256 of `seraphim.exe` (and of the release zip) in the run's
-**Summary** page. A release has a `.sha256` file next to its zip and lists the hashes in
-its notes and in `SHA256SUMS.txt`; no hash files are inside the download. The folder's
+**Summary** page. A release has no hash files: GitHub shows the zip's SHA-256 beside it, under
+Assets, which is also what the updater checks. The folder's
 README.txt has the project page, version, release date and build, and how to verify. In
 PowerShell:
 
 ```powershell
 (Get-FileHash .\seraphim.exe -Algorithm SHA256).Hash.ToLower()          # a run's artifact
 (Get-FileHash .\seraphim-v0.1.0-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
-Get-Content .\seraphim-v0.1.0-windows-x64.zip.sha256   # or the line in SHA256SUMS.txt
 ```
 
-The two must match exactly. Compare against the hash shown on GitHub (run summary or
-release notes), not only the file that came with the download. Once the repository is
+It must match the one on GitHub (the run's summary, or the release's Assets). Once the repository is
 public, builds also carry a signed provenance attestation:
 `gh attestation verify .\<file>.zip --repo Arty2/seraphim`.
 
 Artifacts are kept for 90 days. A version tag (`git tag v0.1.0 && git push --tags`) builds
-and publishes the zips and `SHA256SUMS.txt` as a GitHub Release. Pull requests and pushes to `main` run only the
+and publishes the zips as a GitHub Release. Pull requests and pushes to `main` run only the
 checks (format, clippy, tests, `cargo deny`), without building the exe.
 
 The **hardware tests** (section 2) and quick rebuilds after changes still need the local
@@ -218,6 +215,51 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 ## 4. Manual checklist
 
 Tick what works; note what doesn't.
+
+### Test now: v0.6.0 (needs two displays)
+- [ ] Put four windows on the second display: one plain, one maximized, one you'll move, one
+      minimized. Unplug it. Within the disconnect delay and a few seconds the first three are on the main
+      display, wholly on it, the maximized one still maximized; the minimized one stays minimized, and
+      the keyboard stays in the window it was in.
+- [ ] Move the third by hand, then plug the display in again. In a few seconds the first two are
+      where they were, as large as before; the third stays.
+- [ ] The same with a display at another scale (150 % beside 100 %), and with displays on a dock
+      unplugged together.
+- [ ] Unplug the main display and plug it in again: its windows return to it, the other display's stay on theirs.
+- [ ] A maximized window, unplugged and plugged in three times: restored down, it's as large as before.
+- [ ] Unplug a display, plug it in for a second, unplug it, plug it in: its windows return, none is out of sight.
+- [ ] Two displays that duplicate each other beside the main one, one of them unplugged: the windows on them stay.
+- [ ] Settings → General → Move Windows From a Disconnected Display off: Windows does what it did.
+- [ ] Demo: right-click CONFIDENCE's or a projector's tile → Disconnect (Demo): its windows move to the
+      main display. Right-click its dashed outline → Connect (Demo): they return.
+- [ ] Widget: A, B… and a disconnected duplicate stand in a row under the displays, by square and name; the
+      widget grows for them, and a click with the Show panel open puts it on that screen.
+- [ ] Widget, transparent until hovered: move the pointer off it. It clears at once: no square corners,
+      and no background left for a moment.
+- [ ] The Show panel has no ×. Holding Ctrl+Shift, docked or detached, its dock button is an × that closes it.
+- [ ] The detached Show panel's edge is one thin line, as thick at the top as at the sides.
+- [ ] Devices, off: address, QR code, PIN and Add Virtual Screen are there, grayed out; on: they work.
+- [ ] Devices: × at the right of its On / Off switch closes it, and so does Esc, which then does nothing
+      else: a docked Show panel stays, and Esc twice doesn't go to the widget.
+- [ ] **Virtual screen that duplicates** (A, on a phone or tablet): Duplicate display 2, an audience display
+      with nothing over it. The desktop plays without going black, for a few minutes. If it flashes, tap the
+      screen, press Debug (bottom left) and send a picture of it: "began" and "ended" say why. Then
+      Duplicate → Virtual Screen: the device shows A's own picture, not the desktop. Close its page: A can
+      still be picked in the Show panel's list and given a pattern.
+- [ ] The same in a browser on this PC, its window on display 2: a note instead of the desktop, within a
+      second or two. Drag the window to another display: the desktop comes.
+- [ ] A watching device's buttons: Debug at the left; the gear, then Full Screen with its name, at the right.
+- [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
+      (Safari too). Preview off: Next stays beside Live, crossed out;
+      on a wide screen they're side by side too.
+- [ ] Two displays joined side by side: the right one's number square has its bottom left corner cut off, on the
+      canvas, in the Inspector, the table, the Show panel and the widget.
+- [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
+      Previews → Preview Button in the Toolbar keeps it there.
+- [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it
+      does, send the log.
+- [ ] A virtual screen with a device on it: browser and address under its name, Rename as on other
+      displays, Join in Mode grayed out. Turn it to portrait: a phone held upright fills up.
 
 ### Test now: v0.5.10, recovery
 
@@ -372,7 +414,7 @@ each prints, especially the `probe` table: it answers the questions in
 
 Needs a phone or tablet on the PC's network; two are better.
 
-- [ ] **Join**: Show panel → Devices → on. Windows asks once about the firewall: allow
+- [ ] **Join**: Devices, first in the toolbar → on. Windows asks once about the firewall: allow
       it. The dot shows on the button. Scan the QR code: the browser warns once, then the
       phone shows a screen. Type the address on another device: it asks for the PIN; three
       wrong ones make it wait.
@@ -449,17 +491,21 @@ Needs a phone or tablet on the PC's network; two are better.
       it reconnects. The same after the PC sleeps.
 - [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.
       Settings → Remote: Off, On and Last State at start; another Port moves the address.
-- [ ] **Virtual screen**: Devices → Add Virtual Screen. A is on the canvas right of the displays. Until
+- [ ] **Virtual screen**: Devices → Add Virtual Screen. The Inspector opens on A, which is on the canvas right of the displays. Until
       a device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
-      its border is solid and A is in a square with a cut corner. Click it: the Show panel sets its timer; a Watch device on A shows
-      it and no display does. Portrait turns it. Following display 2, it shows what 2 does and
-      the Show panel opens on 2. Restart: it's still there. Remove it: the device says to
-      choose a screen.
-- [ ] **Virtual screen's picture**: A follows an audience display with nothing over its desktop. 1080p
+      its border is solid, A is in a square with a cut corner, and the device's browser and address
+      are under its name. Click it: the Show panel sets its timer; a Watch device on A shows
+      it and no display does. Its Inspector looks as a display's:
+      rename it with the pencil; Join With is greyed out. Duplicate display 2: it shows what 2
+      does, stands above or below 2 on the canvas, its Inspector says Duplicate of 2, and the Show panel opens on 2. Restart: it's still there. Close the device's page,
+      then click the disconnected icon in A's square: A is gone. Two devices on one screen: the
+      first's address and +1. A phone with Control: its browser and address are on its card.
+- [ ] **Virtual screen's picture**: A duplicates an audience display with nothing over its desktop. 1080p
       is sharper on the device than 720p, and the picture comes back by itself after the change (watch
       the processor and the Wi-Fi). Fit, Cover and Stretch on a phone and a 16:10 tablet, and on
-      a display that isn't 16:9. The turn button: 90° to 270° on a TV on its side, then 0°. All of
-      it is there after a restart, and the settings fit in the Inspector and under Devices.
+      a display that isn't 16:9. Orientation: Portrait and Portrait (Flipped) turn
+      it on a TV on its side, and are upright on a phone held upright; Landscape (Flipped) is upside down. All of
+      it is there after a restart, and the settings fit in the Inspector.
 - [ ] **CLI**: `mask 1 4:3`, `mask 1 white`, `mask 1 off`; `media 1 pause`, `media 1 fit cover`,
       `media 1 size 50`, `media 1 seek 1:30`. `seraphim-cli timer A 5` (or `V1`) starts its countdown; `state` lists it under
       `virtual_screens`.
@@ -481,7 +527,7 @@ from the Actions run of main's latest commit):
 Report each item fine or what's wrong; the rest of the lists can wait.
 
 ### Automated run (first)
-`scripts\seraphim-demo-test.ps1` drives Seraphim through `seraphim-cli`, checks every answer,
+`seraphim-demo-test.ps1` (in the download's `testing\`, in `scripts\` here) drives Seraphim through `seraphim-cli`, checks every answer,
 saves screenshots of what needs a look, and writes `results.md`:
 - `.\seraphim-demo-test.ps1` runs it on `seraphim.exe --demo` (nothing on the real screens
   changes) and also saves each of the app's views.
@@ -494,7 +540,8 @@ folder, or `-Out <folder>`): the report, a log of every CLI call, the state befo
 after, the screenshots, and Seraphim's own log files from the run (`app-logs\`). Nothing
 fails the run as a whole: a failed check, a missing `seraphim.exe` or an app that doesn't
 answer is a failed line in the report, the rest still runs, and the report and zip are
-always made (exit code 0). A check left out on purpose (on a real screen with something
+always made (exit code 0). Once the zip is made and opens, the folder goes; if zipping
+failed, it stays. A check left out on purpose (on a real screen with something
 waiting in Preview, which it would replace) is marked skipped, not failed. At the end it
 zips the folder as `seraphim_v<version>_<demo|real>_<YYYY-MM-DD>_<HH-MM>.zip` in the
 script's folder and prints what to collect; if a check failed, the window then waits for
@@ -506,7 +553,8 @@ What the scripts check, so the lists below leave it out: Seraphim starts and ans
 `version`, `displays` and `state` agree, and `state` has every field; the CLI on its own:
 `help` lists every command, `displays` as a table, `edid` (decoded, checksum right, the
 same by number and by id; an unknown display refused), `profiles`, `queue` and `validate`
-of the first saved profile (skipped with none; an unknown one refused), `watch`'s first
+of the first saved profile (in demo mode one saved for it, loaded and then deleted; on
+real displays skipped with none; an unknown one refused), `watch`'s first
 line, and in real mode `displays --ddc`; blackout on and off and `toggle` twice (the screen is black); the
 patterns (every one on screen; the color bars' SMPTE levels at five points, drawn from
 `patterns\`; ChArUco about a third lit; Black all black; `red`, not a pattern,
@@ -526,7 +574,7 @@ screen touched is put back (Preview included, each section's switch too; on a re
 in a command line end with exit code 2, an address outside the local network refused for `projector`.
 In demo mode only: panic, `mask`, `clear`, a message that starts with a dash (after `--`), the media's
 settings, the virtual screens by letter and by id, screenshots of a virtual screen, of all and as JPG,
-`focus`, `maximize_across`, brightness and contrast, volume, mute, `cue`, `identify`, `window`,
+`focus`, `maximize_across`, brightness and contrast, volume, mute, `cue`, `identify`, `window` (back at its size after the widget),
 `profile load`, `reset queue`, Sync Settings, and last `restart` and `quit`. Then go through
 the sections below for what they can't reach.
 
@@ -561,9 +609,8 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **After an update**: `seraphim-cli state` answers from the updated copy, and its log
       has no "control pipe: not created".
 - [ ] **Update row**: Settings → About with an update: one "vX is available" left of
-      Update, the release page's button right of it, the changelog open with the update's
-      notes first (its version and date in the accent), and the changelog scrolls in a box
-      shorter than the page.
+      Update, the release page's button right of it. No changelog in the app: a click on the
+      version opens its release on GitHub (all releases, in a development build).
 - [ ] **Music popup**: hover Generative Chiptune: up to six pieces, a scroll bar past
       that; a click on another piece plays it, on the playing one pauses and plays on. Back
       repeatedly: stops (dimmed) at the oldest piece, never swinging between the last two.
@@ -716,8 +763,8 @@ screens, Identify side by side) need a second extended screen.
       edited in place; sideways scroll on a narrow window.
 - [ ] **Identify**: labels with model, size, port, card, mode, color; red for audience;
       Esc ends it.
-- [ ] **Settings**: Reset Defaults under the sections asks twice; Check for Updates on
-      the Changelog line; the version in the title bar opens the changelog unfolded;
+- [ ] **Settings**: Reset Defaults under the sections asks twice; Check for Updates in
+      About; the version in the title bar opens About;
       Start with Windows starts in the tray (sign out and in); CPU / RAM after the gear.
 - [ ] **Profiles**: save with an audience screen, unmark it, load: marked again.
 - [ ] **Countdown**: digits in Segoe UI Bold, smooth edges; none moves as they change;
@@ -741,7 +788,7 @@ screens, Identify side by side) need a second extended screen.
 - [ ] **Gap** (two displays with frames, joined side by side): Gap 40 px (or measure
       your frames): a Grid pattern's diagonal carries straight across the two
       frames; turn it up and down until it does. Setting Overlap clears Gap and back.
-      Desktop Too with a gap: a window across the seam lines up across the frames; the
+      Virtual Desktop with a gap: a window across the seam lines up across the frames; the
       right display's last strip is black.
 - [ ] **Interactive tip**: turn Interactive on: the tip shows in the middle of the canvas
       for about three seconds, then fades; nothing in the corners is covered.
@@ -1204,7 +1251,7 @@ where in the rest of the checklist its details are.
       switches widget ↔ full window; the widget's own outline on its previews. It opens
       small (about 420 points wide), from a maximized window too, and at the size it was
       left the next time.
-- [ ] **Settings**: About first, with the changelog and Check for Updates; the version
+- [ ] **Settings**: About first, with Check for Updates; the title bar's version
       number opens it. Large section titles with a line; the nav's top border.
 - [ ] **Identify**: nickname and model beside the number, and a border round each screen.
 - [ ] **Tray menu**: Widget Mode, Minimize, Settings….
@@ -1275,7 +1322,6 @@ request #3, in rough order of risk.
 - [ ] The version label sits on the SERAPHIM wordmark's baseline.
 - [ ] While the session has logged problems, a yellow warning sign replaces the gear; it
       opens Settings → Debug.
-- [ ] Version label opens the changelog popover; click elsewhere or Esc closes it.
 - [ ] Quit and reopen: size, position, view and toggles are restored
       (on another display too, and with mixed scaling if you have it).
 
@@ -1486,8 +1532,9 @@ request #3, in rough order of risk.
       double-click to maximize. Dragging the background still moves the widget.
 - [ ] Pointer away from the widget: no shadow, no border, no line along its top, square
       corners; hovered, they come back. The same after Pin on and off, a drag, a resize, and
-      with Transparent Until Hovered on (restart first): the desktop shows between the tiles.
-      Back in the full window: border, shadow, rounded corners, resizing and Maximize as before.
+      with Transparent Until Hovered on (restart first): the desktop shows between the tiles,
+      and as the pointer leaves the background goes at once, never square-cornered first (leave by
+      the top edge too). Back in the full window: border, shadow, rounded corners, resizing and Maximize as before.
 - [ ] A display under another (Windows' display settings): its number, eye and Show square are
       below its tile, not on the one above. Touching tiles' borders don't overlap, a red
       (audience) one is whole on all sides.
@@ -1594,7 +1641,7 @@ request #3, in rough order of risk.
 - [ ] The download is one folder: no zip inside, no `.sha256` inside; licences in
       `licenses\`. README.txt starts with "ꙮ SERAPHIM", then the project page, version,
       "built" and the date, and the build; it has a HOW TO USE section.
-- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): CONTROL, EPSON L and EPSON R joined, CONTROL and CONFIDENCE (with a timer) under the middle of them, BACKSTAGE dashed under CONFIDENCE, REMOTE under CONTROL, and at the right A, FOYER, and TABLET, dashed; both projectors red (audience); the ꙮ all in the Live color; no Main Display switch on A; everything
+- [ ] Double-click `seraphim.exe--demo.bat` in the unpacked download (same as `seraphim.exe --demo`): OPERATOR, EPSON L and EPSON R joined, OPERATOR and CONFIDENCE (with a timer) under the middle of them, BACKSTAGE dashed under CONFIDENCE, REMOTE under OPERATOR, and at the right A, FOYER, and TABLET, dashed; both projectors red (audience); the ꙮ all in the Live color; no Main Display switch on A; everything
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] EPSON R starts off, dashed, with the disconnected icon for its number: the canvas's grid shows through it, with Power On in its middle, and EPSON L's
       picture fades out over the overlap. Inspector → Mode → Fade off: no fade; on again.

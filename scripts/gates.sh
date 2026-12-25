@@ -12,8 +12,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 CHANGELOG="${CHANGELOG:-CHANGELOG.md}"
-# Lines (bullets) per release in CHANGELOG.md. The app shows the whole file in Settings
-# → About; past this, a release stops being readable there (AGENTS.md, Work).
+# Lines (bullets) per release in CHANGELOG.md. Each release's section starts its notes
+# on GitHub; past this, it stops being readable there (AGENTS.md, Work).
 CHANGELOG_MAX="${CHANGELOG_MAX:-15}"
 # Lines in AGENTS.md, read in full by every session: a long instructions file trains
 # whoever reads it to skim. Raise it in the commit that earns it, saying why.
@@ -44,9 +44,9 @@ if need Cargo.toml && need Cargo.lock && need "$CHANGELOG"; then
   fi
 fi
 
-# --- The changelog the app shows -------------------------------------------------------
-# chrome::render_changelog reads `## v… · …`, `### …` and `- …` lines and nothing else,
-# so a heading in another shape vanishes and Markdown shows as raw characters.
+# --- The changelog the releases show ---------------------------------------------------
+# CI finds a release's section by its `## v… · …` heading and puts it in the notes; versions
+# before 0.6.0 also show it in the app, which reads `### …` and `- …` lines and nothing else.
 if need "$CHANGELOG"; then
   out=$(tr -d '\r' < "$CHANGELOG" | awk -v max="$CHANGELOG_MAX" '
     /^## / {

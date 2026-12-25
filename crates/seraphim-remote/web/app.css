@@ -79,17 +79,23 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .digits input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; }
 #wait { min-height: 1.4em; color: var(--text2); font-variant-numeric: tabular-nums; }
 
-/* Watch: the screen and nothing else; a tap brings its two buttons for a while. */
+/* Watch: the screen and nothing else; a tap brings its buttons for a while. */
 #watch { position: fixed; inset: 0; background: #000; align-items: center; justify-content: center; }
-#watch nav { position: absolute; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
-#watch.touched nav, #watch nav:focus-within { opacity: 1; pointer-events: auto; }
+#watch nav { position: absolute; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#watch.touched nav, #watch nav:focus-within { opacity: 1; }
+#watch.touched .btn, #watch nav:focus-within .btn { pointer-events: auto; }
 #watch nav .btn { flex: 0 0 auto; min-width: var(--tall); }
 #no-choice { padding: 24px; color: var(--text2); }
 #watch-stage { flex: none; width: 100%; height: 100%; overflow: hidden; }
 #cant-play { position: absolute; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 4px 8px; font-size: 13px; color: var(--text2); background: rgb(0 0 0 / .6); border-radius: 4px; }
 /* Above the buttons while they show: a phone has no room beside them. */
 #watch.touched #cant-play { bottom: calc(72px + env(safe-area-inset-bottom)); }
-#no-screen { position: absolute; color: var(--text3); padding: 24px; text-align: center; }
+#debug { margin-right: auto; }
+.middle { position: absolute; max-width: 640px; color: var(--text3); padding: 24px; text-align: center; }
+/* Read, copied, never in the way of a press. */
+#debug-panel { position: absolute; left: 16px; top: calc(16px + env(safe-area-inset-top)); max-width: calc(100% - 32px); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 10px 12px; font-size: 13px; background: rgb(0 0 0 / .75); border: 1px solid var(--line2); border-radius: 6px; pointer-events: none; }
+#debug-panel dt { color: var(--text3); }
+#debug-panel dd { white-space: pre-line; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
 /* Control, on a phone: the pictures on top, one tab under them. */
 #control { height: 100%; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
@@ -108,6 +114,12 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .picture { flex: 1 1 0; min-width: 0; padding: 0; background: #181818; border: 2px solid; border-radius: 3px; overflow: hidden; display: block; }
 .picture.next { border-color: var(--next); }
 .picture.live { border-color: var(--live); }
+.picture.next.off {
+  --line-at: transparent calc(50% - 1px), var(--text3) calc(50% - .5px), var(--text3) calc(50% + .5px), transparent calc(50% + 1px);
+  border-color: var(--text3); cursor: default;
+  background: linear-gradient(to top right, var(--line-at)), linear-gradient(to bottom right, var(--line-at)), var(--bg);
+}
+.picture.off .screen { visibility: hidden; }
 .picture .screen { max-height: 30vh; }
 .switch { flex: 1; display: flex; background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; }
 .switch button { flex: 1; min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: center; gap: 8px; background: none; border: 2px solid transparent; border-radius: 6px; color: var(--text2); }
@@ -136,8 +148,10 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #sounds { flex: none; min-width: 0; display: flex; gap: var(--gap); padding: 8px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 #strip { flex: 1; min-width: 0; display: flex; gap: var(--gap); overflow-x: auto; scrollbar-width: none; }
 #strip :focus-visible { outline-offset: -2px; }
-#buttons { display: flex; gap: var(--gap); }
-#buttons .btn { flex: 0 0 54px; padding: 0; position: relative; -webkit-touch-callout: none; }
+/* Its whole width, and the strip scrolls: some browsers take it for narrower than its
+   buttons, which then lie under Stop and the volume. */
+#buttons { flex: none; width: max-content; display: flex; gap: var(--gap); }
+#buttons .btn { flex: none; width: 54px; padding: 0; position: relative; -webkit-touch-callout: none; }
 #buttons small { position: absolute; left: 5px; top: 2px; color: var(--text3); font-size: 11px; }
 #buttons .loop svg { outline: 1.5px solid; outline-offset: 5px; border-radius: 50%; }
 /* Every volume is the same list, as wide at 5 % as at 100 %. */
@@ -173,12 +187,8 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
   #sections section:not(.focused) .switch .on { border-color: transparent; }
   #sections section + section { border-top: 1px solid var(--line); }
   #pictures { border: 0; border-right: 1px solid var(--line); }
-  .pair { flex-direction: column-reverse; }
-  /* The pictures stand over each other here: as wide as Live and Sync Settings. */
-  .halves { grid-template-columns: calc(50% - var(--gap)) 50%; }
-  .picture { flex: none; }
 }
-@media (max-width: 440px) { #buttons .btn { flex-basis: 44px; } #timer .btn { padding: 0 6px; gap: 5px; font-size: 14px; } #timer .btn svg { width: 18px; height: 18px; } }
+@media (max-width: 440px) { #buttons .btn { width: 44px; } #buttons small { left: 3px; top: 0; } #buttons .loop svg { width: 16px; height: 16px; outline-offset: 3px; } #timer .btn { padding: 0 6px; gap: 5px; font-size: 14px; } #timer .btn svg { width: 18px; height: 18px; } }
 @media (max-height: 520px) and (max-width: 859px) { .picture .screen { max-height: 22vh; } }
 
 /* The link is gone: a dashed frame, the timer kept going, the buttons off. */

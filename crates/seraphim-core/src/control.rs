@@ -211,6 +211,7 @@ pub const SETTINGS: &[&str] = &[
     "start_with_windows",
     "remember_geometry",
     "widget_transparent",
+    "windows_follow",
     "fade_ms",
     "timer_warning_min",
     "keep_awake",
@@ -229,6 +230,7 @@ pub fn setting_get(s: &crate::settings::Settings, name: &str) -> Option<serde_js
         "start_with_windows" => json!(w.start_with_windows),
         "remember_geometry" => json!(w.remember_geometry),
         "widget_transparent" => json!(w.widget_transparent),
+        "windows_follow" => json!(w.windows_follow),
         "fade_ms" => json!(s.test_pattern.fade_ms),
         "timer_warning_min" => json!(s.show.timer_warning_min),
         "keep_awake" => json!(s.show.keep_awake),
@@ -268,6 +270,7 @@ pub fn setting_set(
         "start_with_windows" => w.start_with_windows = switch(value)?,
         "remember_geometry" => w.remember_geometry = switch(value)?,
         "widget_transparent" => w.widget_transparent = switch(value)?,
+        "windows_follow" => w.windows_follow = switch(value)?,
         "update_channel" => {
             w.update_channel = UpdateChannel::from_str(value).ok_or_else(|| {
                 let names: Vec<&str> = UpdateChannel::ALL.iter().map(|(_, n)| *n).collect();
@@ -355,6 +358,15 @@ pub enum Request {
         state: Switch,
     },
     ProfileLoad {
+        name: String,
+    },
+    /// Saves the current setup as `name`; over one of that name only with `replace`.
+    ProfileSave {
+        name: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        replace: bool,
+    },
+    ProfileDelete {
         name: String,
     },
     /// Puts a section (or every one, `None`) Live, or in Preview (`Off`: the screen keeps what it shows).
@@ -457,6 +469,11 @@ pub enum Request {
     /// Seraphim quits (answered before it does): its settings and show saved, as on
     /// closing; display changes waiting in the Queue are not applied.
     Quit,
+    /// In the demo only: a made-up display disconnects, or is connected again.
+    DemoDisplay {
+        number: u32,
+        on: bool,
+    },
     /// The big numbers on every screen, as the Identify button.
     Identify {
         state: Switch,
@@ -515,7 +532,9 @@ impl Request {
             | Self::UpdateCheck { install: false }
             | Self::Quit
             | Self::Clear { .. }
+            | Self::ProfileDelete { .. }
             | Self::Focus { .. }
+            | Self::DemoDisplay { .. }
             | Self::Volume { .. }
             | Self::Mute { .. }
             | Self::Cue { .. }
@@ -550,6 +569,7 @@ impl Request {
             ),
             Self::Audience { .. }
             | Self::ProfileLoad { .. }
+            | Self::ProfileSave { .. }
             | Self::SyncOffset { .. }
             | Self::Camera { .. }
             | Self::MusicShuffle
@@ -943,9 +963,25 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
         ["profile", "load", name] => Ok(Request::ProfileLoad {
             name: (*name).to_owned(),
         }),
+        ["profile", "save" | "delete", name] if name.trim().is_empty() => {
+            Err("a setup needs a name".into())
+        }
+        ["profile", "save", name] => Ok(Request::ProfileSave {
+            name: name.trim().to_owned(),
+            replace: false,
+        }),
+        ["profile", "delete", name] => Ok(Request::ProfileDelete {
+            name: (*name).to_owned(),
+        }),
         ["state"] => Ok(Request::State),
         ["restart"] => Ok(Request::Restart),
         ["quit"] => Ok(Request::Quit),
+        ["demo-display", number, state @ ("on" | "off")] => Ok(Request::DemoDisplay {
+            number: number
+                .parse()
+                .map_err(|e| format!("{number}: a display's number ({e})"))?,
+            on: *state == "on",
+        }),
         ["identify", rest @ ..] if rest.len() <= 1 => Ok(Request::Identify {
             state: parse_switch(rest.first().copied())?,
         }),
@@ -1169,6 +1205,7 @@ mod tests {
             "sound 0 play",
             "audience 1 off",
             "profile load Desk",
+            "profile save Desk",
             "sync offset 0.1",
             "restart",
             "update",
@@ -1183,6 +1220,7 @@ mod tests {
             "panic off",
             "blackout 1 off",
             "blackout others 1 off",
+            "profile delete Desk",
             "pattern 1 none",
             "media 1 off",
             "cameras",

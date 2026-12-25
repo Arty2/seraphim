@@ -15,7 +15,9 @@ use egui::{
 };
 use seraphim_core::layout::{self, Bands, Labels, RectF, Slot};
 use seraphim_core::model::{IRect, Monitor, MonitorKey};
+use seraphim_core::remote::devices::Reached;
 use seraphim_core::settings::{CanvasUnits, MeasureUnits};
+use seraphim_core::virtuals::VirtualScreen;
 
 use crate::app::{Command, Displays, SeraphimApp};
 use crate::icons::Icon;
@@ -30,7 +32,7 @@ pub(super) const SPEC_GAP: f32 = 7.0;
 /// Below this tile width the header collapses to the number badge (tooltip has the name).
 const COMPACT_W: f32 = 110.0;
 /// Fill of a monitor box while there's no live preview.
-const BOX_FILL: egui::Color32 = egui::Color32::from_rgb(0x26, 0x26, 0x2a);
+pub(super) const BOX_FILL: egui::Color32 = egui::Color32::from_rgb(0x26, 0x26, 0x2a);
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     CentralPanel::no_frame()
@@ -242,6 +244,24 @@ fn source_number(app: &SeraphimApp, d: &seraphim_core::profiles::ProfileDisplay)
         .source_of(d, app.monitors(), app.settings.profiles.match_by)
 }
 
+/// The number of the display a disconnected one, by its key, duplicates.
+pub(super) fn gone_source(app: &SeraphimApp, key: &MonitorKey) -> Option<u32> {
+    let d = (app.active_profile()?.displays.iter()).find(|d| &d.key == key)?;
+    source_number(app, d)
+}
+
+/// The current profile's duplicates that aren't connected and have no outline of their own:
+/// a projector has one ([`disconnected`]).
+pub(super) fn gone_duplicates(
+    app: &SeraphimApp,
+) -> impl Iterator<Item = &seraphim_core::profiles::ProfileDisplay> {
+    app.active_profile()
+        .into_iter()
+        .flat_map(|p| p.disconnected_duplicates(app.monitors(), app.settings.profiles.match_by))
+        .filter(|d| app.projector_address(&d.key).is_none())
+        .filter(|d| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
+}
+
 /// The current profile's monitors that aren't connected, where it has them beside the
 /// connected ones, in the staged setup's coordinates (`shift`: the staged setup's offset
 /// from now). Those staged to leave it are gone already; those staged to move in it are
@@ -326,17 +346,13 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         })
         .collect();
     // As those, the setup's duplicates that aren't connected (a projector has an outline).
-    let gone_duplicates: Vec<(usize, &seraphim_core::profiles::ProfileDisplay)> = app
-        .active_profile()
-        .into_iter()
-        .flat_map(|p| p.disconnected_duplicates(app.monitors(), app.settings.profiles.match_by))
-        .filter(|d| app.projector_address(&d.key).is_none())
-        .filter(|d| !app.staging.is_forgotten(&d.key) && !app.staging.is_matched(&d.key))
-        .filter_map(|d| {
-            let source = source_number(app, d)?;
-            Some((monitors.iter().position(|t| t.number == source)?, d))
-        })
-        .collect();
+    let gone_duplicates: Vec<(usize, &seraphim_core::profiles::ProfileDisplay)> =
+        gone_duplicates(app)
+            .filter_map(|d| {
+                let source = source_number(app, d)?;
+                Some((monitors.iter().position(|t| t.number == source)?, d))
+            })
+            .collect();
     let preview = app.settings.ui.preview;
     let pixels = app.settings.ui.canvas_units == CanvasUnits::Pixels;
     // Monitors whose shape or place differs from now (Pixels only).
@@ -411,7 +427,17 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .chain(gone.iter().map(|(_, r)| *r))
         .chain(held_at.iter().copied())
         .collect();
-    let virtuals = app.virtual_monitors(&displays);
+    // One that duplicates a display with a tile stands by it, as Windows' duplicates do.
+    let duplicated = |v: &VirtualScreen| {
+        let id = v.follows.as_deref()?;
+        let source = all.iter().find(|m| m.key.id() == id)?;
+        let tile = source.mirror_of.unwrap_or(source.number);
+        monitors.iter().position(|t| t.number == tile)
+    };
+    let virtual_duplicates: Vec<(usize, &VirtualScreen)> = (app.show.virtual_screens.iter())
+        .filter_map(|v| Some((duplicated(v)?, v)))
+        .collect();
+    let virtuals = app.virtual_monitors_where(&displays, |v| duplicated(v).is_none());
     let virtual_tiles: Vec<IRect> = virtuals
         .iter()
         .map(|(v, m)| IRect::new(m.rect.x, m.rect.y, v.tile().0, v.tile().1))
@@ -473,7 +499,10 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     // tile right above it: its labels are at its bottom.
     let sources = || {
         let gone = gone_duplicates.iter().map(|&(si, _)| si);
-        duplicates.iter().map(|&(si, _)| si).chain(gone)
+        let virtuals = virtual_duplicates.iter().map(|&(si, _)| si);
+        (duplicates.iter().map(|&(si, _)| si))
+            .chain(gone)
+            .chain(virtuals)
     };
     // The devices that control the show have a card like those, under the main display.
     let controllers = views::virtual_screens::controllers(app);
@@ -900,9 +929,16 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         .map(|&(_, di)| &all[di])
         .zip(boxes.by_ref())
         .collect();
-    let gone_floating: Vec<_> = gone_duplicates.iter().map(|&(_, d)| d).zip(boxes).collect();
+    let gone_floating: Vec<_> = (gone_duplicates.iter().map(|&(_, d)| d))
+        .zip(boxes.by_ref())
+        .collect();
+    let virtual_floating: Vec<_> = (virtual_duplicates.iter().map(|&(_, v)| v))
+        .zip(boxes)
+        .collect();
     let cards = floating.iter().map(|(_, f)| f.tile);
-    in_the_way.extend(cards.chain(gone_floating.iter().map(|(_, f)| f.tile)));
+    let gone_cards = gone_floating.iter().map(|(_, f)| f.tile);
+    let virtual_cards = virtual_floating.iter().map(|(_, f)| f.tile);
+    in_the_way.extend(cards.chain(gone_cards).chain(virtual_cards));
     let controller_card = main.map(|i| {
         // Beside the sound's link, when that comes up here.
         let w = (rects[i].width() - views::audio::ARROW_ROOM)
@@ -1010,11 +1046,14 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (mine, theirs, a) in &edge_guides {
         draw_edge_guide(ui, *mine, *theirs, a);
     }
-    // Joined pairs: a dashed seam where their tiles meet (always shown here; on the
-    // screens only when asked), over both pictures. With an overlap in Pixels the tiles
+    // Joined pairs with Seam Line on: a dashed seam where their tiles meet, over both
+    // pictures, as on the screens. With an overlap in Pixels the tiles
     // lie over each other by it, so their edges are its two; in Physical they touch, so
     // its other edge is drawn inside each.
     for (m, r) in monitors.iter().zip(&rects) {
+        if !seraphim_core::join::join_of(&app.joins, &m.key).is_some_and(|j| j.seam) {
+            continue;
+        }
         let Some([a, b]) = seam_edge(app, all, m, *r) else {
             continue;
         };
@@ -1056,6 +1095,9 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     for (d, f) in &gone_floating {
         gone_floating_header(ui, app, d, f, out);
+    }
+    for (v, f) in &virtual_floating {
+        views::virtual_screens::card(ui, app, v, f.tile, f.header, out);
     }
     if let Some(s) = audio {
         if let Some(tip) = arrow {
@@ -1105,8 +1147,9 @@ pub(super) const TILE_BORDER: f32 = 1.0;
 /// An audience screen's is red (tally), selected or not (its number square shows the
 /// selection then); a blacked-out one's black; the selected one's the accent.
 ///
-/// The edge a joined one shares with its partner is dashed; all of it when it's off, as a
-/// disconnected one's. `all` as staged.
+/// The edge a joined one shares with its partner is left out (its Seam Line is drawn there
+/// after, when it's on); all of it is dashed when it's off, as a disconnected one's. `all`
+/// as staged.
 fn tile_border(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect) {
     let color = border_color(app, m);
     let shared = seam_edge(app, all, m, r);
@@ -1117,7 +1160,10 @@ fn tile_border(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect
         [r.left_bottom(), r.right_bottom()],
         [r.left_top(), r.left_bottom()],
     ] {
-        if off || shared == Some(edge) {
+        if shared == Some(edge) {
+            continue;
+        }
+        if off {
             seam(ui, edge, color);
         } else {
             ui.painter()
@@ -1269,7 +1315,7 @@ pub(super) fn gone_color(app: &SeraphimApp, m: &Monitor) -> Color32 {
     } else if app.selected.as_ref() == Some(&m.key) {
         theme::accent()
     } else {
-        theme::TEXT3
+        theme::GONE
     }
 }
 
@@ -1516,7 +1562,8 @@ struct Floating {
 /// A duplicate's floating box at `left`, `box_w` wide (from `layout::pack_row`): just above
 /// the tile and labels of the monitor it copies (`tiles[source]`, `placed[source]`), or else
 /// just under them, whichever is in `area` and clear of `tiles` and of every other label.
-/// With room for neither, at the top of `area`, or under the first of `tiles` it can be. `under_first`: the other way round.
+/// With room for neither, at the top of `area`, or under the first of `tiles` it can be. `under_first`: the other way round,
+/// and moved aside where others have the place.
 fn floating(
     placed: &[Placed],
     source: usize,
@@ -1547,8 +1594,26 @@ fn floating(
     if under_first {
         places.reverse();
     }
+    // Placed last, it makes way for the duplicates' row: to a side of what's there, the
+    // nearest first.
+    let mut beside: Vec<Rect> = Vec::new();
+    if under_first {
+        for p in &places {
+            let row = tiles.iter().filter(|t| t.y_range().intersects(p.y_range()));
+            beside.extend(
+                row.flat_map(|t| [t.left() - box_w - FLOAT_GAP, t.right() + FLOAT_GAP])
+                    .filter(|l| area.left() <= *l && l + box_w <= area.right())
+                    .map(|l| Rect::from_min_size(pos2(l, p.top()), size)),
+            );
+        }
+        beside.sort_by(|a, b| {
+            let from = |r: &Rect| r.center().distance(tiles[source].center());
+            from(a).total_cmp(&from(b))
+        });
+    }
     let tile = places
         .into_iter()
+        .chain(beside)
         .chain([at(area.top())])
         .chain(tiles.iter().map(|t| at(t.bottom() + FLOAT_DROP)))
         .find(free)
@@ -1602,8 +1667,8 @@ fn floating_header(
     header(ui, app, m, f.header, selected, None, out);
 }
 
-/// The connected devices that control the show, by name.
-fn controller_header(ui: &Ui, app: &SeraphimApp, names: &[String], f: &Floating) {
+/// The connected devices that control the show: their names, and where they are.
+fn controller_header(ui: &Ui, app: &SeraphimApp, devices: &[(String, Reached)], f: &Floating) {
     let p = ui.painter();
     p.rect_filled(f.tile, CornerRadius::ZERO, BOX_FILL);
     p.rect_stroke(
@@ -1612,7 +1677,10 @@ fn controller_header(ui: &Ui, app: &SeraphimApp, names: &[String], f: &Floating)
         Stroke::new(TILE_BORDER, theme::LINE2),
         StrokeKind::Inside,
     );
+    let names: Vec<&str> = devices.iter().map(|(name, _)| name.as_str()).collect();
     let names = names.join(", ");
+    let at: Vec<Reached> = devices.iter().map(|(_, r)| *r).collect();
+    let what = views::virtual_screens::reached_line(&at);
     let tip = format!("{names}\n{}", app.i18n.t("devices-control-tip"));
     ui.interact(f.tile, Id::unique("controllers"), Sense::hover())
         .on_hover_text(tip);
@@ -1627,7 +1695,6 @@ fn controller_header(ui: &Ui, app: &SeraphimApp, names: &[String], f: &Floating)
         return;
     }
     let title = truncated(ui, &names, theme::title(), theme::TEXT, w);
-    let what = app.i18n.t("remote-control");
     let under = truncated(ui, &what, theme::small(), theme::TEXT3, w);
     let title_h = title.size().y;
     let top = f.header.center().y - (title_h + under.size().y) / 2.0;
@@ -1654,7 +1721,7 @@ fn gone_floating_header(
     } else if app.selected.as_ref() == Some(&d.key) {
         theme::accent()
     } else {
-        theme::TEXT3
+        theme::GONE
     };
     dashed_rect(ui, f.tile, color);
     disconnected_header(ui, app, f.header, f.header.right(), d, out);
@@ -1857,7 +1924,9 @@ fn header(
 ) {
     let badge = Rect::from_min_size(pos2(rect.left(), rect.center().y - 15.0), vec2(30.0, 30.0));
     // Selected: the accent, or red for an audience screen, as its border stays.
-    let (fill, stroke) = if selected && app.is_audience(&m.key) {
+    let (fill, stroke) = if app.is_off(m) {
+        (Color32::TRANSPARENT, gone_color(app, m))
+    } else if selected && app.is_audience(&m.key) {
         (theme::DANGER, theme::DANGER)
     } else if selected {
         (theme::accent(), theme::accent())
@@ -1879,6 +1948,7 @@ fn header(
         egui::FontId::new(BADGE_FONT, theme::semibold()),
         fill,
         stroke,
+        app.joined_left(&m.key),
     );
     // Taken over from an anticipated monitor, until saved: a small accent dot on the
     // number's corner.
@@ -1924,14 +1994,7 @@ fn header(
     }
 
     let title = specs::title(m);
-    // A duplicate's says whose picture it shows, first.
-    let subtitle = match m.mirror_of {
-        Some(n) => {
-            let what = app.i18n.t_args("mirror-of", &[("n", n.into())]);
-            format!("{what} · {}", specs::subtitle(&app.i18n, m))
-        }
-        None => specs::subtitle(&app.i18n, m),
-    };
+    let subtitle = specs::subtitle(&app.i18n, m);
     let badge_resp = ui.interact(badge, Id::unique(("badge", &m.key)), Sense::click());
     // Right-click the number: the Windows menu for this monitor. Double-click: make it
     // the primary, as its mark does.
@@ -2479,6 +2542,12 @@ fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comma
         out.push(Command::RestoreAll(app.screen_area(m)));
         ui.close();
     }
+    if app.demo_can_unplug(&m.key)
+        && menu_row(ui, Some(Icon::ScreenOff), &t("demo-disconnect"), None, true).clicked()
+    {
+        out.push(Command::DemoConnect(m.key.clone(), false));
+        ui.close();
+    }
     let here: Vec<&seraphim_win::winlist::TopWindow> = app
         .windows
         .iter()
@@ -2560,6 +2629,7 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, dashed: bool, m: &Monitor) {
             // As an unselected tile's number.
             Color32::from_rgb(0x3a, 0x3a, 0x3a),
             Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            false,
         );
         let text_left = badge.right() + 7.0;
         let text_w = r.right() - 8.0 - text_left;
@@ -2652,6 +2722,16 @@ fn disconnected_outline(
     } else if whole.clicked() || whole.drag_started() {
         out.push(Command::Select(d.key.clone()));
     }
+    if app.demo_unplugged(&d.key) {
+        whole.context_menu(|ui| {
+            crate::widgets::menu_begin(ui);
+            let label = app.i18n.t("demo-connect");
+            if crate::widgets::menu_row(ui, Some(Icon::Screen), &label, None, true).clicked() {
+                out.push(Command::DemoConnect(d.key.clone(), true));
+                ui.close();
+            }
+        });
+    }
     let whole = whole.on_hover_text(tip);
     let resp = drags.then(|| whole.on_hover_cursor(egui::CursorIcon::Grab));
     let line_y = head.center().y;
@@ -2692,7 +2772,7 @@ fn disconnected_outline(
     } else if app.selected.as_ref() == Some(&d.key) {
         theme::accent()
     } else {
-        theme::TEXT3
+        theme::GONE
     };
     // In its middle: that; or a projector's Power On; else the word.
     let power = super::power::PowerButton::disconnected(app, &d.key);
@@ -2726,14 +2806,14 @@ fn disconnected_outline(
         Align2::LEFT_TOP,
         format!("{} × {}", d.mode.width, d.mode.height),
         theme::small(),
-        theme::TEXT3,
+        theme::GONE,
     );
     resp
 }
 
 /// The header of a disconnected monitor's outline, in `head` up to `right`: as a
 /// tile's, in the muted colour, with the Remove from Setup button in its number square
-/// (bordered in the role's colour while selected) and the role mark before its name.
+/// (bordered as the outline is) and the role mark before its name.
 fn disconnected_header(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -2763,20 +2843,20 @@ fn disconnected_header(
         Some(n) => (n, None),
         None => (d.name.clone(), None),
     };
-    // A duplicate's says whose picture it has, first.
-    let source = source_number(app, d).map(|n| app.i18n.t_args("mirror-of", &[("n", n.into())]));
-    let under: Vec<String> = source.into_iter().chain(model).chain([brand]).collect();
+    let under: Vec<String> = model.into_iter().chain([brand]).collect();
     let header = Rect::from_min_max(head.min, pos2(right - 6.0, head.bottom()));
-    // As a tile's number badge: its border, in the role's colour while selected.
+    // As a tile's number badge: its border as the outline's.
     let badge = Rect::from_min_size(
         pos2(header.left(), header.center().y - 15.0),
         vec2(30.0, 30.0),
     );
     let audience = app.is_audience(&d.key);
-    let stroke = match (app.selected.as_ref() == Some(&d.key), audience) {
-        (true, true) => theme::DANGER,
-        (true, false) => theme::accent(),
-        (false, _) => Color32::from_rgb(0x4a, 0x4a, 0x4a),
+    let stroke = if audience {
+        theme::DANGER
+    } else if app.selected.as_ref() == Some(&d.key) {
+        theme::accent()
+    } else {
+        theme::GONE
     };
     ui.painter().rect_stroke(
         badge,
@@ -2787,10 +2867,10 @@ fn disconnected_header(
     // In it, the button that takes it out of the setup.
     if app.read_only() {
         let at = Rect::from_center_size(badge.center(), Vec2::splat(theme::ICON));
-        Icon::ScreenOff.paint(ui, at, theme::TEXT2);
+        Icon::ScreenOff.paint(ui, at, theme::GONE);
     } else {
         let id = Id::unique(("forget display", &d.key));
-        forget_button(ui, app, badge, id, &d.key, theme::TEXT2, out);
+        forget_button(ui, app, badge, id, &d.key, theme::GONE, out);
     }
     let band = Rect::from_min_max(pos2(badge.right() + 9.0, header.top()), header.max);
     let w = band.width();
@@ -2809,7 +2889,7 @@ fn disconnected_header(
     let color = if resp.hovered() {
         theme::TEXT
     } else {
-        theme::TEXT3
+        theme::GONE
     };
     crate::widgets::monitor_marker(ui, marker, false, audience, color);
     match crate::widgets::mark_clicks(ui, &resp, marker.expand(3.0)) {
@@ -2826,19 +2906,19 @@ fn disconnected_header(
     } else {
         "audience-tip"
     }));
-    let text = Rect::from_min_max(pos2(marker.right() + 6.0, band.top()), band.max);
-    let w = text.width();
-    if w < 20.0 {
-        return;
-    }
-    let p = ui.painter().with_clip_rect(text);
-    let tg = truncated(ui, &title, theme::title(), theme::TEXT3, w);
-    let sg = truncated(ui, &under.join(" · "), theme::small(), theme::TEXT3, w);
-    let total = tg.size().y + sg.size().y;
-    let top = text.center().y - total / 2.0;
-    let title_h = tg.size().y;
-    p.galley(pos2(text.left(), top), tg, theme::TEXT3);
-    p.galley(pos2(text.left(), top + title_h), sg, theme::TEXT3);
+    // As a connected one's: the name's capitals centred on the mark, and what's under it
+    // from the mark's left, level with the square's bottom.
+    let title_left = marker.right() + 6.0;
+    let font = theme::title();
+    let cap = font.size * crate::widgets::CAP_HEIGHT;
+    let title = truncated(ui, &title, font, theme::GONE, band.right() - title_left);
+    let top = marker.center().y - cap / 2.0 - (crate::widgets::baseline(&title) - cap);
+    let font = crate::views::inspector::sub_font();
+    let under = truncated(ui, &under.join(" · "), font, theme::GONE, w);
+    let p = ui.painter().with_clip_rect(band);
+    p.galley(pos2(title_left, top), title, theme::GONE);
+    let at = pos2(band.left(), badge.bottom() - under.size().y);
+    p.galley(at, under, theme::GONE);
 }
 
 /// The Remove from Setup button in `at` (`id` its own in each place), in `color`:

@@ -286,6 +286,56 @@ pub fn name_from_agent(agent: &str) -> &'static str {
     }
 }
 
+/// The browser a `User-Agent` is of, by its maker's name; `None` for one not known.
+///
+/// Most call themselves Chrome or Safari too, so theirs are looked for last.
+pub fn browser_from_agent(agent: &str) -> Option<&'static str> {
+    const NAMES: [(&str, &str); 11] = [
+        ("Edg", "Edge"),
+        ("OPR/", "Opera"),
+        ("SamsungBrowser/", "Samsung Internet"),
+        ("Vivaldi/", "Vivaldi"),
+        ("DuckDuckGo/", "DuckDuckGo"),
+        ("Firefox/", "Firefox"),
+        ("FxiOS/", "Firefox"),
+        ("CriOS/", "Chrome"),
+        ("Chrome/", "Chrome"),
+        ("Chromium/", "Chromium"),
+        ("Safari/", "Safari"),
+    ];
+    let known = NAMES.iter().find(|(mark, _)| agent.contains(mark));
+    known.map(|(_, name)| *name)
+}
+
+/// Where a connected device is. Kept while it's connected and shown on the PC only: never
+/// saved, logged or told to another device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reached {
+    pub browser: Option<&'static str>,
+    pub address: std::net::IpAddr,
+}
+
+impl Reached {
+    /// Whether it's a browser on the PC Seraphim runs on.
+    pub fn is_this_pc(&self) -> bool {
+        // Only a PC's own addresses can be taken on it; nothing is sent.
+        self.address.is_loopback() || std::net::UdpSocket::bind((self.address, 0)).is_ok()
+    }
+}
+
+/// The browser and the address of `devices`, as one line each: the first's, and how many
+/// more there are ("Chrome", "192.168.1.20 +2"). Empty when not known.
+pub fn reached(devices: &[Reached]) -> (String, String) {
+    let Some(first) = devices.first() else {
+        return Default::default();
+    };
+    let mut address = first.address.to_string();
+    if let more @ 1.. = devices.len() - 1 {
+        address += &format!(" +{more}");
+    }
+    (first.browser.unwrap_or_default().to_owned(), address)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,5 +460,53 @@ mod tests {
         ] {
             assert_eq!(name_from_agent(agent), name, "{agent}");
         }
+    }
+
+    #[test]
+    fn a_browser_is_known_by_its_own_name() {
+        let kit = "Mozilla/5.0 (X) AppleWebKit/537.36 (KHTML, like Gecko)";
+        for (tail, name) in [
+            ("Chrome/140.0.0.0 Safari/537.36", Some("Chrome")),
+            ("Chrome/140.0.0.0 Safari/537.36 Edg/140.0", Some("Edge")),
+            ("Chrome/140.0.0.0 Safari/537.36 OPR/120.0", Some("Opera")),
+            (
+                "SamsungBrowser/28.0 Chrome/130.0 Mobile Safari/537.36",
+                Some("Samsung Internet"),
+            ),
+            ("Version/19.0 Mobile/15E148 Safari/604.1", Some("Safari")),
+            ("CriOS/140.0 Mobile/15E148 Safari/604.1", Some("Chrome")),
+            ("FxiOS/140.0 Mobile/15E148 Safari/605.1", Some("Firefox")),
+            ("", None),
+        ] {
+            assert_eq!(browser_from_agent(&format!("{kit} {tail}")), name, "{tail}");
+        }
+        assert_eq!(
+            browser_from_agent("Gecko/20100101 Firefox/140.0"),
+            Some("Firefox")
+        );
+    }
+
+    #[test]
+    fn a_browser_on_this_pc_is_told_from_another_device() {
+        let at = |address: [u8; 4]| Reached {
+            browser: None,
+            address: address.into(),
+        };
+        assert!(at([127, 0, 0, 1]).is_this_pc());
+        // One for examples: no PC has it.
+        assert!(!at([192, 0, 2, 1]).is_this_pc());
+    }
+
+    #[test]
+    fn several_devices_say_the_first_and_how_many_more() {
+        let at = |browser, last| Reached {
+            browser,
+            address: std::net::Ipv4Addr::new(192, 168, 1, last).into(),
+        };
+        let (one, two, three) = (at(Some("Chrome"), 20), at(None, 21), at(Some("Safari"), 22));
+        assert_eq!(reached(&[]), (String::new(), String::new()));
+        assert_eq!(reached(&[one]), ("Chrome".into(), "192.168.1.20".into()));
+        assert_eq!(reached(&[one, two, three]).1, "192.168.1.20 +2");
+        assert_eq!(reached(&[two]).0, "");
     }
 }

@@ -510,6 +510,12 @@ fn page(
                     });
                     toggle_row(
                         ui,
+                        &t("set-windows-follow"),
+                        Some(&t("set-windows-follow-sub")),
+                        &mut s.window.windows_follow,
+                    );
+                    toggle_row(
+                        ui,
                         &t("set-hide-capture"),
                         Some(&t("set-hide-capture-sub")),
                         &mut s.window.hide_from_capture,
@@ -606,6 +612,12 @@ fn page(
                                 s.preview.background = v;
                             }
                         },
+                    );
+                    toggle_row(
+                        ui,
+                        &t("set-preview-button"),
+                        Some(&t("set-preview-button-sub")),
+                        &mut s.preview.toolbar_button,
                     );
                     row(ui, &t("set-quality"), Some(&t("set-quality-sub")), |ui| {
                         let opts = [
@@ -1144,7 +1156,7 @@ fn window_apps(ui: &mut Ui, app: &SeraphimApp, a: &mut seraphim_core::winactions
     if !matches_search(ui, &t("window-apps"), Some(&t("window-apps-sub"))) {
         return;
     }
-    // Folded until clicked, like the changelog; unfolded while searching, which found it.
+    // Folded until clicked; unfolded while searching, which found it.
     let open_id = Id::unique("window_apps_open");
     let open = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false) || !search(ui).is_empty();
     ui.add_space(8.0);
@@ -2110,11 +2122,22 @@ fn about(
                 },
             );
             ui.label(job);
-            ui.label(
-                RichText::new(format!("v{}", seraphim_core::VERSION))
-                    .font(egui::FontId::monospace(12.0))
-                    .color(theme::TEXT3),
-            );
+            // Its release on GitHub, where what's new in it is.
+            let tag = seraphim_core::update::BUILT_FOR_TAG
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map_or_else(|| format!("v{}", seraphim_core::VERSION), str::to_owned);
+            let version = RichText::new(tag)
+                .font(egui::FontId::monospace(12.0))
+                .color(theme::accent());
+            if ui
+                .add(egui::Label::new(version).sense(Sense::click()))
+                .on_hover_text(t("version-page-tip"))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                out.push(Command::Open(seraphim_core::update::release_page()));
+            }
         });
     });
     ui.add_space(12.0);
@@ -2152,35 +2175,9 @@ fn about(
     // Updates, just above Check for Updates.
     update_rows(ui, app, w, out);
     ui.add_space(8.0);
-    // The Changelog, folded until clicked (unfolded when there's an update, whose notes
-    // it shows first); on its line, at the right, Check for Updates, which becomes Update
-    // when there's one, with the release's page beside it.
-    let open_id = changelog_open_id();
-    let open: bool = ui
-        .ctx()
-        .data(|d| d.get_temp(open_id))
-        .unwrap_or(app.update.is_some());
+    // At the right, Check for Updates, which becomes Update when there's one, with the
+    // release's page beside it.
     ui.horizontal(|ui| {
-        let icon = if open {
-            Icon::ChevronDown
-        } else {
-            Icon::ChevronRight
-        };
-        let resp = Btn::new(icon, &t("about-changelog"))
-            .kind(Kind::Quiet)
-            .tip(&t(if open {
-                "changelog-hide"
-            } else {
-                "changelog-show"
-            }))
-            .show(ui);
-        if resp.clicked() {
-            ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
-            // Unfolded, its line is brought up to the page's top, the changelog under it.
-            if !open {
-                resp.scroll_to_me(Some(Align::TOP));
-            }
-        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some(u) = &app.update
                 && Btn::icon(Icon::Launch)
@@ -2223,38 +2220,6 @@ fn about(
         ui.add_space(4.0);
         ui.label(RichText::new(text).font(theme::small()).color(color));
     }
-    if open {
-        ui.add_space(4.0);
-        Frame::new()
-            .fill(theme::BG2)
-            .stroke(Stroke::new(1.0, theme::LINE))
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                egui::ScrollArea::vertical()
-                    .id_salt("about_changelog")
-                    .max_height(CHANGELOG_H)
-                    // Low on the scrolling page, egui would shrink it to what's left of
-                    // the page's view (down to 64 px): it keeps its height, the page scrolls.
-                    .min_scrolled_height(CHANGELOG_H)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        // The update's notes first, its version and day in the accent.
-                        if let Some(u) = &app.update {
-                            crate::chrome::changelog_heading(
-                                ui,
-                                &u.tag,
-                                &u.published,
-                                Some(theme::accent()),
-                            );
-                            crate::chrome::render_changelog_text(ui, u.changelog());
-                            ui.add_space(4.0);
-                        }
-                        crate::chrome::render_changelog(ui);
-                    });
-            });
-    }
 }
 
 /// Check for Updates: Checking… while it runs (the button keeps its width), Up to Date
@@ -2293,15 +2258,6 @@ fn check_updates_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) 
     {
         out.push(Command::CheckUpdates);
     }
-}
-
-/// The changelog's height, unfolded: several releases; it scrolls for the rest.
-const CHANGELOG_H: f32 = 780.0;
-
-/// Whether Settings → About's changelog is unfolded (the version in the title bar opens
-/// Settings with it unfolded).
-pub fn changelog_open_id() -> Id {
-    Id::unique("about_changelog_open")
 }
 
 /// Check for Updates keeps this width whatever it says (Checking…, Up to Date).
