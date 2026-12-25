@@ -46,6 +46,8 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   (`remote/src/thumbs.rs`, `web/thumbs.js`, `app/thumbs.rs`: a capture of its own, 320 px, only while devices ask, a
   JPEG only when something changed). Requests, 304s and stopping are tested in Chromium and in `tests/server.rs`;
   the capture isn't run on Windows, nor its CPU measured.
+- A mirroring device's buttons (`touch` in `web/app.js`) come only by a touch, a key or a pointer that really moved, for 4 s;
+  Debug covers the picture, dimmed. Tried in Chromium, not on a phone or TV.
 - The toolbar: Settings, then Devices, after the version; with the Show panel docked, at its right side, and the
   rest from the canvas's left edge (`chrome.rs`).
 - A joined pair is one choice under Mirror and Duplicate (`SeraphimApp::followable`), and a device gets the pair's whole

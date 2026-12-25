@@ -1096,6 +1096,7 @@ remote-debug-video = Video
 remote-menu = This Device
 remote-leave = Disconnect
 remote-full-screen = Full Screen
+remote-full-screen-exit = Exit Full Screen
 remote-screens = Screens
 remote-rate = Frame Rate
 remote-rate-off = Off

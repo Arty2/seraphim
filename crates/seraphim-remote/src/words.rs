@@ -23,6 +23,7 @@ pub const WORDS: &[&str] = &[
     "remote-menu",
     "remote-leave",
     "remote-full-screen",
+    "remote-full-screen-exit",
     "remote-screens",
     "remote-rate",
     "remote-rate-off",

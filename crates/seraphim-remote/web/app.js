@@ -456,7 +456,6 @@ function drawLive(where, s, at, desktop) {
   if (s) draw(player.svg, s, s.live, at, show.cues, drawWords, desktop, plays);
 }
 
-let watched = null;
 /** Watch's own: the note when its video can't play here, and the sound's button. */
 function drawWatched(media) {
   const { player, button } = { player: players.watch, button: $("sound-here") };
@@ -467,13 +466,6 @@ function drawWatched(media) {
   const on = player.sound && !media?.muted;
   button.setAttribute("aria-pressed", on);
   button.querySelector("use").setAttribute("href", `/icons.svg#volume--${on ? "up" : "mute"}`);
-  // A video that starts shows for a moment that its sound can be turned on.
-  if (player.shows && watched !== player.id) {
-    watched = player.id;
-    touch();
-  } else if (!player.id) {
-    watched = null;
-  }
 }
 
 function drawScreens() {
@@ -1172,13 +1164,20 @@ addEventListener("keydown", (e) => {
 // --- Watch, the menu, the rest --------------------------------------------------------
 
 let touched = 0;
-/** Shows Watch's buttons for a while. */
+/** Shows Watch's buttons for a while: only a hand on the device brings them. */
 function touch() {
   $("watch").classList.add("touched");
   clearTimeout(touched);
   touched = setTimeout(() => $("watch").classList.remove("touched"), 4000);
 }
-for (const e of ["pointerdown", "pointermove"]) $("watch").addEventListener(e, touch);
+let pointed = "";
+$("watch").addEventListener("pointermove", (e) => {
+  // Browsers also say so when the picture under a resting mouse changes.
+  const at = `${e.screenX} ${e.screenY}`;
+  if (pointed && at !== pointed) touch();
+  pointed = at;
+});
+for (const e of ["pointerdown", "keydown"]) addEventListener(e, touch);
 // A browser lets a page play sound only from a press: this one.
 $("sound-here").onclick = () => {
   players.watch.setSound(!players.watch.sound);
@@ -1189,6 +1188,10 @@ $("full").hidden = !document.documentElement.requestFullscreen;
 $("full").onclick = () => (document.fullscreenElement
   ? document.exitFullscreen()
   : document.documentElement.requestFullscreen());
+document.addEventListener("fullscreenchange", () => {
+  const on = !!document.fullscreenElement;
+  dress($("full"), on ? "minimize" : "maximize", t(on ? "remote-full-screen-exit" : "remote-full-screen"));
+});
 
 let lock = null;
 /** A screen that shows the show mustn't go to sleep, where the browser lets a page ask. */

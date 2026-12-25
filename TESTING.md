@@ -245,12 +245,14 @@ Tick what works; note what doesn't.
       says Error, and its tooltip why.
 - [ ] **Virtual screen that duplicates** (A, on a phone or tablet): Duplicate display 2, an audience display
       with nothing over it. The desktop plays without going black, for a few minutes. If it flashes, tap the
-      screen, press Debug (bottom left) and send a picture of it: "began" and "ended" say why. Then
+      screen, press Debug (bottom left, beside the gear) and send a picture of it: "began" and "ended" say why. Then
       Duplicate → Virtual Screen: the device shows A's own picture, not the desktop. Close its page: A can
       still be picked in the Show panel's list and given a pattern.
 - [ ] The same in a browser on this PC, its window on display 2: a note instead of the desktop, within a
       second or two. Drag the window to another display: the desktop comes.
-- [ ] A watching device's buttons: Debug at the left; the gear, then Full Screen with its name, at the right.
+- [ ] A mirroring device's buttons: the gear, then Debug, at the left; Full Screen at the right, Exit Full Screen
+      while it is. They go 4 s after the last touch or movement, the pointer with them, also after one was pressed,
+      and stay away while a video starts or ends. Debug: white text over the whole picture, dimmed and still moving.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
       (Safari too). Preview off: Next stays beside Live, crossed out;
       on a wide screen they're side by side too.

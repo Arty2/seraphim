@@ -87,19 +87,26 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 /* Watch: the screen and nothing else; a tap brings its buttons for a while. */
 #watch { position: fixed; inset: 0; background: #000; align-items: center; justify-content: center; }
 #watch nav { position: absolute; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
-#watch.touched nav, #watch nav:focus-within { opacity: 1; }
-#watch.touched .btn, #watch nav:focus-within .btn { pointer-events: auto; }
+#watch.touched nav { opacity: 1; }
+#watch.touched .btn { pointer-events: auto; }
+#watch:not(.touched) { cursor: none; }
 #watch nav .btn { flex: 0 0 auto; min-width: var(--tall); }
 #no-choice { padding: 24px; color: var(--text2); }
 #watch-stage { flex: none; width: 100%; height: 100%; overflow: hidden; }
 #cant-play { position: absolute; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 4px 8px; font-size: 13px; color: var(--text2); background: rgb(0 0 0 / .6); border-radius: 4px; }
 /* Above the buttons while they show: a phone has no room beside them. */
 #watch.touched #cant-play { bottom: calc(72px + env(safe-area-inset-bottom)); }
+/* What's of the page at the left, what's of the picture at the right. */
 #debug { margin-right: auto; }
 .middle { position: absolute; max-width: 640px; color: var(--text3); padding: 24px; text-align: center; }
-/* Read, copied, never in the way of a press. */
-#debug-panel { position: absolute; left: 16px; top: calc(16px + env(safe-area-inset-top)); max-width: calc(100% - 32px); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 10px 12px; font-size: 13px; background: rgb(0 0 0 / .75); border: 1px solid var(--line2); border-radius: 6px; pointer-events: none; }
-#debug-panel dt { color: var(--text3); }
+/* Over the whole picture, dimmed, so it's seen to move; never in the way of a press. */
+#debug-panel {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 10px 20px;
+  padding: calc(24px + env(safe-area-inset-top)) 24px calc(76px + env(safe-area-inset-bottom));
+  color: #fff; background: rgb(0 0 0 / .6); font-size: clamp(14px, 2.2vmin, 22px);
+}
+#debug-panel dt { font-weight: 600; }
 #debug-panel dd { white-space: pre-line; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
 /* Control, on a phone: the pictures on top, one tab under them. */
