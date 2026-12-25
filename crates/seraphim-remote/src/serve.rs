@@ -32,7 +32,7 @@ const PING: Duration = Duration::from_secs(5);
 const TLS_HANDSHAKE: u8 = 0x16;
 /// The session cookie.
 const COOKIE: &str = "seraphim";
-/// How long a remembered device's cookie lasts: 400 days, the most browsers keep one.
+/// How long a device's cookie lasts: 400 days, the most browsers keep one.
 const COOKIE_SECS: u64 = 400 * 24 * 3600;
 
 /// Where the stills are: their ids follow.
@@ -74,6 +74,16 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/thumbs.js",
         "text/javascript; charset=utf-8",
         include_bytes!("../web/thumbs.js"),
+    ),
+    (
+        "/debug.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/debug.js"),
+    ),
+    (
+        "/qr.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/qr.js"),
     ),
     (
         "/draw.js",
@@ -187,9 +197,7 @@ fn to_https(mut socket: TcpStream) {
 
 /// The device a request comes from, if it's in.
 pub(crate) fn device(shared: &Shared, r: &Request) -> Option<DeviceId> {
-    let mut i = shared.lock();
-    i.forget_gone();
-    i.devices.find(r.cookie(COOKIE)?)
+    shared.lock().devices.find(r.cookie(COOKIE)?)
 }
 
 /// The answer to a device that was disconnected on the PC, or comes from the address of
@@ -217,7 +225,7 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
         }
         // Whether this device is in, before it opens its events.
         (Method::Get, "/me") => match device(shared, r) {
-            Some(id) => renewed(shared, r, id, Response::json(200, &json!({}))),
+            Some(_) => renewed(r, Response::json(200, &json!({}))),
             None => kept_out(shared, r, from).unwrap_or_else(|| Response::status(401)),
         },
         // The PC's clock, for the device to measure how far its own is off.
@@ -240,13 +248,12 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
                 return Response::status(401);
             };
             match path {
-                "/remember" => remember(shared, r, id),
                 "/leave" => {
                     shared.change(|i| {
                         i.devices.forget(id);
                         i.unsaved = true;
                     });
-                    Response::json(200, &json!({})).with("Set-Cookie", cookie("", Some(0)))
+                    Response::json(200, &json!({})).with("Set-Cookie", cookie("", 0))
                 }
                 "/do" => carry_out(shared, r, id),
                 _ => Response::status(404),
@@ -272,28 +279,21 @@ fn picture(shared: &Shared, r: &Request, id: &str) -> Response {
     )
 }
 
-fn cookie(token: &str, seconds: Option<u64>) -> String {
-    let mut c = format!("{COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict");
-    if let Some(s) = seconds {
-        let _ = write!(c, "; Max-Age={s}");
-    }
-    c
+fn cookie(token: &str, seconds: u64) -> String {
+    format!("{COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={seconds}")
 }
 
-/// A remembered device's cookie lasts from its latest visit.
-fn renewed(shared: &Shared, r: &Request, id: DeviceId, answer: Response) -> Response {
-    let remembered = shared.lock().devices.get(id).is_some_and(|d| d.remembered);
+/// A device's cookie lasts from its latest visit.
+fn renewed(r: &Request, answer: Response) -> Response {
     match r.cookie(COOKIE) {
-        Some(token) if remembered => answer.with("Set-Cookie", cookie(token, Some(COOKIE_SECS))),
-        _ => answer,
+        Some(token) => answer.with("Set-Cookie", cookie(token, COOKIE_SECS)),
+        None => answer,
     }
 }
 
 #[derive(Deserialize)]
 struct Join {
     pin: String,
-    #[serde(default)]
-    remember: bool,
     /// What a device that isn't a browser calls itself (docs/devices-protocol.md).
     #[serde(default)]
     name: Option<String>,
@@ -339,20 +339,17 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
         return refused;
     }
     // In already (the link opened again): the same device, not another one.
-    if let Some(id) = device(shared, r) {
-        if asked.remember {
-            set_remembered(shared, id, true);
-        }
-        return renewed(shared, r, id, Response::json(200, &json!({})));
+    if device(shared, r).is_some() {
+        return renewed(r, Response::json(200, &json!({})));
     }
     let own = asked.name.as_deref().filter(|n| says_something(n));
     let name = own.unwrap_or_else(|| name_from_agent(r.header("user-agent").unwrap_or_default()));
     let joined = shared.change(|i| {
-        i.unsaved |= asked.remember;
+        i.unsaved = true;
         let streams = &i.streams;
         let connected = |id| streams.contains_key(&id);
         let hash = TokenHash::of(&token);
-        let id = (i.devices).join(name, hash, asked.remember, unix_now(), connected);
+        let id = (i.devices).join(name, hash, unix_now(), connected);
         // Known from now on, should it be disconnected before its events open.
         i.devices.seen_at(&token, from);
         id
@@ -361,33 +358,8 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
         tracing::warn!("remote: a device can't join, the list is full");
         return Response::json(503, &json!({ "full": true }));
     }
-    tracing::info!(remember = asked.remember, "remote: a device joined");
-    let kept = asked.remember.then_some(COOKIE_SECS);
-    Response::json(200, &json!({})).with("Set-Cookie", cookie(&token, kept))
-}
-
-fn set_remembered(shared: &Shared, id: DeviceId, on: bool) {
-    shared.change(|i| {
-        if let Some(d) = i.devices.get_mut(id) {
-            d.remembered = on;
-            i.unsaved = true;
-        }
-    });
-}
-
-fn remember(shared: &Shared, r: &Request, id: DeviceId) -> Response {
-    #[derive(Deserialize)]
-    struct Remember {
-        on: bool,
-    }
-    let Ok(asked) = serde_json::from_slice::<Remember>(&r.body) else {
-        return Response::status(400);
-    };
-    set_remembered(shared, id, asked.on);
-    // Not remembered: the cookie goes when the browser closes.
-    let token = r.cookie(COOKIE).unwrap_or_default();
-    Response::json(200, &json!({}))
-        .with("Set-Cookie", cookie(token, asked.on.then_some(COOKIE_SECS)))
+    tracing::info!("remote: a device joined");
+    Response::json(200, &json!({})).with("Set-Cookie", cookie(&token, COOKIE_SECS))
 }
 
 /// A Control device's request, as `seraphim-cli` sends them, handed to the app.
@@ -447,7 +419,7 @@ impl<'a> Stream<'a> {
             *i.streams.entry(id).or_default() += 1;
             if let Some(d) = i.devices.get_mut(id) {
                 d.last_seen = unix_now();
-                i.unsaved |= d.remembered;
+                i.unsaved = true;
             }
         });
         Self { shared, id }
@@ -466,7 +438,7 @@ impl Drop for Stream<'_> {
             }
             if let Some(d) = i.devices.get_mut(self.id) {
                 d.last_seen = unix_now();
-                i.unsaved |= d.remembered;
+                i.unsaved = true;
             }
         });
     }
@@ -495,9 +467,11 @@ fn view(i: &crate::Inner, id: DeviceId) -> Option<Value> {
         "me": {
             "name": d.name,
             "role": d.role,
-            "remembered": d.remembered,
+            // Every device is; for the programs that look at it.
+            "remembered": true,
             "flash": i.flashes.get(&id).copied().unwrap_or(0),
             "address": i.reached.get(&id).map(|r| r.address),
+            "server": env!("CARGO_PKG_VERSION"),
         },
         "show": show,
     }))

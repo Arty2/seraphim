@@ -243,12 +243,7 @@ fn the_page_is_open_and_the_show_is_not() {
 #[test]
 fn the_pin_lets_a_device_in_and_a_new_pin_keeps_it() {
     let s = start();
-    let a = post(
-        &s,
-        "/join",
-        "",
-        &format!(r#"{{"pin":"{}","remember":true}}"#, s.pin()),
-    );
+    let a = post(&s, "/join", "", &format!(r#"{{"pin":"{}"}}"#, s.pin()));
     assert_eq!(a.status, 200);
     for part in ["Secure", "HttpOnly", "SameSite=Strict", "Max-Age="] {
         assert!(a.head.contains(part), "{part} in {}", a.head);
@@ -316,7 +311,7 @@ fn three_wrong_pins_make_the_right_one_wait() {
 #[test]
 fn a_full_list_says_so_and_not_a_wrong_pin() {
     let s = start();
-    let right = format!(r#"{{"pin":"{}","remember":true}}"#, s.pin());
+    let right = format!(r#"{{"pin":"{}"}}"#, s.pin());
     for _ in 0..MAX_DEVICES {
         assert_eq!(post(&s, "/join", "", &right).status, 200);
     }

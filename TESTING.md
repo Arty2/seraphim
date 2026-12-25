@@ -241,18 +241,24 @@ Tick what works; note what doesn't.
 - [ ] Devices, off: address, QR code, and PIN are there, grayed out; on: they work.
 - [ ] Devices opens as a window, centered on Seraphim's: its header drags it, to another display too. Its button
       brings it to the front when it's behind. × and Esc close it: a docked Show panel stays, and Esc twice doesn't
-      go to the widget. It grows and shrinks with its list. With its port taken by another program the switch
-      says Error, and its tooltip why.
+      go to the widget. It grows and shrinks with its list. With its port taken by another program a yellow
+      warning sign is right of its title: its tooltip says why, a click opens Settings → Debug.
 - [ ] **Virtual screen that duplicates** (A, on a phone or tablet): Duplicate display 2, an audience display
       with nothing over it. The desktop plays without going black, for a few minutes. If it flashes, tap the
-      screen, press Debug (bottom left, beside the gear) and send a picture of it: "began" and "ended" say why. Then
+      screen, press Debug (bottom left) and send a picture of it: "began" and "ended" say why. Then
       Duplicate → Virtual Screen: the device shows A's own picture, not the desktop. Close its page: A can
       still be picked in the Show panel's list and given a pattern.
 - [ ] The same in a browser on this PC, its window on display 2: a note instead of the desktop, within a
       second or two. Drag the window to another display: the desktop comes.
-- [ ] A mirroring device's buttons: the gear, then Debug, at the left; Full Screen at the right, Exit Full Screen
+- [ ] A mirroring device's buttons: Debug at the left; Full Screen at the right, Exit Full Screen
       while it is. They go 4 s after the last touch or movement, the pointer with them, also after one was pressed,
       and stay away while a video starts or ends. Debug: white text over the whole picture, dimmed and still moving.
+      At its top the PC's time to a tenth of a second: beside the PC's own clock, or another device's, how late
+      it is. On an iPhone, an Android phone and a TV: the right browser, its version, system and address, and
+      nothing cut off. Play a video the browser can't (HEVC): Video says so, with the error.
+      A controlling phone has Debug as its last tab, a tablet held sideways as its last section; with the link
+      lost the tabs still switch. Its copy button puts all of it on the clipboard (Safari too). On a mirroring
+      device Debug's QR code, read with a phone's camera off a TV and off a tablet, gives the same text.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
       (Safari too). Preview off: Next stays beside Live, crossed out;
       on a wide screen they're side by side too.
@@ -523,9 +529,9 @@ Needs a phone or tablet on the PC's network; two are better.
       Drag a video's seek bar, with mpv and with Windows' player, playing, paused, paused
       over 30 s, and at its end: every screen showing it goes there and the bar agrees with
       it. In the Show panel too, a video's Mute now fades.
-- [ ] **Remembered**: with Remember This Device ticked, quit and start Seraphim: the device
-      comes back by itself. New PIN: the old QR code
-      doesn't work.
+- [ ] **Coming back**: quit and start Seraphim: a device that joined by the QR code comes back by
+      itself. Close its page: Devices has Forget in Reveal's place; after it the device needs the PIN.
+      New PIN: the old QR code doesn't work.
 - [ ] **Link lost**: phone to flight mode: a dashed frame, the timer still counting; back on,
       it reconnects. The same after the PC sleeps.
 - [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.

@@ -1511,8 +1511,8 @@ pub fn caps_heading(ui: &mut Ui, text: &str) -> Rect {
 }
 
 /// A yellow warning sign just right of a title drawn at `title`; what's wrong shows when
-/// hovered.
-pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str) {
+/// hovered. Its response is to `sense`, for one that leads somewhere.
+pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str, sense: Sense) -> Response {
     const GAP: f32 = 6.0;
     let r = Rect::from_center_size(
         pos2(
@@ -1522,12 +1522,8 @@ pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str) {
         vec2(theme::ICON_SMALL, theme::ICON_SMALL),
     );
     Icon::WarningAlt.paint(ui, r, theme::WARNING);
-    ui.interact(
-        r.expand(3.0),
-        ui.scope_id().with(("warning", tip)),
-        Sense::hover(),
-    )
-    .on_hover_text(tip);
+    ui.interact(r.expand(3.0), ui.scope_id().with(("warning", tip)), sense)
+        .on_hover_text(tip)
 }
 
 /// `text` in the headings' capitals, spaced a little apart, laid out as [`caps_heading`]

@@ -24,10 +24,9 @@ server's own address. Otherwise the answer is 403.
 `POST /join`
 
 ```json
-{ "pin": "1234", "remember": true, "name": "Companion" }
+{ "pin": "1234", "name": "Companion" }
 ```
 
-- `remember` (optional): the device gets in again after Seraphim restarts, without the PIN.
 - `name` (optional, since v0.5.7): what Devices lists it as, at most 40 characters. Without
   one the name comes from the `User-Agent`. Older versions ignore it. It's only for the first
   time: a device that joins again keeps the name it has, which may have been changed on the PC.
@@ -46,10 +45,11 @@ makes it **Control**.
 
 `GET /me` answers 200 while the token is good, 403 `{"blocked": true}` while the device is kept
 out, else 401. A device disconnected on the PC keeps its token: once it's let in there, `/me` is
-200 again, and it's **Watch**. `POST /remember` with `{"on": false}`
-changes `remember`, and `POST /leave` with `{}` ends the session and forgets the device.
+200 again, and it's **Watch**. `POST /leave` with `{}` ends the session and forgets the device.
 
-A device that isn't remembered is forgotten after 30 minutes away.
+A token stays good, over Seraphim's restarts too, until the device leaves or is forgotten on the PC.
+Seraphim keeps 64 devices: with that many, a new one takes the place of the one gone longest, if that's
+30 minutes or more.
 
 ## Events
 
@@ -63,7 +63,7 @@ device counts as connected while it has one open.
 | `gone` | `{"blocked": true}`: disconnected on the PC, and kept out until it's let in there. `false`: forgotten, so the token no longer works |
 
 `state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch` or `control`),
-`remembered`, `address` (its own, as the PC sees it) and `flash`, a count that goes up at each
+`remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
 Reveal on the PC: the device then shows which one it is, by its screen's letter and its address,
 and beeps. `show` is `remote::state::State`:
 

@@ -112,7 +112,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     let nav = Rect::from_min_size(body.min, vec2(NAV_W, body.height()));
                     let content = Rect::from_min_max(pos2(nav.right(), body.top()), body.max);
 
-                    if window::header(ui, app, header, Icon::Settings, &title, |_| {}) {
+                    if window::header(ui, app, header, Icon::Settings, &title, |_, _| {}, |_| {}) {
                         out.push(Command::OpenSettings(false));
                     }
                     // The nav pane's fill first, then the lines over it: its top border shows as

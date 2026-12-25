@@ -36,8 +36,10 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   gets a virtual screen (`Show::screen_for_device`, by `give_screens`): a free one as it is, unless something the audience
   isn't meant to see is on it or it duplicates a display they don't see, else a new one that duplicates the first audience display; with none there, nothing. As it
   takes Control, is disconnected or gets another, one nobody set up goes. A disconnected device is kept out by its token and
-  its address (`Devices::keeps_out`, in the devices' file apart from the remembered), until the link lets it in or Forget
-  removes it. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
+  its address (`Devices::keeps_out`, in the devices' file apart from the others), until the link lets it in or Forget
+  removes it. Every device that joins gets in again by itself until then; when 64 are kept, the one gone longest,
+  30 minutes at least, makes room (`MAKES_ROOM_AFTER_SECS`).
+  Debug on a mirroring device has a QR code of its text, made on the device (`web/qr.js`), so it's there with the link lost too. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
   two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
   Not decided: a device count in the toolbar and a wireless
   mark ([devices.html](../design/mockups/devices.html)), the joined shape on

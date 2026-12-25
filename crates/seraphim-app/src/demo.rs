@@ -1657,6 +1657,12 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::Remote(Ask::On(false)));
         }
     }),
+    // It couldn't start: the warning sign beside its title.
+    ("37-devices-trouble", |app, _, frame| {
+        if frame == 0 {
+            app.remote.make_up_trouble();
+        }
+    }),
 ];
 
 impl Shots {

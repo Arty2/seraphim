@@ -94,14 +94,16 @@ pub fn show(
     }
 }
 
-/// The header: the icon and the title, then `extra` right to left before Close, all their
-/// middles on one line. Returns whether Close was clicked.
+/// The header: the icon and the title, what `beside` puts right of the title drawn there,
+/// then `extra` right to left before Close, all their middles on one line. Returns whether
+/// Close was clicked.
 pub fn header(
     ui: &mut Ui,
     app: &SeraphimApp,
     rect: Rect,
     icon: Icon,
     title: &str,
+    beside: impl FnOnce(&mut Ui, Rect),
     extra: impl FnOnce(&mut Ui),
 ) -> bool {
     // In a window of its own the header moves it, anywhere the controls aren't (they're
@@ -119,13 +121,14 @@ pub fn header(
         vec2(18.0, 18.0),
     );
     icon.paint(ui, at, theme::TEXT);
-    ui.painter().text(
+    let drawn = ui.painter().text(
         pos2(at.right() + 10.0, rect.center().y),
         Align2::LEFT_CENTER,
         title,
         egui::FontId::new(14.5, theme::semibold()),
         theme::TEXT,
     );
+    beside(ui, drawn);
     let controls = rect.with_max_x(rect.right() - 8.0);
     let row = UiBuilder::new()
         .max_rect(controls)

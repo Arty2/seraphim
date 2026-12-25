@@ -99,7 +99,7 @@ impl MadeUp {
             (WATCHER, Role::Watch, Some(foyer), WATCHING),
             (CONTROLLER, Role::Control, None, CONTROLLING),
         ] {
-            let Some(id) = devices.join(name, TokenHash::of(name), false, 0, |_| true) else {
+            let Some(id) = devices.join(name, TokenHash::of(name), 0, |_| true) else {
                 continue;
             };
             reached.insert(id, at);
@@ -121,7 +121,6 @@ impl MadeUp {
             name: d.name.clone(),
             role: d.role,
             screen: d.screen.clone(),
-            remembered: d.remembered,
             blocked: d.is_blocked(),
             connected: !d.is_blocked(),
             last_seen: d.last_seen,
@@ -177,7 +176,7 @@ pub struct Remote {
     /// In the demo, until it's switched off.
     made_up: Option<MadeUp>,
     trouble: Option<Trouble>,
-    /// The remembered and the disconnected devices, while the server is off too.
+    /// The devices, while the server is off too.
     devices: Devices,
     /// `seraphim.devices.toml` may be saved over.
     writable: bool,
@@ -344,6 +343,11 @@ impl Remote {
         self.trouble
     }
 
+    /// The demo's Devices, as if its port was taken.
+    pub fn make_up_trouble(&mut self) {
+        self.trouble = Some(Trouble::Port);
+    }
+
     /// The demo's devices, in the place of real ones; `port` as Settings has it.
     pub fn make_up(&mut self, port: u32) {
         self.port = port;
@@ -378,14 +382,13 @@ impl Remote {
             .or_else(|| self.addresses.first().copied())
     }
 
-    /// How many devices are remembered and connected, for the debug report.
+    /// How many devices joined and how many are connected, for the debug report.
     pub fn counts(&self) -> (usize, usize) {
         let connected = match &self.step {
             Step::On(r) => r.server.devices().iter().filter(|d| d.connected).count(),
             _ => 0,
         };
-        let remembered = self.devices.iter().filter(|(_, d)| d.remembered);
-        (remembered.count(), connected)
+        (self.devices.iter().count(), connected)
     }
 
     /// How a device types the PC's address.
@@ -395,7 +398,7 @@ impl Remote {
 }
 
 impl SeraphimApp {
-    /// Reads the remembered devices and starts the server if Settings → Remote says so.
+    /// Reads the devices that joined and starts the server if Settings → Remote says so.
     pub(super) fn start_remote(&mut self, ctx: &Context) {
         let loaded = Devices::load(&self.startup.dirs.devices_file());
         self.remote.devices = loaded.devices;
@@ -449,14 +452,13 @@ impl SeraphimApp {
         }
     }
 
-    /// The server stops; every device is cut off, and only remembered ones get in again.
+    /// The server stops; every device is cut off, and comes back by itself with the next one.
     pub(super) fn stop_remote(&mut self) {
         // A save that failed is tried once more now, as Seraphim may be quitting.
         self.remote.save_again = self.remote.save_again.map(|_| Instant::now());
         self.save_devices();
         self.remote.step = Step::Off;
         self.remote.made_up = None;
-        self.remote.devices = self.remote.devices.saved();
     }
 
     /// One frame's part: a server that's started, what devices ask, and what they see.
@@ -552,14 +554,14 @@ impl SeraphimApp {
         }
     }
 
-    /// Saves the remembered and the disconnected devices when they changed, or when the last save failed.
+    /// Saves the devices when they changed, or when the last save failed.
     fn save_devices(&mut self) {
         let changed = match &self.remote.step {
             Step::On(r) => r.server.unsaved_devices(),
             _ => None,
         };
         if let Some(devices) = changed {
-            self.remote.devices = devices.saved();
+            self.remote.devices = devices;
         } else if self.remote.save_again.is_none_or(|at| Instant::now() < at) {
             return;
         }
@@ -1056,7 +1058,7 @@ impl SeraphimApp {
             }
             _ => {}
         }
-        if let Ask::Role(id, Role::Control) | Ask::Disconnect(id) = &ask {
+        if let Ask::Role(id, Role::Control) | Ask::Disconnect(id) | Ask::Forget(id) = &ask {
             self.leave_screen(*id);
         }
         if let Some(m) = &mut self.remote.made_up {

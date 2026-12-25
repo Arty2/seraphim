@@ -21,7 +21,6 @@
     <span></span><span></span><span></span><span></span>
     <input id="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="4" data-label="remote-pin">
   </div>
-  <label class="check"><input type="checkbox" id="remember"> <span data-t="remote-remember"></span></label>
   <p id="wait" role="status"></p>
 </main>
 
@@ -35,10 +34,11 @@
   <p id="cant-play" data-t="remote-cant-play" hidden></p>
   <p id="no-screen" class="middle" data-t="remote-no-screen"></p>
   <p id="shows-itself" class="middle" data-t="remote-shows-itself" hidden></p>
-  <dl id="debug-panel" hidden></dl>
+  <div id="debug-panel" hidden><time class="debug-clock"></time><dl class="debug-lines"></dl><canvas id="debug-qr" hidden></canvas></div>
   <nav>
-    <button class="btn menu" data-label="remote-menu"><svg><use href="/icons.svg#settings"/></svg></button>
     <button class="btn" id="debug" data-label="remote-debug" aria-pressed="false"><svg><use href="/icons.svg#debug"/></svg></button>
+    <button class="btn" id="debug-code" data-label="remote-debug-code" aria-pressed="false" hidden><svg><use href="/icons.svg#qr-code"/></svg></button>
+    <i class="space"></i>
     <button class="btn" id="sound-here" data-label="remote-sound-here" aria-pressed="false" hidden><svg><use href="/icons.svg#volume--mute"/></svg></button>
     <button id="full" class="btn"><svg><use href="/icons.svg#maximize"/></svg><span data-t="remote-full-screen"></span></button>
   </nav>
@@ -56,7 +56,6 @@
   <header>
     <i class="dot"></i>
     <div id="screens" role="tablist" data-label="remote-screens"></div>
-    <button class="btn menu quiet" data-label="remote-menu"><svg><use href="/icons.svg#settings"/></svg></button>
   </header>
 
   <section id="pictures">
@@ -187,6 +186,15 @@
     </div>
     <div id="patterns"></div>
   </section>
+
+  <section id="debug-tab" class="tab">
+    <div class="head">
+      <h2 data-t="remote-debug"></h2>
+      <button class="btn square" id="debug-copy" data-label="debug-copy-tip"><svg><use href="/icons.svg#copy"/></svg></button>
+    </div>
+    <time class="debug-clock"></time>
+    <dl class="debug-lines"></dl>
+  </section>
   </div>
 
   <footer role="tablist">
@@ -194,14 +202,9 @@
     <button data-tab="media"><svg><use href="/icons.svg#image"/></svg><span data-t="pw-media"></span><i class="dot"></i></button>
     <button data-tab="mask"><svg><use href="/icons.svg#crop"/></svg><span data-t="pw-masks"></span><i class="dot"></i></button>
     <button data-tab="pattern"><svg><use href="/icons.svg#grid"/></svg><span data-t="pw-patterns"></span><i class="dot"></i></button>
+    <button data-tab="debug"><svg><use href="/icons.svg#debug"/></svg><span data-t="remote-debug"></span></button>
   </footer>
 </main>
-
-<dialog id="menu">
-  <h2 id="my-name"></h2>
-  <label class="check"><input type="checkbox" id="remembered"> <span data-t="remote-remember"></span></label>
-  <button class="btn" id="leave"><svg><use href="/icons.svg#unlink"/></svg><span data-t="remote-leave"></span></button>
-</dialog>
 
 <dialog id="sound-menu"></dialog>
 

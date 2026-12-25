@@ -5,6 +5,7 @@
 use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::remote::devices::{MAX_NAME_CHARS, Role};
 use seraphim_core::remote::qr::{QUIET, Qr};
+use seraphim_core::settings::SettingsSection;
 use seraphim_core::virtuals::VirtualScreen;
 use seraphim_remote::DeviceView;
 
@@ -70,8 +71,17 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let header = Rect::from_min_size(rect.min, vec2(rect.width(), window::HEADER_H));
             let mut switched = false;
             let on = app.remote.is_on();
-            if window::header(ui, app, header, Icon::Devices, &title, |ui| {
-                switched = switch(ui, app, on);
+            let trouble = |ui: &mut Ui, title| trouble_mark(ui, app, title, out);
+            if window::header(ui, app, header, Icon::Devices, &title, trouble, |ui| {
+                switched = crate::widgets::toggle_saying(
+                    ui,
+                    on,
+                    true,
+                    &app.i18n.t("devices-enabled"),
+                    &app.i18n.t("devices-disabled"),
+                )
+                .on_hover_text(app.i18n.t("devices-switch-tip"))
+                .clicked();
             }) {
                 out.push(Command::OpenDevices(false));
             }
@@ -112,22 +122,24 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     });
 }
 
-/// The switch, which says Error when Devices couldn't start: its tip says why. Returns
-/// whether it was clicked.
-fn switch(ui: &mut Ui, app: &SeraphimApp, on: bool) -> bool {
-    let t = |id: &str| app.i18n.t(id);
-    let (off, tip) = match app.remote.trouble() {
+/// The warning sign right of the title when Devices couldn't start: its tip says why, and a
+/// click opens Settings → Debug, which lists what went wrong.
+fn trouble_mark(ui: &mut Ui, app: &SeraphimApp, title: Rect, out: &mut Vec<Command>) {
+    let tip = match app.remote.trouble() {
         Some(Trouble::Port) => {
             let port = app.settings.remote.port.to_string();
-            let tip = app.i18n.t_args("devices-port", &[("port", port.into())]);
-            ("devices-error", tip)
+            app.i18n.t_args("devices-port", &[("port", port.into())])
         }
-        Some(Trouble::Other) => ("devices-error", t("devices-failed")),
-        None => ("devices-disabled", t("devices-switch-tip")),
+        Some(Trouble::Other) => app.i18n.t("devices-failed"),
+        None => return,
     };
-    crate::widgets::toggle_saying(ui, on, true, &t("devices-enabled"), &t(off))
-        .on_hover_text(tip)
+    let mark = crate::widgets::warning_mark(ui, title, &tip, Sense::click());
+    if mark
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
+    {
+        out.push(Command::OpenSettingsAt(SettingsSection::Debug));
+    }
 }
 
 /// The Devices button, which opens the window.
@@ -428,7 +440,7 @@ fn mirror_menu(
 
 /// A device's header, as a tile's: the letter of its virtual screen, or a remote control's
 /// square, its name, and its browser and address. At the right Reveal, and the link that
-/// says it may connect; once disconnected Forget, and the link broken.
+/// says it may connect; while it's away Forget instead, and once disconnected the link broken.
 fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
     use super::inspector::{BADGE_GAP, HEADER_BADGE, Name, header_badge_font, sub_font};
     let t = |id: &str| app.i18n.t(id);
@@ -471,18 +483,16 @@ fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
     } else {
         (Icon::Link, "devices-disconnect-tip", Ask::Disconnect(d.id))
     };
-    let other = if d.blocked {
+    let away = d.blocked || !d.connected;
+    let other = if away {
         (Icon::TrashCan, "devices-forget-tip", Ask::Forget(d.id))
     } else {
         (Icon::Flash, "devices-reveal-tip", Ask::Reveal(d.id))
     };
     // Blocked: the broken link is on, as a switch would be.
-    for ((icon, tip, ask), on, can) in [
-        (link, d.blocked, true),
-        (other, false, d.blocked || d.connected),
-    ] {
+    for ((icon, tip, ask), on) in [(link, d.blocked), (other, false)] {
         let tip = t(tip);
-        let button = quiet(icon).on(on).enabled(can).tip(&tip);
+        let button = quiet(icon).on(on).tip(&tip);
         if button.show(&mut buttons).clicked() {
             out.push(Command::Remote(ask));
         }

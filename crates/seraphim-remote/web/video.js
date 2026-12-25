@@ -2,6 +2,7 @@
 // lies behind the drawn screen (draw.js), which is left clear where it plays: the timer,
 // the masks and the black stay on top.
 
+import { video as told } from "./debug.js";
 import { chase, ground, lay, playedAt } from "./face.js";
 
 /** A video that stopped coming is asked for again after this. */
@@ -86,10 +87,15 @@ export class Player {
     this.seekTook = 0;
     this.last = null;
     this.whole = null;
+    /** For Debug: what last went wrong, and whether the browser won't start it. */
+    this.wrong = null;
+    this.refused = false;
     const v = this.video;
     v.addEventListener("loadedmetadata", () => {
       // Its sound alone can be played (HEVC, in many browsers): not here, then.
-      if (!v.videoWidth) this.fail();
+      if (v.videoWidth) return;
+      this.wrong = "no picture in it this browser can play";
+      this.fail();
     });
     v.addEventListener("loadeddata", changed);
     v.addEventListener("seeked", () => {
@@ -120,6 +126,9 @@ export class Player {
 
   load(id) {
     if (this.id === id) return;
+    // Asked for again after an error, it's the same one: why stays.
+    if (id && id !== this.asked) this.wrong = null;
+    this.asked = id ?? this.asked;
     this.id = id;
     this.failed = false;
     clearTimeout(this.retry);
@@ -149,6 +158,8 @@ export class Player {
     const { id } = this;
     const code = this.video.error?.code;
     if (!id || !this.video.hasAttribute("src")) return;
+    const say = (what) => { this.wrong = `${new Date().toLocaleTimeString()} ${what}`; };
+    say(`error ${code} ${this.video.error?.message ?? ""}`);
     const again = () => {
       this.retry = setTimeout(() => {
         if (this.id !== id) return;
@@ -163,7 +174,10 @@ export class Player {
       const r = await fetch(`/video/${id}`, { headers: { Range: "bytes=0-0" } });
       size = Number(r.headers.get("Content-Range")?.split("/")[1]);
       if (this.id !== id) return;
-      if (!r.ok) return again();
+      if (!r.ok) {
+        say(`HTTP ${r.status}`);
+        return again();
+      }
       if (SAFARI && !this.whole && code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && size <= WHOLE_MOST) {
         this.reading = new AbortController();
         const { signal } = this.reading;
@@ -196,6 +210,18 @@ export class Player {
     }
   }
 
+  /** For Debug, line by line. */
+  debug() {
+    if (!this.id) return [this.last ? "waiting" : "off", this.wrong];
+    return [
+      this.failed ? "can't play" : this.shows ? "playing" : "waiting",
+      ...(this.failed ? [] : told(this.video)),
+      this.whole && "read whole first",
+      this.refused && "the browser won't start it without a press",
+      this.wrong,
+    ];
+  }
+
   setSound(on) {
     this.sound = on;
     if (!this.last) return;
@@ -214,7 +240,9 @@ export class Player {
     if (media.paused || !media.played || this.video.ended || !this.video.paused) return;
     try {
       await this.video.play();
+      this.refused = false;
     } catch (e) {
+      this.refused = e.name === "NotAllowedError";
       // Not with sound, before a press on this page: silent, then.
       if (e.name !== "NotAllowedError" || !this.sound) return;
       this.sound = false;

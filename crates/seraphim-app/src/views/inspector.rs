@@ -131,7 +131,7 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         display_editor(ui, app, m, out);
                     } else if editing && s.id == "sec-color" {
                         if let Some(note) = ycbcr_note(app, m) {
-                            warning_mark(ui, title, &note);
+                            warning_mark(ui, title, &note, Sense::hover());
                         }
                         for (i, (k, v)) in s.rows.iter().enumerate() {
                             if i == 0 && m.color.hdr_supported {
@@ -956,7 +956,7 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>
             })
             .collect();
         if !problems.is_empty() {
-            warning_mark(ui, label, &problems.join("\n\n"));
+            warning_mark(ui, label, &problems.join("\n\n"), Sense::hover());
         }
     }
     // Join With: None, and the monitors that touch this one along a whole edge (by their

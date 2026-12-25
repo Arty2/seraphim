@@ -68,7 +68,7 @@ pub struct Config {
     /// TLS. Without it the page is served in the clear: tests only.
     pub secure: Option<Arc<dyn Secure>>,
     pub random: Random,
-    /// The remembered devices.
+    /// The devices that joined before.
     pub devices: Devices,
     /// The page's texts, by their [`WORDS`] ids.
     pub words: HashMap<String, String>,
@@ -112,7 +112,6 @@ pub struct DeviceView {
     pub name: String,
     pub role: Role,
     pub screen: Option<String>,
-    pub remembered: bool,
     /// Disconnected on the PC: kept out until it's let in again.
     pub blocked: bool,
     pub connected: bool,
@@ -147,15 +146,6 @@ struct Inner {
     /// Every open socket, to close them all when the server stops.
     sockets: HashMap<u64, (IpAddr, TcpStream)>,
     next_socket: u64,
-}
-
-impl Inner {
-    /// Forgets the devices gone too long to come back without the PIN.
-    fn forget_gone(&mut self) {
-        let streams = &self.streams;
-        self.devices
-            .forget_gone(unix_now(), |id| streams.contains_key(&id));
-    }
 }
 
 struct Shared {
@@ -389,11 +379,9 @@ impl Server {
         Ok(())
     }
 
-    /// Every device, connected, remembered or disconnected, in the order they joined.
+    /// Every device, connected or not, in the order they joined.
     pub fn devices(&self) -> Vec<DeviceView> {
-        let mut i = self.shared.lock();
-        let i = &mut *i;
-        i.forget_gone();
+        let i = self.shared.lock();
         let streams = &i.streams;
         i.devices
             .iter()
@@ -402,7 +390,6 @@ impl Server {
                 name: d.name.clone(),
                 role: d.role,
                 screen: d.screen.clone(),
-                remembered: d.remembered,
                 blocked: d.is_blocked(),
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,

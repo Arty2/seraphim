@@ -2,9 +2,11 @@
 // Show panel's timer and the soundboard). The PC holds the show; this only draws the
 // state it's sent and asks for changes, as seraphim-cli does.
 
+import * as debug from "./debug.js";
 import { draw } from "./draw.js";
 import { Desktop } from "./live.js";
 import { RATES, Thumbs } from "./thumbs.js";
+import { drawCode, qr } from "./qr.js";
 import { Player, dressStage } from "./video.js";
 import {
   canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
@@ -86,10 +88,12 @@ let retry = 0;
 let starts = 0;
 /** The PIN a link brought, until it's known whether this device needs one. */
 let linked = null;
-/** For Debug: the last word from the PC, a round trip to it, how often this joined. */
+/** For Debug: the last word from the PC, a round trip to it, how often this joined, and when
+    the link was last lost. */
 let heardAt = 0;
 let trip = 0;
 let joined = 0;
+let lostAt = null;
 
 function heard() {
   heardAt = performance.now();
@@ -103,7 +107,10 @@ function lose() {
   events = null;
   clearTimeout(quiet);
   clearTimeout(retry);
-  if (body.dataset.view) body.classList.add("lost");
+  if (body.dataset.view) {
+    if (!body.classList.contains("lost")) lostAt = new Date().toLocaleTimeString();
+    body.classList.add("lost");
+  }
   retry = setTimeout(start, RETRY_MS);
 }
 
@@ -252,10 +259,10 @@ function pinWait(secs) {
   if (secs > 0) waiting = setInterval(say, 500);
 }
 
-async function join(pin, remember) {
+async function join(pin) {
   let answer;
   try {
-    answer = await post("/join", { pin, remember });
+    answer = await post("/join", { pin });
   } catch {
     askPin();
     $("wait").textContent = t("remote-lost");
@@ -287,7 +294,7 @@ async function join(pin, remember) {
 $("digits").addEventListener("input", () => {
   $("digits").value = $("digits").value.replace(/\D/g, "");
   drawPin();
-  if ($("digits").value.length === 4) join($("digits").value, $("remember").checked);
+  if ($("digits").value.length === 4) join($("digits").value);
 });
 document.querySelector(".digits").addEventListener("click", () => $("digits").focus());
 
@@ -406,46 +413,124 @@ function rest(where) {
   desktops[where].stop();
 }
 
-/** Debug's lines: what this device shows, over what link, and how its pictures come. For
-    reading out or a screenshot; nothing of it leaves the device. */
-function drawDebug() {
-  if ($("debug-panel").hidden || !show) return;
-  const s = show.screens[0];
-  const { innerWidth: w, innerHeight: h, devicePixelRatio: k } = window;
-  const v = players.watch;
-  const rows = [
+/** Where Debug is seen now: over a Watch device's picture, or a Control one's own section
+    (`where` its video and desktop play); null while it's neither. */
+let debugSeen = false;
+new IntersectionObserver((e) => {
+  debugSeen = e.at(-1).isIntersecting;
+  if (debugSeen) showDebug();
+}).observe($("debug-tab"));
+function debugAt() {
+  if (!show || !me) return null;
+  const of = (id) => ({ clock: document.querySelector(`#${id} .debug-clock`), lines: document.querySelector(`#${id} .debug-lines`) });
+  if (me.role === "watch") return $("debug-panel").hidden ? null : { where: "watch", s: show.screens[0], ...of("debug-panel") };
+  return debugSeen ? { where: "live", s: screen(), ...of("debug-tab") } : null;
+}
+
+/** Debug's rows: what this device shows, over what link, and how its pictures come. */
+function debugRows({ where, s }) {
+  const l = s?.live;
+  const shows = l && [
+    l.clock && "timer", l.message && "message", l.media && l.media.kind, l.pattern && `pattern ${l.pattern}`, l.mask && "mask",
+  ].filter(Boolean).join(", ");
+  return [
     ["remote-debug-screen", s && [
       `${sign(s.key)}, ${s.width} × ${s.height}`,
       s.copy_of && `copy of ${s.copy_of.join(" × ")}`,
       `${s.fit ?? "fit"}, turned ${s.turned_deg ?? 0}°`,
-      s.blackout && "black",
+      s.blackout ? "black" : shows || "desktop",
     ]],
-    ["remote-debug-page", [`${w} × ${h}, × ${Math.round(k * 100) / 100}`]],
+    ["remote-debug-device", [me.name, ...debug.device(me.address)]],
+    ["remote-debug-server", [
+      `${location.protocol}//${location.host}`,
+      `Seraphim ${me.server ?? "?"}`,
+      !isSecureContext && "not a secure page",
+    ]],
     ["remote-debug-link", [
       body.classList.contains("lost") ? "lost" : "connected",
-      `last word ${((performance.now() - heardAt) / 1000).toFixed(0)} s ago, round trip ${Math.round(trip)} ms`,
-      `clock ${Math.round(offset)} ms off, joined ${joined} ×`,
+      `last word ${((performance.now() - heardAt) / 1000).toFixed(0)} s ago, joined ${joined} ×`,
+      `round trip ${Math.round(trip)} ms, clock ${Math.round(offset)} ms off`,
+      lostAt && `last lost ${lostAt}`,
+      ...debug.network(),
     ]],
-    ["remote-debug-desktop", s?.shows_itself ? ["this window is on it"] : desktops.watch.debug()],
-    ["remote-debug-video", v.id ? [
-      v.failed ? "can't play" : v.shows ? "playing" : "waiting",
-      `${v.video.videoWidth} × ${v.video.videoHeight}, at ${v.video.currentTime.toFixed(2)} s, × ${v.video.playbackRate.toFixed(2)}`,
-    ] : ["off"]],
+    ["remote-debug-page", [...debug.page(), lock && !lock.released ? "kept awake" : "may go to sleep"]],
+    ["remote-debug-desktop", s?.shows_itself ? ["this window is on it"] : desktops[where].debug()],
+    ["remote-debug-video", players[where].debug()],
   ];
-  $("debug-panel").replaceChildren(...rows.flatMap(([id, lines]) => {
-    const [dt, dd] = [document.createElement("dt"), document.createElement("dd")];
+}
+function drawDebug() {
+  const at = debugAt();
+  if (!at) return;
+  at.lines.replaceChildren(...debugRows(at).map(([id, lines]) => {
+    const [row, dt, dd] = ["div", "dt", "dd"].map((x) => document.createElement(x));
     dt.textContent = t(id);
     dd.textContent = lines ? lines.filter(Boolean).join("\n") : "none";
-    return [dt, dd];
+    row.append(dt, dd);
+    return row;
   }));
 }
-setInterval(drawDebug, 500);
+setInterval(showDebug, 500);
+/** The PC's time to a tenth, running with every picture the page draws: next to another
+    screen it shows how late this one is, and standing still that the page hangs. */
+let clockRuns = 0;
+function runClock() {
+  const at = debugAt();
+  clockRuns = at ? requestAnimationFrame(runClock) : 0;
+  if (!at) return;
+  const now = new Date(Date.now() + offset + show.utc_offset_secs * 1000);
+  at.clock.textContent = now.toISOString().slice(11, 21);
+}
+/** All of it as text, to copy or for the QR code: in plain letters, as some readers take
+    others for something else. */
+function debugText() {
+  const at = debugAt();
+  if (!at) return "";
+  const now = new Date(Date.now() + offset + show.utc_offset_secs * 1000);
+  return [
+    `Seraphim Debug, ${now.toISOString().slice(0, 21).replace("T", " ")}`,
+    ...debugRows(at).map(([id, lines]) => `${t(id)}: ${lines ? lines.filter(Boolean).join("; ") : "none"}`),
+    navigator.userAgent,
+  ].join("\n").replaceAll("×", "x").replaceAll("°", " deg");
+}
+$("debug-copy").onclick = async () => {
+  const text = debugText();
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Not every browser lets a page with Seraphim's own certificate do that.
+    const box = document.createElement("textarea");
+    box.value = text;
+    body.append(box);
+    box.select();
+    const done = document.execCommand("copy");
+    box.remove();
+    if (!done) return toast(t("remote-failed"));
+  }
+  toast(t("copied"));
+};
+/** The code instead of the lines, as it was when asked for: one that changes is hard to read. */
+function showCode(on) {
+  const rows = on ? qr(debugText()) : null;
+  if (rows) drawCode($("debug-qr"), rows);
+  $("debug-qr").hidden = !rows;
+  for (const e of all("#debug-panel :is(.debug-clock, .debug-lines)")) e.hidden = Boolean(rows);
+  $("debug-code").setAttribute("aria-pressed", Boolean(rows));
+  $("debug-code").classList.toggle("on", Boolean(rows));
+}
+$("debug-code").onclick = () => showCode($("debug-qr").hidden);
+function showDebug() {
+  drawDebug();
+  if (!clockRuns) runClock();
+}
+debug.askHints();
 $("debug").onclick = () => {
   const panel = $("debug-panel");
   panel.hidden = !panel.hidden;
+  $("debug-code").hidden = panel.hidden;
+  showCode(false);
   $("debug").setAttribute("aria-pressed", !panel.hidden);
   $("debug").classList.toggle("on", !panel.hidden);
-  drawDebug();
+  showDebug();
 };
 
 /** Draws what a screen shows, its video or its desktop moving behind it. */
@@ -631,8 +716,6 @@ function drawTime(s, at) {
 
 function update() {
   if (me.role === "control") updateControl();
-  $("my-name").textContent = me.name;
-  $("remembered").checked = me.remembered;
   keepAwake();
   tick();
 }
@@ -679,8 +762,8 @@ function updateControl() {
   const s = screen();
   for (const e of all("#pictures button:not(#overview *)")) e.disabled = !s;
   // Nothing of the screen it had stays to be seen.
-  for (const id of ["pictures", "sections"]) $(id).classList.toggle("none", !s);
-  $("sections").inert = !s;
+  for (const id of ["pictures", ...SECTIONS]) $(id).classList.toggle("none", !s);
+  for (const id of SECTIONS) $(id).inert = !s;
   if (!s) return;
 
   // The pictures: with Next off, all is Live.
@@ -1113,7 +1196,7 @@ for (const b of all("footer button")) b.onclick = () => tab(b.dataset.tab);
     pointer (or Tab) went to last. As on the PC, a mouse that leaves takes it along. */
 let over = null;
 const tabbed = () => getComputedStyle(document.querySelector("#control footer")).display !== "none";
-const focused = () => (tabbed() ? body.dataset.tab : over);
+const focused = () => (tabbed() ? SECTIONS.find((x) => x === body.dataset.tab) : over);
 function setOver(section) {
   over = section;
   for (const x of SECTIONS) $(x).classList.toggle("focused", x === section);
@@ -1205,15 +1288,9 @@ async function keepAwake() {
   }
 }
 
-for (const b of all(".menu")) b.onclick = () => $("menu").showModal();
 for (const d of all("dialog")) {
   d.addEventListener("click", (e) => e.target === d && d.close());
 }
-$("remembered").onchange = () => post("/remember", { on: $("remembered").checked }).catch(lose);
-$("leave").onclick = async () => {
-  $("menu").close();
-  await post("/leave", {}).catch(() => {});
-};
 
 let toasting = 0;
 function toast(text) {

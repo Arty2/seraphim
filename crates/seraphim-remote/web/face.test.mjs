@@ -4,6 +4,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
+import { who } from "./debug.js";
+import { qr } from "./qr.js";
 import {
   WHITE, canTakeOff, chase, cuts, face, ground, ink, lay, length, parseAspect, parseTyped, playedAt,
   preview, running, visible,
@@ -84,4 +87,34 @@ test("catching up with the PC's video", () => {
   assert.ok(chase(59990, 10, 60000, false).seek);
   assert.deepEqual(chase(59990, 10, 60000, true), still);
   assert.deepEqual(chase(10, 59990, 60000, true), still);
+});
+
+test("Debug names the browser and the system", () => {
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+  assert.deepEqual(who(chrome), { browser: "Chrome 140.0.0.0", system: "Windows 10.0" });
+  const hints = {
+    platform: "Windows", platformVersion: "15.0.0",
+    fullVersionList: [{ brand: "Google Chrome", version: "140.0.7339.80" }, { brand: "Not A;Brand", version: "99" }],
+  };
+  assert.deepEqual(who(chrome, hints), { browser: "Chrome 140.0.7339.80", system: "Windows 11" });
+  assert.equal(who(`${chrome} Edg/140.0.1`).browser, "Edge 140.0.1");
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+  assert.deepEqual(who(iphone), { browser: "Safari 18.5", system: "iOS 18.5" });
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
+  assert.deepEqual(who(mac), { browser: "Safari 18.5", system: "macOS or iPadOS" });
+  const android = "Mozilla/5.0 (Android 15; Mobile; rv:141.0) Gecko/141.0 Firefox/141.0";
+  assert.deepEqual(who(android), { browser: "Firefox 141.0", system: "Android 15" });
+  assert.deepEqual(who("curl/8"), { browser: "unknown", system: "unknown" });
+});
+
+test("Debug's QR code", () => {
+  // As zxing read it back, and a code of each of eleven other versions.
+  const drawn = qr("x".repeat(700)).map((row) => row.map((on) => (on ? "#" : ".")).join("")).join("\n");
+  assert.equal(drawn.indexOf("\n"), 89);
+  assert.equal(
+    createHash("sha256").update(drawn).digest("hex"),
+    "38ef7aaa93585ce30ccbe89b33516b01dc8effb929c1d435508ec23d838379a6",
+  );
+  assert.equal(qr("x".repeat(2953)).length, 177);
+  assert.equal(qr("x".repeat(2954)), null);
 });
