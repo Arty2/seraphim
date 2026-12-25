@@ -49,7 +49,10 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   JPEG only when something changed). Requests, 304s and stopping are tested in Chromium and in `tests/server.rs`;
   the capture isn't run on Windows, nor its CPU measured.
 - A mirroring device's buttons (`touch` in `web/app.js`) come only by a touch, a key or a pointer that really moved, for 4 s;
-  Debug covers the picture, dimmed. Tried in Chromium, not on a phone or TV.
+  Debug covers the picture, dimmed; on a wide screen the date and time stand beside its button, as tall as it (`text-box`,
+  or a guess at the font's room where a browser hasn't that). All but a controlling device is black
+  and white (the variables under `body:not([data-view="control"])`), the dashed frame of a lost link too.
+  Tried in Chromium, not on a phone or TV.
 - The toolbar: Settings, then Devices, after the version; with the Show panel docked, at its right side, and the
   rest from the canvas's left edge (`chrome.rs`).
 - A joined pair is one choice under Mirror and Duplicate (`SeraphimApp::followable`), and a device gets the pair's whole
@@ -70,6 +73,22 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
 - The detached Show panel's top edge was two lines, Windows' and ours; ours is gone.
 - The detached Show panel that flashed: the cause isn't proven. Its title no longer ticks, and the log
   says when its level among the windows changes. If it still flashes, read that first.
+
+**Five code reviews and a security audit of the whole app** (in v0.6.0; core, remote and CLI tests on Linux,
+the app's and `seraphim-win`'s under Wine, clippy for Windows; **not run on Windows**). Read: most of `seraphim-win`, the app's
+core, the views and dialogs, the CLI, the server and its page, and core but for `settings`, `patterns`, `composer`, `layout`,
+`voices`, `crash`, `ddc` and `ddc_guard`. Not read this time either: app `demo`, `widget`, `devices`, `soundboard`; win `pattern`, `display`,
+`apply`; cli `table`. Identify's places and the long menus have tests; the other fixes have none.
+- Sound: a mute still fading when the output changes, or Seraphim ends, is finished there (`settle_sound`), and the next
+  output keeps its level. A sound resumed after Pause isn't taken for ended (`sound.rs`). A reset sets the volume of what plays too.
+- Displays: Identify's labels stay on their own screen (`overlay::place`). Blackouts put up by Stop follow a display that gets
+  another number, so Play lifts them. A drag on the canvas doesn't take the place an earlier, broken-off one left.
+- Requests: a device can't switch Preview off while something waits on a disconnected display it may not see.
+- Views: menus longer than the window scroll (`widgets::menu_scroll`); the detached Show panel opens only where its header is
+  on a connected display; the message field follows a message set elsewhere; Esc in a setup's name gives up the rename.
+- Security: Explorer is started by its full path (`shell::reveal`): by its bare name, one in the current folder could have run
+  in its place. An Arabic letter mark in a link is shown as `�`, as the other direction characters are. `cargo deny` wasn't run here; CI does.
+- Next: TESTING.md, "The whole app's reviews".
 
 **v0.5.12, for the pre-release `v0.5.12-beta`**: the sections below marked "in v0.5.12". Next: the demo
 script on Windows, then TESTING.md, "The six reviews' fixes".
@@ -141,8 +160,6 @@ in window and display code, and the ruler's test only runs in Windows CI).
   Undo of an Apply left HDR and scale when Windows refused the modes (`apply::restore`); a straight
   ruler line's typed length was cut to a display's biggest side (`views/measure.rs`).
 - Known and kept: the updater's Install doesn't say so when putting the old copy back fails too.
-- Not read in any review yet: win `edges`, `crash`, `camera_effects`, `overlay`, `pointer`; parts of
-  `capture`, `shell`.
 - Next: TESTING.md, "The code review's fixes".
 
 **Virtual screens: resolution, fit and turn** (in v0.5.12; core and remote tests on Linux, the page in

@@ -152,6 +152,7 @@ impl SeraphimApp {
         let had_image = self.any_media_picked();
         self.startup.settings_writable = true;
         self.dispatch(ctx, super::Command::UpdateSettings(Box::new(defaults)));
+        self.sound_volume_changed();
         self.saved = self.settings.clone();
         if had_image {
             self.forget_picture(ctx);

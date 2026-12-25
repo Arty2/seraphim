@@ -427,6 +427,10 @@ fn worker(
             // After a device event, bind afresh even to the same id: an output that went
             // away and came back (a headset reconnecting) has new interfaces, and the old
             // ones' callbacks no longer fire.
+            if default_id.as_deref() != bound.as_ref().map(|b| b.id.as_str()) {
+                // A fade is the last output's, not the new one's.
+                fading.clear();
+            }
             if devices_changed || default_id.as_deref() != bound.as_ref().map(|b| b.id.as_str()) {
                 drop(bound.take());
                 bound = default_id

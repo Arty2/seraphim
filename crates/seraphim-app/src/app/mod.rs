@@ -1715,6 +1715,13 @@ impl SeraphimApp {
                     })
                     .collect::<Vec<_>>();
                 let any_moved = !moved.is_empty();
+                // Those Stop put up stay Stop's, for Play to lift.
+                for s in &mut self.stop_blackouts {
+                    let now = moved.iter().find(|(g, ..)| g == s);
+                    if let Some((g, _)) = now.and_then(|(_, now, _)| now.as_ref()) {
+                        s.clone_from(g);
+                    }
+                }
                 // All out first: two monitors can swap display names.
                 let taken: Vec<_> = moved
                     .into_iter()
@@ -2329,6 +2336,19 @@ impl eframe::App for SeraphimApp {
             .and_then(|a| a.newer(&mut self.audio_seen))
         {
             let mut s = s;
+            // Windows moved to another output (this one was unplugged) while a mute faded:
+            // that one is muted, its own level left alone.
+            let output = |s: &Option<seraphim_core::audio::AudioState>| {
+                s.as_ref().and_then(|s| s.default_id.clone())
+            };
+            if self.mute_after.is_some() && output(&s) != output(&self.audio_state) {
+                self.mute_after = None;
+                self.ramping = None;
+                self.unmute_to = None;
+                if let Some(a) = &self.audio {
+                    a.set_mute(true);
+                }
+            }
             if let Some(report) = &mut s {
                 self.audio_requested
                     .reconcile(report, std::time::Instant::now());
@@ -2626,6 +2646,7 @@ impl eframe::App for SeraphimApp {
 
     fn on_exit(&mut self) {
         self.stop_remote();
+        self.settle_sound();
         self.settings.window.geometry = if self.settings.window.remember_geometry {
             self.live_geometry
         } else {

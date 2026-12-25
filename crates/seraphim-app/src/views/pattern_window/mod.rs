@@ -240,20 +240,6 @@ fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
     if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(float_at_id())) {
         return Some(at);
     }
-    // Where the person last put it; else, undocked from the full window, where it was
-    // docked; else beside the window (the widget).
-    let at = ctx
-        .data(|d| d.get_temp::<egui::Pos2>(moved_to_id()))
-        .or_else(|| {
-            (app.widget.is_none())
-                .then(|| ctx.data(|d| d.get_temp::<egui::Pos2>(docked_at_id())))
-                .flatten()
-        });
-    if let Some(at) = at {
-        ctx.data_mut(|d| d.insert_temp(float_at_id(), at));
-        return Some(at);
-    }
-    let window = app.self_rect.filter(|_| !app.is_demo())?;
     let ppp = ctx
         .input(|i| i.viewport().native_pixels_per_point)
         .unwrap_or(1.0);
@@ -263,6 +249,30 @@ fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
         .filter(|m| m.mirror_of.is_none())
         .map(|m| m.rect)
         .collect();
+    // Its header's middle, by which it's moved, is on a display that's connected now.
+    let reachable = |at: &egui::Pos2| {
+        let grip = (*at + vec2(PANEL_W / 2.0, PAD + theme::BUTTON_H / 2.0)) * ppp;
+        app.is_demo()
+            || screens
+                .iter()
+                .any(|r| r.contains(grip.x.round() as i32, grip.y.round() as i32))
+    };
+    // Where the person last put it; else, undocked from the full window, where it was
+    // docked; else beside the window (the widget).
+    let at = ctx
+        .data(|d| d.get_temp::<egui::Pos2>(moved_to_id()))
+        .filter(reachable)
+        .or_else(|| {
+            (app.widget.is_none())
+                .then(|| ctx.data(|d| d.get_temp::<egui::Pos2>(docked_at_id())))
+                .flatten()
+                .filter(reachable)
+        });
+    if let Some(at) = at {
+        ctx.data_mut(|d| d.insert_temp(float_at_id(), at));
+        return Some(at);
+    }
+    let window = app.self_rect.filter(|_| !app.is_demo())?;
     let panel = (
         (PANEL_W * ppp).round() as i32,
         (FLOAT_H * ppp).round() as i32,

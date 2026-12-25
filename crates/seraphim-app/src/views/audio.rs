@@ -143,7 +143,6 @@ fn mute_button(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, warn: bool) -
     }
 }
 
-/// "65 %" with a menu of 100 % … 0 % in 10 % steps, opening upwards.
 /// The volume: drag it or type it. Mute sits right next to it, where its cable starts.
 fn volume_field(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut Vec<Command>) {
     let pct = if state.is_silenced() {
@@ -197,33 +196,35 @@ fn output_dropdown(ui: &mut Ui, app: &SeraphimApp, state: &AudioState, out: &mut
                 .outputs
                 .iter()
                 .partition(|o| audio::monitor_for(o, monitors).is_some());
-            for (heading, group) in [
-                (app.i18n.t("out-monitors"), mons),
-                (app.i18n.t("out-others"), others),
-            ] {
-                if group.is_empty() {
-                    continue;
-                }
-                menu_heading(ui, &heading);
-                for o in group {
-                    let selected = state.default_id.as_deref() == Some(o.id.as_str());
-                    let sub = output_subtitle(app, o, monitors);
-                    if output_item(
-                        ui,
-                        kind_icon(o.kind),
-                        &output_title(o, monitors),
-                        &sub,
-                        selected,
-                    )
-                    .clicked()
-                    {
-                        if !selected {
-                            out.push(Command::SetOutput(o.id.clone()));
+            crate::widgets::menu_scroll(ui, 0.0, |ui| {
+                for (heading, group) in [
+                    (app.i18n.t("out-monitors"), mons),
+                    (app.i18n.t("out-others"), others),
+                ] {
+                    if group.is_empty() {
+                        continue;
+                    }
+                    menu_heading(ui, &heading);
+                    for o in group {
+                        let selected = state.default_id.as_deref() == Some(o.id.as_str());
+                        let sub = output_subtitle(app, o, monitors);
+                        if output_item(
+                            ui,
+                            kind_icon(o.kind),
+                            &output_title(o, monitors),
+                            &sub,
+                            selected,
+                        )
+                        .clicked()
+                        {
+                            if !selected {
+                                out.push(Command::SetOutput(o.id.clone()));
+                            }
+                            ui.close();
                         }
-                        ui.close();
                     }
                 }
-            }
+            });
         });
 }
 
@@ -526,8 +527,7 @@ fn equalizer_sized(
     time: f64,
     scale: f32,
 ) {
-    /// Bars, their width and the gap between them: 23 px across, as the four wider
-    /// bars before.
+    /// Bars, their width and the gap between them: 23 px across.
     const BARS: usize = 6;
     /// The tallest a bar gets, px; the shortest is [`LOW`] of it.
     const MAX: f32 = 18.0;

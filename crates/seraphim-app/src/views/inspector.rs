@@ -1216,7 +1216,6 @@ fn display_editor(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Com
     }
 }
 
-/// HDR on/off, staged.
 /// Primary Display and Audience Screen, as toggles: what the ★ / ☐ before the title and
 /// its long press or double-click do, here in plain sight. A monitor that isn't connected
 /// (`gone`) can't be made the primary.
@@ -1271,6 +1270,7 @@ pub(super) fn audience_row(
     });
 }
 
+/// HDR on/off, staged.
 fn hdr_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, label: &str, out: &mut Vec<Command>) {
     let Some(on) = app.staging.target(&m.key).and_then(|t| t.hdr) else {
         // Windows' "HDR video" (Stream HDR Video) is something else: HDR video played,

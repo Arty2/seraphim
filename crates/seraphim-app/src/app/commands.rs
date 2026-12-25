@@ -360,13 +360,10 @@ impl SeraphimApp {
                     .enumerate()
                     .map(|(i, m)| {
                         let scale = m.scale_pct.unwrap_or(100);
-                        // Mirrored screens show the same desktop: put their boxes side
-                        // by side instead of on top of each other.
+                        // Mirrored screens show the same desktop: their labels go side
+                        // by side.
                         let before =
                             monitors[..i].iter().filter(|o| o.rect == m.rect).count() as i32;
-                        let step = 220 * i32::from(scale) / 100;
-                        let mut rect = m.rect;
-                        rect.x += before * step * seraphim_win::overlay::LABEL_WIDTH;
                         // The nickname over the model, or the model over the resolution.
                         let model = m.model();
                         let map = maps
@@ -387,9 +384,9 @@ impl SeraphimApp {
                             lines,
                             primary: m.primary,
                             audience: self.show.is_audience(&m.key.id()),
-                            rect,
+                            rect: m.rect,
                             scale_pct: scale,
-                            border: before == 0,
+                            nth: before,
                             map,
                         }
                     })
@@ -486,6 +483,8 @@ impl SeraphimApp {
                 }
             }
             Command::SetOutput(id) => {
+                // The one left is as asked, not part way there.
+                self.settle_sound();
                 // The new output has its own volume.
                 self.audio_requested.clear();
                 if self.is_demo()
@@ -516,6 +515,7 @@ impl SeraphimApp {
                     ..Settings::default()
                 };
                 tracing::info!("settings reset to defaults");
+                self.sound_volume_changed();
                 self.reapply_prefs();
                 if had_image {
                     self.forget_picture(ctx);
@@ -848,12 +848,7 @@ impl SeraphimApp {
             Command::SetFadeAtZero(on) => self.settings.sounds.fade_at_zero = on,
             Command::SetSoundVolume(pct) => {
                 self.settings.sounds.volume_pct = pct.min(100);
-                if let Some(s) = &self.sounds {
-                    s.set_volume(pct.min(100) as f32 / 100.0);
-                }
-                for m in [&self.music, &self.music_leaving].into_iter().flatten() {
-                    m.set_volume(pct.min(100) as f32 / 100.0);
-                }
+                self.sound_volume_changed();
             }
             Command::SelectMediaSlot(k) => {
                 self.media_slot = k.min(seraphim_core::settings::MEDIA_SLOTS - 1);
@@ -1108,9 +1103,8 @@ impl SeraphimApp {
                 self.reopen_patterns(ctx);
             }
             Command::SetPhysicalSize(key, size) => {
-                // Fitted into the accepted range, keeping its shape (it used to be
-                // dropped, which looked like the field refusing the value); `None` goes
-                // back to EDID.
+                // Fitted into the accepted range, keeping its shape (dropped, the field would
+                // seem to refuse the value); `None` goes back to EDID.
                 let size = size.map(seraphim_core::settings::fit_size_mm);
                 self.settings.monitors.entry(key.id()).or_default().size_mm = size;
                 self.settings.monitors.retain(|_, p| !p.is_empty());

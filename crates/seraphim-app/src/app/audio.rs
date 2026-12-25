@@ -716,6 +716,35 @@ impl SeraphimApp {
         })
     }
 
+    /// The sounds and music playing take the soundboard's volume as it's set now.
+    pub(super) fn sound_volume_changed(&self) {
+        let volume = self.settings.sounds.volume_pct as f32 / 100.0;
+        if let Some(s) = &self.sounds {
+            s.set_volume(volume);
+        }
+        for m in [&self.music, &self.music_leaving].into_iter().flatten() {
+            m.set_volume(volume);
+        }
+    }
+
+    /// Before the sound leaves this output, or Seraphim ends: what's still fading is there
+    /// at once. Else a mute would stay part way down, or go on to the next output.
+    pub(super) fn settle_sound(&mut self) {
+        let mute = self.mute_after.take();
+        let fading = self.ramping.take();
+        let Some(a) = &self.audio else {
+            return;
+        };
+        if let Some((_, level)) = mute {
+            a.set_mute(true);
+            a.set_volume(level);
+        } else if let Some((until, to)) = fading
+            && until > std::time::Instant::now()
+        {
+            a.set_volume(to);
+        }
+    }
+
     /// The end of a mute's fade: muted, and the level put back under the mute.
     pub(super) fn finish_mute(&mut self, ctx: &Context) {
         let Some((at, level)) = self.mute_after else {

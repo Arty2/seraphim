@@ -642,7 +642,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                     start: *at,
                     grab,
                 };
-                ui.ctx().data_mut(|x| x.insert_temp(gone_drag_id(), drag));
+                ui.ctx().data_mut(|x| {
+                    x.insert_temp(gone_drag_id(), drag);
+                    // One left by a drag whose release this view didn't see.
+                    x.remove::<(i32, i32)>(Id::unique("canvas_gone_drop"));
+                });
             }
             if resp.drag_stopped() {
                 let drop: Option<(i32, i32)> = ui.ctx().data_mut(|x| {
@@ -1018,7 +1022,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 start: m.rect,
                 grab,
             };
-            ui.ctx().data_mut(|x| x.insert_temp(drag_id(), d));
+            ui.ctx().data_mut(|x| {
+                x.insert_temp(drag_id(), d);
+                // As for a disconnected one's.
+                x.remove::<(i32, i32)>(Id::unique("canvas_drop"));
+            });
             out.push(Command::Select(m.key.clone()));
         }
         if resp.drag_stopped() {
@@ -2519,6 +2527,9 @@ fn window_menu(
     }
 }
 
+/// What the Windows menu holds over its windows, at most: four rows and the separator.
+const WINDOWS_MENU_TOP: f32 = 4.0 * crate::widgets::MENU_ITEM_H + 9.0;
+
 /// The monitor number's Windows menu: bring every window here, minimize or restore the
 /// ones on this monitor, then this monitor's windows to jump to.
 fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
@@ -2564,12 +2575,14 @@ fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comma
     }
     menu_separator(ui);
     // Titles longer than the menu's widest are shortened by the row, with …
-    for w in here {
-        if menu_row(ui, Some(Icon::Application), &w.title, None, !w.elevated).clicked() {
-            out.push(Command::FocusWindow(w.hwnd));
-            ui.close();
+    crate::widgets::menu_scroll(ui, WINDOWS_MENU_TOP, |ui| {
+        for w in here {
+            if menu_row(ui, Some(Icon::Application), &w.title, None, !w.elevated).clicked() {
+                out.push(Command::FocusWindow(w.hwnd));
+                ui.close();
+            }
         }
-    }
+    });
 }
 
 /// While a window is dragged: its outline at the new place, on every preview it touches.

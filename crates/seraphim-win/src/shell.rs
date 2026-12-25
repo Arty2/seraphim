@@ -1,13 +1,14 @@
 //! Window styling and shell calls: DWM corners, capture exclusion, topmost, message boxes,
 //! opening links.
 
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, MAX_PATH, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
     DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DWMWCP_ROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK,
@@ -288,15 +289,29 @@ pub fn open(target: &str) {
     }
 }
 
+/// Windows' own Explorer, by its full path: a bare name is looked for in the current
+/// folder too, which a file dialog may have moved to one with an `explorer.exe` of its own.
+fn explorer() -> Option<std::path::PathBuf> {
+    let mut folder = [0u16; MAX_PATH as usize];
+    // SAFETY: fills the buffer, whose length the binding passes.
+    let len = unsafe { GetWindowsDirectoryW(Some(&mut folder)) } as usize;
+    let folder = folder.get(..len).filter(|f| !f.is_empty())?;
+    Some(std::path::PathBuf::from(String::from_utf16_lossy(folder)).join("explorer.exe"))
+}
+
 /// Opens Explorer at `path`'s folder with the file selected.
 pub fn reveal(path: &std::path::Path) {
+    let Some(explorer) = explorer() else {
+        tracing::warn!("showing a file in Explorer failed: no Windows folder");
+        return;
+    };
     let args = format!("/select,\"{}\"", path.display());
     // SAFETY: valid NUL-terminated strings; a null directory is allowed.
     let r = unsafe {
         ShellExecuteW(
             None,
             w!("open"),
-            w!("explorer.exe"),
+            &HSTRING::from(explorer.as_path()),
             &HSTRING::from(args),
             None,
             SW_SHOWNORMAL,

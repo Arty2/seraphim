@@ -111,9 +111,6 @@ impl<'a> Btn<'a> {
         self
     }
 
-    /// Something this build doesn't do (Apply without the `apply` feature): not
-    /// clickable, drawn with a dashed outline at full strength, so it doesn't look like
-    /// a button that's only waiting for something.
     /// A plain button outlined in the accent while enabled: the main action of a row
     /// that otherwise looks like its neighbours (Apply).
     pub fn accent_outline(mut self) -> Self {
@@ -121,6 +118,9 @@ impl<'a> Btn<'a> {
         self
     }
 
+    /// Something this build doesn't do (Apply without the `apply` feature): not
+    /// clickable, drawn with a dashed outline at full strength, so it doesn't look like
+    /// a button that's only waiting for something.
     pub fn unavailable(mut self) -> Self {
         self.unavailable = true;
         self.enabled = false;
@@ -497,7 +497,8 @@ pub fn divider(ui: &mut Ui) {
 
 /// A menu row (`.mi`): check mark column, label, highlight on hover.
 pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width(), MENU_ITEM_H), Sense::click());
     if resp.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(5), theme::LINE);
@@ -516,6 +517,47 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     ui.painter().galley(at, g, theme::TEXT);
     resp
 }
+
+/// A choice menu's rows ([`menu_item`]), scrolling where there are more than the window
+/// has room for (a display can have dozens of resolutions), brought to the `current` one
+/// as it opens. Returns the one picked.
+fn choice_rows<T: PartialEq + Copy>(ui: &mut Ui, options: &[(T, String)], current: T) -> Option<T> {
+    let mut picked = None;
+    let ctx = ui.ctx().clone();
+    // The frame it was last drawn in: not the one before, so it has just opened.
+    let drawn = ui.scope_id().with("choice rows drawn");
+    let frame = ctx.cumulative_frame_nr();
+    let before = ctx.data_mut(|d| d.get_temp_mut_or_default::<u64>(drawn).to_owned());
+    ctx.data_mut(|d| d.insert_temp(drawn, frame));
+    let opened = frame.saturating_sub(before) > 1 || ui.is_sizing_pass();
+    menu_scroll(ui, 0.0, |ui| {
+        for (value, label) in options {
+            let row = menu_item(ui, label, *value == current);
+            if *value == current && opened {
+                row.scroll_to_me(Some(egui::Align::Center));
+            }
+            if row.clicked() {
+                picked = Some(*value);
+                ui.close();
+            }
+        }
+    });
+    picked
+}
+
+/// Rows of a menu that may be more than the window has room for: they scroll then,
+/// leaving `besides` points for what else the menu holds.
+pub fn menu_scroll(ui: &mut Ui, besides: f32, add: impl FnOnce(&mut Ui)) {
+    let room = ui.ctx().content_rect().height() - MENU_CLEAR - besides;
+    egui::ScrollArea::vertical()
+        .max_height(room.max(MENU_ITEM_H))
+        .show(ui, add);
+}
+
+/// A [`menu_item`]'s height.
+pub const MENU_ITEM_H: f32 = 34.0;
+/// What a full menu leaves of the window's height: its own frame, and a margin round it.
+const MENU_CLEAR: f32 = 48.0;
 
 /// A choice menu's width: as wide as its widest item needs ([`menu_item`]), and at least
 /// `at_least` (the dropdown it opens from), so it's never far wider than either.
@@ -1135,12 +1177,7 @@ fn dropdown_with<T: PartialEq + Copy>(
             let w = choice_menu_width(ui, options.iter().map(|(_, l)| l.as_str()), width);
             ui.set_min_width(w);
             ui.set_max_width(w);
-            for (value, label) in options {
-                if menu_item(ui, label, *value == current).clicked() {
-                    picked = Some(*value);
-                    ui.close();
-                }
-            }
+            picked = choice_rows(ui, options, current);
         });
     (
         picked.filter(|v| *v != current),
@@ -1203,12 +1240,7 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
             let w = choice_menu_width(ui, options.iter().map(|(_, l)| l.as_str()), rect.width());
             ui.set_min_width(w);
             ui.set_max_width(w);
-            for (value, label) in options {
-                if menu_item(ui, label, *value == current).clicked() {
-                    picked = Some(*value);
-                    ui.close();
-                }
-            }
+            picked = choice_rows(ui, options, current);
         });
     picked.filter(|v| *v != current)
 }
@@ -2013,4 +2045,50 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
         ch(a.b(), b.b()),
         ch(a.a(), b.a()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A choice menu in a window `height` tall, drawn until it settles: how tall it is.
+    fn menu_height(choices: u32, height: f32) -> f32 {
+        let ctx = egui::Context::default();
+        let options: Vec<(u32, String)> = (0..choices).map(|n| (n, n.to_string())).collect();
+        let id = egui::Id::unique("menu");
+        let window = Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, height));
+        let mut shown = 0.0;
+        for _ in 0..4 {
+            let input = egui::RawInput {
+                screen_rect: Some(window),
+                ..Default::default()
+            };
+            let mut frame = ctx.run_ui(input, |ui| {
+                let popup = egui::Popup::new(
+                    id,
+                    ui.ctx().clone(),
+                    egui::PopupAnchor::Position(pos2(20.0, height / 2.0)),
+                    ui.layer_id(),
+                );
+                let menu = popup.open(true).show(|ui| {
+                    ui.set_width(100.0);
+                    choice_rows(ui, &options, 3)
+                });
+                shown = menu.map_or(0.0, |m| m.response.rect.height());
+            });
+            // Nothing draws it: the font's textures aren't uploaded.
+            frame.textures_delta.clear();
+        }
+        shown
+    }
+
+    #[test]
+    fn a_long_choice_menu_stays_in_the_window() {
+        let window = 400.0;
+        let long = menu_height(40, window);
+        assert!(long <= window, "{long} in {window}");
+        // It uses the room there is, and a short one is as tall as its rows.
+        assert!(long > window / 2.0, "{long}");
+        assert!(menu_height(3, window) >= 3.0 * MENU_ITEM_H);
+    }
 }

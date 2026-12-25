@@ -253,10 +253,12 @@ Tick what works; note what doesn't.
 - [ ] A mirroring device's buttons: Debug at the left; Full Screen at the right, Exit Full Screen
       while it is. They go 4 s after the last touch or movement, the pointer with them, also after one was pressed,
       and stay away while a video starts or ends. Debug: white text over the whole picture, dimmed and still moving.
-      Under it, over the buttons (over the QR code, where that's under it), the PC's date, and its time to a tenth of a second: beside the PC's own clock, or another device's, how late
+      The PC's date, and its time to a tenth of a second, are beside the Debug button on a wide screen, their top and bottom level with
+      its, and under the text on an upright one: beside the PC's own clock, or another device's, how late
       it is. On an iPhone, an Android phone and a TV: the right browser, its version, system and address, and
       nothing cut off. PC names the Wi-Fi network the PC is on, as Windows does, and its speed; with the PC on
       a cable, that. Play a video the browser can't (HEVC): Video says so, with the error.
+      Buttons, messages and the dashed frame of a lost link are black and white, and the PIN screen: a wrong PIN turns its fields white for a moment.
       Debug is also at the bottom left of the PIN screen and of a disconnected device's: what the device is,
       whether the PC answers, and nothing of the show, the PC's version or its network.
       Switch Devices off with a device joined: its page stays, and Debug opens in it. "opens without the pc"
@@ -300,6 +302,15 @@ Tick what works; note what doesn't.
       does, send the log.
 - [ ] A virtual screen with a device on it: browser and address under its name, Rename as on other
       displays, Join in Mode grayed out. Turn it to portrait: a phone held upright fills up.
+- [ ] **The whole app's reviews**: Identify with a portrait display and with two that duplicate each other: each label
+      is whole, on its own display, none over another.
+- [ ] Mute while something plays, and pick another output before the fade ends: the first is muted, at its level
+      from before; the second plays at its own. The same, unplugging the first instead: the second is muted.
+- [ ] Play a sound, Pause it for a few seconds, play on: it goes on to its end.
+- [ ] Detach the Show panel onto the second display, close it, unplug that display, open it: it's on one that's there.
+- [ ] Right-click the number of a display with more than 20 windows, in a small Seraphim window: the list scrolls.
+- [ ] Show panel → Media → Show the picture or video in its folder: Explorer opens with the file selected.
+- [ ] Rename a setup, and press Esc: the old name is back and the window stays open.
 
 ### Test now: v0.5.10, recovery
 

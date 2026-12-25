@@ -33,7 +33,7 @@ use windows::core::w;
 const BOX: i32 = 180;
 const MARGIN: i32 = 40;
 /// The label window's width in squares: the number's square, then room for the names.
-pub const LABEL_WIDTH: i32 = 4;
+const LABEL_WIDTH: i32 = 4;
 /// The border's thickness at 100 % scale, logical px: plain to see at the edge, thin
 /// enough not to hide what's under it.
 const BORDER: i32 = 8;
@@ -68,8 +68,9 @@ pub struct Label {
     /// Desktop rectangle, physical pixels.
     pub rect: IRect,
     pub scale_pct: u16,
-    /// Draw the border around the screen (once per screen: duplicates share one).
-    pub border: bool,
+    /// How many labels are on the same desktop before it: screens that duplicate one
+    /// another show them all. The first has the border around the screen too.
+    pub nth: i32,
     /// For a screen staged to stop duplicating: every screen that would extend (number,
     /// desktop rectangle), drawn as a map under the label with this one filled.
     pub map: Option<Vec<(u32, IRect)>>,
@@ -119,6 +120,40 @@ pub fn identify(labels: Vec<Label>) -> Option<Identify> {
     rx.recv().ok().map(|thread| Identify { thread })
 }
 
+/// A label's height, its square `size` pixels: the square's, and the map's below it.
+fn label_height(size: i32, map: bool) -> i32 {
+    size + if map { size * MAP_HEIGHT_PCT / 100 } else { 0 }
+}
+
+/// Where the `nth` of `count` labels on the screen at `rect` goes, inside it: beside the
+/// ones before it while there's room, then in the next row (rows as tall as a label with
+/// its map when any there is `mapped`). All are smaller than their size at `scale_pct` on
+/// a screen without room for them, so none runs onto the next screen.
+fn place(rect: IRect, scale_pct: u16, nth: i32, count: i32, mapped: bool) -> IRect {
+    let scale = i32::from(scale_pct.max(100));
+    let margin = MARGIN * scale / 100;
+    let columns = |size: i32| ((rect.w - margin) / (size * LABEL_WIDTH + margin)).max(1);
+    let widest = (BOX * scale / 100).min((rect.w - 2 * margin) / LABEL_WIDTH);
+    let size = (1..=widest)
+        .rev()
+        .find(|&size| {
+            let rows = (count - 1).max(0) / columns(size) + 1;
+            margin + rows * (label_height(size, mapped) + margin) <= rect.h
+        })
+        .unwrap_or(1);
+    let (w, row, columns) = (
+        size * LABEL_WIDTH,
+        label_height(size, mapped),
+        columns(size),
+    );
+    IRect::new(
+        rect.x + margin + nth % columns * (w + margin),
+        rect.y + margin + nth / columns * (row + margin),
+        w,
+        row,
+    )
+}
+
 fn run_identify(labels: &[Label]) {
     static REGISTER: Once = Once::new();
     // SAFETY: window class registration, window creation and the message loop all happen
@@ -142,10 +177,12 @@ fn run_identify(labels: &[Label]) {
         let ex =
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED;
         for l in labels {
-            let size = BOX * i32::from(l.scale_pct.max(100)) / 100;
-            let margin = MARGIN * i32::from(l.scale_pct.max(100)) / 100;
+            let mapped = labels.iter().any(|o| o.rect == l.rect && o.map.is_some());
+            let count = labels.iter().filter(|o| o.rect == l.rect).count();
+            let count = i32::try_from(count).unwrap_or(i32::MAX);
+            let at = place(l.rect, l.scale_pct, l.nth, count, mapped);
             // The border: four thin strips along the screen's edges (user data 0).
-            if l.border {
+            if l.nth == 0 {
                 // A red border for an audience screen (user data 1), else the accent.
                 let colour = isize::from(l.audience);
                 let t = BORDER * i32::from(l.scale_pct.max(100)) / 100;
@@ -184,15 +221,11 @@ fn run_identify(labels: &[Label]) {
                 w!("SeraphimIdentify"),
                 w!("Seraphim identify"),
                 WS_POPUP,
-                l.rect.x + margin,
-                l.rect.y + margin,
+                at.x,
+                at.y,
                 // The number's square, then the names beside it; the map below.
-                size * LABEL_WIDTH,
-                if l.map.is_some() {
-                    size + size * MAP_HEIGHT_PCT / 100
-                } else {
-                    size
-                },
+                at.w,
+                label_height(at.w / LABEL_WIDTH, l.map.is_some()),
                 None,
                 None,
                 Some(instance.into()),
@@ -1049,6 +1082,35 @@ mod tests {
         assert!(at(2)[2] < at(1)[0]);
         assert!(at(1)[3] < at(3)[1]);
         assert!(at(2)[1] < at(1)[1]);
+    }
+
+    #[test]
+    fn a_label_stays_on_its_own_screen() {
+        // A portrait screen at 150 %: narrower than a label at its full size.
+        let portrait = IRect::new(-1080, 0, 1080, 1920);
+        let at = place(portrait, 150, 0, 1, false);
+        assert!(at.x > portrait.x && at.right() < portrait.right(), "{at:?}");
+        // One with room has its full size.
+        let wide = IRect::new(0, 0, 3840, 2160);
+        assert_eq!(place(wide, 100, 0, 1, false).w, BOX * LABEL_WIDTH);
+    }
+
+    #[test]
+    fn labels_of_duplicates_share_the_screen_without_overlapping() {
+        let screen = IRect::new(0, 0, 1920, 1080);
+        for scale in [100, 150] {
+            for mapped in [false, true] {
+                let labels = [0, 1, 2].map(|n| place(screen, scale, n, 3, mapped));
+                for at in labels {
+                    assert!(at.right() <= screen.right(), "{scale} %: {at:?}");
+                    assert!(at.bottom() <= screen.bottom(), "{scale} %: {at:?}");
+                }
+                for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+                    let shared = labels[a].intersect(&labels[b]);
+                    assert_eq!(shared, None, "{scale} %: {labels:?}");
+                }
+            }
+        }
     }
 
     #[test]

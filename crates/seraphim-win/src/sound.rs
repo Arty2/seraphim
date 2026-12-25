@@ -251,7 +251,8 @@ struct Voice {
     ended_at: Option<Instant>,
     /// How long it may take to start ([`START_LIMIT`], longer for a stream).
     limit: Duration,
-    /// It reported playing at least once (before that, "stopped" means "not yet").
+    /// It reported playing at least once since it was told to (before that, "stopped" means
+    /// "not yet").
     began: bool,
     /// Its level now, and where it's going: (from, to, start, ms).
     fade: (f32, f32, Instant, u32),
@@ -614,6 +615,10 @@ fn run(
                         }
                     }
                     v.paused = false;
+                    // Windows takes a moment to play on, and until then says it's paused:
+                    // not its end, so it counts as one that has yet to start.
+                    v.began = false;
+                    v.started = now + lead;
                 }
                 wake();
             }

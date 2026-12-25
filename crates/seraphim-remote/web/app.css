@@ -4,7 +4,7 @@
   --bg: #1c1c1c; --bg2: #232323; --bg3: #2b2b2b; --line: #363636; --line2: #444;
   --text: #e4e4e4; --text2: #a8a8a8; --text3: #8c8c8c;
   --accent: #33b1ff; --live: #ff6b72; --next: #42be65; --linked: #42be65;
-  --accent-ink: #000; --live-ink: #000;
+  --accent-ink: #000; --live-ink: #000; --note: #2a2a2a;
   --tall: 44px; --gap: 8px;
   color-scheme: dark;
 }
@@ -62,23 +62,29 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .play video { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; object-fit: fill; }
 .play.desktop video { width: 100%; height: 100%; object-fit: contain; }
 
-/* The PIN: the logo, four fields, Remember This Device. */
+/* Only a controlling device has colors of its own: a mirroring one, the PIN, a disconnected
+   device and no PC are black and white. */
+body:not([data-view="control"]) {
+  --bg: #000; --bg3: #000; --line: #fff; --line2: #fff; --text: #fff; --text2: #fff; --text3: #fff; --accent: #fff !important; --note: #000;
+}
+/* The PIN: the logo, four fields. */
 #pin { min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; }
 /* The icon is drawn black, for light grounds too. */
-:is(#pin, #away) img { filter: invert(.9); }
+:is(#pin, #away) img { filter: invert(1); }
 .digits { position: relative; display: flex; gap: 12px; }
 .digits span {
   width: 52px; height: 66px; display: grid; place-items: center;
-  border: 2px solid #555; border-radius: 8px; font: 700 30px Consolas, ui-monospace, monospace;
+  border: 1px solid #fff; border-radius: 8px; font: 700 30px Consolas, ui-monospace, monospace;
 }
-.digits:focus-within span.at { border-color: var(--accent); }
-.digits.bad span, .digits.bad:focus-within span.at { border-color: var(--live); color: var(--live); }
-.digits.wait span { border-color: var(--line); color: var(--line2); }
+.digits:not(.bad):focus-within span.at { box-shadow: 0 0 0 2px #fff; }
+/* Wrong: the other way round. */
+.digits.bad span { background: #fff; color: #000; }
+.digits.wait { opacity: .35; }
 .digits input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; }
-#wait { min-height: 1.4em; color: var(--text2); font-variant-numeric: tabular-nums; }
+#wait { min-height: 1.4em; font-variant-numeric: tabular-nums; }
 
 /* Disconnected on the PC; or no PC, from the start. */
-#blocked, #away { min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; color: var(--text2); text-align: center; }
+#blocked, #away { min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; text-align: center; }
 #blocked svg { width: 48px; height: 48px; fill: currentColor; }
 :is(#blocked, #away) p { max-width: 420px; }
 
@@ -94,10 +100,9 @@ body {
 /* Over a mirrored screen, and over what's there before one: the PIN, or no PC. */
 body[data-view="control"] :is(#over, #debug-panel), body[data-view=""] #over { display: none; }
 #over { position: fixed; z-index: 3; left: var(--left); right: var(--right); bottom: var(--bottom); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
-/* Over the picture, only black and white. */
 #over .btn.on { background: #fff; border-color: #fff; color: #000; }
-#over .btn.on:active { background: var(--text2); }
-#over :focus-visible { outline-color: #fff; }
+#over .btn:not(.on):active { background: #000; }
+#over .btn:active { opacity: .7; }
 body:is(.touched, :not([data-view="watch"])) #over { opacity: 1; }
 body:is(.touched, :not([data-view="watch"])) #over .btn { pointer-events: auto; }
 body:not(.touched) #watch { cursor: none; }
@@ -114,13 +119,13 @@ body.touched #cant-play { bottom: calc(var(--bottom) + var(--tall) + 12px); }
 .middle { position: absolute; max-width: 640px; color: var(--text3); padding: 24px; text-align: center; }
 /* Over the whole picture, dimmed, so it's seen to move; never in the way of a press. The code
    is beside the lines, or under them on a screen that's taller than wide; the clock is
-   under the lines. Letters, the code's own squares and the buttons keep one distance
-   from the edges: the code's white rim, and the room over and under the letters, stick out. */
+   under the lines there, else beside Debug's button. Letters, the code's own squares and the
+   buttons keep one distance from the edges: the code's white rim, and the room over and under the letters, stick out. */
 #debug-panel {
   --gap: 24px;
   --under: calc(var(--bottom) + var(--tall) + var(--gap));
   position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none;
-  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; gap: var(--gap) calc(var(--edge) * 1.6);
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto; gap: var(--gap) calc(var(--edge) * 1.6);
   padding: calc(var(--edge) + env(safe-area-inset-top)) var(--right) var(--under) var(--left);
   color: #fff; background: rgb(0 0 0 / .6); font-size: 20px; line-height: 1.3;
 }
@@ -132,6 +137,21 @@ body:not([data-view="watch"]) #debug-panel { background: #000; }
 /* The date over it. */
 .debug-clock small { display: block; margin: 0 0 .35em .06em; font-size: .42em; font-weight: 400; }
 #debug-panel .debug-clock { grid-area: 2 / 1; margin: 0 0 -.135em -.04em; }
+/* On a wide screen, beside Debug's button and as tall: from the top of the date's figures to
+   the bottom of the time's. It keeps its place while the buttons are away. `--trim`: the room
+   a line has over and under its figures, where the browser can't trim it itself. */
+@media (orientation: landscape) {
+  #debug-panel .debug-clock {
+    position: absolute; grid-area: auto; left: calc(var(--left) + var(--tall) + 12px); bottom: var(--bottom); height: var(--tall); margin: 0;
+    display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
+    font-size: calc(var(--tall) * .8); white-space: nowrap; --trim: .14em;
+  }
+  #debug-panel .debug-clock > * { display: block; margin: calc(-1 * var(--trim)) 0; }
+  #debug-panel .debug-clock small { font-size: calc(var(--tall) * .36); }
+  @supports (text-box: trim-both cap alphabetic) {
+    #debug-panel .debug-clock > * { margin: 0; text-box: trim-both cap alphabetic; }
+  }
+}
 .debug-lines { columns: 15em; column-gap: 1.5em; }
 #debug-panel .debug-lines { grid-area: 1 / 1; min-height: 0; column-fill: auto; margin-top: -.29em; }
 /* For a phone to read off this device. `--squares`: how wide its squares are together;
@@ -139,7 +159,7 @@ body:not([data-view="watch"]) #debug-panel { background: #000; }
 #debug-qr {
   --high: 100vh;
   --squares: min(42vw, var(--high) - var(--edge) - var(--under) - env(safe-area-inset-top));
-  grid-area: 1 / 2 / 3 / 3; align-self: start; image-rendering: pixelated;
+  grid-area: 1 / 2; align-self: start; image-rendering: pixelated;
   width: calc(var(--squares) * var(--whole)); margin: calc(var(--squares) * (1 - var(--whole)) / 2);
 }
 @supports (height: 100dvh) { #debug-qr { --high: 100dvh; } }
@@ -282,7 +302,7 @@ body:not([data-view="watch"]) #debug-panel { background: #000; }
 @media (max-height: 520px) and (max-width: 859px) { .picture .screen { max-height: 22vh; } }
 
 /* The link is gone: a dashed frame, the timer kept going, the buttons off. */
-#lost, #toast { display: none; position: fixed; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 6px; background: #2a2a2a; border: 1px solid var(--line2); z-index: 5; text-align: center; width: max-content; max-width: calc(100vw - 32px); }
+#lost, #toast { display: none; position: fixed; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 6px; background: var(--note); border: 1px solid var(--line2); z-index: 5; text-align: center; width: max-content; max-width: calc(100vw - 32px); }
 #lost { top: calc(12px + env(safe-area-inset-top)); }
 #toast { bottom: 90px; }
 #toast.on { display: block; }
