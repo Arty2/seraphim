@@ -43,6 +43,10 @@ server's own address. Otherwise the answer is 403.
 A device joins as **Watch**: it's told of one screen, and can ask for nothing. Someone at the PC
 makes it **Control**.
 
+`GET /network` tells a device that joined which network the PC has on the address the device came to:
+`name` (Windows' name for it, or null), `wifi`, and `speed` in bits a second, or null; `{}` when it's not
+known. A browser never tells a page its own network.
+
 `GET /me` answers 200 while the token is good, 403 `{"blocked": true}` while the device is kept
 out, else 401. A device disconnected on the PC keeps its token: once it's let in there, `/me` is
 200 again, and it's **Watch**. `POST /leave` with `{}` ends the session and forgets the device.

@@ -131,10 +131,12 @@ async function start() {
   if (status !== 200 && status !== 401) return lose();
   const pin = linked;
   linked = null;
-  if (status === 401) return pin ? join(pin, false) : askPin();
+  if (status === 401) return pin ? join(pin) : askPin();
   events?.close();
   events = new EventSource("/events");
   joined += 1;
+  // The PC may be on another network now.
+  if (debugAt()) askNetwork();
   events.onerror = lose;
   heard();
   events.addEventListener("ping", heard);
@@ -202,6 +204,10 @@ let waiting = 0;
 function forgetShow() {
   me = null;
   show = null;
+  network = null;
+  for (const lines of all(".debug-lines")) lines.replaceChildren();
+  $("debug-qr").width = 0;
+  coded = -Infinity;
   for (const where of Object.keys(players)) rest(where);
   keepPictures(new Set());
   for (const svg of all("svg")) {
@@ -418,13 +424,25 @@ function rest(where) {
 let debugSeen = false;
 new IntersectionObserver((e) => {
   debugSeen = e.at(-1).isIntersecting;
-  if (debugSeen) showDebug();
+  if (debugSeen) openDebug();
 }).observe($("debug-tab"));
 function debugAt() {
   if (!show || !me) return null;
   const of = (id) => ({ clock: document.querySelector(`#${id} .debug-clock`), lines: document.querySelector(`#${id} .debug-lines`) });
   if (me.role === "watch") return $("debug-panel").hidden ? null : { where: "watch", s: show.screens[0], ...of("debug-panel") };
   return debugSeen ? { where: "live", s: screen(), ...of("debug-tab") } : null;
+}
+
+/** The network the PC is on, asked each time Debug opens or the link is back: only the PC
+    knows, no browser tells a page. */
+let network = null;
+async function askNetwork() {
+  try {
+    const got = await fetch("/network", { signal: AbortSignal.timeout(QUIET_MS) });
+    network = got.ok ? await got.json() : null;
+  } catch {
+    network = null;
+  }
 }
 
 /** Debug's rows: what this device shows, over what link, and how its pictures come. */
@@ -451,9 +469,10 @@ function debugRows({ where, s }) {
       `last word ${((performance.now() - heardAt) / 1000).toFixed(0)} s ago, joined ${joined} ×`,
       `round trip ${Math.round(trip)} ms, clock ${Math.round(offset)} ms off`,
       lostAt && `last lost ${lostAt}`,
+      network && debug.pcNetwork(network),
       ...debug.network(),
     ]],
-    ["remote-debug-page", [...debug.page(), lock && !lock.released ? "kept awake" : "may go to sleep"]],
+    ["remote-debug-page", [...debug.page(), lock && !lock.released ? "the screen stays on" : "the screen may turn off by itself"]],
     ["remote-debug-desktop", s?.shows_itself ? ["this window is on it"] : desktops[where].debug()],
     ["remote-debug-video", players[where].debug()],
   ];
@@ -468,9 +487,28 @@ function drawDebug() {
     row.append(dt, dd);
     return row;
   }));
+  if (at.where !== "watch") return;
+  if (performance.now() - coded >= CODE_EVERY_MS) drawDebugCode();
+  fitDebug();
 }
+/** The overlay's letters as large as fit, down to a size still read up close: all of it is on
+    one screen, the code too. */
+const SMALLEST = 7;
+/** To start from: larger on a TV, which is read from across the room. */
+const largest = () => Math.max(20, Math.min(innerWidth, innerHeight) * 0.03);
+let debugSize = largest();
+function fitDebug() {
+  const [panel, lines] = [$("debug-panel"), document.querySelector("#debug-panel .debug-lines")];
+  const over = () => lines.scrollHeight > lines.clientHeight || lines.scrollWidth > lines.clientWidth;
+  panel.style.fontSize = `${debugSize}px`;
+  while (debugSize > SMALLEST && over()) {
+    debugSize -= 0.5;
+    panel.style.fontSize = `${debugSize}px`;
+  }
+}
+addEventListener("resize", () => { debugSize = largest(); });
 setInterval(showDebug, 500);
-/** The PC's time to a tenth, running with every picture the page draws: next to another
+/** The PC's date, and its time to a tenth, running with every picture the page draws: next to another
     screen it shows how late this one is, and standing still that the page hangs. */
 let clockRuns = 0;
 function runClock() {
@@ -478,7 +516,10 @@ function runClock() {
   clockRuns = at ? requestAnimationFrame(runClock) : 0;
   if (!at) return;
   const now = new Date(Date.now() + offset + show.utc_offset_secs * 1000);
-  at.clock.textContent = now.toISOString().slice(11, 21);
+  const [date, time] = now.toISOString().split("T");
+  const [small, span] = at.clock.children;
+  small.textContent = date;
+  span.textContent = time.slice(0, 10);
 }
 /** All of it as text, to copy or for the QR code: in plain letters, as some readers take
     others for something else. */
@@ -487,7 +528,7 @@ function debugText() {
   if (!at) return "";
   const now = new Date(Date.now() + offset + show.utc_offset_secs * 1000);
   return [
-    `Seraphim Debug, ${now.toISOString().slice(0, 21).replace("T", " ")}`,
+    `Seraphim Debug, ${now.toISOString().slice(0, 16).replace("T", " ")}`,
     ...debugRows(at).map(([id, lines]) => `${t(id)}: ${lines ? lines.filter(Boolean).join("; ") : "none"}`),
     navigator.userAgent,
   ].join("\n").replaceAll("×", "x").replaceAll("°", " deg");
@@ -508,16 +549,26 @@ $("debug-copy").onclick = async () => {
   }
   toast(t("copied"));
 };
-/** The code instead of the lines, as it was when asked for: one that changes is hard to read. */
-function showCode(on) {
-  const rows = on ? qr(debugText()) : null;
+/** The code of it all, beside the lines or under them. Drawn anew now and then only: one that
+    changes is hard to read. */
+const CODE_EVERY_MS = 10000;
+let coded = -Infinity;
+function drawDebugCode() {
+  const rows = qr(debugText());
   if (rows) drawCode($("debug-qr"), rows);
   $("debug-qr").hidden = !rows;
-  for (const e of all("#debug-panel :is(.debug-clock, .debug-lines)")) e.hidden = Boolean(rows);
-  $("debug-code").setAttribute("aria-pressed", Boolean(rows));
-  $("debug-code").classList.toggle("on", Boolean(rows));
+  coded = performance.now();
 }
-$("debug-code").onclick = () => showCode($("debug-qr").hidden);
+/** Debug opens: all of it anew. */
+function openDebug() {
+  coded = -Infinity;
+  debugSize = largest();
+  showDebug();
+  askNetwork().then(() => {
+    coded = -Infinity;
+    showDebug();
+  });
+}
 function showDebug() {
   drawDebug();
   if (!clockRuns) runClock();
@@ -526,11 +577,9 @@ debug.askHints();
 $("debug").onclick = () => {
   const panel = $("debug-panel");
   panel.hidden = !panel.hidden;
-  $("debug-code").hidden = panel.hidden;
-  showCode(false);
   $("debug").setAttribute("aria-pressed", !panel.hidden);
   $("debug").classList.toggle("on", !panel.hidden);
-  showDebug();
+  if (!panel.hidden) openDebug();
 };
 
 /** Draws what a screen shows, its video or its desktop moving behind it. */

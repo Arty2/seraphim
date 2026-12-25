@@ -141,7 +141,7 @@ fn trouble_mark(ui: &mut Ui, app: &SeraphimApp, title: Rect, out: &mut Vec<Comma
 }
 
 /// The Devices button, which opens the window: in the accent while Devices is on, with a
-/// dot while a device is connected, or an orange one when it couldn't start.
+/// dot while a device is connected, or a yellow one when it couldn't start.
 pub fn button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let on = app.remote.is_on();
     let t = |id: &str| app.i18n.t(id);
@@ -151,7 +151,7 @@ pub fn button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .tip(&t(if on { "devices-on-tip" } else { "devices-tip" }))
         .show(ui);
     if app.remote.trouble().is_some() {
-        crate::widgets::notice_on(ui, &resp, theme::WARNING_ORANGE);
+        crate::widgets::notice_on(ui, &resp, theme::WARNING);
     } else if app.remote.has_connected() {
         crate::widgets::notice_on(ui, &resp, theme::accent());
     }

@@ -253,12 +253,16 @@ Tick what works; note what doesn't.
 - [ ] A mirroring device's buttons: Debug at the left; Full Screen at the right, Exit Full Screen
       while it is. They go 4 s after the last touch or movement, the pointer with them, also after one was pressed,
       and stay away while a video starts or ends. Debug: white text over the whole picture, dimmed and still moving.
-      At its top the PC's time to a tenth of a second: beside the PC's own clock, or another device's, how late
+      Under it, over the buttons (on an upright phone over the QR code), the PC's date, and its time to a tenth of a second: beside the PC's own clock, or another device's, how late
       it is. On an iPhone, an Android phone and a TV: the right browser, its version, system and address, and
-      nothing cut off. Play a video the browser can't (HEVC): Video says so, with the error.
+      nothing cut off. Link names the Wi-Fi network the PC is on, as Windows does, and its speed; with the PC on
+      a cable, that. Play a video the browser can't (HEVC): Video says so, with the error.
       A controlling phone has Debug as its last tab, a tablet held sideways as its last section; with the link
       lost the tabs still switch. Its copy button puts all of it on the clipboard (Safari too). On a mirroring
-      device Debug's QR code, read with a phone's camera off a TV and off a tablet, gives the same text.
+      device a QR code comes with Debug, beside the text, or
+      under it on an upright phone, and all of both is on the screen. The code, read with a phone's camera off a TV and off a
+      tablet, gives the same text, with the date and time to the minute. A mirroring device's buttons are
+      black and white only; a controlling one's have the accent.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
       (Safari too). Preview off: Next stays beside Live, crossed out;
       on a wide screen they're side by side too.
@@ -523,7 +527,8 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **Stop on the soundboard** (main window, right above the waiting music; it stays put when
       the sounds scroll): stops every sound and the
       music; bright while one plays, dimmed otherwise. `100 %` still fits the narrower volume.
-- [ ] **Volume and seeking from a device**: pick 5 % then 65 % for the PC and for a video: each
+- [ ] **Volume and seeking from a device**: the PC's volume is at the right end of the sounds' bar on a
+      tablet. Pick 5 % then 65 % for the PC and for a video: each
       fades over the Fade Time, up and down, and the list keeps its width and doesn't jump
       back meanwhile. Mute and unmute fade; a level picked while muted fades in from nothing.
       Drag a video's seek bar, with mpv and with Windows' player, playing, paused, paused

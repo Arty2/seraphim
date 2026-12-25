@@ -35,7 +35,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
   (`seraphim-cli sync settings`).
 - The server answers only addresses of a local network, whatever PIN they have.
 - The soundbar is a bar across the top, on every size: Mute and Stop All stay at the
-  left; the buttons and the volume scroll sideways. Under the pictures a phone has a tab each for Timer,
+  left; the buttons and the PC's volume, at the right end where there's room, scroll sideways. Under the pictures a phone has a tab each for Timer,
   Media, Masks and Patterns; held sideways, a tablet has every section beside the pictures,
   and under them the displays where they stand, as in the widget, with stills of their desktops at a rate picked under them.
   Clear Everything is as wide as the Live picture, or as Live and Sync Settings together

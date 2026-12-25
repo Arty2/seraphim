@@ -59,6 +59,18 @@ pub trait Secure: Send + Sync {
 /// Fills a slice with bytes nobody can guess: the PIN and the session tokens.
 pub type Random = Box<dyn Fn(&mut [u8]) -> io::Result<()> + Send + Sync>;
 
+/// A network the PC is on, as a device's Debug says it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Network {
+    pub name: Option<String>,
+    pub wifi: bool,
+    /// Bits a second.
+    pub speed: Option<u64>,
+}
+
+/// Tells which network the PC has an address on.
+pub type FindNetwork = Box<dyn Fn(Ipv4Addr) -> Option<Network> + Send + Sync>;
+
 /// How to start a [`Server`].
 pub struct Config {
     /// The port to listen on; 0 picks a free one (tests).
@@ -72,6 +84,8 @@ pub struct Config {
     pub devices: Devices,
     /// The page's texts, by their [`WORDS`] ids.
     pub words: HashMap<String, String>,
+    /// Asked on a connection's own thread, so it may take a moment.
+    pub network: FindNetwork,
     /// Called from the server's threads when there's something to look at: a request, a
     /// device come or gone.
     pub wake: Box<dyn Fn() + Send + Sync>,
@@ -156,6 +170,7 @@ struct Shared {
     secure: Option<Arc<dyn Secure>>,
     random: Random,
     words: String,
+    network: FindNetwork,
     wake: Box<dyn Fn() + Send + Sync>,
     asks: Mutex<Sender<Ask>>,
     lives: live::Lives,
@@ -247,6 +262,7 @@ impl Server {
             secure: config.secure,
             random: config.random,
             words: serde_json::to_string(&config.words).unwrap_or_else(|_| "{}".into()),
+            network: config.network,
             wake: config.wake,
             asks: Mutex::new(tx),
             lives: live::Lives::default(),

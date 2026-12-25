@@ -35,6 +35,13 @@ fn config() -> Config {
         }),
         devices: Devices::default(),
         words: HashMap::from([("remote-title".into(), "Seraphim".into())]),
+        network: Box::new(|at| {
+            at.is_loopback().then(|| seraphim_remote::Network {
+                name: Some("Foyer".into()),
+                wifi: true,
+                speed: Some(866_000_000),
+            })
+        }),
         wake: Box::new(|| ()),
     }
 }
@@ -254,6 +261,11 @@ fn the_pin_lets_a_device_in_and_a_new_pin_keeps_it() {
     s.new_pin().unwrap();
     assert_ne!(s.pin(), old);
     assert_eq!(get(&s, "/me", &a.cookie()).status, 200);
+    // The PC's network is for those who joined.
+    assert_eq!(get(&s, "/network", "seraphim=0123").status, 401);
+    let network = get(&s, "/network", &a.cookie());
+    assert_eq!(network.status, 200);
+    assert!(network.body.contains("Foyer"));
     assert_eq!(
         post(&s, "/join", "", &format!(r#"{{"pin":"{old}"}}"#)).status,
         403
@@ -437,6 +449,7 @@ fn events_follow_the_show_the_role_and_a_disconnect() {
     s.disconnect(id);
     e.until(r#"{"blocked":true}"#);
     assert_eq!(get(&s, "/me", &cookie).status, 403);
+    assert_eq!(get(&s, "/network", &cookie).status, 401);
 }
 
 #[test]

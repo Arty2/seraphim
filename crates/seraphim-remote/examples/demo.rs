@@ -557,6 +557,13 @@ fn main() -> std::io::Result<()> {
         random: Box::new(|b| std::fs::File::open("/dev/urandom")?.read_exact(b)),
         devices: Devices::default(),
         words: words(),
+        network: Box::new(|_| {
+            Some(seraphim_remote::Network {
+                name: Some("Foyer Wi-Fi".into()),
+                wifi: true,
+                speed: Some(866_000_000),
+            })
+        }),
         wake: Box::new(|| ()),
     })?;
     println!("http://localhost:{}/#{}", server.port(), server.pin());

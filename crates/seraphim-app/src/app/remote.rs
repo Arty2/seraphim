@@ -234,7 +234,7 @@ fn local_name() -> Option<String> {
 fn start(mut config: seraphim_remote::Config) -> Result<Running, Trouble> {
     let mut names: Vec<String> = local_name().into_iter().collect();
     names.push("localhost".into());
-    let addresses = seraphim_win::tls::local_addresses();
+    let addresses = seraphim_win::network::local_addresses();
     let tls = seraphim_win::tls::Acceptor::new(CERTIFICATE, &names, &addresses).map_err(|e| {
         tracing::error!(error = %e, "remote: no certificate");
         Trouble::Other
@@ -437,6 +437,13 @@ impl SeraphimApp {
                 .iter()
                 .map(|id| ((*id).to_owned(), self.i18n.t(id)))
                 .collect(),
+            network: Box::new(|at| {
+                seraphim_win::network::at(at).map(|n| seraphim_remote::Network {
+                    name: n.name,
+                    wifi: n.wifi,
+                    speed: n.speed,
+                })
+            }),
             wake: Box::new(move || wake.request_repaint()),
         };
         let (tx, rx) = channel();
@@ -1035,7 +1042,7 @@ impl SeraphimApp {
             r.addresses = if self.startup.demo.is_some() {
                 vec![Ipv4Addr::new(192, 168, 1, 20)]
             } else {
-                seraphim_win::tls::local_addresses()
+                seraphim_win::network::local_addresses()
             };
             r.addresses_read = Some(Instant::now());
         }

@@ -83,33 +83,61 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #blocked p { max-width: 420px; }
 
 /* Watch: the screen and nothing else; a tap brings its buttons for a while. */
-#watch { position: fixed; inset: 0; background: #000; align-items: center; justify-content: center; }
-#watch nav { position: absolute; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#watch {
+  --edge: clamp(24px, 5vmin, 56px);
+  --left: calc(var(--edge) + env(safe-area-inset-left)); --right: calc(var(--edge) + env(safe-area-inset-right));
+  --bottom: calc(var(--edge) + env(safe-area-inset-bottom));
+  position: fixed; inset: 0; background: #000; align-items: center; justify-content: center;
+}
+#watch nav { position: absolute; left: var(--left); right: var(--right); bottom: var(--bottom); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+/* Over the picture, only black and white. */
+#watch .btn.on { background: #fff; border-color: #fff; color: #000; }
+#watch .btn.on:active { background: var(--text2); }
+#watch :focus-visible { outline-color: #fff; }
 #watch.touched nav { opacity: 1; }
 #watch.touched .btn { pointer-events: auto; }
 #watch:not(.touched) { cursor: none; }
 #watch nav .btn { flex: 0 0 auto; min-width: var(--tall); }
 #no-choice { padding: 24px; color: var(--text2); }
 #watch-stage { flex: none; width: 100%; height: 100%; overflow: hidden; }
-#cant-play { position: absolute; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 4px 8px; font-size: 13px; color: var(--text2); background: rgb(0 0 0 / .6); border-radius: 4px; }
+#cant-play { position: absolute; left: var(--left); bottom: var(--bottom); padding: 4px 8px; font-size: 13px; color: var(--text2); background: rgb(0 0 0 / .6); border-radius: 4px; }
 /* Above the buttons while they show: a phone has no room beside them. */
-#watch.touched #cant-play { bottom: calc(72px + env(safe-area-inset-bottom)); }
+#watch.touched #cant-play { bottom: calc(var(--bottom) + var(--tall) + 12px); }
 /* What's of the page at the left, what's of the picture at the right. */
 #watch .space { flex: 1; }
 .middle { position: absolute; max-width: 640px; color: var(--text3); padding: 24px; text-align: center; }
-/* Over the whole picture, dimmed, so it's seen to move; never in the way of a press. */
+/* Over the whole picture, dimmed, so it's seen to move; never in the way of a press. The code
+   is beside the lines, or under them on a screen that's taller than wide; the clock is
+   under the lines. Letters, the code's own squares and the buttons keep one distance
+   from the edges: the code's white rim, and the room over and under the letters, stick out. */
 #debug-panel {
+  --gap: 24px;
+  --under: calc(var(--bottom) + var(--tall) + var(--gap));
   position: absolute; inset: 0; overflow: hidden; pointer-events: none;
-  display: flex; flex-direction: column; gap: 10px;
-  padding: calc(20px + env(safe-area-inset-top)) 20px calc(68px + env(safe-area-inset-bottom));
-  color: #fff; background: rgb(0 0 0 / .6); font-size: clamp(12px, 1.9vmin, 20px); line-height: 1.3;
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; gap: var(--gap) calc(var(--edge) * 1.6);
+  padding: calc(var(--edge) + env(safe-area-inset-top)) var(--right) var(--under) var(--left);
+  color: #fff; background: rgb(0 0 0 / .6); font-size: 20px; line-height: 1.3;
 }
 .debug-clock { font-size: clamp(32px, 7vmin, 80px); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
-.debug-lines { columns: 300px; column-gap: 32px; }
-/* For a phone to read off this device: as large as there's room for, clear of the edges. */
-#debug-qr { --clear: clamp(16px, 5vmin, 64px); flex: 1; min-height: 0; width: calc(100% - 2 * var(--clear)); margin: var(--clear); object-fit: contain; image-rendering: pixelated; }
-#debug-panel .debug-lines { flex: 1; min-height: 0; column-fill: auto; }
-.debug-lines div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 0 12px; break-inside: avoid; margin-bottom: 8px; }
+/* The date over it. */
+.debug-clock small { display: block; margin: 0 0 .35em .06em; font-size: .42em; font-weight: 400; }
+#debug-panel .debug-clock { grid-area: 2 / 1; margin: 0 0 -.135em -.04em; }
+.debug-lines { columns: 20em; column-gap: 2em; }
+#debug-panel .debug-lines { grid-area: 1 / 1; min-height: 0; column-fill: auto; margin-top: -.29em; }
+/* For a phone to read off this device. `--squares`: how wide its squares are together;
+   `--whole`: how much wider it is with its rim. Older TVs don't know dvh. */
+#debug-qr {
+  --high: 100vh;
+  --squares: min(42vw, var(--high) - var(--edge) - var(--under) - env(safe-area-inset-top));
+  grid-area: 1 / 2 / 3 / 3; align-self: start; image-rendering: pixelated;
+  width: calc(var(--squares) * var(--whole)); margin: calc(var(--squares) * (1 - var(--whole)) / 2);
+}
+@supports (height: 100dvh) { #debug-qr { --high: 100dvh; } }
+@media (orientation: portrait) {
+  #debug-panel { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+  #debug-qr { --squares: min(100vw - var(--left) - var(--right), 42vh); grid-area: 3 / 1; justify-self: start; }
+}
+.debug-lines div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 0 .7em; break-inside: avoid; margin-bottom: .5em; }
 .debug-lines dt { font-weight: 600; }
 .debug-lines dd { white-space: pre-line; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
@@ -191,6 +219,8 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #buttons .btn { flex: none; width: 54px; padding: 0; position: relative; -webkit-touch-callout: none; }
 #buttons small { position: absolute; left: 5px; top: 2px; color: var(--text3); font-size: 11px; }
 #buttons .loop svg { outline: 1.5px solid; outline-offset: 5px; border-radius: 50%; }
+/* The PC's own, not the sounds': apart from them, at the right end. */
+#volume { margin-left: auto; }
 /* Every volume is the same list, as wide at 5 % as at 100 %. */
 .volume {
   /* 16px: Safari on an iPhone zooms in on a smaller one. */

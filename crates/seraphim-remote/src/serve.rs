@@ -159,7 +159,11 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
                 }
             }
             Ok(r) => {
-                let answer = answer(shared, &r, from);
+                let answer = if r.method == Method::Get && r.path == "/network" {
+                    network(shared, &r, limits.local_addr().map(|a| a.ip()).ok())
+                } else {
+                    answer(shared, &r, from)
+                };
                 if answer.write(&mut stream, r.keep).is_err() || !r.keep {
                     return;
                 }
@@ -171,6 +175,22 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
             Err(Bad::Closed | Bad::Io(_)) => return,
         }
     }
+}
+
+/// The network this device reaches the PC on, `at` its address there; `{}` when it's not
+/// known.
+fn network(shared: &Shared, r: &Request, at: Option<IpAddr>) -> Response {
+    if device(shared, r).is_none() {
+        return Response::status(401);
+    }
+    let found = match at {
+        Some(IpAddr::V4(at)) => (shared.network)(at),
+        _ => None,
+    };
+    found.map_or_else(
+        || Response::json(200, &json!({})),
+        |n| Response::json(200, &json!(n)),
+    )
 }
 
 /// An address typed without `https://`: sent on to it, and told nothing else.

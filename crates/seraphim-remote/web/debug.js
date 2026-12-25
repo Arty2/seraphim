@@ -74,21 +74,28 @@ export function device(address) {
   return [address ?? "address not known", browser, system, ...canPlay()];
 }
 
-/** The page on it. */
+/** The browser's window the page is in, and the screen that's on. */
 export function page() {
   const k = Math.round(devicePixelRatio * 100) / 100;
   return [
-    `${innerWidth} × ${innerHeight}, × ${k}`,
-    `on ${Math.round(screen.width * k)} × ${Math.round(screen.height * k)} pixels`,
+    `${innerWidth} × ${innerHeight} at ${Math.round(k * 100)} %`,
+    `the device's screen: ${Math.round(screen.width * k)} × ${Math.round(screen.height * k)}`,
     [document.fullscreenElement && "full screen", document.hidden && "hidden"].filter(Boolean).join(", "),
   ];
+}
+
+/** The network the PC is on, as the PC says. */
+export function pcNetwork({ name, wifi, speed }) {
+  if (wifi === undefined) return null;
+  const rate = speed && `${Math.round(speed / 1e6)} Mbit/s`;
+  return `PC on ${[wifi ? "Wi-Fi" : "a cable", name && `"${name}"`].filter(Boolean).join(" ")}${rate ? `, ${rate}` : ""}`;
 }
 
 /** What the browser says of the network, where it does. */
 export function network() {
   const c = navigator.connection;
   const said = [c?.type, c?.downlink && `about ${c.downlink} Mbit/s`].filter(Boolean).join(", ");
-  return [!navigator.onLine && "the device says it's offline", said];
+  return [!navigator.onLine && "the device says it's offline", said && `device: ${said}`];
 }
 
 const READY = ["nothing yet", "its size only", "this picture only", "a little ahead", "enough ahead"];
