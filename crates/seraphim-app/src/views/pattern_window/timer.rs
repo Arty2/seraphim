@@ -471,6 +471,17 @@ pub(super) fn message_row(
     let mut typed: String = ui
         .data(|d| d.get_temp(key))
         .unwrap_or_else(|| shown.to_owned());
+    // Changed elsewhere (a remote device, the command line, Clear): the field follows,
+    // unless something else is being typed in it.
+    let seen: String = ui
+        .data_mut(|d| {
+            d.get_temp_mut_or_default::<Option<String>>(key)
+                .replace(shown.to_owned())
+        })
+        .unwrap_or_default();
+    if seen != shown && (typed.trim().is_empty() || typed.trim() == seen) {
+        shown.clone_into(&mut typed);
+    }
     let showing = !shown.is_empty() && typed.trim() == shown;
     let earlier = app.settings.test_pattern.recent_messages();
     let (label, tip) = if showing {

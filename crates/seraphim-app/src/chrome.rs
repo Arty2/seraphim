@@ -12,6 +12,7 @@ use crate::app::{Command, SeraphimApp};
 use crate::dialogs::settings::tip_with_keys;
 use crate::icons::Icon;
 use crate::theme;
+use crate::views::pattern_window;
 use crate::widgets::{Btn, Kind, divider, menu_item, popup_frame};
 use seraphim_core::keymap::Action;
 
@@ -50,44 +51,69 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let right_rect = Rect::from_min_max(pos2(rect.right() - right_w, rect.top()), rect.max);
 
     // Labels collapse to icons when the left group wouldn't fit beside the right one (it
-    // would run under the window buttons): the width it took with labels is remembered,
+    // would run under the window buttons): the width it takes from the view button on, with
+    // labels, is remembered,
     // so the labels come back once there's room again.
     let full_w_id = Id::unique(("toolbar_full_width", table, preview_button));
     let full_w: Option<f32> = ui.ctx().data(|d| d.get_temp(full_w_id));
-    let room = left_rect.width() - LOGO_INSET;
-    let narrow = rect.width() < theme::NARROW_W || full_w.is_some_and(|w| w > room);
     let (view_icon, view_label) = if table {
         (Icon::TableSplit, t("view-tabular"))
     } else {
         (Icon::ContainerSoftware, t("view-graphical"))
     };
-    // Compact, the view button still names the view it's in when that fits: the labelled
-    // width less the other buttons' labels.
-    let keep_view_label = narrow && {
-        let label_w = |b: Btn<'_>| b.width(ui) - theme::BUTTON_H;
-        let preview = if preview_button {
-            label_w(Btn::new(Icon::Image, &t("preview")))
-        } else {
-            0.0
-        };
-        let others = if table {
-            preview
-        } else {
-            let fps = fps_label(app, s.fps, s.fps_adaptive);
-            preview
-                + label_w(Btn::new(Icon::Cursor1, &t("interactive")))
-                + label_w(Btn::new(Icon::Video, &fps).chevron())
-        };
-        full_w.is_some_and(|w| w - others <= room)
-    };
-
     let left = ui.scope_builder(
         UiBuilder::new()
             .max_rect(left_rect.with_min_x(left_rect.min.x + LOGO_INSET))
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
             brand(ui, app, out);
-            crate::views::devices::button(ui, app, out);
+            // Settings and Devices follow the version; over the docked Show panel they
+            // keep its right side, as its own buttons under them, and the rest starts
+            // where the canvas (or the table) does.
+            if app.patterns_docked() {
+                let edge = rect.left() + PANEL_RIGHT;
+                let over = Rect::from_min_max(
+                    pos2(ui.cursor().left(), rect.top()),
+                    pos2(edge - pattern_window::PAD, rect.bottom()),
+                );
+                ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(over)
+                        .layout(Layout::right_to_left(Align::Center)),
+                    |ui| {
+                        crate::views::devices::button(ui, app, out);
+                        settings_button(ui, app, out);
+                    },
+                );
+                let start = edge + crate::views::canvas::CORNER;
+                ui.add_space(start - ui.cursor().left());
+            } else {
+                settings_button(ui, app, out);
+                crate::views::devices::button(ui, app, out);
+                ui.add_space(GROUP_SPACE);
+            }
+            let start = ui.cursor().left();
+            let room = left_rect.right() - start;
+            let narrow = rect.width() < theme::NARROW_W || full_w.is_some_and(|w| w > room);
+            // Compact, the view button still names the view it's in when that fits: the labelled
+            // width less the other buttons' labels.
+            let keep_view_label = narrow && {
+                let label_w = |b: Btn<'_>| b.width(ui) - theme::BUTTON_H;
+                let preview = if preview_button {
+                    label_w(Btn::new(Icon::Image, &t("preview")))
+                } else {
+                    0.0
+                };
+                let others = if table {
+                    preview
+                } else {
+                    let fps = fps_label(app, s.fps, s.fps_adaptive);
+                    preview
+                        + label_w(Btn::new(Icon::Cursor1, &t("interactive")))
+                        + label_w(Btn::new(Icon::Video, &fps).chevron())
+                };
+                full_w.is_some_and(|w| w - others <= room)
+            };
 
             // As wide whichever view it names, so the buttons after it don't move.
             let view_w = [
@@ -133,27 +159,11 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::TogglePreview);
             }
 
-            // The gear is the last button of the group; while this session has logged
-            // problems, the warning sign takes its place (one button, not two).
-            let settings_button = |ui: &mut Ui, out: &mut Vec<Command>| {
-                if warning_button(ui, app, out) {
-                    return;
-                }
-                // A real button, as the others in the bar.
-                if Btn::icon(Icon::Settings)
-                    .tip(&t("settings-tip"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::OpenSettings(true));
-                }
-            };
             if table {
-                // Devices · Tabular · ⚙: Interactive and the frame rate don't apply here, so they're hidden rather than greyed.
-                ui.add_space(GEAR_SPACE);
-                settings_button(ui, out);
+                // Interactive and the frame rate don't apply here, so they're hidden
+                // rather than greyed.
                 crate::views::usage::in_row(ui, app);
-                return ui.min_rect().width();
+                return (ui.min_rect().right() - start, room, narrow);
             }
 
             let interactive = t("interactive");
@@ -193,16 +203,15 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let r = fps_btn.show(ui);
             fps_menu(app, &r, out);
 
-            ui.add_space(GEAR_SPACE);
-            settings_button(ui, out);
             crate::views::usage::in_row(ui, app);
-            ui.min_rect().width()
+            (ui.min_rect().right() - start, room, narrow)
         },
     );
     // Remember the labelled width; if it ran past its room, the next frame goes compact.
+    let (width, room, narrow) = left.inner;
     if !narrow {
-        ui.ctx().data_mut(|d| d.insert_temp(full_w_id, left.inner));
-        if left.inner > room {
+        ui.ctx().data_mut(|d| d.insert_temp(full_w_id, width));
+        if width > room {
             ui.ctx().request_repaint();
         }
     }
@@ -238,28 +247,29 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let wordmark_baseline = wr.min.y + crate::widgets::baseline(&galley);
     ui.painter().galley(wr.min, galley, theme::TEXT);
 
-    // "•" after the version, in the accent, when a newer release is out; About
-    // says which. The version itself takes the colour it's painted with (hover).
+    // It takes the colour it's painted with (hover). A dot after it, in the accent, when a
+    // newer release is out; About says which.
     let mut job = LayoutJob::default();
-    let format = |color| TextFormat {
-        font_id: theme::mono_small(),
-        color,
-        ..Default::default()
-    };
     job.append(
         &format!("v{}", seraphim_core::VERSION),
         0.0,
-        format(Color32::PLACEHOLDER),
+        TextFormat {
+            font_id: theme::mono_small(),
+            color: Color32::PLACEHOLDER,
+            ..Default::default()
+        },
     );
-    if app.update.is_some() {
-        job.append(" •", 0.0, format(theme::accent()));
-    }
     let g = ui.painter().layout_job(job);
-    let (vr, resp) = ui.allocate_exact_size(g.size() + vec2(14.0, 6.0), Sense::click());
+    let dot_w = if app.update.is_some() {
+        DOT_GAP + 2.0 * crate::widgets::NOTICE
+    } else {
+        0.0
+    };
+    let (vr, resp) = ui.allocate_exact_size(g.size() + vec2(14.0 + dot_w, 6.0), Sense::click());
     // On the wordmark's baseline, not centred: the two fonts differ in size.
     let text = Rect::from_min_size(
         pos2(
-            vr.center().x - g.size().x / 2.0,
+            vr.center().x - (g.size().x + dot_w) / 2.0,
             wordmark_baseline - crate::widgets::baseline(&g),
         ),
         g.size(),
@@ -270,6 +280,15 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         theme::TEXT3
     };
+    if app.update.is_some() {
+        // Halfway up the digits.
+        let size = theme::mono_small().size;
+        let at = pos2(
+            text.right() + dot_w - crate::widgets::NOTICE,
+            wordmark_baseline - size * crate::widgets::CAP_HEIGHT / 2.0,
+        );
+        crate::widgets::notice(ui, at, theme::accent());
+    }
     ui.painter().galley(text.min, g, color);
     let tip = match &app.update {
         Some(u) => app
@@ -289,8 +308,8 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.add_space(10.0);
 }
 
-/// The ꙮ logo, as big as on the tiles' previews: all of it in the Live colour while any
-/// screen, a virtual one too, shows something (a pattern, media, the timer, a message, a mask or black), so
+/// The ꙮ logo, as big as on the tiles' previews: its seven eyes alone, as dots in the Live
+/// colour and each where it is in the logo, while any screen, a virtual one too, shows something (a pattern, media, the timer, a message, a mask or black), so
 /// it's seen with the Show panel closed; then a click opens the Show panel on the first of
 /// them. Otherwise the text's colour, and not a button.
 fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -318,7 +337,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         theme::live()
     };
-    Icon::Seraphim.paint(ui, r, color);
+    Icon::SeraphimLive.paint(ui, r, color);
     let resp = resp
         .on_hover_text(
             app.i18n
@@ -329,6 +348,9 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(Some(first.clone())));
     }
 }
+
+/// Between the version and the dot after it.
+const DOT_GAP: f32 = 6.0;
 
 /// The logo's side: the largest the ꙮ is drawn on a tile's preview.
 const LOGO: f32 = 28.0;
@@ -350,8 +372,12 @@ pub fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
 /// whatever the rate.
 pub const FPS_WIDEST: u32 = 888;
 
-/// More room before the gear than between the other buttons, as it ends the group.
-const GEAR_SPACE: f32 = 6.0;
+/// More room between Devices and the view button than between the others: the one opens a
+/// panel, the other works on what's under it.
+const GROUP_SPACE: f32 = 6.0;
+
+/// The docked Show panel's right edge, from the window's left one.
+const PANEL_RIGHT: f32 = crate::views::soundboard::WIDTH + pattern_window::DOCKED_W;
 
 /// How often the frame-rate button's measured rate may change, so it doesn't flicker.
 const FPS_SHOWN_EVERY: f64 = 1.0;
@@ -669,46 +695,35 @@ pub(crate) fn update_said(
     }
 }
 
-/// The warning sign in the gear's place while this session has logged errors or
-/// warnings: a signifier, and a shortcut to Settings → Debug, which lists them (the rest
-/// of Settings is a click away there). Returns whether it showed.
-fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) -> bool {
+/// The gear, a bare icon; with a yellow dot while this session has logged errors or
+/// warnings. It then opens Settings → Debug, which lists them: the rest of Settings is a
+/// click away there.
+fn settings_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let (errors, warnings) = crate::errors::counts();
-    if errors + warnings == 0 {
-        return false;
+    let trouble = errors + warnings > 0;
+    let tip = if trouble {
+        app.i18n.t_args(
+            "session-problems-tip",
+            &[
+                ("errors", errors.to_string().into()),
+                ("warnings", warnings.to_string().into()),
+            ],
+        )
+    } else {
+        app.i18n.t("settings-tip")
+    };
+    let resp = Btn::icon(Icon::Settings)
+        .kind(Kind::Quiet)
+        .tip(&tip)
+        .show(ui);
+    if trouble {
+        crate::widgets::notice_on(ui, &resp, theme::WARNING);
     }
-    let size = egui::Vec2::splat(theme::BUTTON_H);
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    // Drawn as the gear's button it stands in for.
-    let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
-    ui.painter().rect_filled(
-        rect,
-        radius,
-        if resp.hovered() {
-            theme::HOVER
+    if resp.clicked() {
+        out.push(if trouble {
+            Command::OpenSettingsAt(seraphim_core::settings::SettingsSection::Debug)
         } else {
-            theme::BG3
-        },
-    );
-    ui.painter().rect_stroke(
-        rect,
-        radius,
-        egui::Stroke::new(1.0, theme::LINE),
-        egui::StrokeKind::Inside,
-    );
-    let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
-    Icon::SettingsView.paint(ui, icon, theme::WARNING);
-    let tip = app.i18n.t_args(
-        "session-problems-tip",
-        &[
-            ("errors", errors.to_string().into()),
-            ("warnings", warnings.to_string().into()),
-        ],
-    );
-    if resp.on_hover_text(tip).clicked() {
-        out.push(Command::OpenSettingsAt(
-            seraphim_core::settings::SettingsSection::Debug,
-        ));
+            Command::OpenSettings(true)
+        });
     }
-    true
 }

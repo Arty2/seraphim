@@ -4,7 +4,7 @@
   --bg: #1c1c1c; --bg2: #232323; --bg3: #2b2b2b; --line: #363636; --line2: #444;
   --text: #e4e4e4; --text2: #a8a8a8; --text3: #8c8c8c;
   --accent: #33b1ff; --live: #ff6b72; --next: #42be65; --linked: #42be65;
-  --accent-ink: #000; --live-ink: #000;
+  --accent-ink: #000; --live-ink: #000; --note: #2a2a2a;
   --tall: 44px; --gap: 8px;
   color-scheme: dark;
 }
@@ -18,7 +18,7 @@ body {
   -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
 main { display: none; }
-body[data-view="pin"] #pin, body[data-view="watch"] #watch, body[data-view="control"] #control { display: flex; }
+body[data-view="pin"] #pin, body[data-view="blocked"] #blocked, body[data-view="away"] #away, body[data-view="watch"] #watch, body[data-view="control"] #control { display: flex; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -40,8 +40,6 @@ button { cursor: pointer; }
 .btn.danger.on { background: var(--live); border-color: var(--live); color: var(--live-ink); }
 .btn:disabled { opacity: .35; }
 .row { display: flex; gap: var(--gap); }
-.check { display: flex; align-items: center; gap: 10px; min-height: var(--tall); }
-.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .field {
   flex: 1; min-width: 0; min-height: var(--tall); padding: 0 12px; font-size: 16px;
   background: #161616; border: 1px solid var(--line); border-radius: 6px;
@@ -64,50 +62,114 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .play video { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; object-fit: fill; }
 .play.desktop video { width: 100%; height: 100%; object-fit: contain; }
 
-/* The PIN: the logo, four fields, Remember This Device. */
+/* Only a controlling device has colors of its own: a mirroring one, the PIN, a disconnected
+   device and no PC are black and white. */
+body:not([data-view="control"]) {
+  --bg: #000; --bg3: #000; --line: #fff; --line2: #fff; --text: #fff; --text2: #fff; --text3: #fff; --accent: #fff !important; --note: #000;
+}
+/* The PIN: the logo, four fields. */
 #pin { min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; }
 /* The icon is drawn black, for light grounds too. */
-#pin img { filter: invert(.9); }
+:is(#pin, #away) img { filter: invert(1); }
 .digits { position: relative; display: flex; gap: 12px; }
 .digits span {
   width: 52px; height: 66px; display: grid; place-items: center;
-  border: 2px solid #555; border-radius: 8px; font: 700 30px Consolas, ui-monospace, monospace;
+  border: 1px solid #fff; border-radius: 8px; font: 700 30px Consolas, ui-monospace, monospace;
 }
-.digits:focus-within span.at { border-color: var(--accent); }
-.digits.bad span, .digits.bad:focus-within span.at { border-color: var(--live); color: var(--live); }
-.digits.wait span { border-color: var(--line); color: var(--line2); }
+.digits:not(.bad):focus-within span.at { box-shadow: 0 0 0 2px #fff; }
+/* Wrong: the other way round. */
+.digits.bad span { background: #fff; color: #000; }
+.digits.wait { opacity: .35; }
 .digits input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; }
-#wait { min-height: 1.4em; color: var(--text2); font-variant-numeric: tabular-nums; }
+#wait { min-height: 1.4em; font-variant-numeric: tabular-nums; }
+
+/* Disconnected on the PC; or no PC, from the start. */
+#blocked, #away { min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; text-align: center; }
+#blocked svg { width: 48px; height: 48px; fill: currentColor; }
+:is(#blocked, #away) p { max-width: 420px; }
 
 /* Watch: the screen and nothing else; a tap brings its buttons for a while. */
-#watch { position: fixed; inset: 0; background: #000; align-items: center; justify-content: center; }
-#watch nav { position: absolute; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
-#watch.touched nav, #watch nav:focus-within { opacity: 1; }
-#watch.touched .btn, #watch nav:focus-within .btn { pointer-events: auto; }
-#watch nav .btn { flex: 0 0 auto; min-width: var(--tall); }
+body {
+  --edge: clamp(24px, 5vmin, 56px);
+  --left: calc(var(--edge) + env(safe-area-inset-left)); --right: calc(var(--edge) + env(safe-area-inset-right));
+  --bottom: calc(var(--edge) + env(safe-area-inset-bottom));
+}
+#watch {
+  position: fixed; inset: 0; background: #000; align-items: center; justify-content: center;
+}
+/* Over a mirrored screen, and over what's there before one: the PIN, or no PC. */
+body[data-view="control"] :is(#over, #debug-panel), body[data-view=""] #over { display: none; }
+#over { position: fixed; z-index: 3; left: var(--left); right: var(--right); bottom: var(--bottom); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#over .btn.on { background: #fff; border-color: #fff; color: #000; }
+#over .btn:not(.on):active { background: #000; }
+#over .btn:active { opacity: .7; }
+body:is(.touched, :not([data-view="watch"])) #over { opacity: 1; }
+body:is(.touched, :not([data-view="watch"])) #over .btn { pointer-events: auto; }
+body:not(.touched) #watch { cursor: none; }
+/* Those of a picture. */
+body:not([data-view="watch"]) #over .btn:not(#debug):not(#debug-code) { display: none; }
+#over .btn { flex: 0 0 auto; min-width: var(--tall); }
 #no-choice { padding: 24px; color: var(--text2); }
 #watch-stage { flex: none; width: 100%; height: 100%; overflow: hidden; }
-#cant-play { position: absolute; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 4px 8px; font-size: 13px; color: var(--text2); background: rgb(0 0 0 / .6); border-radius: 4px; }
+#cant-play { position: absolute; left: var(--left); bottom: var(--bottom); padding: 4px 8px; font-size: 13px; color: var(--text2); background: rgb(0 0 0 / .6); border-radius: 4px; }
 /* Above the buttons while they show: a phone has no room beside them. */
-#watch.touched #cant-play { bottom: calc(72px + env(safe-area-inset-bottom)); }
-#debug { margin-right: auto; }
+body.touched #cant-play { bottom: calc(var(--bottom) + var(--tall) + 12px); }
+/* What's of the page at the left, what's of the picture at the right. */
+#over .space { flex: 1; }
 .middle { position: absolute; max-width: 640px; color: var(--text3); padding: 24px; text-align: center; }
-/* Read, copied, never in the way of a press. */
-#debug-panel { position: absolute; left: 16px; top: calc(16px + env(safe-area-inset-top)); max-width: calc(100% - 32px); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 10px 12px; font-size: 13px; background: rgb(0 0 0 / .75); border: 1px solid var(--line2); border-radius: 6px; pointer-events: none; }
-#debug-panel dt { color: var(--text3); }
-#debug-panel dd { white-space: pre-line; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* Over the whole picture, dimmed, so it's seen to move; never in the way of a press. The clock
+   is on a line of its own over the buttons. Letters and
+   buttons keep one distance from the edges. */
+#debug-panel {
+  --gap: 24px;
+  --under: calc(var(--bottom) + var(--tall) + var(--gap) / 2);
+  position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none;
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: calc(var(--gap) / 2);
+  padding: calc(var(--edge) + env(safe-area-inset-top)) var(--right) var(--under) var(--left);
+  color: #fff; background: rgb(0 0 0 / .6); font-size: 20px; line-height: 1.3;
+}
+/* Nothing moves under it there. */
+body:not([data-view="watch"]) #debug-panel { background: #000; }
+/* As the lines' headings. */
+.debug-clock { display: flex; gap: .6em; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#debug-panel .debug-clock { grid-area: 2 / 1; }
+/* On a controlling device it stays at the bottom left while the lines scroll under it. */
+#debug-tab .debug-clock { position: sticky; bottom: -12px; margin: auto 0 -12px; padding: 12px 0; background: var(--bg); }
+.debug-lines { columns: 15em; column-gap: 1.5em; }
+#debug-panel .debug-lines { grid-area: 1 / 1; min-height: 0; column-fill: auto; margin-top: -.29em; }
+/* For a phone to read off this device: alone on black in the middle of the screen, as large as
+   fits clear of the buttons, over them or between them. Older TVs don't know dvh. */
+#debug-panel.code { place-content: center; padding: 0; grid-template: auto / auto; background: #000; }
+#debug-panel.code > :not(#debug-qr), #debug-panel:not(.code) #debug-qr, #debug-panel[hidden] ~ #over #debug-code { display: none; }
+#debug-qr {
+  --high: 100vh; --clear: calc(var(--edge) + var(--tall) + var(--gap));
+  image-rendering: pixelated;
+  width: min(100vw - 2 * var(--edge), var(--high) - 2 * var(--edge), max(100vw - 2 * (var(--clear) + var(--tall)), var(--high) - 2 * var(--clear)));
+}
+@supports (height: 100dvh) { #debug-qr { --high: 100dvh; } }
+/* The two that take it away again stay. */
+#debug-panel.code:not([hidden]) ~ #over { opacity: 1; }
+#debug-panel.code:not([hidden]) ~ #over .btn:is(#debug, #debug-code) { pointer-events: auto; }
+body[data-view="watch"]:not(.touched) #debug-panel.code ~ #over .btn:not(#debug):not(#debug-code) { visibility: hidden; }
+.debug-lines div { margin-bottom: .6em; }
+.debug-lines dt { font-weight: 600; break-after: avoid; }
+.debug-lines p { break-inside: avoid; }
+.debug-lines dd { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.debug-lines i { font-style: normal; opacity: .65; }
 
 /* Control, on a phone: the pictures on top, one tab under them. */
 #control { height: 100%; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-#control header { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+#control header { display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 #screens { flex: 1; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 #screens button { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 6px; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--text2); }
 #screens button[aria-selected="true"] { border-color: var(--accent); color: var(--text); background: var(--bg3); }
 /* Not one the audience sees: there, but not to be chosen. */
 #screens button:disabled { opacity: .35; }
-#screens b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; border-radius: 3px; color: var(--text); }
-#screens b.letter { border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%); }
-#screens .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
+#screens b, #overview b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; color: var(--text); }
+:is(#screens, #overview) b.letter { clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%); }
+/* Something is live there: on the top right corner of its square, cut out of it. */
+#screens .sign { position: relative; }
+#screens .live-dot { position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 2px var(--bg2); }
 #control section { padding: 12px; display: flex; flex-direction: column; gap: var(--gap); }
 #pictures { border-bottom: 1px solid var(--line); }
 .pair { display: flex; gap: var(--gap); }
@@ -121,8 +183,32 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 }
 .picture.off .screen { visibility: hidden; }
 .picture .screen { max-height: 30vh; }
-.switch { flex: 1; display: flex; background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; }
+/* Send Next to Live; where that doesn't fit, Next, the icon and Live. */
+#send-all { overflow: hidden; }
+#send-all:not(:disabled) { color: var(--live); border-color: var(--live); }
+#send-all > span { display: flex; align-items: center; gap: 8px; overflow: visible; }
+#send-all .short, #send-all.tight .long { display: none; }
+#send-all.tight .short { display: flex; }
+/* The displays as they stand on the desktop, as the widget has them: only where the
+   pictures have a column of their own. app.js places them. */
+#overview { display: none; }
+#layout { position: relative; margin: 0 auto; }
+#layout button { position: absolute; padding: 0; background: #181818; border: 2px solid var(--line2); border-radius: 3px; overflow: hidden; }
+#layout img { position: absolute; inset: 0; width: 100%; height: 100%; }
+#layout .screen { position: relative; }
+#layout b { position: absolute; left: 0; top: 0; min-width: 24px; height: 24px; font-size: 13px; }
+#overview [aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+/* Not one the audience sees: only that it's there. */
+#layout button:disabled { background: none; border-style: dashed; cursor: default; opacity: .6; }
+#virtuals { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#virtuals button { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px 0 5px; background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--text2); font-size: 13px; }
+#virtuals button:disabled { opacity: .35; }
+#overview .volume { flex: none; width: 96px; margin-top: auto; }
+/* The line between its halves is behind them: a lit one's outline lies over it. */
+.switch { flex: 1; display: flex; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat var(--bg3); border: 1px solid var(--line); border-radius: 6px; }
 .switch button { flex: 1; min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: center; gap: 8px; background: none; border: 2px solid transparent; border-radius: 6px; color: var(--text2); }
+.switch button:first-child { border-radius: 6px 0 0 6px; }
+.switch button:last-child { border-radius: 0 6px 6px 0; }
 .switch [data-to="next"].on { color: var(--next); border-color: var(--next); }
 .switch [data-to="live"].on { color: var(--live); border-color: var(--live); }
 .radio { width: 13px; height: 13px; border: 1.5px solid; border-radius: 50%; }
@@ -144,16 +230,18 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .is-live, .is-live i { border-color: var(--live) !important; }
 .white svg { transform: scaleX(-1); }
 #sizes { max-width: 260px; }
-/* The soundbar, over everything: Mute stays at the left, the rest scrolls. */
+/* The soundbar, over everything: Mute and Stop stay at the left, the rest scrolls. */
 #sounds { flex: none; min-width: 0; display: flex; gap: var(--gap); padding: 8px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 #strip { flex: 1; min-width: 0; display: flex; gap: var(--gap); overflow-x: auto; scrollbar-width: none; }
 #strip :focus-visible { outline-offset: -2px; }
 /* Its whole width, and the strip scrolls: some browsers take it for narrower than its
-   buttons, which then lie under Stop and the volume. */
+   buttons, which then lie under the volume. */
 #buttons { flex: none; width: max-content; display: flex; gap: var(--gap); }
 #buttons .btn { flex: none; width: 54px; padding: 0; position: relative; -webkit-touch-callout: none; }
 #buttons small { position: absolute; left: 5px; top: 2px; color: var(--text3); font-size: 11px; }
 #buttons .loop svg { outline: 1.5px solid; outline-offset: 5px; border-radius: 50%; }
+/* The PC's own, not the sounds': apart from them, at the right end. */
+#volume { margin-left: auto; }
 /* Every volume is the same list, as wide at 5 % as at 100 %. */
 .volume {
   /* 16px: Safari on an iPhone zooms in on a smaller one. */
@@ -170,9 +258,11 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #control footer .dot { position: absolute; top: 7px; left: calc(50% + 16px); background: var(--live); visibility: hidden; }
 #control footer .on .dot { visibility: visible; }
 
-@media not ((min-width: 860px) and (orientation: landscape)) {
+/* The other way round of the next one; `not (…)` is too new for some browsers. */
+@media (max-width: 859.98px), (orientation: portrait) {
   body:not([data-tab="timer"]) #timer, body:not([data-tab="media"]) #media,
-  body:not([data-tab="mask"]) #mask, body:not([data-tab="pattern"]) #pattern { display: none !important; }
+  body:not([data-tab="mask"]) #mask, body:not([data-tab="pattern"]) #pattern,
+  body:not([data-tab="debug"]) #debug-tab { display: none !important; }
 }
 /* Sideways or a laptop: the pictures beside every section. */
 @media (min-width: 860px) and (orientation: landscape) {
@@ -187,28 +277,34 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
   #sections section:not(.focused) .switch .on { border-color: transparent; }
   #sections section + section { border-top: 1px solid var(--line); }
   #pictures { border: 0; border-right: 1px solid var(--line); }
+  #overview { flex: 1; display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 }
 @media (max-width: 440px) { #buttons .btn { width: 44px; } #buttons small { left: 3px; top: 0; } #buttons .loop svg { width: 16px; height: 16px; outline-offset: 3px; } #timer .btn { padding: 0 6px; gap: 5px; font-size: 14px; } #timer .btn svg { width: 18px; height: 18px; } }
 @media (max-height: 520px) and (max-width: 859px) { .picture .screen { max-height: 22vh; } }
 
 /* The link is gone: a dashed frame, the timer kept going, the buttons off. */
-#lost, #toast { display: none; position: fixed; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 6px; background: #2a2a2a; border: 1px solid var(--line2); z-index: 5; text-align: center; width: max-content; max-width: calc(100vw - 32px); }
+#lost, #toast { display: none; position: fixed; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 6px; background: var(--note); border: 1px solid var(--line2); z-index: 5; text-align: center; width: max-content; max-width: calc(100vw - 32px); }
 #lost { top: calc(12px + env(safe-area-inset-top)); }
 #toast { bottom: 90px; }
 #toast.on { display: block; }
 body.lost #lost { display: block; }
+/* Debug says it, and it would lie over its lines and code. */
+body:not([data-view="control"]) #debug-panel:not([hidden]) ~ #lost { display: none; }
 body.lost::after { content: ""; position: fixed; inset: 0; border: 3px dashed var(--text3); pointer-events: none; z-index: 4; }
 body.lost #control .dot { background: var(--text3); }
-body.lost #control :is(section, footer, header, #sounds) :is(button, input, select) { pointer-events: none; }
-body.lost #control :is(.btn, .switch, .field, .volume, .seek) { opacity: .45; }
+/* The tabs still switch: Debug says why, and is copied. */
+body.lost #control :is(section:not(#debug-tab), header, #sounds) :is(button, input, select) { pointer-events: none; }
+body.lost #control :is(.btn:not(#debug-copy), .switch, .field, .volume, .seek) { opacity: .45; }
 
 dialog { margin: auto; min-width: 260px; max-width: 90vw; padding: 18px; background: #2a2a2a; color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
 dialog[open] { display: flex; flex-direction: column; gap: 12px; }
-dialog h2 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--text); }
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog .btn { flex: none; justify-content: flex-start; }
 
-#flash { display: none; position: fixed; inset: 0; z-index: 9; background: var(--accent); color: var(--accent-ink); place-items: center; text-align: center; font-size: 12vmin; font-weight: 700; }
+#flash { display: none; position: fixed; inset: 0; z-index: 9; background: #fff; color: #000; place-content: center; justify-items: center; gap: 2vmin; padding: 4vmin; text-align: center; font-size: 9vmin; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; }
+#flash b { font-size: 40vmin; line-height: 1; }
+#flash small { font-size: 9vmin; font-weight: 400; font-variant-numeric: tabular-nums; }
+#flash :empty { display: none; }
 #flash.on { display: grid; animation: flash .5s steps(1) 5; }
-@keyframes flash { 50% { filter: invert(1); } }
+@keyframes flash { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } .screen .black { transition: none; } }

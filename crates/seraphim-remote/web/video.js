@@ -2,7 +2,9 @@
 // lies behind the drawn screen (draw.js), which is left clear where it plays: the timer,
 // the masks and the black stay on top.
 
+import { sound, stamp, video as told } from "./debug.js";
 import { chase, ground, lay, playedAt } from "./face.js";
+import { within } from "./thumbs.js";
 
 /** A video that stopped coming is asked for again after this. */
 const RETRY_MS = 3000;
@@ -86,10 +88,15 @@ export class Player {
     this.seekTook = 0;
     this.last = null;
     this.whole = null;
+    /** For Debug: what last went wrong, and whether the browser won't start it. */
+    this.wrong = null;
+    this.refused = false;
     const v = this.video;
     v.addEventListener("loadedmetadata", () => {
       // Its sound alone can be played (HEVC, in many browsers): not here, then.
-      if (!v.videoWidth) this.fail();
+      if (v.videoWidth) return;
+      this.wrong = "no picture in it this browser can play";
+      this.fail();
     });
     v.addEventListener("loadeddata", changed);
     v.addEventListener("seeked", () => {
@@ -120,6 +127,9 @@ export class Player {
 
   load(id) {
     if (this.id === id) return;
+    // Asked for again after an error, it's the same one: why stays.
+    if (id && id !== this.asked) this.wrong = null;
+    this.asked = id ?? this.asked;
     this.id = id;
     this.failed = false;
     clearTimeout(this.retry);
@@ -149,6 +159,8 @@ export class Player {
     const { id } = this;
     const code = this.video.error?.code;
     if (!id || !this.video.hasAttribute("src")) return;
+    const say = (what) => { this.wrong = `${stamp()} ${what}`; };
+    say(`error ${code} ${this.video.error?.message ?? ""}`);
     const again = () => {
       this.retry = setTimeout(() => {
         if (this.id !== id) return;
@@ -160,10 +172,13 @@ export class Player {
     // "Not supported" is also what a refused or lost connection says: ask for one byte.
     let size = 0;
     try {
-      const r = await fetch(`/video/${id}`, { headers: { Range: "bytes=0-0" } });
+      const r = await fetch(`/video/${id}`, { headers: { Range: "bytes=0-0" }, signal: within(STUCK_MS) });
       size = Number(r.headers.get("Content-Range")?.split("/")[1]);
       if (this.id !== id) return;
-      if (!r.ok) return again();
+      if (!r.ok) {
+        say(`HTTP ${r.status}`);
+        return again();
+      }
       if (SAFARI && !this.whole && code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && size <= WHOLE_MOST) {
         this.reading = new AbortController();
         const { signal } = this.reading;
@@ -196,6 +211,28 @@ export class Player {
     }
   }
 
+  /** For Debug. */
+  debug() {
+    if (!this.id) return { state: this.last ? "waiting" : "none", "last error": this.wrong };
+    return {
+      state: this.failed ? "can't play" : this.shows ? "playing" : "waiting",
+      ...(this.failed ? {} : told(this.video)),
+      "read whole first": this.whole && "yes",
+      "waits for a touch": this.refused && "yes",
+      "last error": this.wrong,
+    };
+  }
+
+  /** Its sound, for Debug; `out`: the page's `AudioContext`. */
+  debugSound(out) {
+    const { media, quiet } = this.last ?? {};
+    const off = !this.shows ? "no video plays"
+      : media.muted ? "muted on the server"
+      : quiet ? "everything is black on the server"
+      : !this.sound ? "not switched on here" : null;
+    return sound(this.shows ? this.video : null, off, out);
+  }
+
   setSound(on) {
     this.sound = on;
     if (!this.last) return;
@@ -214,7 +251,9 @@ export class Player {
     if (media.paused || !media.played || this.video.ended || !this.video.paused) return;
     try {
       await this.video.play();
+      this.refused = false;
     } catch (e) {
+      this.refused = e.name === "NotAllowedError";
       // Not with sound, before a press on this page: silent, then.
       if (e.name !== "NotAllowedError" || !this.sound) return;
       this.sound = false;

@@ -57,22 +57,33 @@ pub fn paint_screen(
     let (picture, video, look) = app.media_shown(app.show.source(&id), screen, on_air);
     let (kx, ky) = app
         .virtual_of(&m.key)
-        .and_then(|v| app.followed(v))
-        .map_or((1.0, 1.0), |d| {
-            let of = |own: i32, its: i32| own as f32 / its.max(1) as f32;
-            (of(own.w, d.rect.w), of(own.h, d.rect.h))
+        .and_then(|v| app.followed_size(v))
+        .map_or((1.0, 1.0), |(w, h)| {
+            let of = |own: i32, its: u32| own as f32 / its.max(1) as f32;
+            (of(own.w, w), of(own.h, h))
         });
     let video = picture.is_none() && video.is_some();
+    // The demo has no output windows: its video is drawn here.
+    let film = (video && app.is_demo())
+        .then(|| crate::demo::film_texture(ui.ctx(), app.demo_film))
+        .flatten();
+    let video = video && film.is_none();
     let [gr, gg, gb] = screen.background_rgb();
     let ground = Color32::from_rgb(gr, gg, gb);
     if (screen.media.is_some() || screen.clock.is_some() || !screen.message.is_empty()) && !video {
         p.rect_filled(r, CornerRadius::ZERO, ground);
     }
     let ink = |rgb| tint(screen.ink(rgb));
-    if let Some(img) = picture {
+    let picture = match (&film, picture) {
+        // A moving picture's frames aren't mirrored.
+        (Some(film), _) => Some((film, false)),
+        (None, Some(img)) => Some((&img.sharp, img.animation.is_none())),
+        (None, None) => None,
+    };
+    if let Some((tex, mirrors)) = picture {
         // Laid on the whole picture (a joined pair's) with its fit and scale, as the
         // output window does; this tile shows its own slice of that.
-        let [iw, ih] = img.sharp.size();
+        let [iw, ih] = tex.size();
         let size = super::canvas::media_size(
             (iw as f32, ih as f32),
             (w as f32, h as f32),
@@ -91,15 +102,14 @@ pub fn paint_screen(
         );
         super::canvas::turned_image(
             &p,
-            img.sharp.id(),
+            tex.id(),
             center,
             vec2(size.x * sx, size.y * sy),
             look.rotation_deg,
-            // A moving picture's frames aren't mirrored.
-            if img.animation.is_some() {
-                seraphim_core::settings::MediaFlip::None
-            } else {
+            if mirrors {
                 look.flip
+            } else {
+                seraphim_core::settings::MediaFlip::None
             },
         );
     }

@@ -59,6 +59,7 @@ pub mod remote;
 mod restack;
 mod screen_media;
 mod show;
+mod thumbs;
 pub mod updater;
 pub mod virtuals;
 mod windows;
@@ -147,6 +148,8 @@ pub enum Command {
     Open(String),
     CopyText(String),
     OpenSettings(bool),
+    /// The Devices window; open already, it comes to the front.
+    OpenDevices(bool),
     /// Interactive mode: bring a window to the front.
     FocusWindow(isize),
     /// Interactive mode, double-click: the window's app's preferred action (Maximize /
@@ -481,6 +484,7 @@ pub struct SeraphimApp {
     pub i18n: I18n,
     tray: Option<Tray>,
     pub settings_open: bool,
+    pub devices_open: bool,
     /// Last known window placement, written to settings on exit only (not while dragging).
     live_geometry: Option<WindowGeometry>,
     pub maximized: bool,
@@ -875,9 +879,10 @@ pub struct SeraphimApp {
     pub self_rect: Option<IRect>,
     /// The floating Show panel's window in desktop pixels, outlined in previews too.
     pub panel_rect: Option<IRect>,
-    /// The floating Show panel's window and whether it's hidden from capture, as last
-    /// set.
-    panel_capture: Option<(isize, bool)>,
+    /// The windows besides Seraphim's own (the floating Show panel, Settings, Devices, the
+    /// widget's menus), and
+    /// whether each is hidden from capture, as last set.
+    windows_capture: Vec<(isize, bool)>,
     /// The pointer is over the widget (its background shows then, see-through or not).
     widget_hovered: bool,
     pub previews: Previews,
@@ -1144,6 +1149,7 @@ impl SeraphimApp {
             i18n,
             tray,
             settings_open: false,
+            devices_open: false,
             live_geometry,
             maximized: false,
             min_size: None,
@@ -1183,7 +1189,7 @@ impl SeraphimApp {
             show_at_start: true,
             self_rect: None,
             panel_rect: None,
-            panel_capture: None,
+            windows_capture: Vec::new(),
             widget_hovered: false,
             previews: if demo {
                 Previews::still()
@@ -1535,6 +1541,17 @@ impl SeraphimApp {
         }
     }
 
+    /// One of Seraphim's windows opened in this frame: another at once, as only the next
+    /// finds it to hide it from captures.
+    fn hide_new_windows(&self, ctx: &Context) {
+        let panel = views::pattern_window::window_title(ctx, self).is_some();
+        let open = [panel, self.settings_open, self.devices_open];
+        let open = open.into_iter().filter(|o| *o).count();
+        if !self.is_demo() && !ctx.embed_viewports() && self.windows_capture.len() < open {
+            ctx.request_repaint();
+        }
+    }
+
     /// Applies Settings → Application → Hide from screen captures when it changed.
     fn capture_setting(&mut self) {
         let want = self.settings.window.hide_from_capture;
@@ -1698,6 +1715,13 @@ impl SeraphimApp {
                     })
                     .collect::<Vec<_>>();
                 let any_moved = !moved.is_empty();
+                // Those Stop put up stay Stop's, for Play to lift.
+                for s in &mut self.stop_blackouts {
+                    let now = moved.iter().find(|(g, ..)| g == s);
+                    if let Some((g, _)) = now.and_then(|(_, now, _)| now.as_ref()) {
+                        s.clone_from(g);
+                    }
+                }
                 // All out first: two monitors can swap display names.
                 let taken: Vec<_> = moved
                     .into_iter()
@@ -2312,6 +2336,19 @@ impl eframe::App for SeraphimApp {
             .and_then(|a| a.newer(&mut self.audio_seen))
         {
             let mut s = s;
+            // Windows moved to another output (this one was unplugged) while a mute faded:
+            // that one is muted, its own level left alone.
+            let output = |s: &Option<seraphim_core::audio::AudioState>| {
+                s.as_ref().and_then(|s| s.default_id.clone())
+            };
+            if self.mute_after.is_some() && output(&s) != output(&self.audio_state) {
+                self.mute_after = None;
+                self.ramping = None;
+                self.unmute_to = None;
+                if let Some(a) = &self.audio {
+                    a.set_mute(true);
+                }
+            }
             if let Some(report) = &mut s {
                 self.audio_requested
                     .reconcile(report, std::time::Instant::now());
@@ -2353,15 +2390,32 @@ impl eframe::App for SeraphimApp {
         let panel = views::pattern_window::window_title(ctx, self)
             .and_then(|title| seraphim_win::shell::own_window(&title));
         self.panel_rect = panel.and_then(seraphim_win::shell::frame_bounds);
-        // The floating Show panel, as Seraphim's window, out of the previews (Settings →
-        // Hide from Screen Captures); the Live picture marks where it covers the screen.
-        let want = panel.map(|h| (h.0, self.settings.window.hide_from_capture));
-        if want != self.panel_capture {
-            if let Some((h, hide)) = want {
-                seraphim_win::shell::set_capture_excluded(seraphim_win::Hwnd(h), hide);
-            }
-            self.panel_capture = want;
+        // The floating Show panel, Settings, Devices, with the PIN in it, and the widget's
+        // menus, as Seraphim's window: out of the previews and what devices are sent (Settings → Hide from Screen
+        // Captures); the Live picture marks where the panel covers the screen.
+        let titles = [
+            (self.settings_open, "settings-title"),
+            (self.devices_open, "devices"),
+        ];
+        let open = titles.iter().filter(|(open, _)| *open);
+        let dialogs = open.filter_map(|(_, id)| seraphim_win::shell::own_window(&self.i18n.t(id)));
+        // By a title Seraphim's own window has too.
+        let menus = (self.widget.as_ref())
+            .map(|_| seraphim_win::shell::own_windows(crate::widgets::MENU_TITLE))
+            .into_iter()
+            .flatten()
+            .filter(|h| self.hwnd != Some(*h));
+        let hide = self.settings.window.hide_from_capture;
+        let want: Vec<(isize, bool)> = panel
+            .into_iter()
+            .chain(dialogs)
+            .chain(menus)
+            .map(|h| (h.0, hide))
+            .collect();
+        for w in want.iter().filter(|w| !self.windows_capture.contains(w)) {
+            seraphim_win::shell::set_capture_excluded(seraphim_win::Hwnd(w.0), w.1);
         }
+        self.windows_capture = want;
         // Moved onto (or off) a covered screen, or back from the widget: restack, so it's
         // above its overlays there and an ordinary window elsewhere.
         if self.on_covered_screen() != self.above_overlays {
@@ -2394,7 +2448,6 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("drawing or showing a frame");
         let ctx = ui.ctx().clone();
         let mut cmds = Vec::new();
-        crate::views::devices::escape_closes(&ctx);
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
@@ -2554,8 +2607,14 @@ impl eframe::App for SeraphimApp {
         if self.settings_open {
             dialogs::settings::show(ui, self, &mut cmds);
         } else {
-            dialogs::settings::forget_place(ui.ctx());
+            dialogs::window::forget_place(ui.ctx(), dialogs::settings::WINDOW);
         }
+        if self.devices_open {
+            views::devices::show(ui, self, &mut cmds);
+        } else {
+            views::devices::closed(ui.ctx());
+        }
+        self.hide_new_windows(ui.ctx());
         if self.profiles_open {
             dialogs::profiles::show(ui, self, &mut cmds);
         }
@@ -2587,6 +2646,7 @@ impl eframe::App for SeraphimApp {
 
     fn on_exit(&mut self) {
         self.stop_remote();
+        self.settle_sound();
         self.settings.window.geometry = if self.settings.window.remember_geometry {
             self.live_geometry
         } else {

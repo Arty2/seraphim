@@ -18,7 +18,7 @@ talks, events, classrooms and anywhere a computer drives a projector or a second
 | --- | --- | --- |
 | <a href="./docs/screenshots/06-tabular.png"><img src="./docs/screenshots/06-tabular.png" width="300" alt="The Table view, beside the Show panel: one row per display with its resolution, refresh rate, scale, orientation, HDR and brightness"></a> | <a href="./docs/screenshots/09-profiles.png"><img src="./docs/screenshots/09-profiles.png" width="300" alt="Manage Setups: saved setups, and the displays each one stores with their settings"></a> | <a href="./docs/screenshots/23-widget.png"><img src="./docs/screenshots/23-widget.png" width="300" alt="The widget: live previews of every display and nothing else, always on top; display 2 is blacked out"></a> |
 
-The pictures are v0.6 in demo mode. Click one to see it full size.
+The pictures are of v0.6.1 in demo mode. Click one to see it full size.
 
 ## Get started
 
@@ -35,7 +35,7 @@ scale in pixels or in real size, each with a live preview of what it shows. The 
 view lists them one row each. The Inspector shows what a display reports about itself:
 model, size, port, graphics card, resolutions, HDR and color, brightness and contrast.
 <kbd>Identify</kbd> puts each display's number on its screen. A letter in a square
-with a cut corner is a remote screen.
+with a cut corner is a virtual screen.
 
 ### Run the show
 
@@ -53,22 +53,39 @@ Each screen has a Show panel with four sections:
   clock face for checking that sound and picture arrive together. Add your own as SVG
   files.
 
-Set things up in <kbd>Preview</kbd> and send them <kbd>Live</kbd> when you're ready, or turn Preview off and
-every change shows at once. Mark the screens the audience sees: the panic button blacks
+With <kbd>Preview</kbd> on, you set things up in **Next**, which the audience doesn't see, and
+<kbd>Send Next to Live</kbd> shows them. With it off, every change shows at once. Mark the screens the audience sees: the panic button blacks
 them all out in one click (and mutes the sound), and brings them back with another.
-Between acts, Clear All in the Show panel takes everything off one screen at once. The PC
+Between acts, <kbd>Clear Everything</kbd> in the Show panel takes everything off one screen at once. The PC
 and its displays stay awake while a screen shows something.
 
 ### Use phones, tablets and TVs
 
-Switch on **Devices**, first in the toolbar, and scan its QR code, or type the
-address and the PIN: any browser on the same network then shows one of your screens, full
-size, with its timer to the second and its video playing, or its desktop live. Only displays
-marked for the audience can be shown or run. Give a device Control to run their timer,
-message and blackout, and the soundboard, from it. A **virtual screen** has no display
-behind it: a timer only the speaker sees, or a copy of a display for another room. Nothing
-goes through the internet. Browsers show a security warning the first time, because
-Seraphim uses its own certificate; Devices has its fingerprint to compare.
+Any phone, tablet, laptop or smart TV with a web browser can be a screen or a remote control.
+Nothing is installed on it. It must be on the same network as the PC, and nothing goes
+through the internet.
+
+1. Click **Remote Devices** in the toolbar and switch it on.
+2. On the device, scan the QR code, or type the address and the PIN.
+3. Choose what the device does: **Mirror** or **Control**.
+
+| Control, on a phone | Control, on a tablet | Mirror |
+| --- | --- | --- |
+| <a href="./docs/screenshots/remote-phone.png"><img src="./docs/screenshots/remote-phone.png" width="150" alt="A phone as a remote control: the soundboard, the screens, the pictures of Next and Live, and the timer's buttons; tabs for Timer, Media, Masks, Patterns and Debug at the bottom"></a> | <a href="./docs/screenshots/remote-tablet.png"><img src="./docs/screenshots/remote-tablet.png" width="360" alt="A tablet as a remote control: the pictures of Next and Live over a map of the displays, and beside them the timer and the video with its seek bar"></a> | <a href="./docs/screenshots/remote-mirror.png"><img src="./docs/screenshots/remote-mirror.png" width="360" alt="A device that mirrors a screen: a countdown and the message Welcome over a video, filling the whole screen"></a> |
+
+**Mirror** fills the device with one of your screens: its timer, its picture or video, or its
+desktop live. **Control** runs the timer, message, media, masks, patterns, blackout and
+soundboard from the device, with Next and Live as on the PC. Devices can only show and run
+displays marked for the audience, and virtual screens.
+
+A **virtual screen** has no display behind it. It can be a timer that only the speaker sees,
+or a copy of a display for another room.
+
+A device you disconnect stays out until you let it in again. **Debug**, on the device, tells
+how the connection and the video are doing, as text to copy or as a QR code.
+
+Browsers show a security warning the first time, because Seraphim uses its own certificate.
+Remote Devices shows the certificate's fingerprint, to compare with the one in the browser.
 
 A Stream Deck can run the show too, through
 [Bitfocus Companion](https://bitfocus.io/companion): its

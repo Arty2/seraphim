@@ -12,6 +12,7 @@
 mod http;
 mod live;
 mod serve;
+mod thumbs;
 mod video;
 mod words;
 
@@ -37,6 +38,9 @@ pub use words::WORDS;
 const MAX_CONNECTIONS: usize = 160;
 /// Connections at once from one address, so one device can't take them all.
 const MAX_FROM_ONE: usize = 16;
+/// How often the log says the same thing of what any device can bring about: one that asks
+/// again and again would fill the disk.
+const SAY_AGAIN: Duration = Duration::from_secs(60);
 /// How long a device waits for the app to carry out its request: a frame takes
 /// milliseconds; this only covers a busy UI.
 const REPLY_WAIT: Duration = Duration::from_secs(2);
@@ -58,6 +62,18 @@ pub trait Secure: Send + Sync {
 /// Fills a slice with bytes nobody can guess: the PIN and the session tokens.
 pub type Random = Box<dyn Fn(&mut [u8]) -> io::Result<()> + Send + Sync>;
 
+/// A network the PC is on, as a device's Debug says it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Network {
+    pub name: Option<String>,
+    pub wifi: bool,
+    /// Bits a second.
+    pub speed: Option<u64>,
+}
+
+/// Tells which network the PC has an address on.
+pub type FindNetwork = Box<dyn Fn(Ipv4Addr) -> Option<Network> + Send + Sync>;
+
 /// How to start a [`Server`].
 pub struct Config {
     /// The port to listen on; 0 picks a free one (tests).
@@ -67,10 +83,12 @@ pub struct Config {
     /// TLS. Without it the page is served in the clear: tests only.
     pub secure: Option<Arc<dyn Secure>>,
     pub random: Random,
-    /// The remembered devices.
+    /// The devices that joined before.
     pub devices: Devices,
     /// The page's texts, by their [`WORDS`] ids.
     pub words: HashMap<String, String>,
+    /// Asked on a connection's own thread, so it may take a moment.
+    pub network: FindNetwork,
     /// Called from the server's threads when there's something to look at: a request, a
     /// device come or gone.
     pub wake: Box<dyn Fn() + Send + Sync>,
@@ -111,7 +129,8 @@ pub struct DeviceView {
     pub name: String,
     pub role: Role,
     pub screen: Option<String>,
-    pub remembered: bool,
+    /// Disconnected on the PC: kept out until it's let in again.
+    pub blocked: bool,
     pub connected: bool,
     /// Unix seconds.
     pub last_seen: i64,
@@ -128,7 +147,7 @@ struct Inner {
     /// Counts every change a device may have to hear of.
     revision: u64,
     devices: Devices,
-    /// The remembered devices changed since they were last saved.
+    /// The devices to be saved changed since they last were.
     unsaved: bool,
     pin: Pin,
     attempts: Attempts,
@@ -146,15 +165,6 @@ struct Inner {
     next_socket: u64,
 }
 
-impl Inner {
-    /// Forgets the devices gone too long to come back without the PIN.
-    fn forget_gone(&mut self) {
-        let streams = &self.streams;
-        self.devices
-            .forget_gone(unix_now(), |id| streams.contains_key(&id));
-    }
-}
-
 struct Shared {
     inner: Mutex<Inner>,
     /// Something a device may have to hear of changed, or the server stops.
@@ -163,10 +173,14 @@ struct Shared {
     secure: Option<Arc<dyn Secure>>,
     random: Random,
     words: String,
+    network: FindNetwork,
     wake: Box<dyn Fn() + Send + Sync>,
     asks: Mutex<Sender<Ask>>,
     lives: live::Lives,
+    thumbs: thumbs::Thumbs,
     started: Instant,
+    /// What the log was told, and when ([`Shared::says`]).
+    said: Mutex<HashMap<&'static str, Instant>>,
 }
 
 impl Shared {
@@ -192,6 +206,19 @@ impl Shared {
     /// Seconds since the server started, for the PIN's waits.
     fn uptime(&self) -> u64 {
         self.started.elapsed().as_secs()
+    }
+
+    /// Whether the log is to say `what` now: once in [`SAY_AGAIN`].
+    fn says(&self, what: &'static str) -> bool {
+        let mut said = self
+            .said
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let due = said.get(what).is_none_or(|at| at.elapsed() >= SAY_AGAIN);
+        if due {
+            said.insert(what, Instant::now());
+        }
+        due
     }
 
     fn stopping(&self) -> bool {
@@ -253,10 +280,13 @@ impl Server {
             secure: config.secure,
             random: config.random,
             words: serde_json::to_string(&config.words).unwrap_or_else(|_| "{}".into()),
+            network: config.network,
             wake: config.wake,
             asks: Mutex::new(tx),
             lives: live::Lives::default(),
+            thumbs: thumbs::Thumbs::default(),
             started: Instant::now(),
+            said: Mutex::default(),
         });
         let for_thread = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
@@ -310,6 +340,19 @@ impl Server {
         self.shared.lives.watched()
     }
 
+    /// The displays' small pictures devices asked for in the last [`THUMBS_WANTED_FOR`], by
+    /// their live pictures' ids, and how many a second: the app makes these, and no others.
+    pub fn watched_thumbs(&self) -> HashMap<String, u32> {
+        self.shared.thumbs.watched()
+    }
+
+    /// Where the small pictures go, from the thread that makes them.
+    pub fn thumbs(&self) -> ThumbsOut {
+        ThumbsOut {
+            shared: Arc::clone(&self.shared),
+        }
+    }
+
     /// `devices` don't get the live pictures `ids`: their windows are on those displays, and
     /// would show themselves.
     pub fn hold_back(&self, devices: HashSet<DeviceId>, ids: HashSet<String>) {
@@ -335,12 +378,17 @@ impl Server {
     }
 
     /// What devices asked for since the last call, but for what they no longer wait for:
-    /// told it failed, they may have asked again.
+    /// told it failed, they may have asked again. Nor what one asked that has lost Control, or
+    /// was disconnected, since.
     pub fn asks(&self) -> Vec<Ask> {
-        self.asks
-            .try_iter()
-            .filter(|a| a.since.elapsed() < REPLY_WAIT)
-            .collect()
+        let asked = self.asks.try_iter();
+        let asked: Vec<Ask> = asked.filter(|a| a.since.elapsed() < REPLY_WAIT).collect();
+        if asked.is_empty() {
+            return asked;
+        }
+        let i = self.shared.lock();
+        let controls = |id| i.devices.get(id).is_some_and(|d| d.role == Role::Control);
+        asked.into_iter().filter(|a| controls(a.device)).collect()
     }
 
     /// The PIN a new device joins with.
@@ -366,11 +414,9 @@ impl Server {
         Ok(())
     }
 
-    /// Every device, connected or remembered, in the order they joined.
+    /// Every device, connected or not, in the order they joined.
     pub fn devices(&self) -> Vec<DeviceView> {
-        let mut i = self.shared.lock();
-        let i = &mut *i;
-        i.forget_gone();
+        let i = self.shared.lock();
         let streams = &i.streams;
         i.devices
             .iter()
@@ -379,7 +425,7 @@ impl Server {
                 name: d.name.clone(),
                 role: d.role,
                 screen: d.screen.clone(),
-                remembered: d.remembered,
+                blocked: d.is_blocked(),
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,
                 reached: i.reached.get(&id).copied(),
@@ -403,7 +449,7 @@ impl Server {
         });
     }
 
-    /// Ends the device's session at once and forgets it.
+    /// Ends the device's session at once, and keeps it and its address out.
     pub fn disconnect(&self, id: DeviceId) {
         self.shared.change(|i| {
             i.devices.disconnect(id);
@@ -412,13 +458,30 @@ impl Server {
         });
     }
 
-    /// The device flashes its name, to tell which it is.
+    /// Lets a disconnected device in again: its page notices by itself.
+    pub fn let_in(&self, id: DeviceId) {
+        self.shared.change(|i| {
+            i.devices.let_in(id, unix_now());
+            i.unsaved = true;
+        });
+    }
+
+    /// Forgets a device: it may join again with the PIN.
+    pub fn forget(&self, id: DeviceId) {
+        self.shared.change(|i| {
+            i.devices.forget(id);
+            i.flashes.remove(&id);
+            i.unsaved = true;
+        });
+    }
+
+    /// The device flashes and beeps, with its letter and address, to tell which it is.
     pub fn flash(&self, id: DeviceId) {
         self.shared
             .change(|i| *i.flashes.entry(id).or_default() += 1);
     }
 
-    /// The remembered devices, when they changed since the last call: to be saved.
+    /// The devices, when those to be saved changed since the last call.
     pub fn unsaved_devices(&self) -> Option<Devices> {
         let mut i = self.shared.lock();
         std::mem::take(&mut i.unsaved).then(|| i.devices.clone())
@@ -431,6 +494,27 @@ impl Server {
                 i.unsaved = true;
             }
         });
+    }
+}
+
+/// How long after a device last asked for a small picture it still counts as wanted.
+pub const THUMBS_WANTED_FOR: Duration = thumbs::WANTED_FOR;
+
+/// The displays' small pictures' way to the devices that want them.
+pub struct ThumbsOut {
+    shared: Arc<Shared>,
+}
+
+impl ThumbsOut {
+    /// The newest one of the display whose live picture is `id`.
+    pub fn put(&self, id: &str, picture: Picture) {
+        self.shared.thumbs.put(id, picture);
+    }
+}
+
+impl std::fmt::Debug for ThumbsOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ThumbsOut").finish_non_exhaustive()
     }
 }
 
@@ -504,7 +588,9 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
             }
         };
         if !is_local(from.ip()) {
-            tracing::warn!("remote: a connection from outside the local network, refused");
+            if shared.says("outside") {
+                tracing::warn!("remote: a connection from outside the local network, refused");
+            }
             continue;
         }
         let Some(slot) = Slot::take(shared, from.ip(), &socket) else {

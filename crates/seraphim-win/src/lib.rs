@@ -25,6 +25,7 @@ pub mod live;
 pub mod maximize;
 pub mod media;
 pub mod music_stream;
+pub mod network;
 pub mod noise_audio;
 pub mod os;
 pub mod overlap;

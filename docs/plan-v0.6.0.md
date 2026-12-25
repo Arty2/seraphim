@@ -64,7 +64,7 @@ not saved, file exists" in the logs is a check that expects the refusal.
   "Joined with 3". Windows' duplicates and virtual ones the same.
 - **Demo:** CONTROL → OPERATOR (`core/demo.rs`, `TESTING.md`, the scripts).
 - **Seam Line:** the canvas draws it only when it's on, and it's off by default. Off, joined
-  tiles have no line between them. The tip that says "always shows it" goes.
+  tiles have no line between them, but for an overlap's two. The tip that says "always shows it" goes.
 - **Sketch:** a double click on empty canvas starts it, as the right click does. Drawing a
   diagonal shows both of the rectangle's; only the drawn one has end dots.
 - **Disconnected displays:** the tile's border, the number's square, the icon and every label

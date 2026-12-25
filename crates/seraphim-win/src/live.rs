@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use seraphim_core::model::IRect;
-use seraphim_core::remote::live::{FPS, KEY_EVERY, Nv12, fitted};
+use seraphim_core::remote::live::{FPS, KEY_EVERY, Nv12, Whole, fitted, scaled};
 use seraphim_core::settings::ScreenResolution;
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MSH264EncoderMFT, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVLowLatencyMode, ICodecAPI,
@@ -39,6 +39,37 @@ use crate::media::{Com, Mf};
 const TICKS: i64 = 10_000_000;
 /// How long the first picture may take: past this the capture has failed.
 const FIRST_WITHIN: Duration = Duration::from_secs(5);
+/// How long joined displays wait for each other's first picture; then one goes without.
+const TOGETHER_WITHIN: Duration = Duration::from_secs(1);
+
+/// What's sent: a display, or the ones joined into one picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    /// The later ones lie beneath the earlier.
+    pub parts: Vec<Part>,
+    /// The whole picture's size, pixels.
+    pub size: (u32, u32),
+    /// How large it's sent at most.
+    pub most: ScreenResolution,
+}
+
+impl Source {
+    /// Whether one display is all of the picture.
+    fn is_one(&self) -> bool {
+        let whole = |p: &Part| (p.at.w.unsigned_abs(), p.at.h.unsigned_abs()) == self.size;
+        matches!(&*self.parts, [p] if whole(p))
+    }
+}
+
+/// A display in a [`Source`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    pub gdi_name: String,
+    /// Where it is on the desktop.
+    pub rect: IRect,
+    /// Where it lies in the whole picture.
+    pub at: IRect,
+}
 
 /// A display being sent; dropped, it stops by itself a moment later: ending a capture can
 /// take longer than the UI may wait.
@@ -54,16 +85,14 @@ impl std::fmt::Debug for LiveDisplay {
 }
 
 impl LiveDisplay {
-    /// Starts sending the display `gdi_name` at `rect`, at most `most` large: `picture` gets
-    /// each encoded one (H.264, Annex B) with its size, on a thread of its own.
+    /// Starts sending `source`: `picture` gets each encoded one (H.264, Annex B) with its
+    /// size, on a thread of its own.
     ///
     /// # Errors
     ///
     /// When there's no thread for it. What fails later is told by [`Self::failed`].
     pub fn start(
-        gdi_name: String,
-        rect: IRect,
-        most: ScreenResolution,
+        source: Source,
         picture: impl FnMut(&[u8], (u32, u32)) + Send + 'static,
     ) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
@@ -72,7 +101,7 @@ impl LiveDisplay {
         std::thread::Builder::new()
             .name("live-display".into())
             .spawn(move || {
-                if let Err(e) = run(gdi_name, rect, most, &stop_, picture) {
+                if let Err(e) = run(&source, &stop_, picture) {
                     tracing::warn!(error = %e, "live picture stopped");
                     failed_.store(true, Ordering::Relaxed);
                 }
@@ -126,25 +155,27 @@ impl Seen {
 }
 
 fn run(
-    gdi_name: String,
-    rect: IRect,
-    most: ScreenResolution,
+    source: &Source,
     stop: &AtomicBool,
     mut picture: impl FnMut(&[u8], (u32, u32)),
 ) -> std::io::Result<()> {
     let _com = Com::start();
     let _mf = Mf::start();
-    let size = fitted(rect.w.unsigned_abs(), rect.h.unsigned_abs(), most);
-    let encoder = Encoder::new(size, most.bitrate()).map_err(std::io::Error::other)?;
+    let size = fitted(source.size.0, source.size.1, source.most);
+    let encoder = Encoder::new(size, source.most.bitrate()).map_err(std::io::Error::other)?;
     let capture = Capture::start(|| ())?;
-    capture.set_targets(vec![Target {
-        gdi_name: gdi_name.clone(),
-        rect,
-        width: size.0,
+    let mut parts: Vec<_> = (source.parts.iter())
+        .map(|p| (p, scaled(p.at, source.size, size), Seen::default()))
+        .collect();
+    let targets = parts.iter().map(|(p, at, _)| Target {
+        gdi_name: p.gdi_name.clone(),
+        rect: p.rect,
+        width: at.w.unsigned_abs(),
         interval_ms: 1000 / FPS,
         cursor: true,
-    }]);
-    let mut seen = Seen::default();
+    });
+    capture.set_targets(targets.collect());
+    let mut whole = Whole::default();
     let mut nv12 = Nv12::default();
     let mut frame = Vec::new();
     let began = Instant::now();
@@ -152,8 +183,26 @@ fn run(
     let mut due = Instant::now();
     let mut count = 0i64;
     while !stop.load(Ordering::Relaxed) {
-        if seen.update(&capture, &gdi_name) {
-            nv12.convert(&seen.rgba, seen.size, size, &mut frame);
+        let mut changed = false;
+        for (p, _, seen) in &mut parts {
+            changed |= seen.update(&capture, &p.gdi_name);
+        }
+        let late = frame.is_empty() && began.elapsed() > TOGETHER_WITHIN;
+        let here = parts.iter().filter(|(_, _, seen)| !seen.rgba.is_empty());
+        let here = here.count();
+        match &*parts {
+            _ if here == 0 || !(changed || late) => {}
+            [(_, _, seen)] if source.is_one() => {
+                nv12.convert(&seen.rgba, seen.size, size, &mut frame);
+            }
+            parts if here == parts.len() || late || !frame.is_empty() => {
+                whole.clear(size);
+                for (_, at, seen) in parts.iter().rev() {
+                    whole.put(size, &seen.rgba, seen.size, *at);
+                }
+                nv12.convert(&whole.rgba, size, size, &mut frame);
+            }
+            _ => {}
         }
         if !frame.is_empty() {
             for encoded in encoder

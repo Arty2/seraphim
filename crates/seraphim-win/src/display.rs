@@ -201,7 +201,11 @@ fn read_path(
         via_usb: usb_ancestor(&device_path),
         device_path,
         adapter_name: dxgi.adapter_name(tgt.adapterId),
-        output: output_tech(tgt.outputTechnology),
+        output: if is_miracast(tgt.adapterId, tgt.id) {
+            OutputTech::Miracast
+        } else {
+            output_tech(tgt.outputTechnology)
+        },
         rect,
         primary: p.x == 0 && p.y == 0,
         rotation: rotation(tgt.rotation),
@@ -405,6 +409,22 @@ fn target_name(adapter: LUID, id: u32) -> Option<DISPLAYCONFIG_TARGET_DEVICE_NAM
     };
     // SAFETY: packet type and size match.
     unsafe { device_info(&mut p) }.then_some(p)
+}
+
+/// Whether the target is a wireless display. Its path may name another output instead: the
+/// one the receiver says it's connected by, HDMI for one plugged into a TV.
+fn is_miracast(adapter: LUID, id: u32) -> bool {
+    let mut p = DISPLAYCONFIG_TARGET_BASE_TYPE {
+        header: header::<DISPLAYCONFIG_TARGET_BASE_TYPE>(
+            DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_BASE_TYPE,
+            adapter,
+            id,
+        ),
+        ..Default::default()
+    };
+    // SAFETY: packet type and size match.
+    let told = unsafe { device_info(&mut p) };
+    told && p.baseOutputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST
 }
 
 /// `DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2` (Windows 11 24H2 SDK), declared here because

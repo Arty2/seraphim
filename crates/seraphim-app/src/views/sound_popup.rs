@@ -193,9 +193,14 @@ pub fn show(ctx: &Context, app: &SeraphimApp, out: &mut Vec<Command>) {
         pos2(o.anchor.right(), o.anchor.top().max(popup.top())),
         pos2(popup.left(), o.anchor.bottom().min(popup.bottom())),
     );
-    let over = pointer.is_some_and(|p| {
-        popup.contains(p) || o.anchor.contains(p) || (bridge.is_positive() && bridge.contains(p))
-    });
+    // Typing the music's seed keeps it open too, wherever the pointer drifts.
+    let typing = ctx.memory(|m| m.has_focus(seed_field_id()));
+    let over = typing
+        || pointer.is_some_and(|p| {
+            popup.contains(p)
+                || o.anchor.contains(p)
+                || (bridge.is_positive() && bridge.contains(p))
+        });
     let close = if escape {
         true
     } else if o.sticky {
@@ -393,10 +398,14 @@ fn cue(
     }
 }
 
+fn seed_field_id() -> Id {
+    Id::unique("music seed field")
+}
+
 /// The music's seed, at the right of its header: digits only; Enter plays that piece.
 /// Shows the piece playing (or next) while it isn't being typed in.
 fn seed_field(ui: &mut Ui, at: Rect, app: &SeraphimApp, out: &mut Vec<Command>) {
-    let id = Id::unique("music seed field");
+    let id = seed_field_id();
     let now = app.music_pieces.now().to_string();
     // Read before the field draws: it gives the focus up on Enter.
     let focused = ui.memory(|m| m.has_focus(id));

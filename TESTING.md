@@ -44,8 +44,8 @@ What the build can and can't change on your PC:
 5. Work through **section 4**, starting with *New in this build*. The release build has no
    console; the log is in `%LOCALAPPDATA%\Seraphim\logs`.
 
-**What to send back:** for anything that's wrong, a screenshot, Settings (gear, or the
-yellow warning sign in its place) → **Debug** → copy button pasted in, and anything odd in
+**What to send back:** for anything that's wrong, a screenshot, Settings (gear, with a
+yellow dot after a problem) → **Debug** → copy button pasted in, and anything odd in
 the log. Settings → Debug leaves out names, serials, ids and paths, so it's safe to share.
 
 ### Demo mode (try this first)
@@ -216,7 +216,7 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### Test now: v0.6.0 (needs two displays)
+### Test now: v0.6.1 (needs two displays)
 - [ ] Put four windows on the second display: one plain, one maximized, one you'll move, one
       minimized. Unplug it. Within the disconnect delay and a few seconds the first three are on the main
       display, wholly on it, the maximized one still maximized; the minimized one stays minimized, and
@@ -238,9 +238,11 @@ Tick what works; note what doesn't.
       and no background left for a moment.
 - [ ] The Show panel has no ×. Holding Ctrl+Shift, docked or detached, its dock button is an × that closes it.
 - [ ] The detached Show panel's edge is one thin line, as thick at the top as at the sides.
-- [ ] Devices, off: address, QR code, PIN and Add Virtual Screen are there, grayed out; on: they work.
-- [ ] Devices: × at the right of its On / Off switch closes it, and so does Esc, which then does nothing
-      else: a docked Show panel stays, and Esc twice doesn't go to the widget.
+- [ ] Devices, off: address, QR code, and PIN are there, grayed out; on: they work.
+- [ ] Devices opens as a window, centered on Seraphim's: its header drags it, to another display too. Its button
+      brings it to the front when it's behind. × and Esc close it: a docked Show panel stays, and Esc twice doesn't
+      go to the widget. It grows and shrinks with its list. With its port taken by another program a yellow
+      warning sign is right of its title: its tooltip says why, a click opens Settings → Debug.
 - [ ] **Virtual screen that duplicates** (A, on a phone or tablet): Duplicate display 2, an audience display
       with nothing over it. The desktop plays without going black, for a few minutes. If it flashes, tap the
       screen, press Debug (bottom left) and send a picture of it: "began" and "ended" say why. Then
@@ -248,18 +250,67 @@ Tick what works; note what doesn't.
       still be picked in the Show panel's list and given a pattern.
 - [ ] The same in a browser on this PC, its window on display 2: a note instead of the desktop, within a
       second or two. Drag the window to another display: the desktop comes.
-- [ ] A watching device's buttons: Debug at the left; the gear, then Full Screen with its name, at the right.
+- [ ] A mirroring device's buttons: Debug at the left; Full Screen at the right, Exit Full Screen
+      while it is. They go 4 s after the last touch or movement, the pointer with them, also after one was pressed,
+      and stay away while a video starts or ends. Debug: white text over the whole picture, dimmed and still moving.
+      The PC's date, and its time to a tenth of a second, are on one line over the Debug button:
+      beside the PC's own clock, or another device's, how late
+      it is. On an iPhone, an Android phone and a TV: the right browser, its version, system and address, and
+      nothing cut off. Server names the Wi-Fi network the PC is on, as Windows does, and its speed; with the PC on
+      a cable, that. Play a video the browser can't (HEVC): Video says so, with the error.
+      Audio: with a video playing, its sound button off and on, and muted on the PC, state says which; "video has sound" is right.
+      Buttons, messages and the dashed frame of a lost link are black and white, and the PIN screen: a wrong PIN turns its fields white for a moment.
+      Debug is also at the bottom left of the PIN screen and of a disconnected device's: what the device is,
+      whether the PC answers, and nothing of the show, the PC's version or its network.
+      Switch Devices off with a device joined: its page stays, Debug opens in it, and a controlling device's Debug is copied. "works offline"
+      in Debug: note what an iPhone, an Android phone, Firefox and a TV say. Where it says yes, close the page and open
+      it again with Devices off: the logo, "Connection lost", and Debug; Devices on again, it goes on by itself.
+      A controlling phone has Debug as its last tab, a tablet held sideways as its last section; with the link
+      lost the tabs still switch. Its copy button puts all of it on the clipboard (Safari too). On a mirroring
+      device a QR code button is beside Debug, while that's open; the code shows only once it's pressed, alone on black in the
+      middle of the screen, and the two buttons stay, untouched for a while too. The code, read with a phone's camera off a TV and off a
+      tablet, gives the same `key: value` lines (YAML) as the screen, with the date and time to the minute. A mirroring device's buttons are
+      black and white only; a controlling one's have the accent.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
       (Safari too). Preview off: Next stays beside Live, crossed out;
       on a wide screen they're side by side too.
-- [ ] Two displays joined side by side: the right one's number square has its bottom left corner cut off, on the
-      canvas, in the Inspector, the table, the Show panel and the widget.
+- [ ] Two displays joined side by side: the right one's number square comes to a point at its left, towards the
+      other, on the canvas, in the Inspector, the table, the Show panel and the widget; nothing covers
+      or cuts the point, and it lies over nothing.
+- [ ] A wireless display (Win+K), best one whose receiver is plugged into a TV by HDMI: Miracast under its
+      name and in Specs → Connection, not HDMI, and `seraphim-cli displays` has `miracast`. Disconnect and
+      connect it again: note whether its name and place in the setup come back.
+- [ ] Every display disconnected or off for a minute with windows open (a laptop's lid closed on a dock, then
+      undocked): Seraphim's processor use in Task Manager's history stays near zero.
+- [ ] Two displays joined with an overlap, Seam Line off: the canvas shows its two dashed lines, the displays
+      themselves none. With an overlap of 0 neither shows any.
+- [ ] Devices, with a mirroring phone and a controlling one: the switch says Enabled; each has a header as a
+      tile's, with its letter (or a hand), its name, browser and address. The button after
+      the name changes it: Enter keeps, Esc leaves it and the window stays open. The link disconnects: see Disconnect, below.
+      Mirror is the Inspector's Duplicate menu, and both say the same; it also has the virtual screens, to share one. Pick a display the audience doesn't see:
+      Disconnected stands in the address's place, and its tooltip says why. Control on: Mirror is grayed out, and
+      its letter leaves the canvas unless it was renamed or set up; off: it mirrors again.
+- [ ] Two displays joined, both for the audience: Mirror lists them once (2 + 3), and a phone that mirrors them shows
+      the desktop across both, then a timer drawn once. Unmark one, then only the other: its half of the desktop turns
+      black on the phone, and the other half stays.
+- [ ] Remote Devices open over an audience display that a phone mirrors, and over one OBS captures: neither shows it, nor
+      Settings, nor the widget's right-click menu (Settings → Hide from Screen Captures on). Seraphim on a display left of the main one: both open there.
+- [ ] The logo turns into red dots while something is live, and back: nothing beside it or in it moves.
 - [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
       Previews → Preview Button in the Toolbar keeps it there.
 - [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it
       does, send the log.
 - [ ] A virtual screen with a device on it: browser and address under its name, Rename as on other
       displays, Join in Mode grayed out. Turn it to portrait: a phone held upright fills up.
+- [ ] **The whole app's reviews**: Identify with a portrait display and with two that duplicate each other: each label
+      is whole, on its own display, none over another.
+- [ ] Mute while something plays, and pick another output before the fade ends: the first is muted, at its level
+      from before; the second plays at its own. The same, unplugging the first instead: the second is muted.
+- [ ] Play a sound, Pause it for a few seconds, play on: it goes on to its end.
+- [ ] Detach the Show panel onto the second display, close it, unplug that display, open it: it's on one that's there.
+- [ ] Right-click the number of a display with more than 20 windows, in a small Seraphim window: the list scrolls.
+- [ ] Show panel → Media → Show the picture or video in its folder: Explorer opens with the file selected.
+- [ ] Rename a setup, and press Esc: the old name is back and the window stays open.
 
 ### Test now: v0.5.10, recovery
 
@@ -414,14 +465,29 @@ each prints, especially the `probe` table: it answers the questions in
 
 Needs a phone or tablet on the PC's network; two are better.
 
-- [ ] **Join**: Devices, first in the toolbar → on. Windows asks once about the firewall: allow
-      it. The dot shows on the button. Scan the QR code: the browser warns once, then the
+- [ ] **Join**: Devices, right of Settings in the toolbar → on. Windows asks once about the firewall: allow
+      it. The button turns blue, and gets a dot while a device is connected. Scan the QR code: the browser warns once, then the
       phone shows a screen. Type the address on another device: it asks for the PIN; three
       wrong ones make it wait.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
-- [ ] **Watch**: start a countdown; the phone and the screen change digits together. Choose
-      another screen's number for it; Flash shows which device it is; FTB blacks both out.
+- [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick
+      another display under Mirror; FTB blacks both out.
+- [ ] **Reveal** (the flash icon): the device flashes white with, in black, its letter, name and address, and beeps once. On an
+      iPhone and an Android phone: without a touch since it joined by the QR code it may stay silent; after one it beeps.
+- [ ] **Disconnect** (the link): the phone says it was disconnected by the operator, its letter leaves the canvas, and under Devices only its
+      header stays, with the unlink icon on and the trash can. The QR code and the PIN, in another browser on it
+      too, don't let it in; another phone joins as before. Still so after Seraphim restarts. The unlink icon: the phone
+      comes back by itself in 5 s, mirroring. Disconnect and forget it: it asks for the PIN, and joins with it.
+- [ ] **On a tablet**, sideways: under the two pictures, the displays where they stand, as in the widget, with the
+      virtual screens' names under them; a tap works on that one. A display not for the audience is a dashed
+      outline. The desktops move at the rate picked at the bottom left; Off shows none. In Task Manager,
+      Seraphim's CPU at 2 FPS is about what it is at Off, and falls back a few seconds after the page closes.
+- [ ] **Send Next to Live**, on the PC and a device: dimmed until something waits in Next, then red; it puts all of
+      it Live. A click on the left picture puts everything back in Next.
+- [ ] **Toolbar**: Settings and Devices follow the version. Dock the Show panel: they go to its right side, over its own
+      buttons, and Layout and what follows starts where the canvas does; in Table too, and in a narrow window.
+- [ ] A remote control's card on the canvas stands right of the px button, not over it.
 - [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
       sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
 - [ ] **Media, masks and patterns from a device**: the four places show their pictures, a
@@ -431,7 +497,7 @@ Needs a phone or tablet on the PC's network; two are better.
       and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
       the PC with the Show panel closed still shows on the device.
 - [ ] **A video on a device**: on an iPhone, an Android phone, a TV and a PC's browser, a
-      Watch device on a screen playing an MP4 (H.264) plays it silently, by itself, within
+      mirroring device on a screen playing an MP4 (H.264) plays it silently, by itself, within
       about half a second of the screen; the timer, masks and FTB lie over it. The button
       at the bottom right turns its sound on there; the PC's Mute and volume act on it too
       (an iPhone keeps its own volume). Pause, over 30 s too, seek, Loop, another fit, size,
@@ -442,12 +508,12 @@ Needs a phone or tablet on the PC's network; two are better.
       nothing on the PC plays it; Pause and the device's seek bar act on it. Without Loop,
       Play turns to paused at its end, in the tray too, and Play starts it over.
 - [ ] **Audience displays only**: with no display marked, a new device says to mark one, and a
-      Control device's screens are all greyed out. Mark display 2: Watch shows it, Control
+      Control device's screens are all greyed out. Mark display 2: a mirroring one shows it, Control
       can choose it; display 1 stays grey, there and in Devices, whose tooltip says why.
       Unmark 2: it leaves the devices at once. A virtual screen can always be chosen, unless
       it follows a display that isn't marked. Holding FTB on the device leaves display 1 as
       it is; Sync Settings is greyed out there. The panic button silences a device's video.
-- [ ] **The desktop, live**: an audience display with nothing on it: a Watch device shows its
+- [ ] **The desktop, live**: an audience display with nothing on it: a mirroring device shows its
       desktop, pointer included, within a second or two, moving smoothly and less than half
       a second late; no yellow border on the display. Its colors match. Seraphim's own output
       windows aren't in it. Start a timer: the timer alone; clear it: the desktop is back.
@@ -478,28 +544,29 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **Stop on the soundboard** (main window, right above the waiting music; it stays put when
       the sounds scroll): stops every sound and the
       music; bright while one plays, dimmed otherwise. `100 %` still fits the narrower volume.
-- [ ] **Volume and seeking from a device**: pick 5 % then 65 % for the PC and for a video: each
+- [ ] **Volume and seeking from a device**: the PC's volume is at the right end of the sounds' bar on a
+      tablet. Pick 5 % then 65 % for the PC and for a video: each
       fades over the Fade Time, up and down, and the list keeps its width and doesn't jump
       back meanwhile. Mute and unmute fade; a level picked while muted fades in from nothing.
       Drag a video's seek bar, with mpv and with Windows' player, playing, paused, paused
       over 30 s, and at its end: every screen showing it goes there and the bar agrees with
       it. In the Show panel too, a video's Mute now fades.
-- [ ] **Remembered**: with Remember This Device ticked, quit and start Seraphim: the device
-      comes back by itself. Disconnect: it needs the PIN again. New PIN: the old QR code
-      doesn't work.
+- [ ] **Coming back**: quit and start Seraphim: a device that joined by the QR code comes back by
+      itself. Close its page: Devices has Forget in Reveal's place; after it the device needs the PIN.
+      New PIN: the old QR code doesn't work.
 - [ ] **Link lost**: phone to flight mode: a dashed frame, the timer still counting; back on,
       it reconnects. The same after the PC sleeps.
 - [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.
       Settings → Remote: Off, On and Last State at start; another Port moves the address.
-- [ ] **Virtual screen**: Devices → Add Virtual Screen. The Inspector opens on A, which is on the canvas right of the displays. Until
-      a device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
+- [ ] **Virtual screen**: a phone joins: A is added, on the canvas by the audience display it duplicates (Mirror under
+      Devices says which). Pick Virtual Screen there: it stands right of the displays. While no device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
       its border is solid, A is in a square with a cut corner, and the device's browser and address
-      are under its name. Click it: the Show panel sets its timer; a Watch device on A shows
+      are under its name. Click it: the Show panel sets its timer; a mirroring device on A shows
       it and no display does. Its Inspector looks as a display's:
       rename it with the pencil; Join With is greyed out. Duplicate display 2: it shows what 2
       does, stands above or below 2 on the canvas, its Inspector says Duplicate of 2, and the Show panel opens on 2. Restart: it's still there. Close the device's page,
-      then click the disconnected icon in A's square: A is gone. Two devices on one screen: the
-      first's address and +1. A phone with Control: its browser and address are on its card.
+      then click the disconnected icon in A's square: A is gone. Two phones: A and B. Disconnect A's phone after renaming A: the next
+      device to join gets A as it was. A phone with Control: its browser and address are on its card.
 - [ ] **Virtual screen's picture**: A duplicates an audience display with nothing over its desktop. 1080p
       is sharper on the device than 720p, and the picture comes back by itself after the change (watch
       the processor and the Wi-Fi). Fit, Cover and Stretch on a phone and a 16:10 tablet, and on
@@ -765,7 +832,7 @@ screens, Identify side by side) need a second extended screen.
       Esc ends it.
 - [ ] **Settings**: Reset Defaults under the sections asks twice; Check for Updates in
       About; the version in the title bar opens About;
-      Start with Windows starts in the tray (sign out and in); CPU / RAM after the gear.
+      Start with Windows starts in the tray (sign out and in); CPU / RAM after the frame rate.
 - [ ] **Profiles**: save with an audience screen, unmark it, load: marked again.
 - [ ] **Countdown**: digits in Segoe UI Bold, smooth edges; none moves as they change;
       the colon and overtime's + centered on the digits' height; with Heads Up and Time's
@@ -1302,7 +1369,7 @@ request #3, in rough order of risk.
 - [ ] Resize from every edge and corner.
 - [ ] Layout ↔ Table (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+J); Show panel (Ctrl+B).
-- [ ] In Table, Interactive and fps are hidden; the gear follows Preview.
+- [ ] In Table, Interactive and fps are hidden; only Preview follows, while it's shown.
 - [ ] Table's Inspector: its button above Mute, or Ctrl+J, opens it for the selected row; Queue,
       Discard and Apply line up with it. Closed at first, and remembered apart from Layout's:
       closing it in Table leaves Layout's open, and the other way round, after a restart too.
@@ -1320,7 +1387,7 @@ request #3, in rough order of risk.
       buttons never run under the window buttons); widen it and the labels come back.
 - [ ] Icons look sharp at 100 %, 125 % and 150 % scaling (not soft or blurry).
 - [ ] The version label sits on the SERAPHIM wordmark's baseline.
-- [ ] While the session has logged problems, a yellow warning sign replaces the gear; it
+- [ ] While the session has logged problems, a yellow dot is on the gear, which then
       opens Settings → Debug.
 - [ ] Quit and reopen: size, position, view and toggles are restored
       (on another display too, and with mixed scaling if you have it).
@@ -1645,7 +1712,9 @@ request #3, in rough order of risk.
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] EPSON R starts off, dashed, with the disconnected icon for its number: the canvas's grid shows through it, with Power On in its middle, and EPSON L's
       picture fades out over the overlap. Inspector → Mode → Fade off: no fade; on again.
-      Click Power On: a count for 6 s, then both pictures whole. PJLink tab → Standby: off again.
+      Click Power On: a count for 6 s, then both pictures whole. PJLink tab → Copy: its name, serial number, address and hours as Markdown; not there on a display with no projector. Standby: off again.
+- [ ] Show panel → Media: Bunny.png (the face, close up) and Burrow.mp4 are in the first places. The video on a
+      display plays on the canvas, and Pause stops it there.
 - [ ] Drag the video player from the main display to a projector and double-click it (Interactive
       on): its film fills both projectors, no taskbar, and shows on the foyer's screen and, under
       the timer, the speaker's. Again: back as it was. The same on the main display.
@@ -1678,7 +1747,7 @@ request #3, in rough order of risk.
       the panel shows its own picture and settings.
 - [ ] Space on a screen's video pauses that screen's only. Restart: each screen has its own
       media back.
-- [ ] Sync Settings (right of Live) on: the other screens match at once, then follow the
+- [ ] Sync Settings (right of Send Next to Live) on: the other screens match at once, then follow the
       timer, media, masks and patterns, and Live. A blackout stays one screen's. Off: they
       stay as they are, each set on its own again.
 - [ ] Sync Settings on: quit, connect another display, start: it matches the display last
@@ -1709,9 +1778,9 @@ request #3, in rough order of risk.
       bytes 12–15 are 00), no device paths or endpoint ids; warnings and errors listed.
 
 ### Problems indicator
-- [ ] On a clean start, no warning sign next to the gear. Cause a warning (e.g. set a global
-      shortcut another app owns, or start with a garbage `seraphim.conf.toml`): an amber
-      triangle appears left of the gear (Layout and Table); its tooltip counts errors
+- [ ] On a clean start, no dot on the gear. Cause a warning (e.g. set a global
+      shortcut another app owns, or start with a garbage `seraphim.conf.toml`): a yellow
+      dot appears on the gear's corner (Layout and Table); its tooltip counts errors
       and warnings; clicking it opens Settings at Debug, which lists them.
 
 ### Robustness

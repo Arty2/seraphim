@@ -1,9 +1,11 @@
-//! The devices that joined: their role, their screen, and the ones remembered.
+//! The devices that joined: their role and their screen.
 //!
 //! `seraphim.devices.toml` holds the remembered ones, each with a SHA-256 hash of its
-//! token, never the token: the file alone lets nobody in.
+//! token, never the token: the file alone lets nobody in. The disconnected ones are in it
+//! too, so that they stay out.
 
 use std::io;
+use std::net::IpAddr;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -12,15 +14,15 @@ use sha2::Digest as _;
 /// `seraphim.devices.toml`'s format version.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// The most devices at once, connected or remembered.
+/// The most devices kept, connected or not.
 pub const MAX_DEVICES: usize = 64;
 
 /// The longest device name kept, characters.
 pub const MAX_NAME_CHARS: usize = 40;
 
-/// How long a device that isn't remembered may be gone before it has to join again,
-/// seconds: long enough for a locked phone or a Wi-Fi drop.
-pub const FORGET_AFTER_SECS: i64 = 30 * 60;
+/// How long a device has to be gone before it makes room for a new one in a full list,
+/// seconds: longer than a locked phone or a Wi-Fi drop.
+pub const MAKES_ROOM_AFTER_SECS: i64 = 30 * 60;
 
 /// What a device may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -74,19 +76,33 @@ pub struct Device {
     /// Unix seconds.
     pub first_seen: i64,
     pub last_seen: i64,
-    /// It gets in again without the PIN. Only these are saved.
+    /// Disconnected on the PC: neither it nor its address gets in, whatever PIN it has,
+    /// until the PC lets it in again or forgets it.
     #[serde(skip)]
-    pub remembered: bool,
+    blocked: bool,
+    /// Where it was last. Saved only of a disconnected one, which is known by it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    address: Option<IpAddr>,
+}
+
+impl Device {
+    pub fn is_blocked(&self) -> bool {
+        self.blocked
+    }
 }
 
 #[derive(Serialize, Deserialize)]
 struct File {
     schema_version: u32,
+    /// Those that get in, without the PIN.
     #[serde(default)]
     devices: Vec<Device>,
+    /// The disconnected ones. Apart, so a version that doesn't know of them lets none in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    disconnected: Vec<Device>,
 }
 
-/// Every device, connected or remembered, in the order they joined.
+/// Every device, connected or not, in the order they joined.
 #[derive(Debug, Clone, Default)]
 pub struct Devices {
     list: Vec<(DeviceId, Device)>,
@@ -102,23 +118,25 @@ pub struct Loaded {
 }
 
 impl Devices {
-    /// A device joins. `None` when [`MAX_DEVICES`] are in and none can make room (never
-    /// one that's `connected`).
+    /// A device joins, and gets in without the PIN from now on. `None` when [`MAX_DEVICES`]
+    /// are in and none can make room: never one that's `connected` or was disconnected.
     pub fn join(
         &mut self,
         name: &str,
         token: TokenHash,
-        remembered: bool,
         now: i64,
         connected: impl Fn(DeviceId) -> bool,
     ) -> Option<DeviceId> {
         if self.list.len() >= MAX_DEVICES {
-            // The one not remembered that's been gone longest makes room.
+            // The one that's been gone longest makes room.
             let oldest = self
                 .list
                 .iter()
                 .enumerate()
-                .filter(|(_, (id, d))| !d.remembered && d.last_seen < now && !connected(*id))
+                .filter(|(_, (id, d))| {
+                    let away = now.saturating_sub(d.last_seen) >= MAKES_ROOM_AFTER_SECS;
+                    away && !d.blocked && !connected(*id)
+                })
                 .min_by_key(|(_, (_, d))| d.last_seen)
                 .map(|(i, _)| i)?;
             self.list.remove(oldest);
@@ -130,7 +148,8 @@ impl Devices {
             token,
             first_seen: now,
             last_seen: now,
-            remembered,
+            blocked: false,
+            address: None,
         }))
     }
 
@@ -141,13 +160,40 @@ impl Devices {
         id
     }
 
-    /// The device this token belongs to.
+    /// The device this token lets in: none for a disconnected one's.
     pub fn find(&self, token: &str) -> Option<DeviceId> {
+        self.holder(token)
+            .filter(|(_, d)| !d.blocked)
+            .map(|(id, _)| id)
+    }
+
+    /// Whose token it is, let in or not.
+    fn holder(&self, token: &str) -> Option<(DeviceId, &Device)> {
         let hash = TokenHash::of(token);
-        self.list
-            .iter()
-            .find(|(_, d)| d.token == hash)
-            .map(|(id, _)| *id)
+        self.iter().find(|(_, d)| d.token == hash)
+    }
+
+    /// Whether one that comes `from` this address with this token is kept out: it's a
+    /// disconnected one, or at the address of one.
+    pub fn keeps_out(&self, token: Option<&str>, from: IpAddr) -> bool {
+        match token.and_then(|t| self.holder(t)) {
+            Some((_, d)) => d.blocked,
+            None => self
+                .list
+                .iter()
+                .any(|(_, d)| d.blocked && d.address == Some(from)),
+        }
+    }
+
+    /// The device with this token is at `from` now. Whether that has to be saved.
+    pub fn seen_at(&mut self, token: &str, from: IpAddr) -> bool {
+        let Some(id) = self.holder(token).map(|(id, _)| id) else {
+            return false;
+        };
+        self.get_mut(id).is_some_and(|d| {
+            let moved = d.address.replace(from) != Some(from);
+            moved && d.blocked
+        })
     }
 
     pub fn get(&self, id: DeviceId) -> Option<&Device> {
@@ -166,29 +212,32 @@ impl Devices {
         }
     }
 
-    /// Ends its session and forgets it.
+    /// Ends its session and keeps it out, until [`Self::let_in`] or [`Self::forget`].
+    /// Let in again it starts anew, with no screen and no Control.
     pub fn disconnect(&mut self, id: DeviceId) {
-        self.list.retain(|(i, _)| *i != id);
+        if let Some(d) = self.get_mut(id) {
+            d.blocked = true;
+            d.role = Role::default();
+            d.screen = None;
+        }
     }
 
-    /// Forgets the devices that aren't remembered, aren't `connected` and have been gone
-    /// [`FORGET_AFTER_SECS`].
-    pub fn forget_gone(&mut self, now: i64, connected: impl Fn(DeviceId) -> bool) {
-        self.list.retain(|(id, d)| {
-            d.remembered || connected(*id) || now - d.last_seen < FORGET_AFTER_SECS
-        });
+    /// Lets a disconnected device in again, without the PIN.
+    pub fn let_in(&mut self, id: DeviceId, now: i64) {
+        if let Some(d) = self.get_mut(id) {
+            d.blocked = false;
+            // Not the first to make room for another.
+            d.last_seen = now;
+        }
+    }
+
+    /// Ends its session and forgets it: it may join again with the PIN.
+    pub fn forget(&mut self, id: DeviceId) {
+        self.list.retain(|(i, _)| *i != id);
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (DeviceId, &Device)> {
         self.list.iter().map(|(id, d)| (*id, d))
-    }
-
-    /// The remembered ones only: who may still get in after the server stopped.
-    #[must_use]
-    pub fn remembered(&self) -> Self {
-        let mut kept = self.clone();
-        kept.list.retain(|(_, d)| d.remembered);
-        kept
     }
 
     /// Reads `seraphim.devices.toml`; one that can't be understood is moved aside.
@@ -205,8 +254,11 @@ impl Devices {
         match crate::tomlfile::from_str::<File>(&text) {
             Ok(f) if f.schema_version <= SCHEMA_VERSION => {
                 let mut devices = Devices::default();
-                for mut d in f.devices.into_iter().take(MAX_DEVICES) {
-                    d.remembered = true;
+                // The disconnected ones first: none is let in for want of room.
+                let out = f.disconnected.into_iter().map(|d| (true, d));
+                let all = out.chain(f.devices.into_iter().map(|d| (false, d)));
+                for (blocked, mut d) in all.take(MAX_DEVICES) {
+                    d.blocked = blocked;
                     d.name = clean_name(&d.name);
                     devices.push(d);
                 }
@@ -219,40 +271,61 @@ impl Devices {
         }
     }
 
-    /// The remembered devices as the file's text.
+    /// The devices as the file's text.
     ///
     /// # Errors
     ///
     /// When they can't be written as TOML.
     pub fn to_toml(&self) -> Result<String, crate::tomlfile::Error> {
+        let which = |blocked| {
+            let list = self.list.iter().map(|(_, d)| d);
+            list.filter(move |d| d.blocked == blocked).cloned()
+        };
         crate::tomlfile::to_string(&File {
             schema_version: SCHEMA_VERSION,
-            devices: self
-                .list
-                .iter()
-                .filter(|(_, d)| d.remembered)
-                .map(|(_, d)| d.clone())
+            devices: which(false)
+                .map(|d| Device { address: None, ..d })
                 .collect(),
+            disconnected: which(true).collect(),
         })
     }
 }
 
-/// A name fit to show and save: one line, no control characters, not too long.
+/// Whether a character shows nothing itself but may turn the text round it, or hide that two
+/// names differ. The joiners inside an emoji and some scripts' words aren't among them.
+fn is_hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
+/// Joins letters or emoji; nothing by itself.
+fn is_joiner(c: char) -> bool {
+    matches!(c, '\u{200c}' | '\u{200d}')
+}
+
+/// A name fit to show and save: one line, no control or hidden characters, not too long.
 fn clean_name(name: &str) -> String {
+    if !says_something(name) {
+        return "Device".to_owned();
+    }
     let n: String = name
         .chars()
+        .filter(|c| !is_hidden(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .take(MAX_NAME_CHARS)
         .collect();
-    let n = n.trim();
-    if n.is_empty() { "Device" } else { n }.to_owned()
+    n.trim().to_owned()
 }
 
-/// Whether a name has anything to show: not only spaces and control characters.
+/// Whether a name has anything to show: not only spaces, control and hidden characters.
 pub fn says_something(name: &str) -> bool {
     name.chars()
+        .filter(|c| !is_hidden(*c))
         .take(MAX_NAME_CHARS)
-        .any(|c| !c.is_control() && !c.is_whitespace())
+        .any(|c| !c.is_control() && !c.is_whitespace() && !is_joiner(c))
 }
 
 /// What to call a device at first, from its browser's `User-Agent`.
@@ -307,12 +380,12 @@ pub fn browser_from_agent(agent: &str) -> Option<&'static str> {
     known.map(|(_, name)| *name)
 }
 
-/// Where a connected device is. Kept while it's connected and shown on the PC only: never
-/// saved, logged or told to another device.
+/// Where a connected device is. Kept while it's connected and shown on the PC and on that
+/// device only: never logged or told to another device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reached {
     pub browser: Option<&'static str>,
-    pub address: std::net::IpAddr,
+    pub address: IpAddr,
 }
 
 impl Reached {
@@ -347,25 +420,26 @@ mod tests {
     }
 
     #[test]
-    fn remembered_devices_come_back_and_no_token_is_saved() {
+    fn devices_come_back_and_no_token_is_saved() {
         let mut d = Devices::default();
         let a = d
-            .join("iPad", TokenHash::of("token-a"), true, 100, |_| false)
+            .join("iPad", TokenHash::of("token-a"), 100, |_| false)
             .unwrap();
-        d.join("iPhone", TokenHash::of("token-b"), false, 100, |_| false)
+        d.join("iPhone", TokenHash::of("token-b"), 100, |_| false)
             .unwrap();
         let dev = d.get_mut(a).unwrap();
         dev.role = Role::Control;
         dev.screen = Some("V1".into());
         let text = d.to_toml().unwrap();
-        assert!(!text.contains("token-a") && !text.contains("iPhone"));
+        assert!(!text.contains("token-a"));
         let path = file("round.toml");
         crate::settings::write_atomic(&path, text.as_bytes()).unwrap();
         let back = Devices::load(&path);
         assert!(back.writable);
         let id = back.devices.find("token-a").unwrap();
         assert_eq!(back.devices.get(id), d.get(a));
-        assert_eq!(back.devices.find("token-b"), None);
+        assert_eq!(back.devices.get(id).map(|d| d.role), Some(Role::Control));
+        assert!(back.devices.find("token-b").is_some());
     }
 
     #[test]
@@ -378,64 +452,93 @@ mod tests {
     }
 
     #[test]
-    fn a_disconnected_device_is_out() {
+    fn a_disconnected_device_stays_out_until_let_in() {
+        let (tv, other): (IpAddr, IpAddr) = ([192, 0, 2, 7].into(), [192, 0, 2, 8].into());
         let mut d = Devices::default();
-        let a = d
-            .join("TV", TokenHash::of("t"), true, 0, |_| false)
-            .unwrap();
+        let a = d.join("TV", TokenHash::of("t"), 0, |_| false).unwrap();
+        assert!(!d.seen_at("t", tv));
+        d.get_mut(a).unwrap().role = Role::Control;
+        assert!(!d.keeps_out(Some("t"), tv) && !d.keeps_out(None, tv));
         d.disconnect(a);
         assert_eq!(d.find("t"), None);
+        // Nor from elsewhere, nor another browser on it.
+        assert!(d.keeps_out(Some("t"), other) && d.keeps_out(None, tv));
+        assert!(d.keeps_out(Some("made up"), tv) && !d.keeps_out(None, other));
+        // Over a restart too, with its address.
+        let path = file("out.toml");
+        std::fs::write(&path, d.to_toml().unwrap()).unwrap();
+        let mut d = Devices::load(&path).devices;
+        let (a, dev) = d.iter().next().unwrap();
+        assert!(dev.is_blocked() && dev.role == Role::Watch);
+        assert!(d.keeps_out(Some("t"), other) && d.keeps_out(None, tv));
+        // It moved: its old address may be another's now.
+        assert!(d.seen_at("t", other) && !d.seen_at("t", other));
+        assert!(d.keeps_out(None, other) && !d.keeps_out(None, tv));
+        d.let_in(a, 0);
+        assert_eq!(d.find("t"), Some(a));
+        assert!(!d.keeps_out(None, other));
+    }
+
+    #[test]
+    fn one_already_in_stays_in_at_a_disconnected_ones_address() {
+        let at: IpAddr = [192, 0, 2, 7].into();
+        let mut d = Devices::default();
+        let a = d.join("a", TokenHash::of("a"), 0, |_| false).unwrap();
+        d.join("b", TokenHash::of("b"), 0, |_| false).unwrap();
+        d.seen_at("a", at);
+        d.disconnect(a);
+        assert!(!d.keeps_out(Some("b"), at));
+    }
+
+    #[test]
+    fn the_address_of_a_device_let_in_isnt_saved() {
+        let mut d = Devices::default();
+        d.join("a", TokenHash::of("a"), 0, |_| false).unwrap();
+        d.seen_at("a", [192, 0, 2, 7].into());
+        assert!(!d.to_toml().unwrap().contains("192.0.2.7"));
+    }
+
+    #[test]
+    fn a_forgotten_device_may_join_again() {
+        let mut d = Devices::default();
+        let a = d.join("TV", TokenHash::of("t"), 0, |_| false).unwrap();
+        d.disconnect(a);
+        d.forget(a);
+        assert_eq!(d.find("t"), None);
+        assert!(!d.keeps_out(Some("t"), [192, 0, 2, 7].into()));
         // Its id isn't given to the next one.
-        assert_ne!(
-            d.join("TV", TokenHash::of("u"), true, 0, |_| false),
-            Some(a)
-        );
+        assert_ne!(d.join("TV", TokenHash::of("u"), 0, |_| false), Some(a));
     }
 
     #[test]
-    fn devices_not_remembered_are_forgotten_once_gone() {
+    fn a_full_list_takes_a_new_device_in_place_of_the_one_gone_longest() {
         let mut d = Devices::default();
-        let kept = d.join("a", TokenHash::of("a"), true, 0, |_| false).unwrap();
-        let here = d
-            .join("b", TokenHash::of("b"), false, 0, |_| false)
-            .unwrap();
-        d.join("c", TokenHash::of("c"), false, 0, |_| false)
-            .unwrap();
-        d.forget_gone(FORGET_AFTER_SECS - 1, |id| id == here);
-        assert_eq!(d.iter().count(), 3);
-        d.forget_gone(FORGET_AFTER_SECS, |id| id == here);
-        let left: Vec<_> = d.iter().map(|(id, _)| id).collect();
-        assert_eq!(left, [kept, here]);
-    }
-
-    #[test]
-    fn a_full_list_takes_a_new_device_only_in_place_of_one_not_remembered() {
-        let mut d = Devices::default();
-        for n in 0..MAX_DEVICES - 1 {
-            d.join("r", TokenHash::of(&n.to_string()), true, 0, |_| false)
+        let out = d.join("out", TokenHash::of("out"), 0, |_| false).unwrap();
+        d.disconnect(out);
+        let here = d.join("here", TokenHash::of("here"), 1, |_| false).unwrap();
+        for n in 2..MAX_DEVICES {
+            let at = i64::try_from(n).unwrap();
+            d.join("away", TokenHash::of(&n.to_string()), at, |_| false)
                 .unwrap();
         }
-        let guest = d
-            .join("guest", TokenHash::of("guest"), false, 5, |_| false)
-            .unwrap();
-        // Not while it's connected, however long ago that began.
-        let here = |id| id == guest;
-        assert_eq!(d.join("new", TokenHash::of("new"), true, 9, here), None);
-        assert!(
-            d.join("new", TokenHash::of("new"), true, 9, |_| false)
-                .is_some()
-        );
-        assert_eq!(d.find("guest"), None);
-        assert_eq!(
-            d.join("one more", TokenHash::of("x"), true, 9, |_| false),
-            None
-        );
+        let new = |d: &mut Devices, now| d.join("new", TokenHash::of("new"), now, |id| id == here);
+        // Not while all of them may only be locked phones.
+        assert_eq!(new(&mut d, MAKES_ROOM_AFTER_SECS + 1), None);
+        assert!(new(&mut d, MAKES_ROOM_AFTER_SECS + 2).is_some());
+        // Neither the one that's here nor the one kept out, though both came before it.
+        assert!(d.find("2").is_none() && d.find("3").is_some());
+        assert!(d.find("here").is_some() && d.get(out).is_some());
+        assert_eq!(d.iter().count(), MAX_DEVICES);
     }
 
     #[test]
     fn names_are_one_clean_line() {
         assert_eq!(clean_name(" a\nb\u{1b} "), "a b");
         assert_eq!(clean_name("\t"), "Device");
+        // Nothing turns the text round, or makes a name look like another's.
+        assert_eq!(clean_name("\u{202e}iPad\u{200b}"), "iPad");
+        assert_eq!(clean_name("\u{200d}\u{feff}"), "Device");
+        assert_eq!(clean_name("👩\u{200d}🚀"), "👩\u{200d}🚀");
         assert_eq!(clean_name(&"é".repeat(99)).chars().count(), MAX_NAME_CHARS);
     }
 

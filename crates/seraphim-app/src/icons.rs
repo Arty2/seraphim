@@ -130,6 +130,7 @@ mod tests {
             Icon::ChevronDown,
             Icon::Cursor1,
             Icon::Seraphim,
+            Icon::SeraphimLive,
         ] {
             let svg = icon.svg();
             assert!(svg.starts_with("<svg"), "{}", icon.name());

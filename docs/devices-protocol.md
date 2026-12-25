@@ -24,10 +24,9 @@ server's own address. Otherwise the answer is 403.
 `POST /join`
 
 ```json
-{ "pin": "1234", "remember": true, "name": "Companion" }
+{ "pin": "1234", "name": "Companion" }
 ```
 
-- `remember` (optional): the device gets in again after Seraphim restarts, without the PIN.
 - `name` (optional, since v0.5.7): what Devices lists it as, at most 40 characters. Without
   one the name comes from the `User-Agent`. Older versions ignore it. It's only for the first
   time: a device that joins again keeps the name it has, which may have been changed on the PC.
@@ -36,6 +35,7 @@ server's own address. Otherwise the answer is 403.
 |---|---|
 | 200 | In. `Set-Cookie: seraphim=<token>` is the device's way in: send it back as `Cookie` with every request, and keep it as you would a password |
 | 400 | Not JSON of this shape |
+| 403 `{"blocked": true}` | Disconnected on the PC, or at the address of a device that was: the PIN wasn't looked at. Ask `/me` again now and then |
 | 403 `{"wait": 0}` | A wrong PIN; `wait`: seconds before the next try is looked at. A 403 without JSON is about the headers, above |
 | 429 `{"wait": 20}` | Too soon after wrong ones; the PIN wasn't looked at |
 | 503 `{"full": true}` | The list of devices is full |
@@ -43,10 +43,17 @@ server's own address. Otherwise the answer is 403.
 A device joins as **Watch**: it's told of one screen, and can ask for nothing. Someone at the PC
 makes it **Control**.
 
-`GET /me` answers 200 while the token is good, else 401. `POST /remember` with `{"on": false}`
-changes `remember`, and `POST /leave` with `{}` ends the session and forgets the device.
+`GET /network` tells a device that joined which network the PC has on the address the device came to:
+`name` (Windows' name for it, or null), `wifi`, and `speed` in bits a second, or null; `{}` when it's not
+known. A browser never tells a page its own network.
 
-A device that isn't remembered is forgotten after 30 minutes away.
+`GET /me` answers 200 while the token is good, 403 `{"blocked": true}` while the device is kept
+out, else 401. A device disconnected on the PC keeps its token: once it's let in there, `/me` is
+200 again, and it's **Watch**. `POST /leave` with `{}` ends the session and forgets the device.
+
+A token stays good, over Seraphim's restarts too, until the device leaves or is forgotten on the PC.
+Seraphim keeps 64 devices: with that many, a new one takes the place of the one gone longest, if that's
+30 minutes or more.
 
 ## Events
 
@@ -57,11 +64,12 @@ device counts as connected while it has one open.
 |---|---|
 | `state` | Everything the device may know, whole, on connecting and after each change |
 | `ping` | `{}`, after 5 seconds with nothing else. Take three missed ones for a lost connection |
-| `gone` | `{}`: disconnected on the PC. The token no longer works |
+| `gone` | `{"blocked": true}`: disconnected on the PC, and kept out until it's let in there. `false`: forgotten, so the token no longer works |
 
 `state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch` or `control`),
-`remembered` and `flash`, a count that goes up when the PC asks the device to show which one it
-is. `show` is `remote::state::State`:
+`remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
+Reveal on the PC: the device then shows which one it is, by its screen's letter and its address,
+and beeps. `show` is `remote::state::State`:
 
 - `version`: see [Versions](#versions). **0 is a server the app hasn't told of the show yet: wait
   for the next event.**
@@ -71,6 +79,8 @@ is. `show` is `remote::state::State`:
   there and nothing else, and can't change it.
 - In a screen, `live` is what it shows; `staged` says which sections wait in Preview, and `own`
   what they hold. `blackout` is black whatever `live` says.
+- A display says `at`, where its top left corner is on the PC's desktop, `[x, y]` in its pixels:
+  with `width` and `height`, the layout. A Watch device isn't told.
 - A virtual screen may say `fit` (`cover` or `stretch`; the whole picture, with bars, when it
   isn't there) for a device of another shape and for the desktop in it, and `turned_deg` (90,
   180 or 270) for how it stands, clockwise. At 90 and 270 its picture is upright, taller than
@@ -82,6 +92,11 @@ is. `show` is `remote::state::State`:
 own is. `GET /picture/<id>`, `/video/<id>` and `/live/<id>` are the stills, video files and live
 desktop that `state` names, for as long as it does. A video answers `Range`, and `If-Range` with its
 `ETag`. A live desktop sends pictures all the time: nothing for a few seconds is a lost link.
+
+`GET /thumb/<id>/<fps>`, with the `<id>` of a live desktop, is a small still of it (a JPEG about 320
+pixels wide) for a layout of the displays. Ask again as often as `<fps>` says, 1 to 10; the PC
+captures it only while devices ask, and stops 3 seconds after the last. Send its `ETag` back as
+`If-None-Match`: 304 is a display that stands still, 204 one whose first picture isn't there yet.
 
 ## Requests
 

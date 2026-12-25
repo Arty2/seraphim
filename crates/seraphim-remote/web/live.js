@@ -2,6 +2,7 @@
 // as one film without an end; Media Source Extensions play it as it comes. An iPhone has
 // them by another name.
 
+import { stamp, video as told } from "./debug.js";
 import { placeBox, silentVideo } from "./video.js";
 
 const Source = globalThis.ManagedMediaSource ?? globalThis.MediaSource;
@@ -21,6 +22,9 @@ const HOLD_MS = 4000;
 const BEHIND = { far: 1, late: 0.3, at: 0.1, faster: 1.1 };
 /** Seconds of the film kept behind, and how much more before they're let go. */
 const KEPT = { behind: 5, more: 10 };
+
+/** Debug's rate is over this long: pictures come in bursts. */
+const RATE_MS = 2000;
 
 /** A virtual screen's fits, as the page's styles call them. */
 const FILLS = { cover: "cover", stretch: "fill" };
@@ -43,7 +47,7 @@ export class Desktop {
     this.shows = false;
     this.screen = null;
     /** For Debug: what it does, what it plays, how often it began and why it last ended. */
-    this.told = { state: "off", kind: "", began: 0, ended: "" };
+    this.told = { bytes: 0, state: "off", kind: "", began: 0, ended: "" };
     addEventListener("pointerdown", () => {
       for (const v of this.box.children) v.play().catch(() => {});
     });
@@ -124,7 +128,12 @@ export class Desktop {
     // What the page waits for of the browser: one thing at a time, by one listener each,
     // however long it plays. Once stopped it may never come: the wait ends then, too.
     let waits = null;
-    const settled = () => new Promise((done, bad) => { waits = { done, bad }; });
+    const settled = () => {
+      const wait = new Promise((done, bad) => { waits = { done, bad }; });
+      // What it was for may fail at once, and then nothing waits for it.
+      wait.catch(() => {});
+      return wait;
+    };
     signal.addEventListener("abort", () => waits?.bad(signal.reason), { once: true });
     heard(QUIET_MS.first);
     this.told.state = "starting";
@@ -169,6 +178,7 @@ export class Desktop {
         const { done, value } = await reader.read();
         if (done || signal.aborted) break;
         heard(QUIET_MS.next);
+        this.told.bytes += value.length;
         const added = settled();
         buffer.appendBuffer(value);
         await added;
@@ -195,7 +205,7 @@ export class Desktop {
     // Over: the desktop was covered, or the link went. The next state says which; until
     // then the last picture stays, but not for long.
     this.told.state = this.failed ? "can't play" : "waiting";
-    this.told.ended = `${new Date().toLocaleTimeString()} ${why}`;
+    this.told.ended = `${stamp()} ${why}`;
     if (this.failed) this.clear();
     this.changed();
     if (this.failed) return;
@@ -235,19 +245,27 @@ export class Desktop {
     if (this.video) this.video.style.objectFit = FILLS[this.screen.fit] ?? "contain";
   }
 
-  /** For Debug, line by line. */
+  /** For Debug. */
   debug() {
     const { state, kind, began, ended } = this.told;
-    if (state === "off") return [state];
+    if (state === "off") return { state: "none", "last ended": ended };
     const v = this.video;
-    const q = v?.getVideoPlaybackQuality?.();
-    return [
+    // Since Debug last asked.
+    const now = performance.now();
+    const [bytes, at] = this.asked ?? [this.told.bytes, now];
+    const rate = now > at ? ((this.told.bytes - bytes) * 8) / (now - at) / 1000 : 0;
+    if (now - at >= RATE_MS || !this.asked) {
+      this.asked = [this.told.bytes, now];
+      this.rate = rate;
+    }
+    return {
       state,
-      v && `${v.videoWidth} × ${v.videoHeight}, ${(this.behind ?? 0).toFixed(2)} s behind, × ${v.playbackRate}`,
-      q && `${q.totalVideoFrames} pictures, ${q.droppedVideoFrames} dropped`,
-      kind,
-      `began ${began} ×`,
-      ended && `ended ${ended}`,
-    ].filter(Boolean);
+      ...(v ? told(v) : {}),
+      behind: v && `${(this.behind ?? 0).toFixed(2)} s`,
+      rate: v && `${(this.rate ?? 0).toFixed(1)} Mbit/s`,
+      format: kind,
+      starts: began,
+      "last ended": ended,
+    };
   }
 }

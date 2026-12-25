@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sketch: devices in the toolbar, and a wireless display</title>
+<!-- How many devices are connected, in the toolbar, and a wireless display's mark: not decided. Self-contained. ?s=<section id> shows one section.
+Icons: IBM Carbon, Apache-2.0 (CARBON-ICONS-LICENSE). -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1c;--bg2:#232323;--bg3:#2b2b2b;--cv:#181818;--pop:#2a2a2a;--ln:#363636;--ln2:#444;--tx:#e4e4e4;--tx2:#a8a8a8;--tx3:#8c8c8c;--acc:#33b1ff;--pre:#42be65;--dng:#da1e28;--warn:#ff832b}
+body{font:13px/1.35 "Segoe UI",Selawik,Inter,system-ui,sans-serif;color:var(--tx);background:#101010;padding:28px;width:1240px}
+section{margin-bottom:44px}h2{font-size:17px;font-weight:600;margin-bottom:4px}h2+p{color:var(--tx2);max-width:860px;margin-bottom:18px}
+.row{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}.col{display:flex;flex-direction:column;gap:10px}
+.lbl{color:var(--tx2);font-size:12px;font-weight:600}.note{color:var(--tx2);font-size:12px;max-width:352px;line-height:1.5}.note b{color:var(--tx)}.note li{margin:0 0 5px 16px}
+.i{width:18px;height:18px;fill:currentColor;flex:none;display:block}.i.s{width:14px;height:14px}
+.b{height:34px;min-width:34px;padding:0 8px;border-radius:6px;background:var(--bg3);display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid transparent;white-space:nowrap;color:var(--tx);position:relative}
+.b.q{background:none;color:var(--tx2)}.b.on{border-color:var(--acc);color:var(--acc)}.b.w{width:100%}
+.dim{opacity:.4}
+.bar{height:50px;background:var(--bg2);border-bottom:1px solid var(--ln);display:flex;align-items:center;gap:8px;padding:0 14px}
+.brand{font-size:16px;letter-spacing:3px;margin-right:4px}.ver{color:var(--tx3);font:11.5px Consolas,monospace;margin-right:12px}
+.logo{width:22px;height:22px;border-radius:50%;border:5px dotted #ff6b72}
+.dot{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.cnt{color:var(--acc);font-weight:600}
+.pop{width:354px;background:var(--pop);border:1px solid var(--ln2);border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,.55);padding:12px}
+.hd{display:flex;align-items:center;gap:8px;height:34px;margin-bottom:4px}.caps{font-size:10.5px;font-weight:600;letter-spacing:.8px;color:var(--tx2);flex:1}
+.sw{width:32px;height:18px;border-radius:9px;background:#555;position:relative}.sw:after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#ddd}.sw.on{background:var(--acc)}.sw.on:after{left:16px;background:#fff}
+.join{display:flex;gap:14px}.qr{width:132px;height:132px;background:#fff;flex:none}
+.sm{font-size:11.5px;color:var(--tx3)}.mono{font:12px/1.55 Consolas,"DejaVu Sans Mono",monospace}.pin{font:26px/34px Consolas,"DejaVu Sans Mono",monospace;letter-spacing:0}
+hr{border:0;border-top:1px solid var(--ln);margin:10px 0 6px}
+.f{height:34px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);padding:0 9px;display:flex;align-items:center;flex:1;min-width:0}
+.dev{margin-bottom:9px}.l{display:flex;align-items:center;gap:8px}.l2{margin:6px 0 0 16px;display:flex;gap:8px;flex-wrap:wrap}
+.st{width:6px;height:6px;margin:0 1px;border-radius:50%;background:var(--pre);flex:none}.st.off{background:var(--ln2)}
+.sq{width:34px;height:34px;display:block;overflow:visible;flex:none}.sq text{font:600 13px "Segoe UI",Inter,sans-serif;text-anchor:middle}
+.card{display:flex;align-items:center;gap:10px;height:48px}.card .t{flex:1;min-width:0}.nm{font-weight:600}.card .sm,.card .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.warn{color:var(--warn)}
+.menu{width:264px;background:var(--pop);border:1px solid var(--ln2);border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,.55);padding:6px}
+.mi{display:flex;align-items:center;gap:10px;height:42px;padding:0 8px 0 12px;border-radius:5px}.mi.on{background:#333}.mi.dim{opacity:.4}.mi .sm{margin-left:auto}
+.strip{display:flex;align-items:center;gap:6px}
+.cv{background:var(--cv);border:1px solid var(--ln);border-radius:6px;padding:22px 26px 26px;position:relative}
+.hdn{display:flex;align-items:center;gap:9px;height:40px}.hdn .nm{font-size:13px}
+.tile{height:150px;background:linear-gradient(120deg,#28575a,#2f6a63);border:1px solid var(--dng)}
+.ov{position:absolute;border-left:1px dashed var(--dng)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><symbol id="i-devices" viewBox="0 0 32 32"><path d="M10,30H4a2,2,0,0,1-2-2V16a2,2,0,0,1,2-2h6a2,2,0,0,1,2,2V28A2,2,0,0,1,10,30ZM4,16V28h6V16Z"/><path d="M28,4H6A2,2,0,0,0,4,6v6H6V6H28V20H14v2h2v4H14v2h9V26H18V22H28a2,2,0,0,0,2-2V6A2,2,0,0,0,28,4Z"/></symbol>
+<symbol id="i-settings" viewBox="0 0 32 32"><path d="M27,16.76c0-.25,0-.5,0-.76s0-.51,0-.77l1.92-1.68A2,2,0,0,0,29.3,11L26.94,7a2,2,0,0,0-1.73-1,2,2,0,0,0-.64.1l-2.43.82a11.35,11.35,0,0,0-1.31-.75l-.51-2.52a2,2,0,0,0-2-1.61H13.64a2,2,0,0,0-2,1.61l-.51,2.52a11.48,11.48,0,0,0-1.32.75L7.43,6.06A2,2,0,0,0,6.79,6,2,2,0,0,0,5.06,7L2.7,11a2,2,0,0,0,.41,2.51L5,15.24c0,.25,0,.5,0,.76s0,.51,0,.77L3.11,18.45A2,2,0,0,0,2.7,21L5.06,25a2,2,0,0,0,1.73,1,2,2,0,0,0,.64-.1l2.43-.82a11.35,11.35,0,0,0,1.31.75l.51,2.52a2,2,0,0,0,2,1.61h4.72a2,2,0,0,0,2-1.61l.51-2.52a11.48,11.48,0,0,0,1.32-.75l2.42.82a2,2,0,0,0,.64.1,2,2,0,0,0,1.73-1L29.3,21a2,2,0,0,0-.41-2.51ZM25.21,24l-3.43-1.16a8.86,8.86,0,0,1-2.71,1.57L18.36,28H13.64l-.71-3.55a9.36,9.36,0,0,1-2.7-1.57L6.79,24,4.43,20l2.72-2.4a8.9,8.9,0,0,1,0-3.13L4.43,12,6.79,8l3.43,1.16a8.86,8.86,0,0,1,2.71-1.57L13.64,4h4.72l.71,3.55a9.36,9.36,0,0,1,2.7,1.57L25.21,8,27.57,12l-2.72,2.4a8.9,8.9,0,0,1,0,3.13L27.57,20Z"/><path d="M16,22a6,6,0,1,1,6-6A5.94,5.94,0,0,1,16,22Zm0-10a3.91,3.91,0,0,0-4,4,3.91,3.91,0,0,0,4,4,3.91,3.91,0,0,0,4-4A3.91,3.91,0,0,0,16,12Z"/></symbol>
+<symbol id="i-cursor--1" viewBox="0 0 32 32"><path d="M23,28a1,1,0,0,1-.71-.29l-6.13-6.14-3.33,5a1,1,0,0,1-1,.44,1,1,0,0,1-.81-.7l-6-20A1,1,0,0,1,6.29,5l20,6a1,1,0,0,1,.7.81,1,1,0,0,1-.44,1l-5,3.33,6.14,6.13a1,1,0,0,1,0,1.42l-4,4A1,1,0,0,1,23,28Zm0-2.41L25.59,23l-7.16-7.15,5.25-3.5L7.49,7.49l4.86,16.19,3.5-5.25Z"/></symbol>
+<symbol id="i-template" viewBox="0 0 32 32"><path d="M26,6v4H6V6H26m0-2H6A2,2,0,0,0,4,6v4a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V6a2,2,0,0,0-2-2Z"/><path d="M10,16V26H6V16h4m0-2H6a2,2,0,0,0-2,2V26a2,2,0,0,0,2,2h4a2,2,0,0,0,2-2V16a2,2,0,0,0-2-2Z"/><path d="M26,16V26H16V16H26m0-2H16a2,2,0,0,0-2,2V26a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V16a2,2,0,0,0-2-2Z"/></symbol>
+<symbol id="i-video" viewBox="0 0 32 32"><path d="M21,26H4a2,2,0,0,1-2-2V8A2,2,0,0,1,4,6H21a2,2,0,0,1,2,2v4.06l5.42-3.87A1,1,0,0,1,30,9V23a1,1,0,0,1-1.58.81L23,19.94V24A2,2,0,0,1,21,26ZM4,8V24H21V18a1,1,0,0,1,1.58-.81L28,21.06V10.94l-5.42,3.87A1,1,0,0,1,21,14V8Z"/></symbol>
+<symbol id="i-wifi" viewBox="0 0 32 32"><circle cx="16" cy="25" r="2"/><path d="M10.47,19.2334l1.4136,1.4131a5.9688,5.9688,0,0,1,8.2229-.0093L21.52,19.2236a7.9629,7.9629,0,0,0-11.05.01Z"/><path d="M6.229,14.9927l1.4136,1.4135a11.955,11.955,0,0,1,16.7041-.01L25.76,14.9829a13.9514,13.9514,0,0,0-19.5313.01Z"/><path d="M30,10.7412a19.94,19.94,0,0,0-28,0v.0225L3.4043,12.168a17.9336,17.9336,0,0,1,25.1811-.01L30,10.7432Z"/></symbol>
+</svg>
+<script>
+const I=(n,c='')=>`<svg class="i ${c}"><use href="#i-${n}"/></svg>`;
+// A number's square: d a display, j one joined to its left, v a virtual screen, c a device in control.
+const sq=(k,t,{s=34,fill='#2b2b2b',st='#2b2b2b',col='#a8a8a8'}={})=>{const a=.5,b=s-.5,m=s/2,c=Math.round(s*.3),p=s*.25;
+ const pts={d:[[a,a],[b,a],[b,b],[a,b]],j:[[a,a],[b,a],[b,b],[a,b],[a-p,m]],v:[[a,a],[b,a],[b,b-c],[b-c,b],[a,b]]}[k=='c'?'v':k];
+ const inner=k=='c'||t=='off'?`<use href="#i-${t=='off'?'screen--off':'touch--1-down'}" x="${m-9}" y="${m-9}" width="18" height="18" fill="${col}"/>`:`<text x="${m}" y="${m+4.7}" fill="${col}">${t}</text>`;
+ return `<svg class="sq" style="width:${s}px;height:${s}px"><polygon points="${pts.map(x=>x.join()).join(' ')}" fill="${fill}" stroke="${st}"/>${inner}</svg>`};
+const bar=(dev)=>`<div class="bar"><span class="logo"></span><span class="brand">SERAPHIM</span><span class="ver">v0.6.0</span>${dev}<span class="b">${I('template')}Layout</span><span class="b">${I('cursor--1')}Interactive</span><span class="b">${I('video')}60 FPS</span><span class="b">${I('settings')}</span></div>`;
+const S=[
+['toolbar','Where Devices is','First in the toolbar, after the version. The mark says whether it\'s on.',`<div class="col" style="width:100%">
+ <div class="lbl">As built: off, on (a dot), in trouble (an orange dot)</div>${bar(`<span class="b">${I('devices')}</span>`)}${bar(`<span class="b">${I('devices')}<i class="dot"></i></span>`)}${bar(`<span class="b">${I('devices')}<i class="dot" style="background:var(--warn)"></i></span>`)}
+ <div class="lbl" style="margin-top:12px">Proposed: on, it says how many devices are connected</div>${bar(`<span class="b on">${I('devices')}<span class="cnt">2</span></span>`)}</div>`],
+['wireless','A wireless display','Windows treats it as any display. It says it\'s wireless (Miracast), not how good the connection is.',`<div class="cv l" style="gap:60px"><div class="col"><div class="lbl">Now</div><div class="hdn">${sq('d','5',{s:30,fill:'#3a3a3a',st:'#4a4a4a',col:'#fff'})}<div><div class="nm">MEETING ROOM TV</div><div class="sm">Samsung · 55″ · Miracast · Graphics Card</div></div></div></div><div class="col"><div class="lbl">Proposed</div><div class="hdn">${sq('d','5',{s:30,fill:'#3a3a3a',st:'#4a4a4a',col:'#fff'})}<div><div class="nm">MEETING ROOM TV</div><div class="sm l" style="gap:5px">Samsung · 55″ · ${I('wifi','s')} Wireless · Graphics Card</div></div></div></div></div>`]];
+const only=new URLSearchParams(location.search).get('s');
+document.body.insertAdjacentHTML('beforeend',S.filter(x=>!only||x[0]==only).map(([id,h,p,c])=>`<section id="${id}"><h2>${h}</h2><p>${p}</p><div class="row">${c}</div></section>`).join(''));
+</script></body></html>

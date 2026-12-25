@@ -1465,6 +1465,63 @@ impl Show {
         self.set_audience(&id, false);
     }
 
+    /// The screen for a device that only mirrors, by id: the virtual one it `has`, else a free
+    /// one, else a new one. `kept` are those of the other devices, there or not. A new one
+    /// duplicates the display it had, else `display`, the audience's: with neither there's
+    /// nothing to show it yet, and `None`. With no room for one more, it has the display.
+    pub fn screen_for_device(
+        &mut self,
+        has: Option<&str>,
+        kept: &[String],
+        display: Option<&str>,
+    ) -> Option<String> {
+        if let Some(v) = has.and_then(|id| self.virtual_screen(id)) {
+            return Some(v.id());
+        }
+        let had = has.filter(|id| !crate::remote::is_virtual(id));
+        if had.is_none() {
+            let free = |v: &&VirtualScreen| !kept.contains(&v.id()) && self.is_for_newcomers(v);
+            if let Some(v) = self.virtual_screens.iter().find(free) {
+                return Some(v.id());
+            }
+        }
+        let follows = had.or(display)?.to_owned();
+        Some(self.add_virtual_of(Some(&follows)).unwrap_or(follows))
+    }
+
+    /// Adds a virtual screen that duplicates display `follows`, or has a show of its own,
+    /// and returns its id; `None` when there's no room.
+    pub fn add_virtual_of(&mut self, follows: Option<&str>) -> Option<String> {
+        let number = self.add_virtual()?;
+        let added = self.virtual_screens.iter_mut().find(|v| v.number == number);
+        if let Some(v) = added {
+            v.follows = follows.map(str::to_owned);
+        }
+        Some(crate::virtuals::id(number))
+    }
+
+    /// Whether a device may be given virtual screen `v` without anyone's choice: not one
+    /// that duplicates a display the audience doesn't see, where it would see nothing, nor
+    /// one with something of its own on it that isn't for the audience, as notes for the
+    /// speaker.
+    fn is_for_newcomers(&self, v: &VirtualScreen) -> bool {
+        let id = v.id();
+        self.is_audience(self.source(&id))
+            || v.follows.is_none() && self.screen(&id) == Screen::default()
+    }
+
+    /// Whether virtual screen `v` is as it was added, whatever it duplicates: nothing of it
+    /// is lost when it goes.
+    pub fn is_untouched(&self, v: &VirtualScreen) -> bool {
+        let id = v.id();
+        let added = VirtualScreen {
+            number: v.number,
+            follows: v.follows.clone(),
+            ..Default::default()
+        };
+        *v == added && !self.is_audience(&id) && self.screen(&id) == Screen::default()
+    }
+
     /// The screen whose layers `id` shows: the one it follows, for a virtual screen that
     /// does; else itself.
     pub fn source<'a>(&'a self, id: &'a str) -> &'a str {
@@ -2752,6 +2809,64 @@ mod tests {
         show.update("V1", |s| s.blackout = true);
         show.keep_only_blackouts();
         assert_eq!(show, Show::default());
+    }
+
+    #[test]
+    fn a_device_gets_a_virtual_screen_as_it_joins() {
+        let mut show = Show::default();
+        let ids = |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).into()).collect() };
+        let follows = |show: &Show, id: &str| show.virtual_screen(id).unwrap().follows.clone();
+        // Nothing for the audience yet: none.
+        assert_eq!(show.screen_for_device(None, &[], None), None);
+        assert!(show.virtual_screens.is_empty());
+        // A new one, with the audience's display. It keeps it, shared or not.
+        let a = show.screen_for_device(None, &[], Some("HALL"));
+        assert_eq!(a.as_deref(), Some("V1"));
+        assert_eq!(follows(&show, "V1").as_deref(), Some("HALL"));
+        let kept = ids(&["V1"]);
+        assert_eq!(show.screen_for_device(Some("V1"), &kept, None), a);
+        // One that had a display: a new one that duplicates it.
+        let real = show.screen_for_device(Some("SIDE"), &kept, Some("HALL"));
+        assert_eq!(real.as_deref(), Some("V2"));
+        assert_eq!(follows(&show, "V2").as_deref(), Some("SIDE"));
+        // A free one goes to the next to join, as it is, while the audience sees what it
+        // duplicates; one kept for a device doesn't.
+        show.set_audience("HALL", true);
+        let shut = show.clone().screen_for_device(None, &kept, Some("HALL"));
+        assert_eq!(shut.as_deref(), Some("V3"));
+        show.set_audience("SIDE", true);
+        let next = show.screen_for_device(None, &kept, Some("HALL"));
+        assert_eq!(next.as_deref(), Some("V2"));
+        assert_eq!(follows(&show, "V2").as_deref(), Some("SIDE"));
+        // Nor does one with something private on it, unless the audience sees it.
+        show.virtual_screens[1].follows = None;
+        show.update("V2", |s| s.message = "Wrap up".into());
+        let next = show.screen_for_device(None, &kept, Some("HALL"));
+        assert_eq!(next.as_deref(), Some("V3"));
+        show.set_audience("V2", true);
+        let next = show.screen_for_device(Some("V9"), &ids(&["V1", "V3"]), Some("HALL"));
+        assert_eq!(next.as_deref(), Some("V2"));
+        // No room: the display itself.
+        while show.add_virtual().is_some() {}
+        let all: Vec<String> = show.virtual_screens.iter().map(VirtualScreen::id).collect();
+        let full = show.screen_for_device(None, &all, Some("HALL"));
+        assert_eq!(full.as_deref(), Some("HALL"));
+        let full = show.screen_for_device(Some("HALL"), &all, None);
+        assert_eq!(full.as_deref(), Some("HALL"));
+    }
+
+    #[test]
+    fn an_untouched_virtual_screen_has_nothing_to_lose() {
+        let mut show = Show::default();
+        show.add_virtual();
+        show.virtual_screens[0].follows = Some("HALL".into());
+        assert!(show.is_untouched(&show.virtual_screens[0]));
+        show.update("V1", |s| s.message = "Wrap up".into());
+        assert!(!show.is_untouched(&show.virtual_screens[0]));
+        show.update("V1", |s| s.message.clear());
+        assert!(show.is_untouched(&show.virtual_screens[0]));
+        show.virtual_screens[0].name = "Lectern".into();
+        assert!(!show.is_untouched(&show.virtual_screens[0]));
     }
 
     #[test]

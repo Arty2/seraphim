@@ -189,6 +189,10 @@ pub struct ScreenState {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    /// Where its top left corner is on the PC's desktop, for a display: devices in control
+    /// draw the layout by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<(i32, i32)>,
     /// The size of the display it's a copy of, for a virtual screen that follows one: the
     /// media is moved, and tiled, in that one's pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -316,13 +320,12 @@ impl State {
     }
 
     /// The screen a Watch device shows: the one chosen for it (`id`), if it's there; with
-    /// none chosen, the audience's first, else the first it may have. Never one that isn't
-    /// open to devices.
+    /// none chosen, the audience's first. Never one that isn't open to devices.
     pub fn watched(&self, id: Option<&str>) -> Option<&ScreenState> {
         let mut open = self.screens.iter().filter(|s| s.open);
         match id {
             Some(id) => open.find(|s| s.id == id),
-            None => open.clone().find(|s| s.audience).or_else(|| open.next()),
+            None => open.find(|s| s.audience),
         }
     }
 
@@ -389,6 +392,7 @@ impl State {
                 .watched(id)
                 .map(|s| ScreenState {
                     name: String::new(),
+                    at: None,
                     staged: Staged::default(),
                     own: s.live.clone(),
                     ..s.clone()
@@ -438,6 +442,7 @@ impl ScreenState {
             name,
             width,
             height,
+            at: None,
             copy_of: None,
             fit: whole(),
             turned_deg: 0,
@@ -609,6 +614,7 @@ mod tests {
         let mut second = screen("EPS-2-SERIAL", "2", &s);
         second.audience = true;
         second.open = true;
+        second.at = Some((1920, 0));
         State {
             version: VERSION,
             preview_on: true,
@@ -624,7 +630,7 @@ mod tests {
         assert!(s.screens[1].waiting(Section::Timer));
         let json = serde_json::to_string(&s.for_watch(Some("EPS-2-SERIAL"))).unwrap();
         assert!(json.contains("Welcome"));
-        for no in ["Secret", "SERIAL", "Projector", "\"key\":\"1\""] {
+        for no in ["Secret", "SERIAL", "Projector", "\"key\":\"1\"", "\"at\""] {
             assert!(!json.contains(no), "{no} in {json}");
         }
     }
@@ -723,9 +729,11 @@ mod tests {
         s.screens[1].audience = false;
         assert_eq!(s.watched(None), None);
         assert_eq!(s.watched(Some("DEL-1-SERIAL")), None);
-        // A virtual screen is open though the audience doesn't see it.
+        // A virtual screen is open though the audience doesn't see it: it may have notes for
+        // the speaker, so only by choice.
         s.screens[0].open = true;
-        assert_eq!(s.watched(None).unwrap().key, "1");
+        assert_eq!(s.watched(None), None);
+        assert_eq!(s.watched(Some("DEL-1-SERIAL")).unwrap().key, "1");
         // Its display was unplugged: nothing, rather than another screen's show.
         assert_eq!(s.watched(Some("gone")), None);
         assert!(s.for_watch(Some("gone")).screens.is_empty());

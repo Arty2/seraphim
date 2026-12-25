@@ -1,13 +1,14 @@
 //! Window styling and shell calls: DWM corners, capture exclusion, topmost, message boxes,
 //! opening links.
 
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, MAX_PATH, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMNCRP_DISABLED, DWMNCRP_USEWINDOWSTYLE, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
     DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DWMWCP_ROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK,
@@ -288,15 +289,29 @@ pub fn open(target: &str) {
     }
 }
 
+/// Windows' own Explorer, by its full path: a bare name is looked for in the current
+/// folder too, which a file dialog may have moved to one with an `explorer.exe` of its own.
+fn explorer() -> Option<std::path::PathBuf> {
+    let mut folder = [0u16; MAX_PATH as usize];
+    // SAFETY: fills the buffer, whose length the binding passes.
+    let len = unsafe { GetWindowsDirectoryW(Some(&mut folder)) } as usize;
+    let folder = folder.get(..len).filter(|f| !f.is_empty())?;
+    Some(std::path::PathBuf::from(String::from_utf16_lossy(folder)).join("explorer.exe"))
+}
+
 /// Opens Explorer at `path`'s folder with the file selected.
 pub fn reveal(path: &std::path::Path) {
+    let Some(explorer) = explorer() else {
+        tracing::warn!("showing a file in Explorer failed: no Windows folder");
+        return;
+    };
     let args = format!("/select,\"{}\"", path.display());
     // SAFETY: valid NUL-terminated strings; a null directory is allowed.
     let r = unsafe {
         ShellExecuteW(
             None,
             w!("open"),
-            w!("explorer.exe"),
+            &HSTRING::from(explorer.as_path()),
             &HSTRING::from(args),
             None,
             SW_SHOWNORMAL,
@@ -648,15 +663,37 @@ pub fn bring_forward(h: Hwnd) {
     let _ = unsafe { SetForegroundWindow(hwnd(h)) };
 }
 
-/// Seraphim's own top-level window with this exact title (another app's never counts).
+/// Seraphim's own top-level window with this exact title.
 pub fn own_window(title: &str) -> Option<Hwnd> {
+    own_windows(title).into_iter().next()
+}
+
+/// Seraphim's own top-level windows with this exact title. Another app's never counts, nor
+/// hides Seraphim's: Windows' own Settings has the title Seraphim's has.
+pub fn own_windows(title: &str) -> Vec<Hwnd> {
     use windows::Win32::System::Threading::GetCurrentProcessId;
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
-    // SAFETY: plain Win32 calls; the title outlives them.
-    unsafe {
-        let h = FindWindowW(None, &HSTRING::from(title)).ok()?;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
+    /// Looked through at most: windows come and go meanwhile.
+    const MOST: usize = 64;
+    let title = HSTRING::from(title);
+    let mut found = Vec::new();
+    let mut last = None;
+    for _ in 0..MOST {
+        // SAFETY: plain Win32 call; the title outlives it, and a window that's gone meanwhile
+        // only ends the search.
+        let Ok(h) = (unsafe { FindWindowExW(None, last, None, &title) }) else {
+            break;
+        };
         let mut pid = 0u32;
-        GetWindowThreadProcessId(h, Some(&mut pid));
-        (pid == GetCurrentProcessId()).then_some(Hwnd(h.0 as isize))
+        // SAFETY: plain Win32 calls; `pid` is valid for them.
+        let own = unsafe {
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            pid == GetCurrentProcessId()
+        };
+        if own {
+            found.push(Hwnd(h.0 as isize));
+        }
+        last = Some(h);
     }
+    found
 }

@@ -642,7 +642,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                     start: *at,
                     grab,
                 };
-                ui.ctx().data_mut(|x| x.insert_temp(gone_drag_id(), drag));
+                ui.ctx().data_mut(|x| {
+                    x.insert_temp(gone_drag_id(), drag);
+                    // One left by a drag whose release this view didn't see.
+                    x.remove::<(i32, i32)>(Id::unique("canvas_gone_drop"));
+                });
             }
             if resp.drag_stopped() {
                 let drop: Option<(i32, i32)> = ui.ctx().data_mut(|x| {
@@ -880,7 +884,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     // Duplicate monitors' floating headers, each by its source's labels, in one row: they narrow when there are too
     // many for full width, and move aside (left or right) so none overlaps another.
-    let lo = rect.left() + FLOAT_MARGIN;
+    // Right of the units button, which is as high as a box over the topmost tiles.
+    let lo = rect.left() + CORNER + theme::BUTTON_H + FLOAT_GAP;
     let hi = rect.right() - FLOAT_MARGIN;
     let n = sources().count() as f32;
     // No wider than the narrowest source tile, so a duplicate box matches the tile it
@@ -943,7 +948,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         // Beside the sound's link, when that comes up here.
         let w = (rects[i].width() - views::audio::ARROW_ROOM)
             .clamp(BADGE + 2.0 * MIRROR_PAD.x, FLOAT_W + 2.0 * MIRROR_PAD.x);
-        let left = rects[i].left();
+        let left = rects[i].left().max(lo);
         self::floating(&placed, i, left, w, &floating_area, &in_the_way, true)
     });
 
@@ -1017,7 +1022,11 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
                 start: m.rect,
                 grab,
             };
-            ui.ctx().data_mut(|x| x.insert_temp(drag_id(), d));
+            ui.ctx().data_mut(|x| {
+                x.insert_temp(drag_id(), d);
+                // As for a disconnected one's.
+                x.remove::<(i32, i32)>(Id::unique("canvas_drop"));
+            });
             out.push(Command::Select(m.key.clone()));
         }
         if resp.drag_stopped() {
@@ -1046,12 +1055,14 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (mine, theirs, a) in &edge_guides {
         draw_edge_guide(ui, *mine, *theirs, a);
     }
-    // Joined pairs with Seam Line on: a dashed seam where their tiles meet, over both
-    // pictures, as on the screens. With an overlap in Pixels the tiles
+    // Joined pairs that overlap, or with Seam Line on: a dashed seam where their tiles
+    // meet, over both pictures. With an overlap in Pixels the tiles
     // lie over each other by it, so their edges are its two; in Physical they touch, so
     // its other edge is drawn inside each.
     for (m, r) in monitors.iter().zip(&rects) {
-        if !seraphim_core::join::join_of(&app.joins, &m.key).is_some_and(|j| j.seam) {
+        if !seraphim_core::join::join_of(&app.joins, &m.key)
+            .is_some_and(|j| j.seam || j.overlap_px > 0)
+        {
             continue;
         }
         let Some([a, b]) = seam_edge(app, all, m, *r) else {
@@ -1147,8 +1158,8 @@ pub(super) const TILE_BORDER: f32 = 1.0;
 /// An audience screen's is red (tally), selected or not (its number square shows the
 /// selection then); a blacked-out one's black; the selected one's the accent.
 ///
-/// The edge a joined one shares with its partner is left out (its Seam Line is drawn there
-/// after, when it's on); all of it is dashed when it's off, as a disconnected one's. `all`
+/// The edge a joined one shares with its partner is left out (its seam is drawn there
+/// after, when it shows); all of it is dashed when it's off, as a disconnected one's. `all`
 /// as staged.
 fn tile_border(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect) {
     let color = border_color(app, m);
@@ -1369,6 +1380,9 @@ const STAGED_EXTEND_DIM: Color32 = Color32::from_rgba_premultiplied(
     BOX_FILL.b() * 2 / 3,
     170,
 );
+/// An unselected tile's number square.
+pub(super) const NUMBER_FILL: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+pub(super) const NUMBER_STROKE: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
 /// The number badge's side (mockup `.hd .n`).
 pub(crate) const BADGE: f32 = 30.0;
 /// The number's size in the badge, sized to fill `BADGE` (mockup `.hd .n`); the Show
@@ -1629,7 +1643,7 @@ const FLOAT_DROP: f32 = 6.0;
 
 /// A floating duplicate header's width, when there's room: about a tile header's.
 const FLOAT_W: f32 = 320.0;
-/// Floating boxes keep this far from the canvas's sides.
+/// Floating boxes keep this far from the canvas's right side.
 const FLOAT_MARGIN: f32 = 12.0;
 /// Space between two floating duplicate boxes side by side.
 const FLOAT_GAP: f32 = 8.0;
@@ -1933,10 +1947,7 @@ fn header(
     } else if app.is_blacked_out(&m.gdi_name) {
         (Color32::BLACK, Color32::BLACK)
     } else {
-        (
-            egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
-            egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
-        )
+        (NUMBER_FILL, NUMBER_STROKE)
     };
     let link = m.link();
     crate::widgets::number_badge(
@@ -2516,6 +2527,9 @@ fn window_menu(
     }
 }
 
+/// What the Windows menu holds over its windows, at most: four rows and the separator.
+const WINDOWS_MENU_TOP: f32 = 4.0 * crate::widgets::MENU_ITEM_H + 9.0;
+
 /// The monitor number's Windows menu: bring every window here, minimize or restore the
 /// ones on this monitor, then this monitor's windows to jump to.
 fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
@@ -2561,12 +2575,14 @@ fn windows_menu(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comma
     }
     menu_separator(ui);
     // Titles longer than the menu's widest are shortened by the row, with …
-    for w in here {
-        if menu_row(ui, Some(Icon::Application), &w.title, None, !w.elevated).clicked() {
-            out.push(Command::FocusWindow(w.hwnd));
-            ui.close();
+    crate::widgets::menu_scroll(ui, WINDOWS_MENU_TOP, |ui| {
+        for w in here {
+            if menu_row(ui, Some(Icon::Application), &w.title, None, !w.elevated).clicked() {
+                out.push(Command::FocusWindow(w.hwnd));
+                ui.close();
+            }
         }
-    }
+    });
 }
 
 /// While a window is dragged: its outline at the new place, on every preview it touches.
@@ -2627,8 +2643,8 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, dashed: bool, m: &Monitor) {
             m.number,
             egui::FontId::new(12.0, theme::semibold()),
             // As an unselected tile's number.
-            Color32::from_rgb(0x3a, 0x3a, 0x3a),
-            Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            NUMBER_FILL,
+            NUMBER_STROKE,
             false,
         );
         let text_left = badge.right() + 7.0;

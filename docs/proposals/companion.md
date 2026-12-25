@@ -41,7 +41,7 @@ By the owner, 2026-12-23:
 
 ## As built, in the module
 
-- It joins with the PIN as a remembered device, keeps its session token, and comes back
+- It joins with the PIN as a device, keeps its session token, and comes back
   with it. It takes the certificate it meets on joining, then checks its fingerprint before
   it sends anything.
 - `GET /events` gives it the state, `GET /time` the PC's clock, and `POST /do` takes its

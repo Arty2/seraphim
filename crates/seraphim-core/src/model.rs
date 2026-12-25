@@ -331,7 +331,6 @@ impl IRect {
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]
-/// Display orientation, as Windows names it.
 #[serde(rename_all = "snake_case")]
 pub enum Rotation {
     #[default]
@@ -452,11 +451,10 @@ pub fn link(output: OutputTech, edid: Option<&Edid>, via_usb: Option<&str>) -> L
     Link::Direct
 }
 
-/// A display mode as Windows reports it.
+/// A display mode as Windows reports it: size in pixels and the exact refresh rate.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]
-/// A display mode: size in pixels and the exact refresh rate in mHz.
 pub struct Mode {
     pub width: u32,
     pub height: u32,
@@ -514,12 +512,12 @@ impl Mode {
     }
 }
 
-/// Formats a refresh rate: whole numbers without decimals ("60 Hz"), others with two
 /// A percentage as Seraphim writes it: always a space before the sign (`150 %`).
 pub fn percent(n: impl std::fmt::Display) -> String {
     format!("{n} %")
 }
 
+/// Formats a refresh rate: whole numbers without decimals ("60 Hz"), others with two
 /// ("59.94 Hz"). Rates within 0.01 Hz of a whole number round to it.
 pub fn format_hz(mhz: u32) -> String {
     let hz = f64::from(mhz) / 1000.0;

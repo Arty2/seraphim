@@ -448,13 +448,16 @@ fn profile_controls(ui: &mut Ui, app: &SeraphimApp, l: &Labels, fit: Fit, out: &
                         .color(theme::TEXT3),
                 );
             }
-            for p in &app.profiles {
-                let on = active.is_some_and(|a| a.name == p.name);
-                if menu_item(ui, &p.name, on).clicked() {
-                    out.push(Command::SelectProfile(p.name.clone()));
-                    ui.close();
+            // Many setups scroll, with room for the line and Manage Profiles… under them.
+            crate::widgets::menu_scroll(ui, 9.0 + crate::widgets::MENU_ITEM_H, |ui| {
+                for p in &app.profiles {
+                    let on = active.is_some_and(|a| a.name == p.name);
+                    if menu_item(ui, &p.name, on).clicked() {
+                        out.push(Command::SelectProfile(p.name.clone()));
+                        ui.close();
+                    }
                 }
-            }
+            });
             let (r, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), 9.0), egui::Sense::hover());
             ui.painter().hline(
@@ -794,6 +797,10 @@ fn history_divider(ui: &mut Ui, label: &str) {
     );
 }
 
+/// The History popover's list is this tall at most, points; more of it scrolls (it keeps
+/// up to [`seraphim_core::settings::HISTORY_SIZE`] changes).
+const HISTORY_SHOWN_H: f32 = 420.0;
+
 /// The History popover: applied changes, newest first, each with Undo (which stages the
 /// setup from before it).
 fn history_list(ui: &mut Ui, app: &SeraphimApp, button: &egui::Response, out: &mut Vec<Command>) {
@@ -824,90 +831,96 @@ fn history_list(ui: &mut Ui, app: &SeraphimApp, button: &egui::Response, out: &m
                 );
             });
             ui.add_space(4.0);
-            // Not applied yet: what's staged now, above the applied changes.
-            let staged = app.staging.changes(app.monitors());
-            if !staged.is_empty() {
-                history_divider(ui, &t("history-not-applied"));
-                for c in &staged {
-                    let (rect, _) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width(), 26.0),
-                        egui::Sense::hover(),
-                    );
-                    let g = crate::widgets::truncated(
-                        ui,
-                        &change_label(app, c),
-                        theme::body(),
-                        theme::TEXT2,
-                        rect.width() - 16.0,
-                    );
-                    ui.painter().galley(
-                        egui::pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
-                        g,
-                        theme::TEXT2,
-                    );
-                }
-            }
-            if app.history.is_empty() && staged.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.add_space(8.0);
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(t("history-empty"))
-                                .font(theme::body())
-                                .color(theme::TEXT3),
-                        )
-                        .wrap(),
-                    );
-                });
-            }
-            for (i, e) in app.history.iter().enumerate() {
-                let when = seraphim_win::os::local_time(e.when).map_or_else(String::new, |lt| {
-                    let same_day = today
-                        .is_some_and(|d| (d.year, d.month, d.day) == (lt.year, lt.month, lt.day));
-                    if same_day {
-                        format!("{:02}:{:02}", lt.hour, lt.minute)
-                    } else {
-                        format!("{}-{:02}-{:02}", lt.year, lt.month, lt.day)
+            egui::ScrollArea::vertical()
+                .max_height(HISTORY_SHOWN_H.min(ui.ctx().content_rect().height() / 2.0))
+                .show(ui, |ui| {
+                    // Not applied yet: what's staged now, above the applied changes.
+                    let staged = app.staging.changes(app.monitors());
+                    if !staged.is_empty() {
+                        history_divider(ui, &t("history-not-applied"));
+                        for c in &staged {
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 26.0),
+                                egui::Sense::hover(),
+                            );
+                            let g = crate::widgets::truncated(
+                                ui,
+                                &change_label(app, c),
+                                theme::body(),
+                                theme::TEXT2,
+                                rect.width() - 16.0,
+                            );
+                            ui.painter().galley(
+                                egui::pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
+                                g,
+                                theme::TEXT2,
+                            );
+                        }
+                    }
+                    if app.history.is_empty() && staged.is_empty() {
+                        ui.horizontal(|ui| {
+                            ui.add_space(8.0);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(t("history-empty"))
+                                        .font(theme::body())
+                                        .color(theme::TEXT3),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    }
+                    for (i, e) in app.history.iter().enumerate() {
+                        let when =
+                            seraphim_win::os::local_time(e.when).map_or_else(String::new, |lt| {
+                                let same_day = today.is_some_and(|d| {
+                                    (d.year, d.month, d.day) == (lt.year, lt.month, lt.day)
+                                });
+                                if same_day {
+                                    format!("{:02}:{:02}", lt.hour, lt.minute)
+                                } else {
+                                    format!("{}-{:02}-{:02}", lt.year, lt.month, lt.day)
+                                }
+                            });
+                        // Each apply starts with a divider saying when it happened.
+                        history_divider(
+                            ui,
+                            &app.i18n
+                                .t_args("history-applied-at", &[("when", when.into())]),
+                        );
+                        let (rect, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 32.0),
+                            egui::Sense::hover(),
+                        );
+                        let undo_w = 74.0;
+                        let g = crate::widgets::truncated(
+                            ui,
+                            &e.description,
+                            theme::body(),
+                            theme::TEXT,
+                            rect.width() - 24.0 - undo_w,
+                        );
+                        ui.painter().galley(
+                            egui::pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
+                            g,
+                            theme::TEXT,
+                        );
+                        let undo = egui::Rect::from_min_size(
+                            egui::pos2(rect.right() - undo_w - 4.0, rect.center().y - 13.0),
+                            egui::vec2(undo_w, 26.0),
+                        );
+                        let label = t("undo");
+                        let tip = t("undo-tip");
+                        let clicked = ui
+                            .scope_builder(egui::UiBuilder::new().max_rect(undo), |ui| {
+                                Btn::new(Icon::Undo, &label).tip(&tip).show(ui).clicked()
+                            })
+                            .inner;
+                        if clicked {
+                            out.push(Command::UndoHistory(i));
+                        }
                     }
                 });
-                // Each apply starts with a divider saying when it happened.
-                history_divider(
-                    ui,
-                    &app.i18n
-                        .t_args("history-applied-at", &[("when", when.into())]),
-                );
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 32.0),
-                    egui::Sense::hover(),
-                );
-                let undo_w = 74.0;
-                let g = crate::widgets::truncated(
-                    ui,
-                    &e.description,
-                    theme::body(),
-                    theme::TEXT,
-                    rect.width() - 24.0 - undo_w,
-                );
-                ui.painter().galley(
-                    egui::pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
-                    g,
-                    theme::TEXT,
-                );
-                let undo = egui::Rect::from_min_size(
-                    egui::pos2(rect.right() - undo_w - 4.0, rect.center().y - 13.0),
-                    egui::vec2(undo_w, 26.0),
-                );
-                let label = t("undo");
-                let tip = t("undo-tip");
-                let clicked = ui
-                    .scope_builder(egui::UiBuilder::new().max_rect(undo), |ui| {
-                        Btn::new(Icon::Undo, &label).tip(&tip).show(ui).clicked()
-                    })
-                    .inner;
-                if clicked {
-                    out.push(Command::UndoHistory(i));
-                }
-            }
             ui.add_space(4.0);
         });
     let popup = shown.map(|r| r.response.rect);

@@ -111,9 +111,6 @@ impl<'a> Btn<'a> {
         self
     }
 
-    /// Something this build doesn't do (Apply without the `apply` feature): not
-    /// clickable, drawn with a dashed outline at full strength, so it doesn't look like
-    /// a button that's only waiting for something.
     /// A plain button outlined in the accent while enabled: the main action of a row
     /// that otherwise looks like its neighbours (Apply).
     pub fn accent_outline(mut self) -> Self {
@@ -121,6 +118,9 @@ impl<'a> Btn<'a> {
         self
     }
 
+    /// Something this build doesn't do (Apply without the `apply` feature): not
+    /// clickable, drawn with a dashed outline at full strength, so it doesn't look like
+    /// a button that's only waiting for something.
     pub fn unavailable(mut self) -> Self {
         self.unavailable = true;
         self.enabled = false;
@@ -497,7 +497,8 @@ pub fn divider(ui: &mut Ui) {
 
 /// A menu row (`.mi`): check mark column, label, highlight on hover.
 pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width(), MENU_ITEM_H), Sense::click());
     if resp.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(5), theme::LINE);
@@ -516,6 +517,47 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     ui.painter().galley(at, g, theme::TEXT);
     resp
 }
+
+/// A choice menu's rows ([`menu_item`]), scrolling where there are more than the window
+/// has room for (a display can have dozens of resolutions), brought to the `current` one
+/// as it opens. Returns the one picked.
+fn choice_rows<T: PartialEq + Copy>(ui: &mut Ui, options: &[(T, String)], current: T) -> Option<T> {
+    let mut picked = None;
+    let ctx = ui.ctx().clone();
+    // The frame it was last drawn in: not the one before, so it has just opened.
+    let drawn = ui.scope_id().with("choice rows drawn");
+    let frame = ctx.cumulative_frame_nr();
+    let before = ctx.data_mut(|d| d.get_temp_mut_or_default::<u64>(drawn).to_owned());
+    ctx.data_mut(|d| d.insert_temp(drawn, frame));
+    let opened = frame.saturating_sub(before) > 1 || ui.is_sizing_pass();
+    menu_scroll(ui, 0.0, |ui| {
+        for (value, label) in options {
+            let row = menu_item(ui, label, *value == current);
+            if *value == current && opened {
+                row.scroll_to_me(Some(egui::Align::Center));
+            }
+            if row.clicked() {
+                picked = Some(*value);
+                ui.close();
+            }
+        }
+    });
+    picked
+}
+
+/// Rows of a menu that may be more than the window has room for: they scroll then,
+/// leaving `besides` points for what else the menu holds.
+pub fn menu_scroll(ui: &mut Ui, besides: f32, add: impl FnOnce(&mut Ui)) {
+    let room = ui.ctx().content_rect().height() - MENU_CLEAR - besides;
+    egui::ScrollArea::vertical()
+        .max_height(room.max(MENU_ITEM_H))
+        .show(ui, add);
+}
+
+/// A [`menu_item`]'s height.
+pub const MENU_ITEM_H: f32 = 34.0;
+/// What a full menu leaves of the window's height: its own frame, and a margin round it.
+const MENU_CLEAR: f32 = 48.0;
 
 /// A choice menu's width: as wide as its widest item needs ([`menu_item`]), and at least
 /// `at_least` (the dropdown it opens from), so it's never far wider than either.
@@ -589,6 +631,9 @@ pub fn fit_menu<R>(
     })
 }
 
+/// The title of a menu's own window: the app's.
+pub const MENU_TITLE: &str = "Seraphim";
+
 /// A right-click menu on `resp`, as wide as its rows; with `own_window`, in a small
 /// window of its own at the pointer. Returns whether it's open.
 ///
@@ -625,7 +670,7 @@ pub fn context_menu(resp: &Response, own_window: bool, add: impl FnOnce(&mut Ui)
         return false;
     };
     let builder = egui::ViewportBuilder::default()
-        .with_title("Seraphim")
+        .with_title(MENU_TITLE)
         .with_decorations(false)
         .with_resizable(false)
         .with_taskbar(false)
@@ -921,6 +966,18 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
 
 /// [`toggle`], saying `on_word` instead of "On" when on ("On (Scheduled)").
 pub fn toggle_worded(ui: &mut Ui, on: bool, enabled: bool, custom_on: Option<&str>) -> Response {
+    let (on_word, off_word) = toggle_words(ui.ctx());
+    toggle_saying(ui, on, enabled, custom_on.unwrap_or(&on_word), &off_word)
+}
+
+/// [`toggle`], with words of its own for on and off.
+pub fn toggle_saying(
+    ui: &mut Ui,
+    on: bool,
+    enabled: bool,
+    on_word: &str,
+    off_word: &str,
+) -> Response {
     let sense = if enabled {
         Sense::click()
     } else {
@@ -928,16 +985,12 @@ pub fn toggle_worded(ui: &mut Ui, on: bool, enabled: bool, custom_on: Option<&st
     };
     // Its state in words left of the switch, as Windows Settings has it ("On", "Off");
     // as wide as the longer word, so the switch doesn't move. A click there toggles too.
-    let (mut on_word, off_word) = toggle_words(ui.ctx());
-    if let Some(w) = custom_on {
-        w.clone_into(&mut on_word);
-    }
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
     let word = |w: &str| {
         ui.painter()
             .layout_no_wrap(w.to_owned(), theme::body(), theme::TEXT2.gamma_multiply(a))
     };
-    let (g_on, g_off) = (word(&on_word), word(&off_word));
+    let (g_on, g_off) = (word(on_word), word(off_word));
     let words_w = g_on.size().x.max(g_off.size().x);
     const WORD_GAP: f32 = 8.0;
     let (whole, resp) = ui.allocate_exact_size(vec2(words_w + WORD_GAP + 34.0, 18.0), sense);
@@ -1124,12 +1177,7 @@ fn dropdown_with<T: PartialEq + Copy>(
             let w = choice_menu_width(ui, options.iter().map(|(_, l)| l.as_str()), width);
             ui.set_min_width(w);
             ui.set_max_width(w);
-            for (value, label) in options {
-                if menu_item(ui, label, *value == current).clicked() {
-                    picked = Some(*value);
-                    ui.close();
-                }
-            }
+            picked = choice_rows(ui, options, current);
         });
     (
         picked.filter(|v| *v != current),
@@ -1192,12 +1240,7 @@ pub fn cell_dropdown<T: PartialEq + Copy>(
             let w = choice_menu_width(ui, options.iter().map(|(_, l)| l.as_str()), rect.width());
             ui.set_min_width(w);
             ui.set_max_width(w);
-            for (value, label) in options {
-                if menu_item(ui, label, *value == current).clicked() {
-                    picked = Some(*value);
-                    ui.close();
-                }
-            }
+            picked = choice_rows(ui, options, current);
         });
     picked.filter(|v| *v != current)
 }
@@ -1499,9 +1542,32 @@ pub fn caps_heading(ui: &mut Ui, text: &str) -> Rect {
     drawn
 }
 
+/// The radius of the dot that says there's something to see: one size everywhere.
+pub const NOTICE: f32 = 3.0;
+
+/// That dot, in the colour of what it says.
+pub fn notice(ui: &Ui, at: egui::Pos2, color: Color32) {
+    ui.painter().circle_filled(at, NOTICE, color);
+}
+
+/// The dot on the top right corner of a bare icon button's icon, cut out of it.
+pub fn notice_on(ui: &Ui, button: &Response, color: Color32) {
+    const CUT: f32 = 1.5;
+    let icon = Rect::from_center_size(button.rect.center(), Vec2::splat(theme::ICON));
+    let at = icon.right_top() + vec2(-1.5, 1.5);
+    // The button's own ground, as its fill is when hovered.
+    let ground = if button.hovered() {
+        theme::BG3
+    } else {
+        theme::BG2
+    };
+    ui.painter().circle_filled(at, NOTICE + CUT, ground);
+    notice(ui, at, color);
+}
+
 /// A yellow warning sign just right of a title drawn at `title`; what's wrong shows when
-/// hovered.
-pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str) {
+/// hovered. Its response is to `sense`, for one that leads somewhere.
+pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str, sense: Sense) -> Response {
     const GAP: f32 = 6.0;
     let r = Rect::from_center_size(
         pos2(
@@ -1511,12 +1577,8 @@ pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str) {
         vec2(theme::ICON_SMALL, theme::ICON_SMALL),
     );
     Icon::WarningAlt.paint(ui, r, theme::WARNING);
-    ui.interact(
-        r.expand(3.0),
-        ui.scope_id().with(("warning", tip)),
-        Sense::hover(),
-    )
-    .on_hover_text(tip);
+    ui.interact(r.expand(3.0), ui.scope_id().with(("warning", tip)), sense)
+        .on_hover_text(tip)
 }
 
 /// `text` in the headings' capitals, spaced a little apart, laid out as [`caps_heading`]
@@ -1779,8 +1841,8 @@ pub fn centred_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color3
 }
 
 /// A monitor's number in a square box (`.num`); 0, a disconnected monitor's or one's that's
-/// off, shows an icon. `joined_left`: joined with the display on its left, so its corner
-/// on that side is cut off.
+/// off, shows an icon. `joined_left`: joined with the display on its left, so it
+/// points there ([`paint_joined_tag`]).
 pub fn number_badge(
     ui: &Ui,
     rect: Rect,
@@ -1791,7 +1853,7 @@ pub fn number_badge(
     joined_left: bool,
 ) {
     if joined_left {
-        paint_cut_square(ui, rect, Cut::Left, fill, stroke);
+        paint_joined_tag(ui, rect, fill, stroke);
     } else {
         let p = ui.painter();
         p.rect_filled(rect, CornerRadius::ZERO, fill);
@@ -1818,44 +1880,43 @@ pub fn number_badge(
 /// A virtual screen's square: its bottom right corner cut off, so it's told apart from a
 /// display's at a glance.
 fn paint_remote_square(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
-    paint_cut_square(ui, rect, Cut::Right, fill, stroke);
-}
-
-/// Which bottom corner of a square is cut off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Cut {
-    Left,
-    Right,
-}
-
-/// A square with a bottom corner cut off.
-fn paint_cut_square(ui: &Ui, rect: Rect, corner: Cut, fill: Color32, stroke: Color32) {
     /// The cut's size, as a share of the width.
     const CUT: f32 = 0.3;
     let cut = (rect.width() * CUT).round();
     // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
     let r = rect.shrink(0.5);
-    let points = match corner {
-        Cut::Right => vec![
-            r.left_top(),
-            r.right_top(),
-            pos2(r.right(), r.bottom() - cut),
-            pos2(r.right() - cut, r.bottom()),
-            r.left_bottom(),
-        ],
-        Cut::Left => vec![
-            r.left_top(),
-            r.right_top(),
-            r.right_bottom(),
-            pos2(r.left() + cut, r.bottom()),
-            pos2(r.left(), r.bottom() - cut),
-        ],
-    };
-    ui.painter().add(egui::Shape::convex_polygon(
-        points,
-        fill,
-        Stroke::new(1.0, stroke),
-    ));
+    let points = vec![
+        r.left_top(),
+        r.right_top(),
+        pos2(r.right(), r.bottom() - cut),
+        pos2(r.right() - cut, r.bottom()),
+        r.left_bottom(),
+    ];
+    let stroke = Stroke::new(1.0, stroke);
+    ui.painter()
+        .add(egui::Shape::convex_polygon(points, fill, stroke));
+}
+
+/// How far the point of a [`paint_joined_tag`] stands out, as a share of its square's side.
+pub const JOINED_POINT: f32 = 0.25;
+
+/// The number square of a display joined to the one on its left: its left side comes to a
+/// point halfway up, towards that one. The point stands out of `rect`, so the number keeps
+/// its place.
+fn paint_joined_tag(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
+    // Half a pixel in, so the 1 px outline lands on whole pixels like the square's.
+    let r = rect.shrink(0.5);
+    let point = pos2(r.left() - rect.width() * JOINED_POINT, r.center().y);
+    let points = vec![
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+        point,
+    ];
+    let stroke = Stroke::new(1.0, stroke);
+    ui.painter()
+        .add(egui::Shape::convex_polygon(points, fill, stroke));
 }
 
 /// A virtual screen's square while no device shows it: the disconnected-screen icon.
@@ -1879,56 +1940,6 @@ pub fn controller_badge(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
 pub fn letter_badge(ui: &Ui, rect: Rect, text: &str, font: FontId, fill: Color32, stroke: Color32) {
     paint_remote_square(ui, rect, fill, stroke);
     centred_text(ui, rect, text, font, Color32::WHITE);
-}
-
-/// A square button holding a display's number or a virtual screen's letter (`remote`, as
-/// [`letter_badge`]), outlined when it's the one chosen.
-pub fn square_choice(ui: &mut Ui, text: &str, remote: bool, on: bool) -> Response {
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(theme::BUTTON_H), Sense::click());
-    let fill = if resp.hovered() {
-        theme::HOVER
-    } else {
-        theme::BG3
-    };
-    let stroke = if on { theme::accent() } else { fill };
-    if remote {
-        paint_remote_square(ui, r, fill, stroke);
-    } else {
-        ui.painter().rect_filled(r, theme::BUTTON_RADIUS, fill);
-        ui.painter().rect_stroke(
-            r,
-            theme::BUTTON_RADIUS,
-            Stroke::new(1.0, stroke),
-            StrokeKind::Inside,
-        );
-    }
-    let color = if on { theme::accent() } else { theme::TEXT2 };
-    centred_text(ui, r, text, theme::body(), color);
-    resp
-}
-
-/// A name typed over to change it, in the width left; the new one once it's left.
-/// `key` keeps what's being typed.
-pub fn name_field(
-    ui: &mut Ui,
-    key: egui::Id,
-    now: &str,
-    hint: &str,
-    most: usize,
-) -> Option<String> {
-    let mut typed = ui
-        .data(|m| m.get_temp::<String>(key))
-        .unwrap_or_else(|| now.to_owned());
-    let resp = ui.add_sized(
-        vec2(ui.available_width(), theme::BUTTON_H),
-        field(&mut typed).hint_text(hint).char_limit(most),
-    );
-    if resp.has_focus() {
-        ui.data_mut(|m| m.insert_temp(key, typed));
-        return None;
-    }
-    ui.data_mut(|m| m.remove::<String>(key));
-    (resp.lost_focus() && typed != now).then_some(typed)
 }
 
 /// A one-line text field as tall as a button ([`theme::BUTTON_H`]), its text centred, for
@@ -2034,4 +2045,50 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
         ch(a.b(), b.b()),
         ch(a.a(), b.a()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A choice menu in a window `height` tall, drawn until it settles: how tall it is.
+    fn menu_height(choices: u32, height: f32) -> f32 {
+        let ctx = egui::Context::default();
+        let options: Vec<(u32, String)> = (0..choices).map(|n| (n, n.to_string())).collect();
+        let id = egui::Id::unique("menu");
+        let window = Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, height));
+        let mut shown = 0.0;
+        for _ in 0..4 {
+            let input = egui::RawInput {
+                screen_rect: Some(window),
+                ..Default::default()
+            };
+            let mut frame = ctx.run_ui(input, |ui| {
+                let popup = egui::Popup::new(
+                    id,
+                    ui.ctx().clone(),
+                    egui::PopupAnchor::Position(pos2(20.0, height / 2.0)),
+                    ui.layer_id(),
+                );
+                let menu = popup.open(true).show(|ui| {
+                    ui.set_width(100.0);
+                    choice_rows(ui, &options, 3)
+                });
+                shown = menu.map_or(0.0, |m| m.response.rect.height());
+            });
+            // Nothing draws it: the font's textures aren't uploaded.
+            frame.textures_delta.clear();
+        }
+        shown
+    }
+
+    #[test]
+    fn a_long_choice_menu_stays_in_the_window() {
+        let window = 400.0;
+        let long = menu_height(40, window);
+        assert!(long <= window, "{long} in {window}");
+        // It uses the room there is, and a short one is as tall as its rows.
+        assert!(long > window / 2.0, "{long}");
+        assert!(menu_height(3, window) >= 3.0 * MENU_ITEM_H);
+    }
 }

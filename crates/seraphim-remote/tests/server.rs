@@ -35,6 +35,13 @@ fn config() -> Config {
         }),
         devices: Devices::default(),
         words: HashMap::from([("remote-title".into(), "Seraphim".into())]),
+        network: Box::new(|at| {
+            at.is_loopback().then(|| seraphim_remote::Network {
+                name: Some("Foyer".into()),
+                wifi: true,
+                speed: Some(866_000_000),
+            })
+        }),
         wake: Box::new(|| ()),
     }
 }
@@ -202,7 +209,12 @@ fn show(message: &str) -> State {
             &NoMedia,
         )
     };
-    let open = |s: ScreenState| ScreenState { open: true, ..s };
+    // A display is open because the audience sees it.
+    let open = |s: ScreenState| ScreenState {
+        open: true,
+        audience: true,
+        ..s
+    };
     State {
         screens: vec![
             open(screen("ID-ONE", "1", &s)),
@@ -218,6 +230,7 @@ fn the_page_is_open_and_the_show_is_not() {
     for path in [
         "/",
         "/app.js",
+        "/worker.js",
         "/app.css",
         "/face.js",
         "/draw.js",
@@ -227,6 +240,10 @@ fn the_page_is_open_and_the_show_is_not() {
         let a = get(&s, path, "");
         assert_eq!(a.status, 200, "{path}");
         assert!(a.head.contains("Content-Security-Policy"), "{path}");
+        assert!(
+            a.head.contains("Cross-Origin-Resource-Policy: same-origin"),
+            "{path}"
+        );
         assert!(!a.body.is_empty(), "{path}");
     }
     assert_eq!(get(&s, "/events", "").status, 401);
@@ -238,12 +255,7 @@ fn the_page_is_open_and_the_show_is_not() {
 #[test]
 fn the_pin_lets_a_device_in_and_a_new_pin_keeps_it() {
     let s = start();
-    let a = post(
-        &s,
-        "/join",
-        "",
-        &format!(r#"{{"pin":"{}","remember":true}}"#, s.pin()),
-    );
+    let a = post(&s, "/join", "", &format!(r#"{{"pin":"{}"}}"#, s.pin()));
     assert_eq!(a.status, 200);
     for part in ["Secure", "HttpOnly", "SameSite=Strict", "Max-Age="] {
         assert!(a.head.contains(part), "{part} in {}", a.head);
@@ -254,6 +266,11 @@ fn the_pin_lets_a_device_in_and_a_new_pin_keeps_it() {
     s.new_pin().unwrap();
     assert_ne!(s.pin(), old);
     assert_eq!(get(&s, "/me", &a.cookie()).status, 200);
+    // The PC's network is for those who joined.
+    assert_eq!(get(&s, "/network", "seraphim=0123").status, 401);
+    let network = get(&s, "/network", &a.cookie());
+    assert_eq!(network.status, 200);
+    assert!(network.body.contains("Foyer"));
     assert_eq!(
         post(&s, "/join", "", &format!(r#"{{"pin":"{old}"}}"#)).status,
         403
@@ -311,7 +328,7 @@ fn three_wrong_pins_make_the_right_one_wait() {
 #[test]
 fn a_full_list_says_so_and_not_a_wrong_pin() {
     let s = start();
-    let right = format!(r#"{{"pin":"{}","remember":true}}"#, s.pin());
+    let right = format!(r#"{{"pin":"{}"}}"#, s.pin());
     for _ in 0..MAX_DEVICES {
         assert_eq!(post(&s, "/join", "", &right).status, 200);
     }
@@ -382,6 +399,36 @@ fn a_request_told_it_failed_isnt_carried_out_later() {
 }
 
 #[test]
+fn a_request_waiting_when_control_is_taken_away_isnt_carried_out() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let wakes = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&wakes);
+    let s = Server::start(Config {
+        wake: Box::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }),
+        ..config()
+    })
+    .unwrap();
+    let cookie = join(&s);
+    let id = s.devices()[0].id;
+    s.set_role(id, Role::Control);
+    let before = wakes.load(Ordering::SeqCst);
+    let panic = r#"{"version":1,"command":"panic","state":"on"}"#;
+    let port = s.port();
+    std::thread::scope(|scope| {
+        let asked =
+            scope.spawn(|| send_port(port, &post_text("https://pc", "/do", &cookie, panic)));
+        eventually("the app is told of it", || {
+            wakes.load(Ordering::SeqCst) > before
+        });
+        s.set_role(id, Role::Watch);
+        assert!(s.asks().is_empty());
+        assert_eq!(asked.join().unwrap().status, 503);
+    });
+}
+
+#[test]
 fn events_follow_the_show_the_role_and_a_disconnect() {
     let s = start();
     s.publish(show("Welcome"));
@@ -402,10 +449,48 @@ fn events_follow_the_show_the_role_and_a_disconnect() {
     s.set_role(id, Role::Control);
     e.until(r#""role":"control""#);
     s.flash(id);
-    e.until(r#""flash":1"#);
+    let asked = e.until(r#""flash":1"#);
+    assert!(asked.contains(r#""address":"127.0.0.1""#));
+    s.disconnect(id);
+    e.until(r#"{"blocked":true}"#);
+    assert_eq!(get(&s, "/me", &cookie).status, 403);
+    assert_eq!(get(&s, "/network", &cookie).status, 401);
+}
+
+#[test]
+fn a_disconnected_device_waits_until_its_let_in() {
+    let s = start();
+    s.publish(show("Welcome"));
+    let cookie = join(&s);
+    let id = s.devices()[0].id;
+    s.set_role(id, Role::Control);
+    let mut e = Events::open(&s, &cookie);
+    e.until("Welcome");
     s.disconnect(id);
     e.until("event: gone");
+    // The right PIN doesn't help it, nor another browser on it.
+    let pin = format!(r#"{{"pin":"{}"}}"#, s.pin());
+    for who in [cookie.as_str(), "", "seraphim=made-up"] {
+        let answer = post(&s, "/join", who, &pin);
+        assert_eq!(answer.status, 403, "{who}");
+        assert!(answer.body.contains("blocked"), "{}", answer.body);
+        assert_eq!(get(&s, "/me", who).status, 403, "{who}");
+    }
+    assert_eq!(get(&s, "/events", &cookie).status, 401);
+    let panic = r#"{"version":1,"command":"panic","state":"on"}"#;
+    assert_eq!(post(&s, "/do", &cookie, panic).status, 401);
+    let listed = s.devices();
+    assert!(listed.len() == 1 && listed[0].blocked);
+    // Let in, it's itself again, but controls nothing.
+    s.let_in(id);
+    assert_eq!(get(&s, "/me", &cookie).status, 200);
+    assert_eq!(s.devices()[0].role, Role::Watch);
+    // Forgotten, it's as any other.
+    s.disconnect(id);
+    s.forget(id);
     assert_eq!(get(&s, "/me", &cookie).status, 401);
+    join(&s);
+    assert_eq!(s.devices().len(), 1);
 }
 
 #[test]
@@ -588,6 +673,7 @@ fn plays(id: &'static str) -> State {
     State {
         screens: vec![ScreenState {
             open: true,
+            audience: true,
             ..ScreenState::new(
                 "ID-ONE".into(),
                 "1".into(),
@@ -720,6 +806,40 @@ fn piece(bytes: &str, key: bool, start: Option<&str>) -> Piece {
 }
 
 #[test]
+fn a_small_picture_goes_only_where_the_desktop_shows_and_once() {
+    let s = start();
+    let mut d = show("");
+    d.screens[0].desktop = Some("abc".into());
+    s.publish(d);
+    assert_eq!(get(&s, "/thumb/abc/2", "").status, 401);
+    let cookie = join(&s);
+    for no in ["/thumb/", "/thumb/abc", "/thumb/abc/x", "/thumb/abd/2"] {
+        assert_eq!(get(&s, no, &cookie).status, 404, "{no}");
+    }
+    // Asked for by nobody: not made.
+    assert!(s.watched_thumbs().is_empty());
+    let still = Picture::new(Format::Jpeg, b"small".to_vec());
+    s.thumbs().put("abc", still.clone());
+
+    assert_eq!(get(&s, "/thumb/abc/2", &cookie).status, 204);
+    assert_eq!(s.watched_thumbs(), HashMap::from([("abc".into(), 2)]));
+    s.thumbs().put("abc", still.clone());
+    // No more a second than the PC makes for anyone.
+    let a = get(&s, "/thumb/abc/500", &cookie);
+    assert_eq!((a.status, a.body.as_str()), (200, "small"));
+    assert!(a.head.contains("Content-Type: image/jpeg"));
+    assert_eq!(s.watched_thumbs()["abc"], 10);
+    // The one it has isn't sent again.
+    let has = format!("{cookie}\r\nIf-None-Match: \"{}\"", still.id());
+    let a = get(&s, "/thumb/abc/2", &has);
+    assert_eq!((a.status, a.body.as_str()), (304, ""));
+
+    // A timer covers the desktop.
+    s.publish(show("Welcome"));
+    assert_eq!(get(&s, "/thumb/abc/2", &cookie).status, 404);
+}
+
+#[test]
 fn a_live_picture_goes_only_where_the_desktop_shows_and_only_while_watched() {
     let s = start();
     let desktop = || {
@@ -772,6 +892,21 @@ fn a_live_picture_goes_only_where_the_desktop_shows_and_only_while_watched() {
     }
     events.0.read_to_string(&mut rest).unwrap();
     assert_eq!(get(&s, "/live/abc", &cookie).status, 404);
+}
+
+#[test]
+fn a_new_device_isnt_shown_a_screen_the_audience_doesnt_see() {
+    let s = start();
+    // Open, as a virtual screen is, but with notes for the speaker on it.
+    let mut state = show("Wrap up");
+    state.screens[0].audience = false;
+    state.screens[1].audience = false;
+    s.publish(state);
+    let mut e = Events::open(&s, &join(&s));
+    assert!(!e.until(r#""role":"watch""#).contains("Wrap up"));
+    // Someone's choice gives it.
+    s.set_screen(s.devices()[0].id, Some("ID-ONE".into()));
+    e.until("Wrap up");
 }
 
 #[test]

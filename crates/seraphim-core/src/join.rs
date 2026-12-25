@@ -30,7 +30,8 @@ pub struct Join {
     /// (bezel compensation). 0 for a plain join.
     #[serde(default)]
     pub overlap_px: i32,
-    /// Show a dashed line at the seam, on the screens themselves and on the canvas. Off by default: on projectors the audience would see it.
+    /// Show a dashed line at the seam, on the screens themselves and on the canvas, which
+    /// shows an overlap's anyway. Off by default: on projectors the audience would see it.
     #[serde(default)]
     pub seam: bool,
     /// The desktop too: the following screen (right or lower) shows a live copy of the
@@ -232,6 +233,21 @@ impl Span {
                 on_follow.into_iter().map(|at| line(at, follow)).collect(),
             ),
         ]
+    }
+
+    /// Where each screen's own desktop lies in the joined picture, the leading one first: on
+    /// its slice, or, while the desktop is `carried` across the seam ([`Join::desktop`]), one
+    /// right after the other, as Windows has them. Some may lie outside the picture.
+    pub fn desktop_places(&self, carried: bool) -> [(MonitorKey, IRect); 2] {
+        let [lead, (follow_key, slice)] = self.slices.clone();
+        let mut follow = slice;
+        if carried {
+            match self.axis {
+                Axis::Across => follow.x = lead.1.right(),
+                Axis::Down => follow.y = lead.1.bottom(),
+            }
+        }
+        [lead, (follow_key, follow)]
     }
 
     /// What the following screen's shifted desktop copies ([`Join::desktop`]).
@@ -499,6 +515,19 @@ pub fn crop(pixels: &[u8], width: u32, height: u32, slice: IRect) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::model::{ColorState, Mode, OutputTech, Rotation, TargetRef};
+
+    #[test]
+    fn the_desktops_lie_in_the_joined_picture() {
+        let (a, b) = (mon(1, 0, 0, 1920, 1080), mon(2, 1920, 0, 1920, 1080));
+        let mut join = Join::new(a.key.clone(), b.key.clone());
+        join.overlap_px = 200;
+        let whole = span(&join, &[a, b]).unwrap();
+        assert_eq!((whole.width, whole.height), (3640, 1080));
+        let at = |carried| whole.desktop_places(carried).map(|(_, r)| r.x);
+        // Over each other as the projectors blend them, or carried on.
+        assert_eq!(at(false), [0, 1720]);
+        assert_eq!(at(true), [0, 1920]);
+    }
 
     fn mon(n: u32, x: i32, y: i32, w: i32, h: i32) -> Monitor {
         Monitor {

@@ -45,7 +45,11 @@ const CHIP_MAX: f32 = 130.0;
 /// A connected screen's number square.
 pub(super) const BADGE_FILL: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
 /// A badge row with room for the number, the eye and the Show square.
-const ROW_W: f32 = 3.0 * BADGE + 2.0 * SQUARE_GAP;
+const ROW_W: f32 = SQUARES_W + POINT;
+/// The three squares of a badge row, side by side.
+const SQUARES_W: f32 = 3.0 * BADGE + 2.0 * SQUARE_GAP;
+/// Room for the point of a joined display's number, left of its square.
+const POINT: f32 = BADGE * crate::widgets::JOINED_POINT;
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // See-through until hovered, where the setting asks (Settings → Interactive).
@@ -476,13 +480,18 @@ fn badge_row(
         ui.painter()
             .rect_filled(row, CornerRadius::ZERO, Color32::from_black_alpha(150));
     }
+    let mut row = row;
+    if app.joined_left(&m.key) {
+        // Its point stays in the row: left of it may be another tile's square.
+        row.min.x += POINT;
+    }
     let badge = Rect::from_min_size(row.min, vec2(BADGE, BADGE));
     number(ui, app, m, badge);
     if app.is_duplicate(m) {
         return;
     }
     let mut right = row.right();
-    if row.width() >= ROW_W {
+    if row.width() >= SQUARES_W {
         let square = Rect::from_min_size(pos2(right - BADGE, row.top()), vec2(BADGE, BADGE));
         super::patterns::swatch(ui, app, m, square, super::patterns::SwatchAt::Widget, out);
         right = square.left() - SQUARE_GAP;

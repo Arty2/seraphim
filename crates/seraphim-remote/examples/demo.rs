@@ -2,12 +2,13 @@
 //! for driving it in a browser. In the clear and to this PC only.
 //!
 //! `cargo run -p seraphim-remote --example demo -- [port] [a video file] [an .h264 file]`
-//! prints the link to open; the video is the second place's, played by the devices; the
-//! raw H.264 (with access unit delimiters) stands for the desktop, live. Typed here,
-//! `watch`, `control`, `flash` and `off` act on every device, `shut` closes every
-//! screen to them (and opens them again), `lectern` puts them on the virtual screen; `fit`,
-//! `fit cover`, `fit stretch`, `turn` and `mirror` (the desktop) change that one; `stop`
-//! ends it.
+//! prints the link to open; the video is the second place's, played by the devices (the
+//! demo's film in `assets/demo/` unless another is given); the raw H.264 (with access unit
+//! delimiters) stands for the desktop, live. Typed here, `watch`, `control`, `flash`, `off`
+//! (disconnected), `in` (let in again) and `forget` act on every device, `shut` closes
+//! every screen to them (and opens them again), `lectern` puts them on the virtual screen;
+//! `fit`, `fit cover`, `fit stretch`, `turn` and `mirror` (the desktop) change that one;
+//! `stop` ends it.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Read};
@@ -40,6 +41,9 @@ fn words() -> HashMap<String, String> {
 
 /// Which of the screens is a virtual one.
 const VIRTUAL: usize = 3;
+
+/// Where the displays before it stand on the desktop.
+const AT: [(i32, i32); VIRTUAL] = [(0, 0), (1920, 0), (3840, -400)];
 
 /// The stills' size.
 const STILL: (u32, u32) = (480, 270);
@@ -82,48 +86,31 @@ fn png(bgra: &[u8], (w, h): (u32, u32)) -> Picture {
     Picture::new(Format::Png, out)
 }
 
-/// A made-up photo: a sky, a sun and a hill.
-fn photo() -> Picture {
-    let (w, h) = STILL;
-    let mut px = Vec::new();
-    for y in 0..h {
-        for x in 0..w {
-            let hill = 180.0 + 40.0 * (f64::from(x) / 70.0).sin();
-            let sun = f64::from(x).mul_add(1.0, -350.0).hypot(f64::from(y) - 70.0) < 32.0;
-            let sky = (y / 2) as u8;
-            px.extend(if f64::from(y) > hill {
-                [60, 110, 50, 255]
-            } else if sun {
-                [120, 220, 255, 255]
-            } else {
-                [230 - sky / 2, 150 + sky / 2, 70 + sky, 255]
-            });
-        }
-    }
-    png(&px, STILL)
-}
+/// A close-up of the demo's film, for the picture, and a still of it for the video.
+const FACE: &[u8] = include_bytes!("../../../assets/demo/face.png");
+const FILM_STILL: &[u8] = include_bytes!("../../../assets/demo/stretch.png");
+/// The film itself.
+const FILM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/demo/burrow.mp4");
 
 /// What the Media section's four places hold.
 const PLACES: [Option<(MediaKind, &str)>; 4] = [
-    Some((MediaKind::Picture, "hills.jpg")),
-    Some((MediaKind::Video, "opening.mp4")),
+    Some((MediaKind::Picture, "Bunny.png")),
+    Some((MediaKind::Video, "Burrow.mp4")),
     Some((MediaKind::Link, "")),
     None,
 ];
 
 /// How the one media of the demo lies and plays, on every screen.
 struct Stills {
-    photo: Picture,
+    face: Picture,
+    film: Picture,
     patterns: Vec<(Pattern, Picture)>,
     media: MediaState,
-    /// The second place's video is a real file, whose length devices find in it.
-    real: bool,
     /// Where the video was, ms, and when.
     from: (u64, u64),
 }
 
-const VIDEO_MS: u64 = 95_000;
-const VIDEO_ID: &str = "opening";
+const VIDEO_ID: &str = "burrow";
 const DESKTOP_ID: &str = "desktop";
 
 fn now_ms() -> u64 {
@@ -140,11 +127,17 @@ impl Stills {
         } else {
             now_ms() - since
         };
-        if self.real {
-            at + on
-        } else {
-            (at + on) % VIDEO_MS
-        }
+        at + on
+    }
+
+    /// The still of media of this kind; a link has none.
+    fn of(&self, kind: MediaKind) -> Option<String> {
+        let still = match kind {
+            MediaKind::Link => return None,
+            MediaKind::Video => &self.film,
+            _ => &self.face,
+        };
+        Some(still.id().into())
     }
 }
 
@@ -153,9 +146,10 @@ impl Tell for Stills {
         let m = &self.media;
         let video = m.kind == MediaKind::Video;
         MediaState {
-            video: (video && self.real).then(|| VIDEO_ID.into()),
+            video: video.then(|| VIDEO_ID.into()),
             played: video.then(|| Played {
-                length_ms: (!self.real).then_some(VIDEO_MS),
+                // Devices find it in the file.
+                length_ms: None,
                 at_ms: self.at_ms(),
                 since_ms: (!m.paused).then(now_ms),
             }),
@@ -222,7 +216,8 @@ impl Demo {
             looping: false,
         })
         .collect();
-        let photo = photo();
+        let face = Picture::new(Format::Png, FACE.to_vec());
+        let film = Picture::new(Format::Png, FILM_STILL.to_vec());
         let patterns = Pattern::ALL.map(|p| {
             let still = png(&seraphim_core::patterns::render(p, STILL.0, STILL.1), STILL);
             (p, still)
@@ -231,7 +226,7 @@ impl Demo {
             stills: Stills {
                 media: MediaState {
                     kind: MediaKind::Picture,
-                    picture: Some(photo.id().into()),
+                    picture: Some(face.id().into()),
                     video: None,
                     size: Some((1920, 1080)),
                     fit: ImageFit::Cover,
@@ -246,8 +241,8 @@ impl Demo {
                     volume_pct: 100,
                     played: None,
                 },
-                photo,
-                real: false,
+                face,
+                film,
                 patterns: patterns.to_vec(),
                 from: (0, now_ms()),
             },
@@ -298,6 +293,7 @@ impl Demo {
                     };
                     let mut out =
                         ScreenState::new(key.clone(), key, (*name).into(), *size, s, &self.stills);
+                    out.at = AT.get(i).copied();
                     out.audience = i > 0 && i != VIRTUAL;
                     out.open = i > 0 && !self.shut;
                     if i == VIRTUAL {
@@ -316,7 +312,7 @@ impl Demo {
                     p.map(|(kind, name)| Place {
                         kind,
                         name: name.into(),
-                        picture: (kind != MediaKind::Link).then(|| self.stills.photo.id().into()),
+                        picture: self.stills.of(kind),
                     })
                 })
                 .collect(),
@@ -392,8 +388,7 @@ impl Demo {
                     m.place = recent;
                     m.paused = false;
                     self.stills.from = (0, now_ms());
-                    let m = &mut self.stills.media;
-                    m.picture = (kind != MediaKind::Link).then(|| self.stills.photo.id().into());
+                    self.stills.media.picture = self.stills.of(kind);
                 }
             }
             Request::MediaSet { target, change } => {
@@ -562,6 +557,13 @@ fn main() -> std::io::Result<()> {
         random: Box::new(|b| std::fs::File::open("/dev/urandom")?.read_exact(b)),
         devices: Devices::default(),
         words: words(),
+        network: Box::new(|_| {
+            Some(seraphim_remote::Network {
+                name: Some("Foyer Wi-Fi".into()),
+                wifi: true,
+                speed: Some(866_000_000),
+            })
+        }),
         wake: Box::new(|| ()),
     })?;
     println!("http://localhost:{}/#{}", server.port(), server.pin());
@@ -574,12 +576,14 @@ fn main() -> std::io::Result<()> {
         }
     });
     let mut demo = Demo::new();
-    if let Some(file) = std::env::args_os().nth(2) {
-        demo.stills.real = true;
-        server.set_videos(HashMap::from([(VIDEO_ID.to_owned(), file.into())]));
-    }
+    let film = std::env::args_os().nth(2).unwrap_or_else(|| FILM.into());
+    server.set_videos(HashMap::from([(VIDEO_ID.to_owned(), film.into())]));
     let patterns = demo.stills.patterns.iter().map(|(_, p)| p);
-    server.set_pictures(patterns.chain([&demo.stills.photo]).cloned());
+    server.set_pictures(
+        patterns
+            .chain([&demo.stills.face, &demo.stills.film])
+            .cloned(),
+    );
     let film = std::env::args_os().nth(3).map(std::fs::read).transpose()?;
     let film = film.unwrap_or_default();
     let film = pictures(&film);
@@ -600,6 +604,10 @@ fn main() -> std::io::Result<()> {
                 *n += 1;
             }
         }
+        // A still for the desktop in the layout: what the page does with it is the same.
+        if server.watched_thumbs().contains_key(DESKTOP_ID) {
+            server.thumbs().put(DESKTOP_ID, demo.stills.film.clone());
+        }
         for ask in server.asks() {
             let reply = demo.act(ask.request.clone());
             ask.answer(reply);
@@ -611,6 +619,8 @@ fn main() -> std::io::Result<()> {
                     "control" => server.set_role(d.id, Role::Control),
                     "flash" => server.flash(d.id),
                     "off" => server.disconnect(d.id),
+                    "in" => server.let_in(d.id),
+                    "forget" => server.forget(d.id),
                     "lectern" => server.set_screen(d.id, Some("V1".into())),
                     _ => {}
                 }

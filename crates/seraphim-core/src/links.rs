@@ -126,7 +126,7 @@ fn clean(s: &str) -> String {
     s.chars()
         .map(|c| {
             if c.is_control()
-                || matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+                || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
             {
                 '\u{FFFD}'
             } else {
@@ -298,5 +298,7 @@ mod tests {
     fn direction_tricks_are_shown() {
         let s = short_link("https://example.com/\u{202E}4pm.exe", 60);
         assert!(s.contains('\u{FFFD}') && !s.contains('\u{202E}'), "{s}");
+        let s = short_link("https://example.com/\u{061C}4pm.exe", 60);
+        assert!(s.contains('\u{FFFD}') && !s.contains('\u{061C}'), "{s}");
     }
 }

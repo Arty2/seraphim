@@ -8,3 +8,4 @@ pub mod palette;
 pub mod planned;
 pub mod profiles;
 pub mod settings;
+pub mod window;

@@ -31,12 +31,13 @@ directly on the local network, so no discovery, signalling or relay is needed.
   needed added (clear, cue, volume, mute, timer add, reset and set); `core/remote/mod.rs`
   lists which a device may send.
 - The page follows today's Show panel: the panic button, FTB and Clear Everything over
-  Next and Live; under them the Preview toggle, Next | Live and Sync Settings
+  Next and Live; under them the Preview toggle, Send Next to Live and Sync Settings
   (`seraphim-cli sync settings`).
 - The server answers only addresses of a local network, whatever PIN they have.
-- The soundbar is a bar across the top, on every size: Mute stays at the
-  left; the buttons, Stop All and the volume scroll sideways. Under the pictures a phone has a tab each for Timer,
-  Media, Masks and Patterns; held sideways, a tablet has every section beside the pictures.
+- The soundbar is a bar across the top, on every size: Mute and Stop All stay at the
+  left; the buttons and the PC's volume, at the right end where there's room, scroll sideways. Under the pictures a phone has a tab each for Timer,
+  Media, Masks and Patterns; held sideways, a tablet has every section beside the pictures,
+  and under them the displays where they stand, as in the widget, with stills of their desktops at a rate picked under them.
   Clear Everything is as wide as the Live picture, or as Live and Sync Settings together
   where the pictures stand over each other.
 - Each volume, the PC's and a video's, is a list (0, 5, 15, 25 … 95, 100 %; a level set on
@@ -56,7 +57,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
   set as one, so a change from a device reaches them too, as it does for joined displays.
 - The certificate isn't made again when the PC's address changes: a browser remembers it by
   itself, and a new one would bring its warning back. It's renewed in its last month.
-- Remembered devices are in `seraphim.devices.toml`.
+- The devices that joined are in `seraphim.devices.toml`.
 - Media, masks and patterns are run from a device: the Media section's four places, a
   video's pause, Loop, Mute, volume and place, fit, size and the ground's color; the mask shapes
   and one of your own; every pattern. The page draws them from small stills (720 × 405 at
@@ -79,27 +80,26 @@ directly on the local network, so no discovery, signalling or relay is needed.
 2. **Switched on under Devices; at start, as it was.** The switch is in **Devices**, first in
    the toolbar; the server stops when switched off or when Seraphim
    quits. Settings → Remote, **At Start**: Last State (the default: on again if it was on
-   when Seraphim quit, so a remembered tablet reconnects by itself), Off or On. A dot
+   when Seraphim quit, so a tablet reconnects by itself), Off or On. A dot
    on the Devices button shows it's listening.
 3. **A 4-digit PIN, scanned or typed.** Chosen at random when the server starts and
    shown under Devices, where New PIN (Carbon `renew`) replaces it: the old PIN and QR
    code stop working, and devices already in stay in. The QR code opens the address
    with the PIN after `#`, which lets the device straight in; the address typed by hand
    opens a page that asks for the PIN. See "Joining" below.
-4. **Remembered devices.** The PIN page has a Remember This Device box; the device
-   joins when the fourth digit is typed, remembered if the box is ticked. A device that
-   came in by the QR link isn't remembered, and can turn it on in the remote's own menu
-   (the same choice, also there for one that typed the PIN). A remembered device gets
-   in again without the PIN until it's disconnected under Devices. Devices lists every device, connected
-   or remembered, each with a Disconnect button (Carbon `close`), which ends its session
-   and forgets it. See "Remembered devices" below.
-5. **Watch or Control, per device, set on the PC.** Every device joins with the same
+4. **Every device is remembered.** It joins by the QR link, or when the PIN's fourth digit
+   is typed, and gets in again without either until it's disconnected or forgotten under
+   Devices; the device itself has nothing to set. Devices lists every device, connected
+   or not, each with a link (Carbon `link`, `unlink`) that disconnects it and
+   lets it in again. See "Devices that joined" below.
+5. **Watch or Control, per device, set on the PC** (Devices has a **Control** switch: off, it's Watch). Every device joins with the same
    PIN and starts as **Watch**: it shows one screen full size (a real one or a virtual
-   one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices, and no
+   one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices (as built, always a
+   virtual one of its own, which Mirror has duplicate a display), and no
    controls. Only the PC chooses its screen; the device can't switch. A Control device
    switches screens itself, with its own picker, and doesn't follow the PC's. **Control** is
    switched on per device under Devices; it gets the Show panel and the soundboard. A
-   remembered device keeps its role and screen.
+   device keeps its role and screen.
 6. **Sound on a device: a switch per device, off by default.** With it on, the
    soundboard and the waiting music also play on that device (Watch or Control). The
    page needs a tap before a browser lets it play, and the sound trails the PC's by a
@@ -124,12 +124,12 @@ directly on the local network, so no discovery, signalling or relay is needed.
 
 | `?s=` | What |
 |---|---|
-| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
+| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices (reveal, disconnect, forget) |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
 
 The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)
 replace the top of `devices` and `phone-pin`: Devices as the QR code with the address and
-PIN beside it, and the PIN page as the logo, four digit fields and Remember This Device,
+PIN beside it, and the PIN page as the logo, and four digit fields,
 with no other text.
 | `phone` | Phone: Timer, and Media with a video Live |
 | `phone-more` | Phone: masks, patterns and the soundboard |
@@ -137,9 +137,9 @@ with no other text.
 | `tablet` | Tablet, landscape: pictures │ sections, the sounds over both |
 | `states` | What a picture shows in each case, and with the connection lost |
 
-On a phone the screen's pictures and its Preview | Live switch stay on top. The four
-tabs underneath are Timer, Media, Masks and Patterns; the sounds are a bar at the top. A red dot on a tab means
-that section is Live. On a tablet held sideways, and on a laptop, the layout follows the
+On a phone the screen's pictures and its Preview | Live switch stay on top. The five
+tabs underneath are Timer, Media, Masks, Patterns and Debug; the sounds are a bar at the top. A red dot on a display's square, or on a tab, means
+something there is Live. On a tablet held sideways, and on a laptop, the layout follows the
 docked panel instead: pictures on the left, the sections on the right, the sounds still
 across the top. A device chooses its screen itself, and that doesn't change the selection on
 the PC.
@@ -268,18 +268,28 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 - The QR code is drawn by core (as planned for R5) and shown only on the PC's own
   screen, under Devices, never on an output screen.
 
-## Remembered devices
+## Devices that joined
 
 - **On the device:** a cookie holding a random token of 128 bits, `Secure; HttpOnly;
   SameSite=Strict`, renewed on each visit, kept for 400 days (the most browsers allow).
-  The page itself stores nothing.
+  The page itself stores nothing of the show, and empties its hidden parts too once the
+  device is out, or no longer controls. Where the browser trusts the certificate, a
+  service worker (`web/worker.js`) keeps the page's own files, the ones anyone may have before
+  joining, so it opens without the PC and Debug is there. Chrome refuses it on a certificate
+  whose warning was only clicked through; the page then works as without it, and an open one
+  goes on.
 - **On the PC:** `seraphim.devices.toml` in the settings folder (`schema_version`,
   written with `settings::write_atomic`): per device a name (from the browser, then
   editable under Devices), first and last seen, and a SHA-256 hash of the token, never
   the token. Settings → Debug shows only how many there are.
-- **Disconnect** (under Devices) ends the device's session at once and deletes its
-  entry, so the cookie no longer opens anything. New PIN doesn't touch remembered
-  devices.
+- **Disconnect** (under Devices) ends the device's session at once and keeps it out: by its
+  cookie wherever it is, and by its address, so another browser on it can't join with the PIN
+  either. Its entry stays, with that address, over restarts too. Let in again, it only mirrors, on a
+  new screen. **Forget**, there while it's away, deletes the entry: it may join with the
+  PIN. An address the router gives to another device later is refused too, unless the
+  disconnected one has been seen elsewhere since. A device that changes both its address and
+  its browser counts as new; New PIN keeps that one out. New PIN doesn't touch the devices
+  that joined.
 - **Limits:** the browser keeps the cookie for that exact address, so a device has to
   join again when the PC's address changes (another venue's network); so does a
   private browsing window. The PC's `<name>.local` address avoids the first where the
@@ -291,8 +301,8 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
   Settings), on every network the PC is on, whether Windows calls it Private or Public;
   the PIN and HTTPS are the protection. A new device can only watch until it's given
   Control on the PC.
-- The PIN gets a device a random session token (a cookie), kept until the page closes
-  or the device is disconnected; with Remember This Device, as above. Three wrong PINs
+- The PIN gets a device a random session token (a cookie), kept until the device is forgotten, and
+  refused while it's disconnected. Three wrong PINs
   from one address: a minute's wait, then it doubles. 10,000 PINs can't be tried in a show's length.
 - Every command is checked as a CLI request is: bounded size, known screens only, paths
   only inside Seraphim's folders. Changing the display setup (Apply) isn't offered. Every
@@ -309,7 +319,7 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 | R2 | `seraphim-remote`: HTTP, SSE, PIN (typed or from the link), sessions, limits; Schannel TLS and the certificate in `seraphim-win`; the HTTP → HTTPS redirect | Linux tests over sockets; TLS tests on Windows; which browsers give a secure context after the warning |
 | R3 | Snapshot and commands, clock offset, face vectors from core | core tests, golden files |
 | R4 | The web app: Watch (one screen full size) and Control (timer, message, Black, Preview \| Live, soundboard) | Playwright against R2 on Linux, fed by a demo show |
-| R5 | Devices in the app: switch, address, QR (core draws it), PIN and New PIN, devices with Watch / Control, their screen and Sound, remembered devices, Disconnect, flash; Settings → Remote, At Start | `--demo`, Windows test pass |
+| R5 | Devices in the app: switch, address, QR (core draws it), PIN and New PIN, devices with Watch / Control, their screen and Sound, Disconnect, flash; Settings → Remote, At Start | `--demo`, Windows test pass |
 | R6 | README, CHANGELOG, TESTING.md (two phones, Wi-Fi drop, firewall prompt, sleep); **first release** | a person on Windows |
 | R7 | Second release: media (stills and badges), files, masks, patterns, to parity | as R4–R6 |
 

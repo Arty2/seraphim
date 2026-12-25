@@ -5,7 +5,8 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::process::Command;
 
-use seraphim_win::tls::{Acceptor, local_addresses, random, remove};
+use seraphim_win::network::{at, local_addresses};
+use seraphim_win::tls::{Acceptor, random, remove};
 
 /// Not the app's own, which a test mustn't touch.
 const SUBJECT: &str = "Seraphim test certificate";
@@ -92,4 +93,14 @@ fn local_addresses_are_the_pcs_own() {
         // Only this PC's own addresses can be listened on.
         TcpListener::bind((a, 0)).unwrap();
     }
+}
+
+#[test]
+fn each_address_is_on_a_network() {
+    for a in local_addresses() {
+        let found = at(a);
+        println!("{found:?}");
+        assert!(found.is_some());
+    }
+    assert_eq!(at(std::net::Ipv4Addr::LOCALHOST), None);
 }

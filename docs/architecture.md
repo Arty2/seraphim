@@ -143,6 +143,7 @@ crates/
    ├─ dialogs/      settings, profiles, keep (keep-or-revert), exit, confirm (audience)
    ├─ specs.rs      spec sections shared by the inspector and Copy
    ├─ previews.rs   capture rate/size per frame      debug.rs  Settings → Debug report
+   ├─ app/live.rs, app/thumbs.rs  a display's live picture, and its small stills, for devices
    ├─ theme.rs, widgets.rs, icons.rs, fonts.rs, chrome.rs (title bar, toolbar)
    ├─ i18n.rs       Fluent; strings in assets/i18n/en/seraphim.ftl
    ├─ tray.rs, hotkeys.rs, errors.rs
@@ -198,7 +199,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
 | `profiles\*.json` | `core/profiles.rs` | JSON, `schema_version` | Newer or broken → not loaded, and `ProfileStore::save` refuses to write over it |
 | `seraphim.history.toml` | `core/history.rs` | TOML `{schema_version, unconfirmed, entries}`; `unconfirmed` is written before Apply and leaves on Keep or Revert | Invalid or newer → renamed `.bad`; if that fails, history isn't saved that session |
 | `show.json` | `core/show.rs` | JSON `{schema_version, screens, audience}` | Invalid or newer → renamed `.bad`; an empty show |
-| `seraphim.devices.toml` | `core/remote/devices.rs` | TOML: remembered devices, each with a hash of its token | Invalid or newer → renamed `.bad`; one that can't be read is left, and nothing is remembered that session |
+| `seraphim.devices.toml` | `core/remote/devices.rs` | TOML: the devices that joined, each with a hash of its token | Invalid or newer → renamed `.bad`; one that can't be read is left, and nothing is remembered that session |
 
 All writes go through `settings::write_atomic` (temp file, `sync_all`, rename). Copies kept
 aside never replace earlier ones (`settings::aside_path`: `.bad`, `.bad.2`, …). Fixes from

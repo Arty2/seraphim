@@ -363,9 +363,11 @@ impl SeraphimApp {
                         .into_iter()
                         .any(|x| s.staged.get(x) && s.has(x))
                 };
+                // One that isn't connected too: what waits for it would go as well.
                 let shut = self
                     .monitors()
                     .iter()
+                    .chain(&self.stand_ins())
                     .map(|m| m.key.id())
                     .any(|id| !self.show.is_open_to_devices(&id) && waits(self, &id));
                 if shut {

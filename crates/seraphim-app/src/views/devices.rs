@@ -1,152 +1,194 @@
-//! Devices, first in the toolbar: the remote's switch, its address, QR code and
+//! Devices, before Settings in the toolbar, a window as Settings is: the remote's switch, its address, QR code and
 //! PIN, and the devices that joined, each with what it may do
 //! (docs/proposals/remote-control.md).
 
 use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
-use seraphim_core::model::MonitorKey;
 use seraphim_core::remote::devices::{MAX_NAME_CHARS, Role};
 use seraphim_core::remote::qr::{QUIET, Qr};
+use seraphim_core::settings::SettingsSection;
+use seraphim_core::virtuals::VirtualScreen;
 use seraphim_remote::DeviceView;
 
-use crate::app::remote::{Ask, Status, Trouble};
-use crate::app::virtuals::Edit;
+use super::inspector::edit_row;
+use super::virtual_screens::{show_on, shows, shows_menu};
+use crate::app::remote::{Ask, Shows, Status, Trouble};
 use crate::app::{Command, SeraphimApp};
+use crate::dialogs::window;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, Kind};
+use crate::widgets::{Btn, Kind, VALUE_W, dropdown};
 
-/// The popover's width, points (inside its frame).
+/// How wide what's in the window is, points.
 const WIDTH: f32 = 328.0;
-/// The QR code's side with its quiet zone, points: about 3 cm, read from a hand's
+/// The QR code's side at most, with its quiet zone, points: about 3 cm, read from a hand's
 /// distance.
-const QR: f32 = 132.0;
+const QR: f32 = 148.0;
 /// How tall the list of devices gets before it scrolls.
-const LIST_MAX: f32 = 260.0;
+const LIST_MAX: f32 = 340.0;
+/// Between a device and the next.
+const DEVICE_GAP: f32 = 10.0;
+/// Above and under a line, besides the room between two rows.
+const DIVIDER_ROOM: f32 = 6.0;
 /// The PIN's size: read across a room.
 const PIN_SIZE: f32 = 26.0;
 /// In the PIN's place while the server is off.
 const NO_PIN: &str = "••••";
-/// The dot that says the server is on.
-const DOT: f32 = 3.0;
 
-/// The popover's id, for the app to know it's open.
-pub fn popup_id() -> Id {
-    Id::unique("devices_popup")
+/// The window's name, for its place, and what of it is kept in egui's memory.
+const WINDOW: &str = "devices";
+/// Room left and right of what's in it, and under it.
+const PAD: f32 = 18.0;
+/// Its height before it has been measured, points: about two devices.
+const FIRST_H: f32 = 480.0;
+
+pub fn window_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("devices_window")
 }
 
-/// Esc closes the panel, and does nothing else then: called before anything else reads the
-/// keys. In a name being typed it's the field's.
-pub fn escape_closes(ctx: &egui::Context) {
-    if egui::Popup::is_id_open(ctx, popup_id())
-        && !ctx.text_edit_focused()
-        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+/// While it isn't open: it opens centred on Seraphim's window next time.
+pub fn closed(ctx: &egui::Context) {
+    window::forget_place(ctx, WINDOW);
+}
+
+/// The window: moved by its header, as Settings is, and as tall as what's in it.
+pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+    let ctx = ui.ctx().clone();
+    let height_id = Id::unique("devices window height");
+    let height = ctx
+        .data(|d| d.get_temp::<f32>(height_id))
+        .unwrap_or(FIRST_H);
+    let title = app.i18n.t("devices");
+    let size = vec2(WIDTH + 2.0 * PAD, height);
+    let builder = window::builder(&ctx, app, WINDOW, &title, size);
+    window::show(&ctx, window_id(), builder, |ui| {
+        // An open menu closes by the same Esc.
+        let menu = egui::Popup::is_any_open(ui.ctx());
+        let panel = egui::CentralPanel::default().frame(egui::Frame::new().fill(window::FILL));
+        let needs = panel.show(ui, |ui| {
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let header = Rect::from_min_size(rect.min, vec2(rect.width(), window::HEADER_H));
+            let mut switched = false;
+            let on = app.remote.is_on();
+            let trouble = |ui: &mut Ui, title| trouble_mark(ui, app, title, out);
+            if window::header(ui, app, header, Icon::Devices, &title, trouble, |ui| {
+                switched = crate::widgets::toggle_saying(
+                    ui,
+                    on,
+                    true,
+                    &app.i18n.t("devices-enabled"),
+                    &app.i18n.t("devices-disabled"),
+                )
+                .on_hover_text(app.i18n.t("devices-switch-tip"))
+                .clicked();
+            }) {
+                out.push(Command::OpenDevices(false));
+            }
+            if switched {
+                out.push(Command::Remote(Ask::On(!on)));
+            }
+            let line = Stroke::new(1.0, theme::LINE);
+            ui.painter().hline(rect.x_range(), header.bottom(), line);
+            let body = Rect::from_min_size(
+                pos2(rect.left() + PAD, header.bottom() + PAD),
+                vec2(WIDTH, f32::INFINITY),
+            );
+            let body = egui::UiBuilder::new().max_rect(body);
+            let end = ui
+                .scope_builder(body, |ui| {
+                    contents(ui, app, out);
+                    ui.min_rect().bottom()
+                })
+                .inner;
+            (end + PAD - rect.top()).ceil()
+        });
+        // Taken up next frame.
+        if needs.inner != height {
+            ui.ctx().data_mut(|d| d.insert_temp(height_id, needs.inner));
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        }
+        window::edge(ui);
+        // A name being typed takes its own Esc.
+        let (esc, asked) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::Escape),
+                i.viewport().close_requested(),
+            )
+        });
+        if (esc && !menu) || asked {
+            out.push(Command::OpenDevices(false));
+        }
+    });
+}
+
+/// The warning sign right of the title when Devices couldn't start: its tip says why, and a
+/// click opens Settings → Debug, which lists what went wrong.
+fn trouble_mark(ui: &mut Ui, app: &SeraphimApp, title: Rect, out: &mut Vec<Command>) {
+    let tip = match app.remote.trouble() {
+        Some(Trouble::Port) => {
+            let port = app.settings.remote.port.to_string();
+            app.i18n.t_args("devices-port", &[("port", port.into())])
+        }
+        Some(Trouble::Other) => app.i18n.t("devices-failed"),
+        None => return,
+    };
+    let mark = crate::widgets::warning_mark(ui, title, &tip, Sense::click());
+    if mark
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
     {
-        egui::Popup::close_id(ctx, popup_id());
+        out.push(Command::OpenSettingsAt(SettingsSection::Debug));
     }
 }
 
-/// The Devices button and its popover.
+/// The Devices button, which opens the window: in the accent while Devices is on, with a
+/// dot while a device is connected, or a yellow one when it couldn't start.
 pub fn button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let on = app.remote.is_on();
     let t = |id: &str| app.i18n.t(id);
     let resp = Btn::icon(Icon::Devices)
+        .kind(Kind::Quiet)
+        .on(on)
         .tip(&t(if on { "devices-on-tip" } else { "devices-tip" }))
         .show(ui);
-    if on || app.remote.trouble().is_some() {
-        let color = if on {
-            theme::accent()
-        } else {
-            theme::WARNING_ORANGE
-        };
-        let at = resp.rect.right_top() + vec2(-6.0, 6.0);
-        ui.painter().circle_filled(at, DOT, color);
+    if app.remote.trouble().is_some() {
+        crate::widgets::notice_on(ui, &resp, theme::WARNING);
+    } else if app.remote.has_connected() {
+        crate::widgets::notice_on(ui, &resp, theme::accent());
     }
-    egui::Popup::menu(&resp)
-        .id(popup_id())
-        .gap(4.0)
-        .width(WIDTH)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .frame(crate::widgets::popup_frame().inner_margin(12))
-        .show(|ui| {
-            ui.set_width(WIDTH);
-            popover(ui, app, out);
-        });
+    if resp.clicked() {
+        out.push(Command::OpenDevices(true));
+    }
 }
 
 fn say(ui: &mut Ui, text: &str, color: Color32) {
     ui.add(egui::Label::new(RichText::new(text).font(theme::small()).color(color)).wrap());
 }
 
-fn popover(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
+fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    let on = app.remote.is_on();
-    ui.horizontal(|ui| {
-        crate::widgets::caps_heading(ui, &t("devices"));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if Btn::icon(Icon::Close)
-                .kind(Kind::Quiet)
-                .tip(&t("close"))
-                .show(ui)
-                .clicked()
-            {
-                ui.close();
-            }
-            if crate::widgets::toggle(ui, on, true)
-                .on_hover_text(t("devices-switch-tip"))
-                .clicked()
-            {
-                out.push(Command::Remote(Ask::On(!on)));
-            }
-        });
-    });
-    ui.add_space(4.0);
-    match app.remote.trouble() {
-        Some(Trouble::Port) => {
-            let port = app.settings.remote.port;
-            let text = app
-                .i18n
-                .t_args("devices-port", &[("port", port.to_string().into())]);
-            say(ui, &text, theme::WARNING_ORANGE);
-        }
-        Some(Trouble::Other) => say(ui, &t("devices-failed"), theme::WARNING_ORANGE),
-        None => {}
-    }
     let status = app.remote.status();
     // Off, all of it is there, grayed out.
     ui.add_enabled_ui(status.is_some(), |ui| {
         join(ui, app, status.as_ref(), out);
-        ui.add_space(8.0);
-        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-        let stroke = Stroke::new(1.0, theme::LINE);
-        ui.painter().hline(line.x_range(), line.center().y, stroke);
-        ui.add_space(4.0);
+        divider(ui);
         let devices = status.as_ref().map_or(&[][..], |s| &s.devices);
         if !devices.is_empty() {
             egui::ScrollArea::vertical()
                 .max_height(LIST_MAX)
                 .show(ui, |ui| {
-                    for d in devices {
-                        device(ui, app, d, out);
-                        ui.add_space(6.0);
+                    for (i, d) in devices.iter().enumerate() {
+                        if i > 0 {
+                            ui.add_space(DEVICE_GAP);
+                        }
+                        device(ui, app, d, devices, out);
                     }
                 });
-            ui.add_space(4.0);
+            divider(ui);
         }
-        // Set up in the Inspector, which opens on it.
-        if Btn::new(Icon::Add, &t("virtual-add"))
-            .min_width(ui.available_width())
-            .tip(&t("virtual-add-tip"))
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::Virtual(Edit::Add));
-            ui.close();
-        }
-        ui.add_space(4.0);
         let note = RichText::new(t("devices-certificate"))
             .font(theme::small())
             .color(theme::TEXT3);
-        let note = ui.add(egui::Label::new(note).wrap());
+        let note = ui.add(egui::Label::new(note).truncate());
         if let Some(s) = &status {
             note.on_hover_text(app.i18n.t_args(
                 "devices-certificate-tip",
@@ -154,6 +196,16 @@ fn popover(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             ));
         }
     });
+}
+
+/// A line across the window between its parts, with room above and under it.
+fn divider(ui: &mut Ui) {
+    ui.add_space(DIVIDER_ROOM);
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    let stroke = Stroke::new(1.0, theme::LINE);
+    let across = line.x_range().expand(PAD);
+    ui.painter().hline(across, line.center().y, stroke);
+    ui.add_space(DIVIDER_ROOM);
 }
 
 /// How a device gets in: the QR code, with the address and the PIN beside it. Without
@@ -166,17 +218,25 @@ fn join(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mut V
     };
     let port = status.map_or(app.settings.remote.port, |s| s.port.into());
     let link = status.map_or_else(
-        || format!("https://{address}:{port}/"),
+        // As long as with a PIN, so the code is as large.
+        || format!("https://{address}:{port}/#----"),
         |s| format!("https://{address}:{port}/#{}", s.pin),
     );
     ui.horizontal_top(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(QR, QR), Sense::hover());
-        if let Some(code) = Qr::new(&link) {
-            paint_qr(ui, r, &code);
-        }
+        let side = Qr::new(&link).map_or(QR, |code| {
+            let square = qr_square(ui, &code);
+            let side = square * (code.size() + 2 * QUIET) as f32;
+            let (r, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+            paint_qr(ui, r, &code, square);
+            side
+        });
         ui.add_space(6.0);
-        ui.vertical(|ui| {
-            // Its capitals level with the top of the code's white edge.
+        // Halfway up the code, by its height the last time.
+        let height_id = Id::unique("devices address height");
+        let height = ui.ctx().data(|d| d.get_temp::<f32>(height_id));
+        let column = ui.vertical(|ui| {
+            ui.add_space(height.map_or(0.0, |h| ((side - h) / 2.0).max(0.0)));
+            let top = ui.cursor().top();
             small_heading(ui, &t("devices-address"));
             for a in app.remote.addresses().iter().take(3) {
                 let used = *a == address;
@@ -202,23 +262,28 @@ fn join(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mut V
             ui.add_space(6.0);
             small_heading(ui, &t("devices-pin"));
             pin_row(ui, app, status, &link, out);
+            ui.min_rect().bottom() - top
         });
+        if height != Some(column.inner) {
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(height_id, column.inner));
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        }
     });
 }
 
-/// A small gray heading, with no space above its capitals.
+/// A small heading in capitals, with no space above them.
 fn small_heading(ui: &mut Ui, text: &str) {
-    let g = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), theme::small(), theme::TEXT3);
-    let above = crate::widgets::baseline(&g) - theme::small().size * crate::widgets::CAP_HEIGHT;
+    let g = crate::widgets::caps_galley(ui, text);
+    let above =
+        crate::widgets::baseline(&g) - theme::label_caps().size * crate::widgets::CAP_HEIGHT;
     let size = vec2(g.size().x, g.size().y - above);
     let (r, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter()
         .galley(r.min - vec2(0.0, above), g, theme::TEXT3);
 }
 
-/// The PIN, New PIN and Share, their middles on one line.
+/// The PIN, and at the right, over the devices' own buttons, New PIN and Share.
 fn pin_row(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -237,33 +302,39 @@ fn pin_row(
         let middle = crate::widgets::baseline(&g) - PIN_SIZE * crate::widgets::CAP_HEIGHT / 2.0;
         let at = pos2(r.left(), r.center().y - middle);
         ui.painter().galley(at, g, theme::TEXT);
-        if Btn::icon(Icon::Renew)
-            .kind(Kind::Quiet)
-            .tip(&t("devices-new-pin-tip"))
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::Remote(Ask::NewPin));
-        }
-        if Btn::icon(Icon::Share)
-            .kind(Kind::Quiet)
-            .tip(&t("devices-share-tip"))
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::CopyText(link.to_owned()));
-        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if Btn::icon(Icon::Share)
+                .kind(Kind::Quiet)
+                .tip(&t("devices-share-tip"))
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::CopyText(link.to_owned()));
+            }
+            if Btn::icon(Icon::Renew)
+                .kind(Kind::Quiet)
+                .tip(&t("devices-new-pin-tip"))
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::Remote(Ask::NewPin));
+            }
+        });
     });
 }
 
-/// The code on white, its squares on whole pixels, so none is thinner than the others.
-fn paint_qr(ui: &Ui, r: Rect, code: &Qr) {
+/// A square of the code's side, points: whole pixels, so none is thinner than the others.
+fn qr_square(ui: &Ui, code: &Qr) -> f32 {
     let px = ui.ctx().pixels_per_point();
     let n = code.size() + 2 * QUIET;
-    let square = (r.width() * px / n as f32).floor().max(1.0) / px;
-    let side = square * n as f32;
+    (QR * px / n as f32).floor().max(1.0) / px
+}
+
+/// The code on white, in squares of `square`.
+fn paint_qr(ui: &Ui, r: Rect, code: &Qr, square: f32) {
+    let px = ui.ctx().pixels_per_point();
+    let side = r.width();
     let at = |v: f32| (v * px).round() / px;
-    // From the top left corner, which the text beside it lines up with.
     let corner = pos2(at(r.left()), at(r.top()));
     let p = ui.painter();
     p.rect_filled(
@@ -287,102 +358,168 @@ fn paint_qr(ui: &Ui, r: Rect, code: &Qr) {
     p.add(mesh);
 }
 
-/// One device: its name, what it may do and, when it only watches, its screen.
-fn device(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
+/// One device: its header, what it mirrors, as in the Inspector's Mode, and whether it
+/// controls the show instead. One that was disconnected is its header alone. `all`: every
+/// device.
+fn device(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    d: &DeviceView,
+    all: &[DeviceView],
+    out: &mut Vec<Command>,
+) {
     let t = |id: &str| app.i18n.t(id);
+    let controls = d.role == Role::Control;
     ui.push_id(d.id, |ui| {
-        ui.horizontal(|ui| {
-            let (dot, _) = ui.allocate_exact_size(vec2(8.0, theme::BUTTON_H), Sense::hover());
-            let color = if d.connected {
-                theme::preview()
-            } else {
-                theme::LINE2
-            };
-            ui.painter().circle_filled(dot.center(), DOT, color);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if Btn::icon(Icon::Close)
-                    .kind(Kind::Quiet)
-                    .tip(&t("devices-disconnect-tip"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::Remote(Ask::Disconnect(d.id)));
-                }
-                if Btn::icon(Icon::Flash)
-                    .kind(Kind::Quiet)
-                    .enabled(d.connected)
-                    .tip(&t("devices-flash-tip"))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::Remote(Ask::Flash(d.id)));
-                }
-                let key = Id::unique(("device name", d.id));
-                let typed = crate::widgets::name_field(ui, key, &d.name, "", MAX_NAME_CHARS);
-                if let Some(name) = typed.filter(|n| !n.trim().is_empty()) {
-                    out.push(Command::Remote(Ask::Rename(d.id, name)));
-                }
-            });
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.add_space(8.0 + ui.spacing().item_spacing.x);
-            for (role, label, tip) in [
-                (Role::Watch, "devices-watch", "devices-watch-tip"),
-                (Role::Control, "devices-control", "devices-control-tip"),
-            ] {
-                if Btn::text(&t(label))
-                    .on(d.role == role)
-                    .tip(&t(tip))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::Remote(Ask::Role(d.id, role)));
-                }
-            }
-            if d.role == Role::Watch {
-                screens(ui, app, d, out);
-            }
-        });
-        if !d.connected {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0 + ui.spacing().item_spacing.x);
-                say(ui, &t("devices-away"), theme::TEXT3);
-            });
+        header(ui, app, d, out);
+        if d.blocked {
+            return;
         }
+        edit_row(ui, &t("devices-mirror"), false, |ui| {
+            let menu = ui.scope(|ui| {
+                if controls {
+                    let none = [(0, t("mirror-none"))];
+                    ui.add_enabled_ui(false, |ui| dropdown(ui, 0, &none, VALUE_W));
+                } else {
+                    mirror_menu(ui, app, d, all, out);
+                }
+            });
+            menu.response.on_hover_text(t("devices-mirror-tip"));
+        });
+        edit_row(ui, &t("devices-control"), false, |ui| {
+            if crate::widgets::toggle(ui, controls, true)
+                .on_hover_text(t("devices-control-tip"))
+                .clicked()
+            {
+                let role = if controls { Role::Watch } else { Role::Control };
+                out.push(Command::Remote(Ask::Role(d.id, role)));
+            }
+        });
     });
 }
 
-/// The screens, as their numbers, the virtual ones last by their letters, for a Watch device to show one;
-/// that one is marked. Those the audience doesn't see are there, but can't be chosen.
-fn screens(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
-    let mut shown: Vec<_> = app
-        .monitors()
+/// What device `d` mirrors: what its virtual screen shows, or one that another device has
+/// too, or that none has, by its letter.
+fn mirror_menu(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    d: &DeviceView,
+    all: &[DeviceView],
+    out: &mut Vec<Command>,
+) {
+    let screen = d.screen.as_deref();
+    let shared = all
         .iter()
-        .filter(|m| m.mirror_of.is_none())
-        .map(|m| (m.key.clone(), m.number.to_string(), crate::specs::title(m)))
-        .collect();
-    for (v, m) in app.virtual_monitors(&[]) {
-        shown.push((v.key(), v.letter(), crate::specs::title(&m)));
+        .any(|o| o.id != d.id && o.screen.as_deref() == screen);
+    let virtual_one = screen.and_then(|id| app.show.virtual_screen(id));
+    // Its own: a pick changes that screen, not which one the device has.
+    let own = virtual_one.filter(|_| !shared);
+    let now = match virtual_one {
+        Some(v) if own.is_none() && v.follows.is_none() => Some(Shows::Virtual(v.id())),
+        Some(v) => Some(shows(v)),
+        None => screen.map(|id| Shows::Display(id.to_owned())),
+    };
+    let more = app.virtual_monitors(&[]);
+    let more = more
+        .iter()
+        .filter(|(v, _)| v.follows.is_none() && own.is_none_or(|own| own.number != v.number))
+        .map(|(v, m)| {
+            let label = format!("{} · {}", v.letter(), crate::specs::title(m));
+            (Shows::Virtual(v.id()), label)
+        });
+    let Some(pick) = shows_menu(ui, app, now.as_ref(), more.collect()) else {
+        return;
+    };
+    let change = own.and_then(|own| show_on(own.number, pick.clone()));
+    out.push(change.unwrap_or(Command::Remote(Ask::Show(d.id, pick))));
+}
+
+/// A device's header, as a tile's: the letter of its virtual screen, or a remote control's
+/// square, its name, and its browser and address. At the right Reveal, and the link that
+/// says it may connect; while it's away Forget instead, and once disconnected the link broken.
+fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
+    use super::inspector::{BADGE_GAP, HEADER_BADGE, Name, header_badge_font, sub_font};
+    let t = |id: &str| app.i18n.t(id);
+    let size = vec2(ui.available_width(), HEADER_BADGE);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let badge = Rect::from_min_size(rect.min, egui::Vec2::splat(HEADER_BADGE));
+    let (fill, stroke) = (super::canvas::NUMBER_FILL, super::canvas::NUMBER_STROKE);
+    // Only what's open to devices gets there.
+    let controls = d.role == Role::Control;
+    let screen = (d.screen.as_deref()).filter(|id| app.show.is_open_to_devices(id));
+    let shut = !controls && screen.is_none();
+    let gone = !d.connected || d.blocked || shut;
+    if gone {
+        crate::widgets::remote_off_badge(ui, badge, theme::GONE, theme::GONE);
+    } else if controls {
+        crate::widgets::controller_badge(ui, badge, fill, stroke);
+    } else {
+        let id = screen.unwrap_or_default();
+        // A display's number, when there was no room for a virtual screen.
+        let sign = app.show.virtual_screen(id).map_or_else(
+            || (app.display_with(id)).map_or_else(String::new, |m| m.number.to_string()),
+            VirtualScreen::letter,
+        );
+        crate::widgets::letter_badge(ui, badge, &sign, header_badge_font(), fill, stroke);
     }
-    let open = |k: &MonitorKey| app.show.is_open_to_devices(&k.id());
-    let now = d.screen.clone().or_else(|| app.watched_by_default());
-    for (key, number, title) in shown {
-        let id = key.id();
-        let open = open(&key);
-        let tip = |id| app.i18n.t_args(id, &[("screen", title.clone().into())]);
-        let choice = ui
-            .add_enabled_ui(open, |ui| {
-                let remote = app.virtual_of(&key).is_some();
-                let on = open && now.as_ref() == Some(&id);
-                crate::widgets::square_choice(ui, &number, remote, on)
-            })
-            .inner;
-        if choice
-            .on_hover_text(tip("devices-screen-tip"))
-            .on_disabled_hover_text(tip("devices-screen-off-tip"))
-            .clicked()
-        {
-            out.push(Command::Remote(Ask::Screen(d.id, id)));
+
+    // On the name's line, as the Inspector's power button.
+    let middle = badge.top() + super::canvas::MARKER_DROP + theme::ICON_SMALL / 2.0;
+    let line = Rect::from_x_y_ranges(
+        rect.x_range(),
+        egui::Rangef::point(middle).expand(theme::BUTTON_H / 2.0),
+    );
+    let row = egui::UiBuilder::new()
+        .max_rect(line)
+        .layout(Layout::right_to_left(Align::Center));
+    let mut buttons = ui.new_child(row);
+    let quiet = |icon| Btn::icon(icon).kind(Kind::Quiet);
+    let link = if d.blocked {
+        (Icon::Unlink, "devices-let-in-tip", Ask::LetIn(d.id))
+    } else {
+        (Icon::Link, "devices-disconnect-tip", Ask::Disconnect(d.id))
+    };
+    let away = d.blocked || !d.connected;
+    let other = if away {
+        (Icon::TrashCan, "devices-forget-tip", Ask::Forget(d.id))
+    } else {
+        (Icon::Flash, "devices-reveal-tip", Ask::Reveal(d.id))
+    };
+    // Blocked: the broken link is on, as a switch would be.
+    for ((icon, tip, ask), on) in [(link, d.blocked), (other, false)] {
+        let tip = t(tip);
+        let button = quiet(icon).on(on).tip(&tip);
+        if button.show(&mut buttons).clicked() {
+            out.push(Command::Remote(ask));
         }
     }
+    let right = buttons.min_rect().left() - BADGE_GAP;
+
+    let left = badge.right() + BADGE_GAP;
+    let name = Name {
+        id: Id::unique(("device name", d.id)),
+        shown: &d.name,
+        typed: &d.name,
+        hint: "",
+        most: MAX_NAME_CHARS,
+        color: if gone { theme::GONE } else { theme::TEXT },
+    };
+    let typed = super::inspector::typed_over(ui, app, &name, pos2(left, middle), right);
+    if let Some(name) = typed.filter(|n| !n.trim().is_empty()) {
+        out.push(Command::Remote(Ask::Rename(d.id, name)));
+    }
+    let (under, color) = if gone {
+        (t("inspector-disconnected"), theme::GONE)
+    } else {
+        let at = super::virtual_screens::reached_line(d.reached.as_slice());
+        (at, theme::TEXT3)
+    };
+    let g = crate::widgets::truncated(ui, &under, sub_font(), color, right - left);
+    let at = pos2(left, badge.bottom() - g.size().y);
+    if d.connected && shut {
+        let r = Rect::from_min_size(at, g.size());
+        ui.interact(r, Id::unique(("device shut", d.id)), Sense::hover())
+            .on_hover_text(t("devices-shut-tip"));
+    }
+    ui.painter().galley(at, g, color);
 }

@@ -5,9 +5,12 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.6.1, for the pre-release `v0.6.1-beta`: v0.6.0-beta, the devices' page redrawn, Debug on every device, and
+the reviews marked "in v0.6.1" below** (checked as v0.6.0 was; **not run on Windows**). Next: as under v0.6.0.
+
 **v0.6.0, for the pre-release `v0.6.0-beta`: the owner's list and three code reviews** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on
 Linux, clippy for Windows, `--demo` under Wine, by hand and by `--screenshots`, and the devices' page in Chromium with made-up shows; **not run on Windows**). Next: the
-demo script on Windows, then TESTING.md, "Test now: v0.6.0".
+demo script on Windows, then TESTING.md, "Test now: v0.6.1".
 - Windows of a disconnected display (`core/leaving.rs`, `win/leaving.rs`, `app/leaving.rs`): a thread notes
   where the windows are every 2 s, since Windows has moved them by the time the loss is heard of. They go to
   the main display after the disconnect delay, and return 2 s after the display does, so Windows can put its
@@ -23,13 +26,87 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   proven; the page's Debug counts the starts and says why the last one ended.
 - A browser on this PC doesn't get the live picture of the display it's on (`hold_back` in `app/remote.rs`),
   known by its window's title, as Windows doesn't say which window a connection is of.
+- The number of a display joined to the one on its left is a square with a point towards it, a quarter of its
+  side (`widgets::JOINED_POINT`); the square keeps its place, but in the widget, where it moves right to make room.
+- Wireless displays: `win/display.rs` asks Windows for the target's base type too, since the path names the output
+  the receiver reports, which may be HDMI. Windows says nothing here of the connection's quality. Not tried with a receiver.
+- `win/leaving.rs` waits `RETRY_EVERY` while an overdue move can't be made; it looped without a pause.
+  Not checked: on Windows 10 with the taskbar at the top or left, whether a maximized window's stored place
+  (`rcNormalPosition`, counted from the work area) returns off by the taskbar's size.
+- Devices' window (`views/devices.rs`; it and Settings share `dialogs/window.rs`): each device has a tile's
+  header, renamed as in the Inspector (`inspector::typed_over`), Mirror (`virtual_screens::shows_menu`, the Inspector's
+  Duplicate, with the other virtual screens after it, so two devices can share one) and Control. Each device that mirrors
+  gets a virtual screen (`Show::screen_for_device`, by `give_screens`): a free one as it is, unless something the audience
+  isn't meant to see is on it or it duplicates a display they don't see, else a new one that duplicates the first audience display; with none there, nothing. As it
+  takes Control, is disconnected or gets another, one nobody set up goes. A disconnected device is kept out by its token and
+  its address (`Devices::keeps_out`, in the devices' file apart from the others), until the link lets it in or Forget
+  removes it. Every device that joins gets in again by itself until then; when 64 are kept, the one gone longest,
+  30 minutes at least, makes room (`MAKES_ROOM_AFTER_SECS`).
+  Debug on a mirroring device has a QR code of its text, made on the device (`web/qr.js`), so it's there with the link lost too, alone on black in the middle of the screen, at a button. The text is YAML (`web/debug.js`), the same on the screen, in the code and copied; its times are the PC's, or the device's until it's told them. It's on the PIN, disconnected and no-PC screens too, where it asks `/me` every 5 s whether the PC answers. `web/worker.js` keeps the page for when the PC is gone; tried in Chromium on Linux only, which runs it with a trusted certificate and refuses it with a clicked-through one ("works offline" in Debug says which). The PC's network comes from `seraphim-win/src/network.rs` through `GET /network`, when Debug opens. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
+  two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
+  Not decided: a device count in the toolbar and a wireless
+  mark ([devices.html](../design/mockups/devices.html)), the joined shape on
+  the devices' page.
+- A tablet's layout: each display says where it is (`ScreenState::at`), and `/thumb/` has a still of its desktop
+  (`remote/src/thumbs.rs`, `web/thumbs.js`, `app/thumbs.rs`: a capture of its own, 320 px, only while devices ask, a
+  JPEG only when something changed). Requests, 304s and stopping are tested in Chromium and in `tests/server.rs`;
+  the capture isn't run on Windows, nor its CPU measured.
+- A mirroring device's buttons (`touch` in `web/app.js`) come only by a touch, a key or a pointer that really moved, for 4 s;
+  Debug covers the picture, dimmed, the date and time on a line over
+  its button, as large as the text's headings. All but a controlling device is black
+  and white (the variables under `body:not([data-view="control"])`), the dashed frame of a lost link too.
+  Its QR code is made only once its button, beside Debug's, is pressed, and is off again when Debug closes. Audio says why there's
+  no sound, by the page's `AudioContext`, which is there after the first touch; what a video's file has isn't told by every browser.
+  Tried in Chromium, not on a phone or TV.
+- The toolbar: Settings, then Devices, after the version; with the Show panel docked, at its right side, and the
+  rest from the canvas's left edge (`chrome.rs`).
+- A joined pair is one choice under Mirror and Duplicate (`SeraphimApp::followable`), and a device gets the pair's whole
+  picture: its live desktop is both displays' in one (`Span::desktop_places`, `remote::live::Whole`, `win/live.rs`), a half
+  the audience doesn't see, or that's black, left black. When the half a virtual screen follows is the one unmarked, it
+  follows the other (`follow_seen_halves`). Not run on Windows.
+- Five code reviews and four security audits of Devices (the server, joining, requests, the page's reads, TLS, the updater):
+  Settings and Devices, with its PIN, are kept out of screen captures as Seraphim's window is (they showed in the live
+  picture and in OBS), as are the widget's menus, from the frame after they open; a request waiting when its device loses Control, or its screen is closed to devices, isn't carried
+  out; hidden and direction characters are left out of devices' names; a letter's next screen isn't an earlier device's, nor after the
+  show's file was deleted.
+- The logo while something is live is its seven eyes as dots (`assets/icon/seraphim-live.svg`), each on its eye.
+- The canvas always shows an overlap's two dashed lines; Seam Line is for a plain seam, and for the displays themselves.
 - The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
 - Devices moved from the Show panel's title bar to the toolbar (`views/devices.rs`); the virtual screens' settings
-  are only in the Inspector. The README's pictures were taken of v0.6.0 under Wine, built for
+  are only in the Inspector. The README's pictures were taken of v0.6.1 under Wine, built for
   `x86_64-pc-windows-gnu`, with Selawik (Microsoft's free font of Segoe UI's widths) for Segoe UI.
 - The detached Show panel's top edge was two lines, Windows' and ours; ours is gone.
 - The detached Show panel that flashed: the cause isn't proven. Its title no longer ticks, and the log
   says when its level among the windows changes. If it still flashes, read that first.
+
+**Seven code reviews and two security audits of the devices' page and its server** (in v0.6.1; tests on Linux and the page
+in Chromium; **not run on Windows, a phone, a tablet or a TV**). Read: all of `web/`, `seraphim-remote`, core's `remote`, the
+app's `remote.rs`, `live.rs` and `thumbs.rs`, and `seraphim-win`'s TLS handshake. Fixed:
+- Older browsers (a TV's): the page used `AbortSignal.timeout` and never joined without it (`within` in `web/thumbs.js`);
+  upright, every section showed at once, for `@media not (…)`.
+- Control: what's typed or started for one screen could reach another when that one closed or was changed meanwhile; a typed
+  shape went when anything else changed; a sound button drawn anew under a finger opened its menu; Debug couldn't be copied
+  with the link lost; the seek bar took Live's length for a waiting video; marks of what's live stayed with no screen left.
+- Both: requests had no time limit, so a link gone without a word held them for minutes; a device put out stayed awake.
+- Control: quick taps on − and + of the media's size add up; a keyboard's place stays when buttons are drawn anew.
+- Security: other sites can't load the page's files (`Cross-Origin-Resource-Policy`); a device that's out, or one outside the
+  local network, could fill the log by asking again and again (`Shared::says`: once a minute).
+
+**Five code reviews and a security audit of the whole app** (in v0.6.1; core, remote and CLI tests on Linux,
+the app's and `seraphim-win`'s under Wine, clippy for Windows; **not run on Windows**). Read: most of `seraphim-win`, the app's
+core, the views and dialogs, the CLI, the server and its page, and core but for `settings`, `patterns`, `composer`, `layout`,
+`voices`, `crash`, `ddc` and `ddc_guard`. Not read this time either: app `demo`, `widget`, `devices`, `soundboard`; win `pattern`, `display`,
+`apply`; cli `table`. Identify's places and the long menus have tests; the other fixes have none.
+- Sound: a mute still fading when the output changes, or Seraphim ends, is finished there (`settle_sound`), and the next
+  output keeps its level. A sound resumed after Pause isn't taken for ended (`sound.rs`). A reset sets the volume of what plays too.
+- Displays: Identify's labels stay on their own screen (`overlay::place`). Blackouts put up by Stop follow a display that gets
+  another number, so Play lifts them. A drag on the canvas doesn't take the place an earlier, broken-off one left.
+- Requests: a device can't switch Preview off while something waits on a disconnected display it may not see.
+- Views: menus longer than the window scroll (`widgets::menu_scroll`); the detached Show panel opens only where its header is
+  on a connected display; the message field follows a message set elsewhere; Esc in a setup's name gives up the rename.
+- Security: Explorer is started by its full path (`shell::reveal`): by its bare name, one in the current folder could have run
+  in its place. An Arabic letter mark in a link is shown as `�`, as the other direction characters are. `cargo deny` wasn't run here; CI does.
+- Next: TESTING.md, "The whole app's reviews".
 
 **v0.5.12, for the pre-release `v0.5.12-beta`**: the sections below marked "in v0.5.12". Next: the demo
 script on Windows, then TESTING.md, "The six reviews' fixes".
@@ -101,8 +178,6 @@ in window and display code, and the ruler's test only runs in Windows CI).
   Undo of an Apply left HDR and scale when Windows refused the modes (`apply::restore`); a straight
   ruler line's typed length was cut to a display's biggest side (`views/measure.rs`).
 - Known and kept: the updater's Install doesn't say so when putting the old copy back fails too.
-- Not read in any review yet: win `edges`, `crash`, `camera_effects`, `overlay`, `pointer`; parts of
-  `capture`, `shell`.
 - Next: TESTING.md, "The code review's fixes".
 
 **Virtual screens: resolution, fit and turn** (in v0.5.12; core and remote tests on Linux, the page in
@@ -161,6 +236,8 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   (`audio::link`), with an open arrowhead. Volumes are one field (`widgets::volume_field`),
   with no presets. The ꙮ is all in the Live color while something is live,
   on a virtual screen too.
+- Its media are a close-up and a video of the same film (`demo::load_media`), the video drawn on the canvas as the
+  demo opens no output windows (`demo::film_texture`).
 - Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
   when maximized or double-clicked. Scenes 28 to 32 show the rest.
 - One projector starts in standby, linked over PJLink, with Power On on its tile. The canvas
@@ -386,7 +463,7 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   returns with its display.
 - Media per screen: what it is, fit, size, offset, turn, and pause, loop, volume, mute.
   The Show panel's fields are its screen's; the others' are in `app/screen_media.rs` and
-  `seraphim.show.toml`. Sync Settings (right of Live, `ui.sync_screens`) sets every
+  `seraphim.show.toml`. Sync Settings (right of Send Next to Live, `ui.sync_screens`) sets every
   screen's sections together, matching at once when switched on, and at start matching
   the last edited one (if it's connected; `Show::last_edited`; when it leaves while
   Seraphim runs, one that matches it stands for it); a display that connects then, or stops
@@ -747,7 +824,7 @@ a screenshot never replaces a file):
   the dot-in-circle icon when it fits; Preview has none. Dividers stop at the right edge
   and leave the left margin.
 - Floating Show panel: hidden from capture with Seraphim's window (Settings → Hide from
-  Screen Captures, on by default; `panel_capture`). In the panel's header pictures,
+  Screen Captures, on by default; `windows_capture`). In the panel's header pictures,
   Preview outlines Seraphim's windows (`canvas::self_marker`); Live fills their places
   (when hidden from capture) and outlines them in white (`header::own_windows_live`).
   Not tried on Windows.
@@ -955,7 +1032,7 @@ outline, and History off with no history. Review fixes: a Pre-release channel sa
 an earlier version counts as picked by hand; Check for Updates is off in a development
 build (its tip says why); a Show square's hold only works when something waits in
 Preview. Bars: the bottom bar as tall as the toolbar (50); Graphical / Tabular one width;
-the gear (and the warning sign in its place) a real button. Bottom bar: Undo · Redo ·
+the gear a real button. Notices there are one dot (`widgets::notice`): after the version, on the gear, on Devices. Bottom bar: Undo · Redo ·
 Queue · Discard · Apply (over the Inspector, Discard an icon between Queue's and Apply's
 halves), History centred under the soundboard; with the Inspector closed only Identify
 and the status. The Inspector's header is laid out as the tile's (title font, mark and

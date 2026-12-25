@@ -18,6 +18,10 @@ use crate::winlist;
 /// display went returns to where it was before that.
 const NOTE_EVERY: Duration = Duration::from_secs(2);
 
+/// The least wait while a move is overdue but can't be made yet: with no display connected,
+/// or their layout still changing.
+const RETRY_EVERY: Duration = Duration::from_millis(100);
+
 enum Told {
     /// The displays gone, where every one was before, and when their windows move.
     Left(Vec<(String, IRect)>, Vec<IRect>, Instant),
@@ -71,8 +75,7 @@ fn keep(told: &Receiver<Told>) {
         let due = keeper
             .next_due()
             .map(|at| at.saturating_duration_since(Instant::now()));
-        let wait = due.map_or(NOTE_EVERY, |d| d.min(NOTE_EVERY));
-        match told.recv_timeout(wait) {
+        match told.recv_timeout(wait(due)) {
             Ok(Told::Left(gone, before, at)) => keeper.left(&gone, &before, at),
             Ok(Told::Back(key, screen)) => {
                 keeper.back(&key, screen, Instant::now() + RETURN_WAIT);
@@ -81,6 +84,11 @@ fn keep(told: &Receiver<Told>) {
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// How long to wait before looking again, with the next move due in `due`.
+fn wait(due: Option<Duration>) -> Duration {
+    due.map_or(NOTE_EVERY, |d| d.clamp(RETRY_EVERY, NOTE_EVERY))
 }
 
 /// Makes the moves that are due, with displays at `screens`; `windows` are then as they
@@ -127,4 +135,17 @@ fn screens() -> Vec<IRect> {
         unsafe { EnumDisplayMonitors(None, None, Some(collect), LPARAM(&raw mut out as isize)) };
     out.sort_unstable_by_key(|r| (r.x, r.y));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_overdue_move_is_not_retried_without_a_pause() {
+        assert_eq!(wait(Some(Duration::ZERO)), RETRY_EVERY);
+        assert_eq!(wait(Some(NOTE_EVERY / 2)), NOTE_EVERY / 2);
+        assert_eq!(wait(Some(NOTE_EVERY * 10)), NOTE_EVERY);
+        assert_eq!(wait(None), NOTE_EVERY);
+    }
 }

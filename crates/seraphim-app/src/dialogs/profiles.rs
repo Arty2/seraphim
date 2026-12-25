@@ -27,6 +27,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let ctx = ui.ctx().clone();
     let sel_id = Id::unique("profiles_selected");
     let mut selected: Option<String> = ctx.data(|d| d.get_temp(sel_id));
+    // Renamed here: the same setup stays selected, under its new name.
+    let renamed: Option<(String, String)> = ctx.data_mut(|d| d.remove_temp(Id::unique(RENAMED)));
+    if let Some((from, to)) = renamed
+        && selected.as_ref() == Some(&from)
+        && !app.profiles.iter().any(|p| p.name == from)
+    {
+        selected = Some(to);
+    }
     if !selected
         .as_ref()
         .is_some_and(|s| app.profiles.iter().any(|p| &p.name == s))
@@ -241,6 +249,9 @@ fn profile_list(
 /// Where Import · Export All leave their width together, for Save as New Profile.
 const IMPORT_ROW_W: &str = "profiles_import_row_w";
 
+/// Where a rename just asked for leaves the old and the new name, for the next frame.
+const RENAMED: &str = "profiles_renamed";
+
 /// How long the armed Delete waits for its second click.
 const DELETE_ARMED: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -325,7 +336,7 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
         .id_salt("profile_details")
         .auto_shrink(false)
         .show(ui, |ui| {
-            // Name (rename on Enter or when leaving the field), then Save, Duplicate and
+            // Name (rename on Enter or when leaving the field; Esc gives it up), then Save, Duplicate and
             // Delete.
             {
                 let buf_id = Id::unique(("profile_name", &p.name));
@@ -343,9 +354,17 @@ fn details(ui: &mut Ui, app: &SeraphimApp, p: &Profile, out: &mut Vec<Command>) 
                 let commit = resp.lost_focus()
                     || ui.input(|i| i.key_pressed(Key::Enter)) && resp.has_focus();
                 if commit {
-                    // The Enter that ends the rename doesn't also press Load Profile.
-                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
-                    if name.trim() != p.name {
+                    // The Enter that ends the rename doesn't also press Load Profile, nor the
+                    // Esc that gives it up close the window.
+                    let esc = ui.input_mut(|i| {
+                        let none = egui::Modifiers::NONE;
+                        i.consume_key(none, Key::Enter);
+                        i.consume_key(none, Key::Escape)
+                    });
+                    if !esc && name.trim() != p.name {
+                        let renamed = (p.name.clone(), name.trim().to_owned());
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(Id::unique(RENAMED), renamed));
                         out.push(Command::RenameProfile {
                             from: p.name.clone(),
                             to: name.clone(),

@@ -71,7 +71,7 @@ fn mark_of(s: &Screen, section: Section) -> LiveMark {
 type SectionFn = fn(&mut Ui, &SeraphimApp, &Monitor, &Screen, &mut Vec<Command>);
 
 /// Padding around it.
-const PAD: f32 = 14.0;
+pub(crate) const PAD: f32 = 14.0;
 
 /// The monitor it works on, and its title: the number as a keycap and the nickname (or
 /// model), as `2⃣ Left Dell`.
@@ -240,20 +240,6 @@ fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
     if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(float_at_id())) {
         return Some(at);
     }
-    // Where the person last put it; else, undocked from the full window, where it was
-    // docked; else beside the window (the widget).
-    let at = ctx
-        .data(|d| d.get_temp::<egui::Pos2>(moved_to_id()))
-        .or_else(|| {
-            (app.widget.is_none())
-                .then(|| ctx.data(|d| d.get_temp::<egui::Pos2>(docked_at_id())))
-                .flatten()
-        });
-    if let Some(at) = at {
-        ctx.data_mut(|d| d.insert_temp(float_at_id(), at));
-        return Some(at);
-    }
-    let window = app.self_rect.filter(|_| !app.is_demo())?;
     let ppp = ctx
         .input(|i| i.viewport().native_pixels_per_point)
         .unwrap_or(1.0);
@@ -263,6 +249,30 @@ fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
         .filter(|m| m.mirror_of.is_none())
         .map(|m| m.rect)
         .collect();
+    // Its header's middle, by which it's moved, is on a display that's connected now.
+    let reachable = |at: &egui::Pos2| {
+        let grip = (*at + vec2(PANEL_W / 2.0, PAD + theme::BUTTON_H / 2.0)) * ppp;
+        app.is_demo()
+            || screens
+                .iter()
+                .any(|r| r.contains(grip.x.round() as i32, grip.y.round() as i32))
+    };
+    // Where the person last put it; else, undocked from the full window, where it was
+    // docked; else beside the window (the widget).
+    let at = ctx
+        .data(|d| d.get_temp::<egui::Pos2>(moved_to_id()))
+        .filter(reachable)
+        .or_else(|| {
+            (app.widget.is_none())
+                .then(|| ctx.data(|d| d.get_temp::<egui::Pos2>(docked_at_id())))
+                .flatten()
+                .filter(reachable)
+        });
+    if let Some(at) = at {
+        ctx.data_mut(|d| d.insert_temp(float_at_id(), at));
+        return Some(at);
+    }
+    let window = app.self_rect.filter(|_| !app.is_demo())?;
     let panel = (
         (PANEL_W * ppp).round() as i32,
         (FLOAT_H * ppp).round() as i32,
@@ -532,9 +542,10 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
             // Edge to edge, as the line under the header (under the floating scroll bar).
             let x = egui::Rangef::new(ui.max_rect().left() - PAD, ui.max_rect().right() + PAD);
             let clip = Rect::from_x_y_ranges(x, ui.clip_rect().y_range());
-            ui.painter()
-                .with_clip_rect(clip)
-                .hline(x, y, egui::Stroke::new(1.0, theme::LINE));
+            // Set, not `with_clip_rect`, which keeps to the scroll area: its left end is cut.
+            let mut line = ui.painter().clone();
+            line.set_clip_rect(clip);
+            line.hline(x, y, egui::Stroke::new(1.0, theme::LINE));
             ui.add_space(2.0);
         }
         let r = ui
