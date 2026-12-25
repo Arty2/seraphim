@@ -532,9 +532,10 @@ fn body(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, screen: &Screen, out: &mut 
             // Edge to edge, as the line under the header (under the floating scroll bar).
             let x = egui::Rangef::new(ui.max_rect().left() - PAD, ui.max_rect().right() + PAD);
             let clip = Rect::from_x_y_ranges(x, ui.clip_rect().y_range());
-            ui.painter()
-                .with_clip_rect(clip)
-                .hline(x, y, egui::Stroke::new(1.0, theme::LINE));
+            // Set, not `with_clip_rect`, which keeps to the scroll area: its left end is cut.
+            let mut line = ui.painter().clone();
+            line.set_clip_rect(clip);
+            line.hline(x, y, egui::Stroke::new(1.0, theme::LINE));
             ui.add_space(2.0);
         }
         let r = ui
