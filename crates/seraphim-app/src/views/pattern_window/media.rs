@@ -1027,9 +1027,15 @@ fn choose_row(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         },
         None => t("pattern-choose"),
     };
+    // The kind of what's in it; an empty place, what a click does.
+    let icon = match picked {
+        Some(name) if seraphim_core::video::is_video(name) => Icon::Video,
+        Some(_) => Icon::Image,
+        None => Icon::FolderAdd,
+    };
     ui.horizontal(|ui| {
         let folder_w = theme::BUTTON_H;
-        if Btn::new(Icon::FolderAdd, &label)
+        if Btn::new(icon, &label)
             .min_width(WIDTH - folder_w - ui.spacing().item_spacing.x)
             .tip(&t(if picked.is_some() {
                 "pw-choose-replace-tip"

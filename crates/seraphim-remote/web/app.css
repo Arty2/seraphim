@@ -40,6 +40,9 @@ button { cursor: pointer; }
 .btn.danger.on { background: var(--live); border-color: var(--live); color: var(--live-ink); }
 .btn:disabled { opacity: .35; }
 .row { display: flex; gap: var(--gap); }
+/* The fit chosen has its name and the room the others leave, as in the Show panel. */
+#fits [data-fit]:not(.on) { flex: 0 0 var(--tall); padding: 0; }
+#fits [data-fit]:not(.on) span { display: none; }
 .field {
   flex: 1; min-width: 0; min-height: var(--tall); padding: 0 12px; font-size: 16px;
   background: #161616; border: 1px solid var(--line); border-radius: 6px;

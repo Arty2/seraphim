@@ -86,20 +86,27 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   media <display> camera [<name>]     A camera as the media, Live; part of its name will
                                       do when only one camera has it (\"usb\"); no name:
                                       the only camera there is
+  media <display> open <file|link>    A picture or video file, or a web link (mpv and
+                                      yt-dlp), Live; it takes an empty media place, else
+                                      the last one
   media <display> play | pause | loop | mute | white [on|off|toggle]
                   | volume <0-200> | fit <fit|cover|stretch|tile> | size <10-1000>
-                  | seek <seconds|1:30>
+                  | seek <seconds|1:30> | position <x> <y> | position center
+                  | rotate <-360-360> | mirror <horizontal|vertical|none>
                                       How that screen's media plays and lies (white: the
-                                      ground round it; volume: the video's own)
+                                      ground round it; volume: the video's own; position:
+                                      pixels right and down from the center; rotate:
+                                      degrees clockwise)
   mask <display> <shape|off>          Black bars round a shape (16:9, 2.39:1), Live
   mask <display> white [on|off|toggle]
                                       The bars white, or black
   cameras                             The cameras Windows has, and the one in use
   audience <display> [on|off|toggle]
   timer <display> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
-                  | set 15 | add 5m | sub 1m | pause | reset | message <text> | off
+                  | set 15 | add 5m | sub 1m | pause | reset | message <text>
+                  | white [on|off|toggle] | off
                                       (0: a stopwatch; lap: its lap; set: not started,
-                                      pause starts it)
+                                      pause starts it; white: its ground)
   clear <display> [timer|media|mask|pattern|all]
                                       Empty a section, or all of them (Clear Everything);
                                       a blackout stays
@@ -457,6 +464,11 @@ impl Args {
                 {
                     *path = absolute(path)?;
                     *r = replace;
+                }
+                if let seraphim_core::control::Request::MediaOpen { source, .. } = &mut request
+                    && !seraphim_core::video::is_stream(source)
+                {
+                    *source = absolute(source)?;
                 }
                 if let seraphim_core::control::Request::ProfileSave { replace: r, .. } =
                     &mut request

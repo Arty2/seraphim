@@ -299,7 +299,7 @@ impl SeraphimApp {
         change: seraphim_core::control::MediaChange,
     ) -> Result<(), &'static str> {
         use seraphim_core::control::MediaChange;
-        use seraphim_core::settings::ImageFit;
+        use seraphim_core::settings::{ImageFit, MediaFlip};
         if let MediaChange::White(to) = change {
             let white = self
                 .screen_id(gdi)
@@ -334,6 +334,25 @@ impl SeraphimApp {
             MediaChange::Fit(ImageFit::Tile) if video => return Err("a video can't be tiled"),
             MediaChange::Fit(fit) => Command::SetImageFit(fit),
             MediaChange::Size(pct) => Command::SetImageScale(pct),
+            MediaChange::Position { x, y } => Command::SetMediaOffset(x, y),
+            // As the Show panel's own field and button: only mpv turns a video.
+            MediaChange::Rotate(d) if d != 0 && video && !self.mpv => {
+                return Err("only mpv turns a video");
+            }
+            MediaChange::Rotate(d) => Command::SetMediaRotation(d),
+            MediaChange::Mirror(f) if f != MediaFlip::None && video && !self.mpv => {
+                return Err("only mpv mirrors a video");
+            }
+            MediaChange::Mirror(f)
+                if f != MediaFlip::None
+                    && self
+                        .pattern_image
+                        .as_ref()
+                        .is_some_and(|i| i.animation.is_some()) =>
+            {
+                return Err("a moving picture can't be mirrored");
+            }
+            MediaChange::Mirror(f) => Command::SetMediaFlip(f),
             MediaChange::White(_) | MediaChange::Seek(_) => return Ok(()),
         };
         self.dispatch(ctx, command);
@@ -617,6 +636,17 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
+                // Only the ground's color: the section stays where it is.
+                if let Timer::White(to) = timer {
+                    for g in self.set_apart(gdis) {
+                        let white = self
+                            .screen_id(&g)
+                            .is_some_and(|id| self.show.screen(&id).timer_white);
+                        let edit = ScreenEdit::TimerWhite(to.wants(white));
+                        self.dispatch(ctx, Command::Screen(g, edit));
+                    }
+                    return Reply::ok();
+                }
                 // Pause, reset, lap and adding time act on a clock already there: with none on
                 // any of the screens there's nothing to do, which the caller is told. A
                 // message shows with a clock or alone.
@@ -652,6 +682,8 @@ impl SeraphimApp {
                     Timer::Reset => vec![ScreenEdit::Reset],
                     Timer::Lap => vec![ScreenEdit::Lap],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
+                    // Done above.
+                    Timer::White(_) => Vec::new(),
                     // The Show panel's own Clear beside the time: the message stays.
                     Timer::Off if hold => vec![ScreenEdit::Clock(None)],
                     // Off the screen too, even while the timer waits in Next.
@@ -860,6 +892,47 @@ impl SeraphimApp {
                             ),
                         );
                     }
+                }
+                Reply::ok()
+            }
+            Request::MediaOpen { target, source } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                if seraphim_core::video::is_stream(&source) {
+                    // Links only: `camera` has the cameras.
+                    if seraphim_core::video::parse_link(&source).as_ref() != Some(&source) {
+                        return Reply::failed("not a web link");
+                    }
+                    if !(self.mpv && self.ytdlp) {
+                        return Reply::failed("links need mpv and yt-dlp");
+                    }
+                } else {
+                    let path = std::path::Path::new(&source);
+                    if !path.is_absolute() || !super::media::is_media_file(path) {
+                        return Reply::failed("not a picture or video Seraphim knows");
+                    }
+                    if !path.is_file() {
+                        return Reply::not_found("that file isn't there");
+                    }
+                }
+                // In an empty place, else the last that isn't playing's, as a file dropped
+                // on the canvas: not over the place picked in the panel.
+                let tp = &mut self.settings.test_pattern;
+                if let Some(slot) = tp.place_for_new(&source, &tp.image) {
+                    tp.put(slot, &source);
+                }
+                for g in gdis {
+                    self.dispatch(ctx, Command::UseRecentOn(g.clone(), source.clone()));
+                    self.dispatch(ctx, Command::Screen(g.clone(), ScreenEdit::Media(true)));
+                    self.dispatch(
+                        ctx,
+                        Command::Screen(
+                            g,
+                            ScreenEdit::Stage(seraphim_core::show::Section::Media, false),
+                        ),
+                    );
                 }
                 Reply::ok()
             }

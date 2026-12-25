@@ -33,7 +33,8 @@ moment apart, they stay apart. The owner's
 1. The second option. The reference is the PC's clock, not one of the players, so a display that's
    unplugged or stops doesn't hold back the others.
 2. One switch for all displays, **Play in Sync**, an icon in the Media section's play row, with Carbon's
-   `network-time-protocol`; the displays that take part show under it while it's on. It's apart from Sync
+   `network-time-protocol`; the panel doesn't list the displays that take part. On the canvas, a display's show square
+   has the same icon in place of the video's while it's in sync, and its tip says why when it isn't. It's apart from Sync
    Settings, which sets the entire show together, not only the video. Displays join by their video's length alone: Live, played by mpv,
    from a file. Two groups of different lengths each keep their own time.
 3. The same length means the video tracks' lengths, at most one frame apart. The file's own length
@@ -44,7 +45,7 @@ moment apart, they stay apart. The owner's
    (after a stall, or on joining) by one exact seek.
 6. A loop starts over by the clock for all of them, not by each player's own `loop-file`.
 7. Subtitles are kept per display, as its other media settings are: none, a file beside the video with its name
-   (`film.el.srt`), a track in the video, or a file picked. A picked file is a personal path: never in logs.
+   (`film.el.srt`), a track in the video, or a file picked; the row has Carbon's `text-link`. A picked file is a personal path: never in logs.
    Given to mpv as `sub-add`.
 8. When several displays play the same file, turning it on mutes all but the panel's display; any can be
    unmuted. Displays with different files keep their sound.
@@ -54,14 +55,14 @@ moment apart, they stay apart. The owner's
   `show::Media` gains the subtitles, `settings` the switch.
 - win: `video.rs` notes when each position was answered, and gains the speed, the exact seek and the subtitles;
   the video track's length and frame rate are read with it.
-- app: `views/pattern_window/media.rs`, `app/screen_media.rs` for the group's play and pause.
+- app: `views/pattern_window/media.rs`, `app/screen_media.rs` for the group's play and pause, `views/patterns.rs` (`swatch`) for the show square.
 
 ## Phases
 | | What | Checked by |
 |---|---|---|
 | 1 | Subtitles, per display | core tests, by eye |
 | 2 | The clock on two displays, its drift logged | a film of numbered frames, filmed with a phone |
-| 3 | The switch, the row of displays, Next, Loop | the mockup |
+| 3 | The switch, the show square's icon, Next, Loop | the mockup |
 
 ## Still open
 - How close it gets isn't measured. Displays with different refresh rates can't change

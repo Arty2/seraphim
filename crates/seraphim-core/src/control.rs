@@ -94,6 +94,8 @@ pub enum Timer {
     Message {
         text: String,
     },
+    /// The timer's ground white, or black; it goes neither Live nor off.
+    White(Switch),
     /// Take it away.
     Off,
 }
@@ -131,6 +133,15 @@ pub enum MediaChange {
     Size(u32),
     /// The ground round it white, or black.
     White(Switch),
+    /// Moved from the centre, screen pixels right and down
+    /// ([`crate::settings::MEDIA_OFFSET`]).
+    Position {
+        x: i32,
+        y: i32,
+    },
+    /// Turned clockwise, degrees ([`crate::settings::ROTATION_DEG`]).
+    Rotate(u32),
+    Mirror(crate::settings::MediaFlip),
 }
 
 /// What [`Request::Mask`] changes.
@@ -437,6 +448,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         hold: bool,
     },
+    /// A picture or video file (absolute path) or a web link becomes the media and goes
+    /// Live on a screen. Personal: never in logs.
+    MediaOpen {
+        target: Target,
+        source: String,
+    },
     /// How a screen's media plays and lies; it goes neither Live nor off.
     MediaSet {
         target: Target,
@@ -561,7 +578,12 @@ impl Request {
             } => !text.is_empty(),
             Self::Timer { timer, .. } => !matches!(
                 timer,
-                Timer::Off | Timer::Pause | Timer::Reset | Timer::Lap | Timer::Adjust { .. }
+                Timer::Off
+                    | Timer::Pause
+                    | Timer::Reset
+                    | Timer::Lap
+                    | Timer::White(_)
+                    | Timer::Adjust { .. }
             ),
             Self::Sound { action, .. } => !matches!(
                 action,
@@ -572,6 +594,7 @@ impl Request {
             | Self::ProfileSave { .. }
             | Self::SyncOffset { .. }
             | Self::Camera { .. }
+            | Self::MediaOpen { .. }
             | Self::MusicShuffle
             | Self::Restart
             | Self::UpdateCheck { install: true }
@@ -817,6 +840,52 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             name: Some(name.join(" ").trim().to_owned()).filter(|n| !n.is_empty()),
         }),
         ["cameras"] => Ok(Request::Cameras),
+        ["media", t, "open", source] if !source.trim().is_empty() => {
+            let source = source.trim();
+            if crate::video::is_stream(source) && crate::video::parse_link(source).is_none() {
+                return Err(format!("{source}: a file, or a link like https://…"));
+            }
+            Ok(Request::MediaOpen {
+                target: parse_target(t),
+                source: source.to_owned(),
+            })
+        }
+        ["media", t, "position", "center"] => {
+            Ok(media_set(t, MediaChange::Position { x: 0, y: 0 }))
+        }
+        ["media", t, "position", x, y] => {
+            let px = |s: &str| {
+                let r = crate::settings::MEDIA_OFFSET;
+                s.parse::<i32>()
+                    .ok()
+                    .filter(|v| r.contains(v))
+                    .ok_or_else(|| format!("{s}: pixels, {} to {}", r.start(), r.end()))
+            };
+            Ok(media_set(
+                t,
+                MediaChange::Position {
+                    x: px(x)?,
+                    y: px(y)?,
+                },
+            ))
+        }
+        // A turn either way, as the Show panel's field: -90 is 270.
+        ["media", t, "rotate", deg] => deg
+            .trim_end_matches('°')
+            .parse::<i32>()
+            .ok()
+            .filter(|d| (-360..=360).contains(d))
+            .map(|d| media_set(t, MediaChange::Rotate(d.rem_euclid(360).unsigned_abs())))
+            .ok_or_else(|| format!("{deg}: degrees clockwise, -360 to 360")),
+        ["media", t, "mirror", how] => {
+            use crate::settings::{Choice as _, MediaFlip};
+            let how = if *how == "off" { "none" } else { *how };
+            MediaFlip::ALL
+                .iter()
+                .find(|(_, name)| *name == how)
+                .map(|(flip, _)| media_set(t, MediaChange::Mirror(*flip)))
+                .ok_or_else(|| format!("{how}: horizontal, vertical or none"))
+        }
         ["media", t, "play"] => Ok(media_set(t, MediaChange::Pause(Switch::Off))),
         [
             "media",
@@ -1105,6 +1174,9 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 ["reset"] => Timer::Reset,
                 ["lap"] => Timer::Lap,
                 ["off"] => Timer::Off,
+                ["white", rest @ ..] if rest.len() <= 1 => {
+                    Timer::White(parse_switch(rest.first().copied())?)
+                }
                 ["message", text @ ..] => Timer::Message {
                     text: text.join(" "),
                 },
@@ -1120,7 +1192,7 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
                 }
                 _ => {
                     return Err(
-                        "timer <display> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | set 15 | add 5m | sub 1m | pause | reset | message … | off"
+                        "timer <display> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock | set 15 | add 5m | sub 1m | pause | reset | message … | white [on|off|toggle] | off"
                             .into(),
                     );
                 }
@@ -1834,6 +1906,18 @@ mod tests {
                 "fit stretch",
                 MediaChange::Fit(crate::settings::ImageFit::Stretch),
             ),
+            ("position 100 -50", MediaChange::Position { x: 100, y: -50 }),
+            ("position center", MediaChange::Position { x: 0, y: 0 }),
+            ("rotate -90", MediaChange::Rotate(270)),
+            ("rotate 360", MediaChange::Rotate(0)),
+            (
+                "mirror vertical",
+                MediaChange::Mirror(crate::settings::MediaFlip::Vertical),
+            ),
+            (
+                "mirror off",
+                MediaChange::Mirror(crate::settings::MediaFlip::None),
+            ),
         ] {
             let r = p(&format!("media 1 {words}")).unwrap();
             assert_eq!(r, media_set("1", change), "{words}");
@@ -1850,9 +1934,31 @@ mod tests {
             "seek +5",
             "seek 1:",
             "seek 9999999",
+            "position 5",
+            "position 16001 0",
+            "rotate 361",
+            "mirror both",
+            "open",
+            "open av://dshow:video=x",
+            "open https://youtube.com@evil.example",
         ] {
             p(&format!("media 1 {no}")).unwrap_err();
         }
+        assert_eq!(
+            p("media 1 open https://example.com/a"),
+            Ok(Request::MediaOpen {
+                target: Target::Number(1),
+                source: "https://example.com/a".into(),
+            })
+        );
+        assert_eq!(
+            p("timer 1 white on"),
+            Ok(Request::Timer {
+                target: Target::Number(1),
+                timer: Timer::White(Switch::On),
+                hold: false,
+            })
+        );
     }
 
     /// A folder of its own under the temp folder, for one test.

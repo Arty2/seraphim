@@ -15,7 +15,7 @@ pub mod state;
 pub mod videos;
 
 use crate::control::{MaskChange, MediaChange, Request, Target, Timer};
-use crate::settings::{IMAGE_SCALE, MEDIA_SLOTS, VIDEO_VOLUME};
+use crate::settings::{IMAGE_SCALE, MEDIA_OFFSET, MEDIA_SLOTS, ROTATION_DEG, VIDEO_VOLUME};
 use crate::show::{ClockMode, MAX_COUNTDOWN_SECS};
 
 /// The port the server listens on unless Settings says otherwise.
@@ -71,7 +71,12 @@ pub fn check(r: &Request) -> Result<(), Refused> {
             within(match change {
                 MediaChange::Volume(v) => VIDEO_VOLUME.contains(v),
                 MediaChange::Size(s) => IMAGE_SCALE.contains(s),
-                MediaChange::Pause(_)
+                MediaChange::Position { x, y } => {
+                    MEDIA_OFFSET.contains(x) && MEDIA_OFFSET.contains(y)
+                }
+                MediaChange::Rotate(d) => ROTATION_DEG.contains(d),
+                MediaChange::Mirror(_)
+                | MediaChange::Pause(_)
                 | MediaChange::Loop(_)
                 | MediaChange::Mute(_)
                 | MediaChange::Seek(_)
@@ -103,6 +108,7 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         | Request::ProfileSave { .. }
         | Request::ProfileDelete { .. }
         | Request::Camera { .. }
+        | Request::MediaOpen { .. }
         | Request::Cameras
         | Request::Reset { .. }
         | Request::SyncOffset { .. }
@@ -185,9 +191,13 @@ fn in_range(t: &Timer) -> Result<(), Refused> {
         Timer::Message { text } => {
             text.chars().count() <= MAX_MESSAGE_CHARS && !text.chars().any(char::is_control)
         }
-        Timer::Clock | Timer::Stopwatch | Timer::Pause | Timer::Reset | Timer::Lap | Timer::Off => {
-            true
-        }
+        Timer::Clock
+        | Timer::Stopwatch
+        | Timer::Pause
+        | Timer::Reset
+        | Timer::Lap
+        | Timer::White(_)
+        | Timer::Off => true,
     };
     within(ok)
 }
@@ -238,6 +248,10 @@ mod tests {
             "media 2 4",
             "media 2 pause",
             "media 2 seek 1:30",
+            "media 2 position 10 -10",
+            "media 2 rotate 90",
+            "media 2 mirror vertical",
+            "timer 1 white",
         ] {
             assert_eq!(check(&p(ok)), Ok(()), "{ok}");
         }
@@ -256,6 +270,8 @@ mod tests {
             "reset",
             "cameras",
             "media 1 camera USB",
+            "media 1 open a.png",
+            "media 1 open https://example.com/a",
         ] {
             assert_eq!(check(&p(no)), Err(Refused::NotForRemotes), "{no}");
         }
@@ -285,6 +301,8 @@ mod tests {
             shape(1, 11),
             set(MediaChange::Size(0)),
             set(MediaChange::Volume(201)),
+            set(MediaChange::Position { x: 0, y: i32::MIN }),
+            set(MediaChange::Rotate(360)),
             Request::Media {
                 target: Target::Number(1),
                 recent: Some(0),

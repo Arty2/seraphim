@@ -350,6 +350,7 @@ impl Demo {
                         *clock = Some(c);
                     }
                     (Timer::Off, clock) => *clock = None,
+                    (Timer::White(to), _) => s.timer_white = to.wants(s.timer_white),
                     (Timer::Message { text }, _) => s.message = text,
                     (Timer::Pause, Some(c)) => c.toggle_pause(now()),
                     (Timer::Reset, Some(c)) => c.reset(),
@@ -402,6 +403,9 @@ impl Demo {
                     MediaChange::Volume(v) => m.volume_pct = v,
                     MediaChange::Fit(f) => m.fit = f,
                     MediaChange::Size(s) => m.size_pct = s,
+                    MediaChange::Position { x, y } => m.offset = (x, y),
+                    MediaChange::Rotate(d) => m.rotation_deg = d,
+                    MediaChange::Mirror(f) => m.flip = f,
                     MediaChange::White(to) => {
                         if let Some((_, _, s)) = at(&target).and_then(|i| self.screens.get_mut(i)) {
                             set(&mut s.media_white, to);

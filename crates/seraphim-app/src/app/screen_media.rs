@@ -83,6 +83,14 @@ impl MediaSet<'_> {
             "kind": kind,
             "fit": self.look.fit,
             "scale_pct": self.look.scale_pct,
+            // From the centre, screen pixels right and down; turned clockwise.
+            "position": [self.look.offset.0, self.look.offset.1],
+            "rotation_deg": self.look.rotation_deg,
+            "mirror": self.look.flip,
+            // A video's.
+            "loop": self.looping,
+            "muted": self.muted,
+            "volume_pct": self.volume_pct,
             "video_paused": self.paused,
             // The camera the media is, by name; null for anything else.
             "camera": seraphim_core::video::camera_of(self.name),

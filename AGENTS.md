@@ -49,7 +49,7 @@ one-off Windows runner, or under Wine when the owner asks, copied unrenamed into
   `theme.rs`, shared controls from `widgets.rs`.
 - UI changes: check them in `--demo`, against the agreed proposal.
 - Icons are IBM Carbon, from `assets/icons/carbon/`. Never the open-folder icon
-  (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file.
+  (`folder--open`): a plain `folder` shows a folder, `folder--add` picks a file (Media's button has `video` or `image`, for what's in the place).
 - `CHANGELOG.md` starts each GitHub release's notes and is written for users: under `### New` and
   `### Fixed`, what's new, the fixes that matter (crashes, lost work, something that
   didn't work at all) and `seraphim-cli` changes scripts depend on. One line groups

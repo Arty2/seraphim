@@ -43,10 +43,6 @@ svg{fill:currentColor;flex:none;display:block;width:18px;height:18px}
 .media{width:336px;height:189px;outline:2px solid var(--live);outline-offset:-2px;margin-bottom:10px;cursor:pointer}.media:after{content:"";position:absolute;inset:0;border:2px solid var(--live)}.media.w:after{border:2px dashed var(--next)}
 .slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}.slots .film,.slots .e{height:44px}.slots .on:after{content:"";position:absolute;inset:0;border:2px solid var(--live)}
 .e{border:1px solid #555;background:linear-gradient(to top right,transparent 49%,#555 49%,#555 51%,transparent 51%),linear-gradient(to bottom right,transparent 49%,#555 49%,#555 51%,transparent 51%)}
-.who{display:flex;gap:6px;align-items:center;min-height:26px}
-.who .b{width:26px;height:26px;font-size:12px;font-weight:600;background:#3a3a3a;border:1px solid #4a4a4a;color:var(--tx2);flex:none}
-.who .b.y{background:#24313a;border-color:var(--acc);color:var(--acc)}.who .b.w{background:none;border:1px dashed var(--next);color:var(--next)}.who .b.x{background:none;border:1px dashed #666;color:var(--tx3)}
-.who .l{font-size:11.5px;color:var(--tx3);margin-left:4px;line-height:1.3}
 .nx{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--tx3)}
 .xyz .fld{flex:1;color:var(--tx);background:var(--bg3);padding:0 6px;font-size:12px}
 .menu{position:absolute;z-index:9;left:0;top:38px;width:294px;background:#2a2a2a;border:1px solid var(--ln2);border-radius:8px;padding:5px;box-shadow:0 8px 24px #0008}
@@ -54,7 +50,7 @@ svg{fill:currentColor;flex:none;display:block;width:18px;height:18px}
 .cv{padding:22px 26px;display:grid;grid-template-columns:300px 300px;gap:22px 24px;align-content:start;background:radial-gradient(#2c2c2c 1px,transparent 1.2px) 0 0/20px 20px}
 .tile{cursor:pointer;min-width:0}.th{display:flex;gap:10px;align-items:center;margin-bottom:8px}.th>div:nth-child(2){flex:1;min-width:0}.th .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .nb{width:30px;height:30px;font-size:14px}.tile.sel .nb{background:var(--acc);border-color:var(--acc);color:#fff}.tile .film{aspect-ratio:16/9;border:1px solid var(--live)}.tile.sel .film{outline:1px solid var(--acc)}
-.tile.wait .film{border-color:#666}.th svg{color:var(--acc)}
+.tile.wait .film{border-color:#666}.sq{width:30px;height:30px;flex:none;display:grid;place-items:center;background:linear-gradient(#a8a8a8,#a8a8a8) right 7px top 7px/6px 1px no-repeat,linear-gradient(#a8a8a8,#a8a8a8) right 7px top 7px/1px 6px no-repeat,linear-gradient(#a8a8a8,#a8a8a8) left 7px bottom 7px/6px 1px no-repeat,linear-gradient(#a8a8a8,#a8a8a8) left 7px bottom 7px/1px 6px no-repeat}.sq.f1{background:#1c1c1c;border:1px solid var(--tx2)}.sq.y{color:var(--acc)}
 .an{margin-top:7px;font:11.5px ui-monospace,Consolas,monospace;color:#fde68a}
 .key{grid-column:1/-1;font-size:11.5px;color:#fde68a}
 .notes{max-width:1060px;margin-top:20px;line-height:1.55;color:#c8d0dc;columns:2;column-gap:32px}.notes p{break-inside:avoid;margin-bottom:12px}.notes b{color:#fff}
@@ -63,7 +59,6 @@ svg{fill:currentColor;flex:none;display:block;width:18px;height:18px}
 </style></head><body>
 <svg style="display:none"><symbol id="center-to-fit" viewBox="0 0 32 32"><path d="M8 2 2 2 2 8 4 8 4 4 8 4 8 2z"/><path d="M24 2 30 2 30 8 28 8 28 4 24 4 24 2z"/><path d="M8 30 2 30 2 24 4 24 4 28 8 28 8 30z"/><path d="M24 30 30 30 30 24 28 24 28 28 24 28 24 30z"/><path d="M24,24H8a2.0023,2.0023,0,0,1-2-2V10A2.0023,2.0023,0,0,1,8,8H24a2.0023,2.0023,0,0,1,2,2V22A2.0023,2.0023,0,0,1,24,24ZM8,10V22H24V10Z"/></symbol>
 <symbol id="chevron--down" viewBox="0 0 32 32"><path d="M16 22 6 12 7.4 10.6 16 19.2 24.6 10.6 26 12z"/></symbol>
-<symbol id="closed-caption" viewBox="0 0 32 32"><path d="M15,21H10a2,2,0,0,1-2-2V13a2,2,0,0,1,2-2h5v2H10v6h5Z"/><path d="M25,21H20a2,2,0,0,1-2-2V13a2,2,0,0,1,2-2h5v2H20v6h5Z"/><path d="M28,26H4a2,2,0,0,1-2-2V8A2,2,0,0,1,4,6H28a2,2,0,0,1,2,2V24A2,2,0,0,1,28,26ZM4,8V24H28V8Z"/></symbol>
 <symbol id="color-switch" viewBox="0 0 32 32"><path d="M26,4H6A2.0025,2.0025,0,0,0,4,6V26a2.0025,2.0025,0,0,0,2,2H26a2.0025,2.0025,0,0,0,2-2V6A2.0025,2.0025,0,0,0,26,4ZM6,26,26,6V26Z"/></symbol>
 <symbol id="download" viewBox="0 0 32 32"><path d="M26,24v4H6V24H4v4H4a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2h0V24Z"/><path d="M26 14 24.59 12.59 17 20.17 17 2 15 2 15 20.17 7.41 12.59 6 14 16 24 26 14z"/></symbol>
 <symbol id="fit-to-height" viewBox="0 0 32 32"><path d="M11 10 12.41 11.41 15 8.83 15 23.17 12.41 20.59 11 22 16 27 21 22 19.59 20.59 17 23.17 17 8.83 19.59 11.41 21 10 16 5 11 10z"/><path d="M28,30H4a2.0023,2.0023,0,0,1-2-2V4A2.0023,2.0023,0,0,1,4,2H28a2.0021,2.0021,0,0,1,2,2V28A2.0021,2.0021,0,0,1,28,30ZM4,4V28H28V4Z"/></symbol>
@@ -71,6 +66,7 @@ svg{fill:currentColor;flex:none;display:block;width:18px;height:18px}
 <symbol id="folder--add" viewBox="0 0 32 32"><path d="M26 20 24 20 24 24 20 24 20 26 24 26 24 30 26 30 26 26 30 26 30 24 26 24z"/><path d="M28,8H16l-3.4-3.4C12.2,4.2,11.7,4,11.2,4H4C2.9,4,2,4.9,2,6v20c0,1.1,0.9,2,2,2h14v-2H4V6h7.2l3.4,3.4l0.6,0.6H28v8h2v-8	C30,8.9,29.1,8,28,8z"/></symbol>
 <symbol id="global-filters" viewBox="0 0 32 32"><path d="M12.9,7c-.4-1.7-2-3-3.9-3s-3.4,1.3-3.9,3h-3.1v2h3.1c.4,1.7,2,3,3.9,3s3.4-1.3,3.9-3h17.1v-2H12.9ZM9,10c-1.1,0-2-.9-2-2s.9-2,2-2,2,.9,2,2-.9,2-2,2ZM23,12c-1.9,0-3.4,1.3-3.9,3H2v2h17.1c.4,1.7,2,3,3.9,3s3.4-1.3,3.9-3h3.1v-2h-3.1c-.4-1.7-2-3-3.9-3ZM23,18c-1.1,0-2-.9-2-2s.9-2,2-2,2,.9,2,2-.9,2-2,2ZM14,20c-1.9,0-3.4,1.3-3.9,3H2v2h8.1c.4,1.7,2,3,3.9,3s3.4-1.3,3.9-3h12.1v-2h-12.1c-.4-1.7-2-3-3.9-3ZM14,26c-1.1,0-2-.9-2-2s.9-2,2-2,2,.9,2,2-.9,2-2,2Z"/></symbol>
 <symbol id="grid" viewBox="0 0 32 32"><path d="M12,4H6A2,2,0,0,0,4,6v6a2,2,0,0,0,2,2h6a2,2,0,0,0,2-2V6A2,2,0,0,0,12,4Zm0,8H6V6h6Z"/><path d="M26,4H20a2,2,0,0,0-2,2v6a2,2,0,0,0,2,2h6a2,2,0,0,0,2-2V6A2,2,0,0,0,26,4Zm0,8H20V6h6Z"/><path d="M12,18H6a2,2,0,0,0-2,2v6a2,2,0,0,0,2,2h6a2,2,0,0,0,2-2V20A2,2,0,0,0,12,18Zm0,8H6V20h6Z"/><path d="M26,18H20a2,2,0,0,0-2,2v6a2,2,0,0,0,2,2h6a2,2,0,0,0,2-2V20A2,2,0,0,0,26,18Zm0,8H20V20h6Z"/></symbol>
+<symbol id="image" viewBox="0 0 32 32"><path d="M19,14a3,3,0,1,0-3-3A3,3,0,0,0,19,14Zm0-4a1,1,0,1,1-1,1A1,1,0,0,1,19,10Z"/><path d="M26,4H6A2,2,0,0,0,4,6V26a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V6A2,2,0,0,0,26,4Zm0,22H6V20l5-5,5.59,5.59a2,2,0,0,0,2.82,0L21,19l5,5Zm0-4.83-3.59-3.59a2,2,0,0,0-2.82,0L18,19.17l-5.59-5.59a2,2,0,0,0-2.82,0L6,17.17V6H26Z"/></symbol>
 <symbol id="maximize" viewBox="0 0 32 32"><path d="M20 2 20 4 26.586 4 18 12.582 19.414 14 28 5.414 28 12 30 12 30 2 20 2z"/><path d="M14 19.416 12.592 18 4 26.586 4 20 2 20 2 30 12 30 12 28 5.414 28 14 19.416z"/></symbol>
 <symbol id="network-time-protocol" viewBox="0 0 32 32"><path d="M18.8,27c-.3-.9-1-1.5-1.8-1.8v-3.2c5-.5,9-4.8,9-9.9S21.5,2.1,16,2.1,6,6.5,6,12s3.9,9.5,9,10v3.2c-.9.3-1.5,1-1.8,1.8H4v2h9.2c.4,1.2,1.5,2,2.8,2s2.4-.8,2.8-2h9.2v-2h-9.2ZM8,12c0-4.4,3.6-8,8-8s8,3.6,8,8-3.6,8-8,8-8-3.6-8-8ZM16,29c-.6,0-1-.5-1-1s.4-1,1-1,1,.5,1,1-.5,1-1,1ZM19.3,16.7l-4.3-4.3v-6.4h2v5.6l3.7,3.7s-1.4,1.4-1.4,1.4Z"/></symbol>
 <symbol id="pause" viewBox="0 0 32 32"><path d="M12,8V24H8V8h4m0-2H8A2,2,0,0,0,6,8V24a2,2,0,0,0,2,2h4a2,2,0,0,0,2-2V8a2,2,0,0,0-2-2Z"/><path d="M24,8V24H20V8h4m0-2H20a2,2,0,0,0-2,2V24a2,2,0,0,0,2,2h4a2,2,0,0,0,2-2V8a2,2,0,0,0-2-2Z"/></symbol>
@@ -79,6 +75,8 @@ svg{fill:currentColor;flex:none;display:block;width:18px;height:18px}
 <symbol id="reflect--horizontal" viewBox="0 0 32 32"><path d="M19.386,15.2105l9-7A1,1,0,0,1,30,9V23a1,1,0,0,1-1.614.79l-9-7a1,1,0,0,1,0-1.5791Z"/><path d="M15 2H17V30H15z" transform="matrix(-1 0 0 -1 32 32)"/><path d="M13,16a1.001,1.001,0,0,1-.386.79l-9,7A1,1,0,0,1,2,23V9a1,1,0,0,1,1.614-.79l9,7A1.001,1.001,0,0,1,13,16ZM4,20.9556,10.3711,16,4,11.0444Z"/></symbol>
 <symbol id="repeat" viewBox="0 0 32 32"><path d="M6,6H26.1719l-3.586-3.5859L24,1l6,6-6,6-1.4141-1.4141L26.1719,8H6v7H4V8A2.0024,2.0024,0,0,1,6,6Z"/><path d="M9.4141,20.4141,5.8281,24H26V17h2v7a2.0024,2.0024,0,0,1-2,2H5.8281L9.414,29.5859,8,31,2,25l6-6Z"/></symbol>
 <symbol id="stop" viewBox="0 0 32 32"><path d="M24,8V24H8V8H24m0-2H8A2,2,0,0,0,6,8V24a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V8a2,2,0,0,0-2-2Z"/></symbol>
+<symbol id="text-link" viewBox="0 0 32 32"><path d="M18.7061,27.585a5.2615,5.2615,0,0,1-3.7227-8.9834l1.415,1.414a3.2638,3.2638,0,1,0,4.6153,4.6162l6.03-6.03a3.264,3.264,0,0,0-4.6162-4.6158l-1.414-1.414a5.2637,5.2637,0,0,1,7.4443,7.4438l-6.03,6.03A5.2461,5.2461,0,0,1,18.7061,27.585Z"/><path d="M10.2642,29.9971A5.2619,5.2619,0,0,1,6.542,21.0137l6.03-6.03a5.2636,5.2636,0,1,1,7.4438,7.4438l-1.414-1.414a3.2639,3.2639,0,1,0-4.6158-4.6158l-6.03,6.03a3.264,3.264,0,0,0,4.6157,4.6162l1.414,1.4141A5.2452,5.2452,0,0,1,10.2642,29.9971Z"/><path d="M2 10H10V12H2z"/><path d="M2 6H14V8H2z"/><path d="M2 2H14V4H2z"/></symbol>
+<symbol id="video" viewBox="0 0 32 32"><path d="M21,26H4a2,2,0,0,1-2-2V8A2,2,0,0,1,4,6H21a2,2,0,0,1,2,2v4.06l5.42-3.87A1,1,0,0,1,30,9V23a1,1,0,0,1-1.58.81L23,19.94V24A2,2,0,0,1,21,26ZM4,8V24H21V18a1,1,0,0,1,1.58-.81L28,21.06V10.94l-5.42,3.87A1,1,0,0,1,21,14V8Z"/></symbol>
 <symbol id="video--off" viewBox="0 0 32 32"><path d="M29.46,8.11a1,1,0,0,0-1,.08L23,12.06V10.44l7-7L28.56,2,2,28.56,3.44,30l4-4H21a2,2,0,0,0,2-2V19.94l5.42,3.87A1,1,0,0,0,30,23V9A1,1,0,0,0,29.46,8.11ZM28,21.06l-5.42-3.87A1,1,0,0,0,21,18v6H9.44L21,12.44V14a1,1,0,0,0,1.58.81L28,10.94Z"/><path d="M4,24V8H20V6H4A2,2,0,0,0,2,8V24Z"/></symbol>
 <symbol id="volume--mute" viewBox="0 0 32 32"><path d="M31 12.41 29.59 11 26 14.59 22.41 11 21 12.41 24.59 16 21 19.59 22.41 21 26 17.41 29.59 21 31 19.59 27.41 16 31 12.41z"/><path d="M18,30a1,1,0,0,1-.71-.3L9.67,22H3a1,1,0,0,1-1-1H2V11a1,1,0,0,1,1-1H9.67l7.62-7.7a1,1,0,0,1,1.41,0A1,1,0,0,1,19,3V29A1,1,0,0,1,18,30ZM4,20h6a1.17,1.17,0,0,1,.79.3L17,26.57V5.43L10.79,11.7A1.17,1.17,0,0,1,10,12H4Z"/></symbol>
 <symbol id="volume--up" viewBox="0 0 32 32"><path d="M27.16,8.08,25.63,9.37a10,10,0,0,1-.29,13.23L26.81,24a12,12,0,0,0,.35-15.88Z"/><path d="M21.58,12a6,6,0,0,1-.18,7.94l1.47,1.36a8,8,0,0,0,.23-10.59Z"/><path d="M18,30a1,1,0,0,1-.71-.3L9.67,22H3a1,1,0,0,1-1-1H2V11a1,1,0,0,1,1-1H9.67l7.62-7.7a1,1,0,0,1,1.41,0A1,1,0,0,1,19,3V29A1,1,0,0,1,18,30ZM4,20h6.08a1,1,0,0,1,.71.3L17,26.57V5.43L10.79,11.7a1,1,0,0,1-.71.3H4Z"/></symbol>
@@ -92,7 +90,8 @@ svg{fill:currentColor;flex:none;display:block;width:18px;height:18px}
 <p><b>What's shared:</b> play, pause, stop, jumping and Loop. <b>What stays each display's own:</b> subtitles, volume, Mute, fit, position and turning.</p>
 <p><b>Turning it on</b> moves the others to where this display's video is. This one doesn't jump.</p>
 <p><b>Sound.</b> When several displays play the same file, only this one keeps its sound, since the same sound twice echoes. Different files keep theirs. Mute still works on each.</p>
-<p><b>Next.</b> A video waiting in Next is dashed green, and joins at the right moment when it goes Live.</p>
+<p><b>Which displays are in sync</b> shows on the canvas: the show square above each tile has the sync icon in place of the video's. Its tip, and the button's, say why one isn't.</p>
+<p><b>Next.</b> A video waiting in Next joins at the right moment when it goes Live.</p>
 <p><b>Subtitles.</b> The menu lists the subtitle files beside the video, and those inside it. The button beside it picks any other file; in this page, a real .srt.</p>
 <p><b>mpv only.</b> Windows' own player has no way to add a subtitle file, so subtitles and sync both start with mpv and are off without it. Cameras, links and pictures don't take part.</p>
 <p><b>Not Sync Settings.</b> That one, at the top of the panel, sets the entire show together on every screen. This one only keeps the videos in time, so each screen can have its own.</p></div>
@@ -129,19 +128,16 @@ function setSync(on){S.sync=on;if(!on)return;const g=group();if(!g.length)return
  for(const d of g){if(d===lead)continue;d.t=lead.t;d.paused=lead.paused;d.loop=lead.loop;if(d.file===lead.file)d.muted=true;}}
 const each=f=>{const c=cur();(inSync(c)?group():[c]).forEach(f);};
 const mm=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
-function status(){const c=cur(),g=group();
+function status(c=cur()){const g=group();
  if(!g.length)return'No two videos have the same length';
  if(!c.live&&c.len===g[0].len)return'Joins the others when it goes Live';
  if(!g.includes(c)&&c.len){const x=c.len-g[0].len;return`Not in sync: ${Math.abs(x)} s ${x>0?'longer':'shorter'}`;}
  return S.sync?`${g.length} displays in sync`:`${g.length} videos are ${mm(g[0].len)} long`;}
-function who(){const g=group();return `<div class="row who">${S.d.filter(d=>d.len).map(d=>{const j=g.includes(d),w=!d.live&&g.length&&d.len===g[0].len;
-  const tip=w?'Waits in Next. Joins when it goes Live.':j?(S.sync?'In sync':'Would play in sync'):`Plays on its own: ${mm(d.len)} long`;
-  return`<button class="b ${w?'w':j?(S.sync?'y':''):'x'}" data-go="${d.n}" title="${d.name}: ${tip}">${d.n}</button>`}).join('')}<span class="l">${status()}</span></div>`;}
 const film=(d,cls,sub,extra='')=>`<div class="film ${cls}" data-f="${d.n}" ${sub?'data-sub':''}><i></i>${sub?`<div class="st" style="font-size:${sub}px" dir="auto"></div>`:''}${extra}</div>`;
 const b=(ic,act,tip,o={})=>`<button class="btn ${o.t?'':'i'} ${o.c||''}" data-a="${act}" title="${tip}" ${o.off?'disabled':''} style="${o.st||''}">${I(ic)}${o.t?`<span class="t">${o.t}</span>`:''}${o.v?I('chevron--down'):''}</button>`;
 function draw(){
  const c=cur(),vid=!!c.len,syn=vid&&S.mpv;
- const tip=!vid?'Play in Sync: only for videos':!S.mpv?'Play in Sync needs mpv':S.sync?'Play in Sync is on: displays whose videos are the same length play together. Click to let each play on its own.':'Play in Sync: play together with every display whose video is exactly this long';
+ const tip=!vid?'Play in Sync: only for videos':!S.mpv?'Play in Sync needs mpv':S.sync?`Play in Sync is on. ${status()}. Click to let each play on its own.`:'Play in Sync: play together with every display whose video is exactly this long';
  const on=S.sync&&syn;
  const btn=b('network-time-protocol','sync',tip,{c:on?'on':'',off:!syn});
  $('show').innerHTML=`
@@ -152,20 +148,20 @@ function draw(){
  ${film(c,'media '+(c.live?'':'w ')+(c.paused?'paused':''),0,vid?`<span class="big">${I(c.paused?'play':'pause')}</span>`:'')}
  <div class="row">${b('video--off','','Camera',{t:'No Camera',v:1,st:'width:168px'})}<button class="btn" style="width:118px" disabled><span class="t">Native</span>${I('chevron--down')}</button>${b('global-filters','','Camera effects',{off:1})}</div>
  <div class="slots">${film(c,'on',0)}<div class="e"></div><div class="e"></div><div class="e"></div></div>
- <div class="row">${b('folder--add','','Choose a picture or video',{t:c.file+' · 1920 × 1080',st:'flex:1;min-width:0'})}${b('folder','','Show in Folder')}</div>
- <div class="row" style="position:relative">${b('closed-caption','subs',!vid?'Subtitles: only for videos':S.mpv?'Subtitles over this display’s video':'Subtitles need mpv',{t:esc(c.subs||'No Subtitles'),v:1,off:!syn,st:'flex:1;min-width:0'})}${b('folder--add','pick','Choose a subtitle file',{off:!syn})}
+ <div class="row">${b(vid?'video':'image','','Choose a picture or video to put in this place, in place of this one',{t:c.file+' · 1920 × 1080',st:'flex:1;min-width:0'})}${b('folder','','Show in Folder')}</div>
+ <div class="row" style="position:relative">${b('text-link','subs',!vid?'Subtitles: only for videos':S.mpv?'Subtitles over this display’s video':'Subtitles need mpv',{t:esc(c.subs||'No Subtitles'),v:1,off:!syn,st:'flex:1;min-width:0'})}${b('folder--add','pick','Choose a subtitle file',{off:!syn})}
  ${S.menu&&syn?`<div class="menu">${item('','No Subtitles',!c.subs)}<hr><p>Beside the video</p>${['burrow.el.srt','burrow.en.srt','burrow.fr.srt'].map(n=>item(n,n,c.subs===n)).join('')}<p>In the video</p>${item('English (in the video)','English',c.subs==='English (in the video)')}</div>`:''}</div>
  <div class="row"><div class="fld f">https://...</div>${b('download','','Download',{off:1})}</div>
  <div class="row" style="margin-top:14px">${b(c.paused||!vid?'play':'pause','play','Play or pause',{t:c.paused||!vid?'Play':'Pause',off:!vid,st:'width:98px'})}${b('stop','stop','Stop',{off:!vid})}${b('repeat','loop','Loop',{c:vid&&c.loop?'on':'',off:!vid})}${btn}<div class="fld v f" ${vid?'':'style="opacity:.35"'}>${c.vol} %</div>${b(c.muted&&vid?'volume--mute':'volume--up','mute','Mute',{c:c.muted&&vid?'red':'',off:!vid})}</div>
- ${on?who():''}
- ${!S.mpv?'<div class="row who"><span class="l" style="margin:0">Subtitles and Play in Sync need mpv. Put mpv.exe beside Seraphim.</span></div>':''}
  <div class="row" style="margin-top:12px">${b('center-to-fit','','Fit',{t:'Fit',c:'on',st:'flex:1'})}${b('fit-to-height','','Cover')}${b('maximize','','Stretch')}${b('grid','','Tile',{off:vid})}${b('color-switch','','Black round the picture')}</div>
  <div class="row xyz" style="margin:0">${[['X','0 px'],['Y','0 px'],['S','100 %'],['R','0°']].map(([k,v])=>`<span class="sub">${k}</span><div class="fld">${v}</div>`).join('')}${b('reflect--horizontal','','Mirror')}</div>`;
- $('cv').innerHTML=S.d.map(d=>`<div class="tile ${d.n===S.cur?'sel':''} ${d.live?'':'wait'}" data-go="${d.n}"><div class="th"><div class="nb">${d.n}</div><div><div class="nm">${d.name}</div><div class="sub">${d.sub}</div></div>${S.mpv&&inSync(d)?`<span title="In sync">${I('network-time-protocol')}</span>`:''}</div>${d.live?film(d,'',15):'<div class="film"></div>'}<div class="an" data-t="${d.n}"></div></div>`).join('')+'<div class="key">Yellow is this mockup’s own: which file plays, and where it is.</div>';
+ $('cv').innerHTML=S.d.map(d=>`<div class="tile ${d.n===S.cur?'sel':''} ${d.live?'':'wait'}" data-go="${d.n}"><div class="th"><div class="nb">${d.n}</div><div><div class="nm">${d.name}</div><div class="sub">${d.sub}</div></div>${sq(d)}</div>${d.live?film(d,'',15):'<div class="film"></div>'}<div class="an" data-t="${d.n}"></div></div>`).join('')+'<div class="key">Yellow is this mockup’s own: which file plays, and where it is.</div>';
  document.querySelectorAll('.film i').forEach(e=>e.style.backgroundImage=`url(${SPR})`);
  $('st').querySelectorAll('button').forEach(e=>e.classList.toggle('on',e.dataset.s===S.s));
  frame();
 }
+// The show square: a video's icon; in sync, Play in Sync's; blank with nothing Live.
+const sq=d=>{const y=S.mpv&&inSync(d);return d.live?`<span class="sq f1 ${y?'y':''}" title="${y?'In sync':S.sync&&d.len?status(d):'What this screen shows'}">${I(y?'network-time-protocol':d.len?'video':'image')}</span>`:'<span class="sq"></span>';};
 const item=(v,l,on)=>`<button data-sub="${esc(v)}"><span>${esc(l)}</span>${on?'<em>✓</em>':''}</button>`;
 function frame(){const g=S.sync?group():[];
  document.querySelectorAll('[data-f]').forEach(e=>{const d=S.d.find(x=>x.n==e.dataset.f),k=d.len?Math.floor(d.t*10/3)%12:9,i=e.querySelector('i');
