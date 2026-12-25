@@ -337,6 +337,8 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         "--input-media-keys=no".to_owned(),
         "--cursor-autohide=always".to_owned(),
         "--hwdec=auto-safe".to_owned(),
+        // Subtitles are the ones chosen, not any it finds.
+        "--sub-auto=no".to_owned(),
         format!("--loop-file={}", if looping { "inf" } else { "no" }),
         format!("--mute={}", yes(muted)),
         format!("--pause={}", yes(paused)),
@@ -417,6 +419,11 @@ pub fn mpv_set(name: &str, value: serde_json::Value) -> String {
     mpv_command(&["set_property".into(), name.into(), value])
 }
 
+/// Asks one of mpv's properties.
+pub fn mpv_get(name: &str) -> String {
+    mpv_command(&["get_property".into(), name.into()])
+}
+
 /// The properties that colour mpv's ground round the picture: `background-color` on a
 /// newer mpv, `background` on an older one (each ignores the other's).
 pub fn mpv_ground(white: bool) -> [(&'static str, &'static str); 2] {
@@ -479,6 +486,12 @@ pub fn mpv_answer_is_true(line: &str) -> bool {
         v.get("error").and_then(serde_json::Value::as_str) == Some("success")
             && v.get("data") == Some(&serde_json::Value::Bool(true))
     })
+}
+
+/// Whether an answer from mpv's pipe says no.
+pub fn mpv_answer_is_false(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|v| v.get("data") == Some(&serde_json::Value::Bool(false)))
 }
 
 #[cfg(test)]

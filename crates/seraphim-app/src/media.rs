@@ -43,6 +43,8 @@ pub enum Done {
         name: String,
         mismatch: Option<seraphim_core::filetype::Mismatch>,
     },
+    /// The subtitle files beside the video `name` ([`Workers::beside`]): full paths.
+    Beside { name: String, files: Vec<String> },
     /// A preview of a recent file (`None`: unreadable), by file name.
     Thumb { name: String, image: Option<Thumb> },
 }
@@ -152,6 +154,22 @@ impl Workers {
         }
     }
 
+    /// Looks for the subtitle files beside the video `name` at `path`.
+    pub fn beside(&self, ctx: &egui::Context, name: String, path: PathBuf) {
+        let tx = self.tx.clone();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("media-subtitles".into())
+            .spawn(move || {
+                let files = files_beside(&path).unwrap_or_default();
+                let _ = tx.send(Done::Beside { name, files });
+                wake.request_repaint();
+            });
+        if let Err(e) = spawned {
+            tracing::error!(error = %e, "subtitles not looked for");
+        }
+    }
+
     /// Makes a `w`×`h` preview of the picture or video `name` at `path` (its first
     /// frame), queued behind the others.
     pub fn thumb(&self, ctx: &egui::Context, name: String, path: PathBuf, w: u32, h: u32) {
@@ -186,6 +204,18 @@ impl Workers {
     pub fn done(&self) -> Vec<Done> {
         self.rx.try_iter().collect()
     }
+}
+
+/// The subtitle files in the folder of the video at `path` that have its name.
+fn files_beside(path: &Path) -> Option<Vec<String>> {
+    let folder = path.parent().filter(|p| p.is_absolute())?;
+    let names = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok());
+    let found = seraphim_core::subtitles::beside(&path.file_name()?.to_string_lossy(), names);
+    let full = |n: String| folder.join(n).to_string_lossy().into_owned();
+    Some(found.into_iter().map(full).collect())
 }
 
 /// A file whose contents aren't a picture, whatever its name says.

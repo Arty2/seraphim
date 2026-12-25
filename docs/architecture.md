@@ -72,6 +72,9 @@ crates/
 │  │                sound waits for a quiet one to wake
 │  ├─ music/        the waiting music, made as it plays (queue.rs: the pieces played and
 │  │                picked ahead, Back and a pick from the popup)
+│  ├─ video_sync.rs videos in sync: which belong together, the clock they keep with, and what brings a
+│  │                player back to it (`Follower`, over mpv's pipe)
+│  ├─ mp4.rs        how long a file's picture track is   subtitles.rs  a video's subtitles
 │  ├─ clicks.rs     a click told from a double-click, and a long press (timing only)
 │  ├─ virtuals.rs   virtual screens (A, B…; V1, V2 in files): ids, keys, sizes, where the canvas has them
 │  ├─ remote/       the remote: PIN and attempts, devices file, state sent to a device,
@@ -99,7 +102,8 @@ crates/
 │  ├─ pattern.rs    each screen's output window (pattern, or clock over media; message
 │  │                text), on-screen arrow
 │  ├─ video.rs      video in an output window: mpv.exe (--wid, JSON control pipe) when
-│  │                installed, else MFPlay; nothing decoded by Seraphim
+│  │                installed, else MFPlay; nothing decoded by Seraphim. The pipe's thread keeps mpv with
+│  │                its group's clock (`Video::follow`)
 │  ├─ camera_effects.rs  Windows Studio Effects: what a camera offers, kept on while it plays
 │  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades;
 │  │                a silent stream keeps the output awake, a sound's end plays out)
@@ -130,7 +134,7 @@ crates/
    ├─ main.rs       args (--demo, --screenshots), logging, settings load, eframe start
    ├─ app/          AppState: owns everything below, update loop, persistence (mod.rs);
    │                one file per topic: commands (dispatch), outputs (screen windows),
-   │                masks, restack, media, screen_media (each screen's own
+   │                masks, restack, media, video_sync (the groups), screen_media (each screen's own
    │                media, Sync Settings), downloads, audio, joins, profile, apply,
    │                windows, keys, mouse, show, control (seraphim-cli and
    │                devices), remote (starts and feeds the server), virtuals, marks, ddc

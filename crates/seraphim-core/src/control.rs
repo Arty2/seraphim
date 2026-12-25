@@ -116,7 +116,7 @@ pub enum SoundAction {
 }
 
 /// How a screen's media plays and lies, for [`Request::MediaSet`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaChange {
     /// A video paused (`On`) or playing (`Off`).
@@ -142,6 +142,8 @@ pub enum MediaChange {
     /// Turned clockwise, degrees ([`crate::settings::ROTATION_DEG`]).
     Rotate(u32),
     Mirror(crate::settings::MediaFlip),
+    /// A video's subtitles; a file by its full path, which is personal: never in logs.
+    Subtitles(crate::subtitles::Subtitles),
 }
 
 /// What [`Request::Mask`] changes.
@@ -411,6 +413,12 @@ pub enum Request {
         target: Target,
         state: Switch,
     },
+    /// Play in Sync: `On`, every display whose video is as long as another's plays it in
+    /// sync with it, from where `target`'s is.
+    SyncVideos {
+        target: Target,
+        state: Switch,
+    },
     /// A soundboard button (`slot`, 0-based) played, sent back, stopped; or, with no
     /// slot, every sound stopped, the waiting music too.
     Sound {
@@ -567,6 +575,7 @@ impl Request {
             | Self::Music { state }
             | Self::Live { state, .. }
             | Self::SyncScreens { state, .. }
+            | Self::SyncVideos { state, .. }
             | Self::Preview { state } => *state != Off,
             Self::Pattern { pattern, .. } => pattern.is_some(),
             Self::Media { recent, .. } => recent.is_some(),
@@ -877,6 +886,34 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             .filter(|d| (-360..=360).contains(d))
             .map(|d| media_set(t, MediaChange::Rotate(d.rem_euclid(360).unsigned_abs())))
             .ok_or_else(|| format!("{deg}: degrees clockwise, -360 to 360")),
+        ["media", t, "subtitles", "off"] => Ok(media_set(
+            t,
+            MediaChange::Subtitles(crate::subtitles::Subtitles::Off),
+        )),
+        ["media", t, "subtitles", "track", n] => n
+            .parse::<u32>()
+            .ok()
+            .filter(|n| *n > 0)
+            .map(|n| {
+                media_set(
+                    t,
+                    MediaChange::Subtitles(crate::subtitles::Subtitles::Track(n)),
+                )
+            })
+            .ok_or_else(|| format!("{n}: the track's number, from 1")),
+        ["media", t, "subtitles", file] => {
+            let types = crate::subtitles::TYPES;
+            if crate::video::is_stream(file) || !crate::subtitles::has_type(file) {
+                return Err(format!(
+                    "{file}: a subtitle file ({}), track <n>, or off",
+                    types.join(", ")
+                ));
+            }
+            Ok(media_set(
+                t,
+                MediaChange::Subtitles(crate::subtitles::Subtitles::File((*file).to_owned())),
+            ))
+        }
         ["media", t, "mirror", how] => {
             use crate::settings::{Choice as _, MediaFlip};
             let how = if *how == "off" { "none" } else { *how };
@@ -947,6 +984,10 @@ pub fn parse(words: &[String]) -> Result<Request, String> {
             hold: false,
         }),
         ["sync", "settings", t, rest @ ..] if rest.len() <= 1 => Ok(Request::SyncScreens {
+            target: parse_target(t),
+            state: parse_switch(rest.first().copied())?,
+        }),
+        ["sync", "videos", t, rest @ ..] if rest.len() <= 1 => Ok(Request::SyncVideos {
             target: parse_target(t),
             state: parse_switch(rest.first().copied())?,
         }),
@@ -1470,6 +1511,14 @@ mod tests {
                 state: Switch::On
             })
         );
+        assert_eq!(
+            p("sync videos 2 on"),
+            Ok(Request::SyncVideos {
+                target: Target::Number(2),
+                state: Switch::On
+            })
+        );
+        p("sync videos").unwrap_err();
         assert_eq!(p("sync offset -0.12"), Ok(Request::SyncOffset { ms: -120 }));
         assert!(p("sync offset 0.9").is_err() && p("sync offset x").is_err());
         assert!(p("sync offset nan").is_err() && p("sync offset inf").is_err());
@@ -1915,6 +1964,14 @@ mod tests {
                 MediaChange::Mirror(crate::settings::MediaFlip::Vertical),
             ),
             (
+                "subtitles off",
+                MediaChange::Subtitles(crate::subtitles::Subtitles::Off),
+            ),
+            (
+                "subtitles track 2",
+                MediaChange::Subtitles(crate::subtitles::Subtitles::Track(2)),
+            ),
+            (
                 "mirror off",
                 MediaChange::Mirror(crate::settings::MediaFlip::None),
             ),
@@ -1938,6 +1995,11 @@ mod tests {
             "position 16001 0",
             "rotate 361",
             "mirror both",
+            "subtitles",
+            "subtitles on",
+            "subtitles track 0",
+            "subtitles film.exe",
+            "subtitles https://example.com/a.srt",
             "open",
             "open av://dshow:video=x",
             "open https://youtube.com@evil.example",
@@ -1950,6 +2012,14 @@ mod tests {
                 target: Target::Number(1),
                 source: "https://example.com/a".into(),
             })
+        );
+        // As typed: seraphim-cli makes the path whole.
+        assert_eq!(
+            p("media 1 subtitles film.el.srt"),
+            Ok(media_set(
+                "1",
+                MediaChange::Subtitles(crate::subtitles::Subtitles::File("film.el.srt".into()))
+            ))
         );
         assert_eq!(
             p("timer 1 white on"),

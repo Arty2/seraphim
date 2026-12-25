@@ -10,6 +10,7 @@ use seraphim_core::camera_effects::{CameraEffect, CameraEffects};
 use seraphim_core::model::Monitor;
 use seraphim_core::settings::ImageFit;
 use seraphim_core::show::{Screen, Section};
+use seraphim_core::subtitles::Subtitles;
 
 use super::header::section_head;
 use super::{
@@ -184,6 +185,7 @@ pub(super) fn media_section(
     slot_tiles(ui, app, m, s, out);
     ui.add_space(6.0);
     choose_row(ui, app, out);
+    subtitles_row(ui, app, m, out);
     link_row(ui, app, m, out);
 
     // The rows below share four columns, so their fields and buttons line up: Play over
@@ -234,6 +236,23 @@ pub(super) fn media_section(
             .clicked()
         {
             out.push(Command::SetVideoLoop(!tp.video_loop));
+        }
+        // For every display's video, whichever this one is; only a real display's plays
+        // by mpv.
+        let sync = app.settings.ui.sync_videos;
+        let display = !seraphim_core::remote::is_virtual(&m.key.id());
+        if Btn::icon(Icon::NetworkTimeProtocol)
+            .tip(&t(if app.mpv {
+                "pw-sync-videos-tip"
+            } else {
+                "sync-videos-no-mpv"
+            }))
+            .on(sync && app.mpv)
+            .enabled(display && app.mpv)
+            .show(ui)
+            .clicked()
+        {
+            out.push(Command::SyncVideos(m.gdi_name.clone(), !sync));
         }
         // The video's own volume, 0–200 % (above 100 boosts a quiet one); a change fades
         // over the Fade Time. Then Mute: red while muted, the moving levels while the
@@ -1055,6 +1074,109 @@ fn choose_row(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         {
             out.push(Command::RevealMedia);
         }
+    });
+}
+
+/// The most characters of a subtitle's name in the panel and its menu.
+const SUBTITLE_CHARS: usize = 34;
+
+/// The video's subtitles: none, a file beside it, a track in it, or another file.
+fn subtitles_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let video = app.pattern_video.as_deref();
+    let now = &app.settings.test_pattern.subtitles;
+    // The tracks in it are known once mpv plays it.
+    let tracks = app.subtitles_in(&m.gdi_name);
+    let track = |n: u32| {
+        tracks
+            .iter()
+            .find(|k| k.number == n && !k.name.is_empty())
+            .map_or_else(
+                || app.i18n.t_args("pw-subtitles-track", &[("n", n.into())]),
+                |k| seraphim_core::show::short_name(&k.name, SUBTITLE_CHARS),
+            )
+    };
+    let label = match now {
+        Subtitles::Off => t("pw-subtitles-none"),
+        Subtitles::Track(n) => track(*n),
+        Subtitles::File(f) => shown_name(f, SUBTITLE_CHARS),
+    };
+    let camera = video.is_some_and(|v| seraphim_core::video::camera_of(v).is_some());
+    let can = app.mpv && video.is_some() && !camera;
+    let tip = t(if can || (app.mpv && !camera && video.is_none()) {
+        "pw-subtitles-tip"
+    } else if camera {
+        "pw-subtitles-camera-tip"
+    } else {
+        "pw-subtitles-mpv-tip"
+    });
+    let pick = ui
+        .horizontal(|ui| {
+            let w = WIDTH - theme::BUTTON_H - ui.spacing().item_spacing.x;
+            let pick = Btn::new(Icon::TextLink, &label)
+                .chevron()
+                .min_width(w)
+                .max_width(w)
+                .enabled(can)
+                .tip(&tip)
+                .show(ui);
+            if Btn::icon(Icon::FolderAdd)
+                .enabled(can)
+                .tip(&t("pw-subtitles-choose-tip"))
+                .show(ui)
+                .clicked()
+            {
+                out.push(Command::ChooseSubtitles);
+            }
+            pick
+        })
+        .inner;
+    if !can {
+        return;
+    }
+    if pick.clicked() {
+        out.push(Command::ListSubtitles);
+    }
+    let beside = app
+        .beside
+        .as_ref()
+        .filter(|(name, _)| Some(name.as_str()) == video)
+        .map_or(&[][..], |(_, files)| files);
+    let mut row = |ui: &mut Ui, s: Subtitles, label: &str| {
+        let on = s == *now;
+        if crate::widgets::menu_row(ui, None, label, on.then_some("✓"), true).clicked() {
+            out.push(Command::SetSubtitles(s));
+            ui.close();
+        }
+    };
+    crate::widgets::fit_menu(egui::Popup::menu(&pick).gap(4.0), |ui| {
+        crate::widgets::menu_scroll(ui, 0.0, |ui| {
+            row(ui, Subtitles::Off, &t("pw-subtitles-none"));
+            let head = |ui: &mut Ui, id: &str| {
+                crate::widgets::menu_separator(ui);
+                ui.label(
+                    RichText::new(t(id))
+                        .font(theme::small())
+                        .color(theme::TEXT3),
+                );
+            };
+            if !beside.is_empty() {
+                head(ui, "pw-subtitles-beside");
+            }
+            for f in beside {
+                row(
+                    ui,
+                    Subtitles::File(f.clone()),
+                    &shown_name(f, SUBTITLE_CHARS),
+                );
+            }
+            if !tracks.is_empty() {
+                head(ui, "pw-subtitles-inside");
+            }
+            for k in &tracks {
+                row(ui, Subtitles::Track(k.number), &track(k.number));
+            }
+        });
     });
 }
 

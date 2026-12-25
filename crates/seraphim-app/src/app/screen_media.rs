@@ -8,6 +8,7 @@
 
 use egui::Context;
 use seraphim_core::settings::{IMAGE_SCALE, MEDIA_OFFSET, VIDEO_VOLUME};
+use seraphim_core::subtitles::Subtitles;
 
 use super::SeraphimApp;
 use super::media::{MediaLook, PatternImage};
@@ -29,7 +30,15 @@ pub(super) struct ScreenMedia {
     looping: bool,
     muted: bool,
     volume_pct: u32,
+    subtitles: Subtitles,
     paused: bool,
+}
+
+/// One thing about how a screen's video plays ([`SeraphimApp::change_playing`]).
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Change {
+    Loop(bool),
+    Mute(bool),
 }
 
 impl ScreenMedia {
@@ -50,6 +59,7 @@ pub(super) struct MediaSet<'a> {
     pub(super) looping: bool,
     pub(super) muted: bool,
     pub(super) volume_pct: u32,
+    pub(super) subtitles: &'a Subtitles,
     pub(super) paused: bool,
 }
 
@@ -68,6 +78,7 @@ impl MediaSet<'_> {
             rotation_deg: self.look.rotation_deg,
             flip: self.look.flip,
             volume_pct: self.volume_pct,
+            subtitles: self.subtitles.clone(),
         }
     }
 
@@ -91,6 +102,12 @@ impl MediaSet<'_> {
             "loop": self.looping,
             "muted": self.muted,
             "volume_pct": self.volume_pct,
+            // A track's number, or that it's a file (its name is personal).
+            "subtitles": match self.subtitles {
+                Subtitles::Off => "off".to_owned(),
+                Subtitles::Track(n) => format!("track {n}"),
+                Subtitles::File(_) => "file".to_owned(),
+            },
             "video_paused": self.paused,
             // The camera the media is, by name; null for anything else.
             "camera": seraphim_core::video::camera_of(self.name),
@@ -129,6 +146,7 @@ impl SeraphimApp {
                 looping: k.looping,
                 muted: k.muted,
                 volume_pct: k.volume_pct,
+                subtitles: &k.subtitles,
                 paused: k.paused,
             };
         }
@@ -170,6 +188,7 @@ impl SeraphimApp {
             looping: tp.video_loop,
             muted: tp.video_muted,
             volume_pct: tp.video_volume_pct,
+            subtitles: &tp.subtitles,
             paused: self.video_paused,
         }
     }
@@ -185,6 +204,7 @@ impl SeraphimApp {
             looping: tp.video_loop,
             muted: tp.video_muted,
             volume_pct: tp.video_volume_pct,
+            subtitles: tp.subtitles.clone(),
             paused: self.video_paused,
         }
     }
@@ -239,6 +259,7 @@ impl SeraphimApp {
         tp.video_loop = k.looping;
         tp.video_muted = k.muted;
         tp.video_volume_pct = k.volume_pct;
+        tp.subtitles = k.subtitles;
         self.media_slot = tp.slot_of(&k.name).unwrap_or(self.media_slot);
         tp.image = k.name;
         self.pattern_image = k.picture;
@@ -414,6 +435,7 @@ impl SeraphimApp {
                     looping: m.looping,
                     muted: m.muted,
                     volume_pct: m.volume_pct.min(*VIDEO_VOLUME.end()),
+                    subtitles: m.subtitles,
                     paused: false,
                 },
             );
@@ -489,6 +511,21 @@ impl SeraphimApp {
         }
     }
 
+    /// Changes how screen `id`'s video plays, on every screen showing it.
+    pub(super) fn change_playing(&mut self, ctx: &Context, id: &str, to: Change) {
+        let owner = self.media_owner(id);
+        let tp = &mut self.settings.test_pattern;
+        let (looping, muted) = match self.screen_media.get_mut(&owner) {
+            Some(k) => (&mut k.looping, &mut k.muted),
+            None => (&mut tp.video_loop, &mut tp.video_muted),
+        };
+        match to {
+            Change::Loop(on) => *looping = on,
+            Change::Mute(on) => *muted = on,
+        }
+        self.reopen_patterns(ctx);
+    }
+
     /// Pauses or plays the Show panel's media, on every screen showing it.
     pub(super) fn pause_shown(&mut self, paused: bool) {
         self.video_paused = paused;
@@ -555,8 +592,11 @@ impl SeraphimApp {
     }
 
     /// Sends the video screen `gdi` plays to `secs` from its start, on every screen
-    /// showing it; whether it plays one that can be.
-    pub(super) fn seek_on(&self, gdi: &str, secs: f64) -> bool {
+    /// showing it and every one in sync with it; whether it plays one that can be.
+    pub(super) fn seek_on(&mut self, gdi: &str, secs: f64) -> bool {
+        if self.seek_together(gdi, secs, false) {
+            return true;
+        }
         let plays = |o: &super::Output| o.win.video_length().is_some();
         if !self.outputs.get(gdi).is_some_and(plays) {
             return false;

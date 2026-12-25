@@ -16,6 +16,8 @@ pub enum Picked {
     Sound(usize, PathBuf),
     /// A picture or video for Media, for this screen (by display name) if any.
     Media(PathBuf, Option<String>),
+    /// Subtitles for this video (its name in the recent list), if it's still the media.
+    Subtitles(PathBuf, String),
     /// The dialog closed (after what it chose, if anything).
     Closed,
 }
@@ -181,7 +183,15 @@ impl SeraphimApp {
                 .filter(|i| current && i.name == set.name)
                 .cloned();
             let look = set.look;
-            self.on_air_media.insert(id, OnAirMedia { picture, look });
+            let subtitles = set.subtitles.clone();
+            self.on_air_media.insert(
+                id,
+                OnAirMedia {
+                    picture,
+                    look,
+                    subtitles,
+                },
+            );
         }
     }
 
@@ -302,6 +312,7 @@ impl SeraphimApp {
                     mismatch: Some(_),
                 } => self.others_unreadable(ctx, &name),
                 crate::media::Done::VideoChecked { .. } => {}
+                crate::media::Done::Beside { name, files } => self.beside = Some((name, files)),
                 crate::media::Done::Thumb { name, image } => {
                     let tex = image.map(
                         |crate::media::Thumb {
@@ -327,6 +338,20 @@ impl SeraphimApp {
                 }
             }
         }
+    }
+
+    /// A file dialog for the video's subtitles, open in the video's folder.
+    pub(super) fn choose_subtitles(&mut self, ctx: &Context) {
+        let video = self.settings.test_pattern.image.clone();
+        let mut dialog = rfd::FileDialog::new().add_filter(
+            self.i18n.t("filter-subtitles"),
+            seraphim_core::subtitles::TYPES,
+        );
+        if let Some(folder) = self.media_path(&video).parent() {
+            dialog = dialog.set_directory(folder);
+        }
+        let title = self.i18n.t("file-dialog-subtitles");
+        self.pick_file(ctx, dialog, title, move |p| Picked::Subtitles(p, video));
     }
 
     pub(super) fn choose_pattern_image(&mut self, ctx: &Context) {
@@ -426,6 +451,15 @@ impl SeraphimApp {
             match picked {
                 Picked::Sound(slot, path) => self.put_sound(ctx, slot, &path),
                 Picked::Media(path, on) => self.import_media(ctx, path, None, on),
+                Picked::Subtitles(path, video) => {
+                    let path = path.to_string_lossy().into_owned();
+                    if self.settings.test_pattern.image == video
+                        && seraphim_core::subtitles::is_file(&path)
+                    {
+                        let s = seraphim_core::subtitles::Subtitles::File(path);
+                        self.dispatch(ctx, super::Command::SetSubtitles(s));
+                    }
+                }
                 Picked::Closed => self.picking = None,
             }
         }
@@ -775,6 +809,11 @@ impl SeraphimApp {
         let name = name?;
         let set = self.media_set(id);
         let t = &self.settings.test_pattern;
+        // Another video may be picked for Next, with its own.
+        let subtitles = match self.on_air_media.get(id) {
+            Some(k) if screen.media.as_ref().is_some_and(|m| m.path == name) => &k.subtitles,
+            _ => set.subtitles,
+        };
         Some(seraphim_win::video::VideoSpec {
             path: self.media_path(name),
             fit: look.fit,
@@ -789,6 +828,7 @@ impl SeraphimApp {
             camera_size: seraphim_core::video::camera_of(name).and(t.camera_size()),
             // Set per screen as its output takes it.
             white: false,
+            subtitles: subtitles.clone(),
             mpv: self.mpv.then(|| self.mpv_found.clone()).flatten(),
         })
     }
@@ -870,6 +910,10 @@ impl SeraphimApp {
             self.look_for_mpv(ctx);
         }
         self.media_slot = self.settings.test_pattern.remember(name, self.media_slot);
+        // Subtitles belong to their video.
+        if self.settings.test_pattern.image != name {
+            self.settings.test_pattern.subtitles = Default::default();
+        }
         name.clone_into(&mut self.settings.test_pattern.image);
         self.load_pattern_image(ctx);
         self.reopen_patterns(ctx);
@@ -1123,6 +1167,7 @@ pub struct OnAirMedia {
     /// Its picture as it was (turned as it was); `None`: a video, or none decoded then.
     pub picture: Option<PatternImage>,
     pub look: MediaLook,
+    pub subtitles: seraphim_core::subtitles::Subtitles,
 }
 
 /// The decoded picture for the media layer.

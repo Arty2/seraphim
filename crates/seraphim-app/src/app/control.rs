@@ -300,6 +300,7 @@ impl SeraphimApp {
     ) -> Result<(), &'static str> {
         use seraphim_core::control::MediaChange;
         use seraphim_core::settings::{ImageFit, MediaFlip};
+        use seraphim_core::subtitles::Subtitles;
         if let MediaChange::White(to) = change {
             let white = self
                 .screen_id(gdi)
@@ -353,6 +354,16 @@ impl SeraphimApp {
                 return Err("a moving picture can't be mirrored");
             }
             MediaChange::Mirror(f) => Command::SetMediaFlip(f),
+            MediaChange::Subtitles(_) if !video => return Err("no video on that screen"),
+            MediaChange::Subtitles(ref s) if *s != Subtitles::Off && !self.mpv => {
+                return Err("only mpv shows subtitles");
+            }
+            MediaChange::Subtitles(Subtitles::File(ref f))
+                if !(seraphim_core::subtitles::is_file(f) && std::path::Path::new(f).is_file()) =>
+            {
+                return Err("that subtitle file isn't there");
+            }
+            MediaChange::Subtitles(s) => Command::SetSubtitles(s),
             MediaChange::White(_) | MediaChange::Seek(_) => return Ok(()),
         };
         self.dispatch(ctx, command);
@@ -546,7 +557,7 @@ impl SeraphimApp {
                 let done: Vec<Result<(), &str>> = self
                     .set_apart(gdis)
                     .iter()
-                    .map(|g| self.set_media(ctx, g, change))
+                    .map(|g| self.set_media(ctx, g, change.clone()))
                     .collect();
                 match done.iter().find_map(|d| d.err()) {
                     Some(why) if done.iter().all(Result::is_err) => Reply::failed(why),
@@ -1022,6 +1033,26 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
+            Request::SyncVideos { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let [gdi] = gdis.as_slice() else {
+                    return Reply::failed("sync videos: name one display");
+                };
+                if super::virtuals::is_virtual_name(gdi) {
+                    return Reply::failed("a virtual screen's video isn't played in sync");
+                }
+                let on = state.wants(self.settings.ui.sync_videos);
+                if on && !self.mpv {
+                    return Reply::failed("only mpv plays videos in sync");
+                }
+                if on != self.settings.ui.sync_videos {
+                    self.dispatch(ctx, Command::SyncVideos(gdi.clone(), on));
+                }
+                Reply::ok()
+            }
             Request::SyncOffset { ms } => {
                 let range = seraphim_core::settings::SYNC_OFFSET_MS;
                 if !range.contains(&ms) {
@@ -1278,6 +1309,11 @@ impl SeraphimApp {
                     s["windows"] = json!(self.windows.iter().filter(here).count());
                 }
                 s["output_open"] = json!(self.outputs.contains_key(&m.gdi_name));
+                // The numbers of the displays its video plays in sync with.
+                s["in_sync_with"] = match self.in_sync(&m.gdi_name) {
+                    super::video_sync::InSync::With(n) => json!(n),
+                    _ => json!([]),
+                };
                 s
             })
             .collect();
@@ -1360,6 +1396,7 @@ impl SeraphimApp {
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "preview_on": self.settings.ui.show_preview,
             "sync_screens": self.settings.ui.sync_screens,
+            "sync_videos": self.settings.ui.sync_videos,
             // Display changes waiting in the Queue (0: nothing to Apply).
             "queued": self.staging.changes(self.monitors()).len(),
             // The Show panel's (each screen's own: `media_info`).

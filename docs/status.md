@@ -8,8 +8,15 @@ lives in Git and `CHANGELOG.md`.
 **v0.6.1, for the pre-release `v0.6.1-beta`: v0.6.0-beta, the devices' page redrawn, Debug on every device, and
 the reviews marked "in v0.6.1" below** (checked as v0.6.0 was; **not run on Windows**). Next: as under v0.6.0.
 
-**Proposed, nothing built:** videos in sync and subtitles ([video-sync.md](proposals/video-sync.md), with a mockup).
-Decided with the owner. Next: its phase 1, subtitles for each display.
+**v0.6.2, in progress: videos in sync, subtitles, and the command line's missing parts** ([video-sync.md](proposals/video-sync.md), decided
+with the owner; core, remote and CLI tests on Linux, clippy for Windows, and the steering itself (`core/video_sync.rs`) with
+real mpv on Linux, measured there; **not run on Windows**). Next: TESTING.md, "Test now: v0.6.2".
+- Groups are made anew every frame (`app/video_sync.rs`); a member that differs from its group's clock is what
+  someone changed, and goes to the others. So any way to pause or loop one works, without knowing of groups.
+- A round of questions lasts one picture, and the furthest ahead of its answers counts: mpv tells the time of the picture it shows.
+- Not in it: virtual screens and devices, links, cameras, Windows' player. Devices pause and seek a group through
+  one of its displays; they have no button for Play in Sync yet.
+- mpv no longer picks subtitles by itself (`--sub-auto=no`, `--sid`).
 
 **v0.6.0, for the pre-release `v0.6.0-beta`: the owner's list and three code reviews** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on
 Linux, clippy for Windows, `--demo` under Wine, by hand and by `--screenshots`, and the devices' page in Chromium with made-up shows; **not run on Windows**). Next: the

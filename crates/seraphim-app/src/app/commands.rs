@@ -742,6 +742,7 @@ impl SeraphimApp {
                 // Kept as the media's source (it comes back after a restart), not in the
                 // recent list.
                 self.settings.test_pattern.image = seraphim_core::video::camera_source(&device);
+                self.settings.test_pattern.subtitles = Default::default();
                 self.load_pattern_image(ctx);
                 self.reopen_patterns(ctx);
             }
@@ -1074,6 +1075,17 @@ impl SeraphimApp {
                 self.settings.test_pattern.video_volume_pct =
                     pct.min(*seraphim_core::settings::VIDEO_VOLUME.end());
                 self.reopen_patterns(ctx);
+            }
+            Command::SyncVideos(gdi, on) => self.set_sync_videos(ctx, &gdi, on),
+            Command::SetSubtitles(s) => {
+                self.settings.test_pattern.subtitles = s;
+                self.reopen_patterns(ctx);
+            }
+            Command::ChooseSubtitles => self.choose_subtitles(ctx),
+            Command::ListSubtitles => {
+                let name = self.settings.test_pattern.image.clone();
+                let path = self.media_path(&name);
+                self.media_workers.beside(ctx, name, path);
             }
             Command::SetImageScale(pct) => {
                 self.settings.test_pattern.scale_pct = pct.clamp(

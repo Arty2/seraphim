@@ -97,6 +97,9 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
                                       ground round it; volume: the video's own; position:
                                       pixels right and down from the center; rotate:
                                       degrees clockwise)
+  media <display> subtitles <file|track <n>|off>
+                                      That screen's video's: a file (.srt, .ass, .ssa,
+                                      .vtt) or a track in it (with mpv)
   mask <display> <shape|off>          Black bars round a shape (16:9, 2.39:1), Live
   mask <display> white [on|off|toggle]
                                       The bars white, or black
@@ -123,6 +126,9 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   sync settings <display> [on|off|toggle]
                                       on: every display takes this one's timer, media,
                                       masks and patterns, and is set together with it
+  sync videos <display> [on|off|toggle]
+                                      on: displays whose videos are as long play them in
+                                      sync, from where this one's is (with mpv)
   sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
                                       12 hundredths earlier)
   live <display> <timer|media|mask|pattern|all> [on|off|toggle]
@@ -469,6 +475,16 @@ impl Args {
                     && !seraphim_core::video::is_stream(source)
                 {
                     *source = absolute(source)?;
+                }
+                if let seraphim_core::control::Request::MediaSet {
+                    change:
+                        seraphim_core::control::MediaChange::Subtitles(
+                            seraphim_core::subtitles::Subtitles::File(file),
+                        ),
+                    ..
+                } = &mut request
+                {
+                    *file = absolute(file)?;
                 }
                 if let seraphim_core::control::Request::ProfileSave { replace: r, .. } =
                     &mut request

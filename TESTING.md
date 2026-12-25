@@ -216,6 +216,23 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
+### Test now: v0.6.2 (needs two displays and mpv)
+- [ ] The same video, over a minute long, on two displays, started a few seconds apart, with sound on both. Media → Play in Sync (beside
+      Loop): within a second or so they show the same picture, and the other one is muted. Its show square has the
+      sync icon, and the tip names the other display.
+- [ ] A video with numbered frames on both, filmed with a phone in slow motion: at most one picture apart, also after a loop,
+      a jump, and half an hour. Write down what you see, with the displays' refresh rates.
+- [ ] With it on: Play/Pause, Stop then Play, Loop, Space and ← → on either display, `seraphim-cli media 2 pause`, and a phone in control:
+      each goes to both. Volume, Mute, fit and subtitles stay each display's.
+- [ ] A film cut into two files as long as each other: both keep their sound, and nothing in it wobbles.
+- [ ] A video of another length, a link and a camera: they play on their own, and the square's tip says why.
+- [ ] Take one off and put it back; unplug one; pick another video on one: the other plays on without a jump.
+- [ ] One in Next while the other plays, then Live: it joins at the right moment.
+- [ ] Turn it off: both play on. Restart Seraphim with it on: still on.
+- [ ] Subtitles: a video with `film.el.srt` beside it, and one with tracks in it. Each is in the menu; two displays show
+      two languages; a file chosen with the button shows. Pick another video and back: No Subtitles. Restart: the ones chosen are back.
+- [ ] Settings → Show → Video Player → Windows: both rows are grey, and say they need mpv.
+
 ### Test now: v0.6.1 (needs two displays)
 - [ ] Put four windows on the second display: one plain, one maximized, one you'll move, one
       minimized. Unplug it. Within the disconnect delay and a few seconds the first three are on the main

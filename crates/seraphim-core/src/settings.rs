@@ -593,6 +593,8 @@ pub struct TestPatternSettings {
     /// A video's own volume, percent ([`VIDEO_VOLUME`]): above 100 boosts a quiet one
     /// (mpv only; Windows' player stops at 100).
     pub video_volume_pct: u32,
+    /// The subtitles over a video (mpv only).
+    pub subtitles: crate::subtitles::Subtitles,
     /// The picture's offset right from the centre, screen pixels ([`MEDIA_OFFSET`]).
     pub offset_x: i32,
     /// The picture's offset down from the centre, screen pixels ([`MEDIA_OFFSET`]).
@@ -796,6 +798,7 @@ impl Default for TestPatternSettings {
             video_loop: true,
             video_muted: true,
             video_volume_pct: 100,
+            subtitles: crate::subtitles::Subtitles::Off,
             video_player: VideoPlayer::Auto,
             offset_x: 0,
             offset_y: 0,
@@ -1087,6 +1090,9 @@ pub struct UiState {
     pub show_preview: bool,
     /// Sync Settings: every screen shows the same sections, set together.
     pub sync_screens: bool,
+    /// Displays whose videos are as long play them in sync
+    /// ([`crate::video_sync`]).
+    pub sync_videos: bool,
     /// The Show panel's Media picture plays a video along with the screen (Windows
     /// decodes a second, silent copy of it). On by default.
     pub video_preview: bool,
@@ -1222,6 +1228,7 @@ impl Default for Settings {
                 fps_adaptive: true,
                 show_preview: false,
                 sync_screens: false,
+                sync_videos: false,
                 video_preview: true,
                 canvas_units: CanvasUnits::default(),
                 recent_actions: String::new(),
@@ -1354,6 +1361,7 @@ impl Settings {
         v.bool("ui", "fps_adaptive", &mut u.fps_adaptive);
         v.bool("ui", "show_preview", &mut u.show_preview);
         v.bool("ui", "sync_screens", &mut u.sync_screens);
+        v.bool("ui", "sync_videos", &mut u.sync_videos);
         v.bool("ui", "video_preview", &mut u.video_preview);
         v.bool("ui", "inspector", &mut u.inspector);
         v.bool("ui", "table_inspector", &mut u.table_inspector);
@@ -1430,6 +1438,9 @@ impl Settings {
             &mut self.test_pattern.video_volume_pct,
             VIDEO_VOLUME,
         );
+        let mut subtitles = String::from(self.test_pattern.subtitles.clone());
+        v.string("test_pattern", "subtitles", &mut subtitles);
+        self.test_pattern.subtitles = subtitles.into();
         v.choice(
             "test_pattern",
             "video_player",
@@ -2807,6 +2818,7 @@ mod tests {
         s.ui.show_preview = true;
         s.ui.table_inspector = true;
         s.ui.sync_screens = true;
+        s.ui.sync_videos = true;
         s.ui.video_preview = false;
         s.ui.recent_actions = "Identify Displays\nBlack Out [ 2 ] WIDE 34".into();
         s.safety.remember_actions = false;
@@ -2875,6 +2887,7 @@ mod tests {
             video_loop: false,
             video_muted: false,
             video_volume_pct: 160,
+            subtitles: crate::subtitles::Subtitles::Track(2),
             video_player: VideoPlayer::Windows,
             offset_x: -120,
             offset_y: 40,

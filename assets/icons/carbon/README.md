@@ -1,8 +1,8 @@
 # IBM Carbon icons
 
 The 32 px SVGs from [`@carbon/icons`](https://github.com/carbon-design-system/carbon/tree/main/packages/icons)
-v11.92.0 (`error--outline.svg`, `global-filters.svg`, `power.svg`, `rotate--clockwise.svg`, `share.svg`, `sync-settings.svg`
-and `touch--1-down.svg` v11.94.0) that Seraphim's UI uses.
+v11.92.0 (`error--outline.svg`, `global-filters.svg`, `network-time-protocol.svg`, `power.svg`, `rotate--clockwise.svg`, `share.svg`, `sync-settings.svg`,
+`text-link.svg` and `touch--1-down.svg` v11.94.0) that Seraphim's UI uses.
 Licensed under Apache-2.0 — see `LICENSE`.
 
 To add an icon: copy `svg/32/<name>.svg` from the npm package (`npm pack @carbon/icons`)

@@ -61,12 +61,18 @@ pub fn check(r: &Request) -> Result<(), Refused> {
         | Request::BlackoutOthers { target, .. }
         | Request::Live { target, .. }
         | Request::SyncScreens { target, .. }
+        | Request::SyncVideos { target, .. }
         | Request::Pattern { target, .. }
         | Request::Clear { target, .. } => one_screen(target),
         Request::Media { target, recent, .. } => one_screen(target).and_then(|()| match recent {
             Some(n) => within((1..=MEDIA_SLOTS).contains(n)),
             None => Ok(()),
         }),
+        // A device never names one of the PC's files.
+        Request::MediaSet {
+            change: MediaChange::Subtitles(crate::subtitles::Subtitles::File(_)),
+            ..
+        } => Err(Refused::NotForRemotes),
         Request::MediaSet { target, change } => one_screen(target).and_then(|()| {
             within(match change {
                 MediaChange::Volume(v) => VIDEO_VOLUME.contains(v),
@@ -75,7 +81,8 @@ pub fn check(r: &Request) -> Result<(), Refused> {
                     MEDIA_OFFSET.contains(x) && MEDIA_OFFSET.contains(y)
                 }
                 MediaChange::Rotate(d) => ROTATION_DEG.contains(d),
-                MediaChange::Mirror(_)
+                MediaChange::Subtitles(_)
+                | MediaChange::Mirror(_)
                 | MediaChange::Pause(_)
                 | MediaChange::Loop(_)
                 | MediaChange::Mute(_)
@@ -134,6 +141,7 @@ pub fn screen_of(r: &Request) -> Option<String> {
         | Request::BlackoutOthers { target, .. }
         | Request::Live { target, .. }
         | Request::SyncScreens { target, .. }
+        | Request::SyncVideos { target, .. }
         | Request::Pattern { target, .. }
         | Request::Clear { target, .. }
         | Request::Media { target, .. }
@@ -251,6 +259,9 @@ mod tests {
             "media 2 position 10 -10",
             "media 2 rotate 90",
             "media 2 mirror vertical",
+            "media 2 subtitles off",
+            "media 2 subtitles track 2",
+            "sync videos 2 on",
             "timer 1 white",
         ] {
             assert_eq!(check(&p(ok)), Ok(()), "{ok}");

@@ -381,6 +381,9 @@ impl SeraphimApp {
             // Nothing to fade: paused now, while the panel is still on the screen meant.
             self.pause_shown(true);
         }
+        // Those in sync with them stop too.
+        screens.extend(self.in_sync_with(&screens));
+        self.note_stopped(&screens);
         for g in &screens {
             if !self.is_blacked_out(g) {
                 self.fade_blackout(ctx, g.clone());
@@ -512,6 +515,9 @@ impl SeraphimApp {
                     // Shown as paused, so Play starts it over; screens still playing it
                     // carry on (Play leaves them playing).
                     self.note_paused(&g, true);
+                }
+                seraphim_win::pattern::PatternEvent::VideoSeek(g, delta) => {
+                    self.seek_together(&g, delta, true);
                 }
                 seraphim_win::pattern::PatternEvent::VideoFailed(g, why) => {
                     tracing::warn!(screen = g, error = %why, "video not played");

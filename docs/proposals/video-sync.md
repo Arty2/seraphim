@@ -1,6 +1,6 @@
 # Videos in sync, and subtitles
 
-| Status | Designed (decided 2026-12-25; nothing built) |
+| Status | Built (v0.6.2), to be tried on real displays |
 |---|---|
 | Size | Medium (the clock, the lengths and the subtitles are small; trying it on real displays isn't) |
 | Depends on | mpv, for both |
@@ -43,12 +43,27 @@ moment apart, they stay apart. The owner's
    subtitles stay each display's.
 5. Turning it on moves the others to the panel's display. A small drift is corrected by speed; a large one
    (after a stall, or on joining) by one exact seek.
-6. A loop starts over by the clock for all of them, not by each player's own `loop-file`.
+6. A loop starts over by the clock for all of them: each mpv is told to end with the picture (`end`), so a longer
+   sound track doesn't hold one back, and loops by itself there; what's left is corrected as any drift.
 7. Subtitles are kept per display, as its other media settings are: none, a file beside the video with its name
    (`film.el.srt`), a track in the video, or a file picked; the row has Carbon's `text-link`. A picked file is a personal path: never in logs.
    Given to mpv as `sub-add`.
 8. When several displays play the same file, turning it on mutes all but the panel's display; any can be
    unmuted. Displays with different files keep their sound.
+
+## Measured
+Three players on Linux (2026-12-25, mpv 0.37, no real displays or sound cards), numbered frames filmed off the screen at
+100 to 120 pictures a second:
+
+| | 25 fps | 60 fps |
+|---|---|---|
+| lightbox-player's way (MPlayer over UDP) | same frame 99 % of the time | 1 frame (17 ms) behind |
+| mpv, each by itself, as before | 125 to 283 ms apart | 158 to 333 ms apart |
+| mpv by the PC's clock | same frame 98 %, else 1 apart | same frame 100 % |
+
+With three different files of the same length, one with a longer sound track, opened 5 and 12 s apart: together in 1 s, and
+within one frame from then on, also over loops, a pause and jumps (a jump takes half a second). The accuracy
+comes from correcting all the time, not from the socket; with the switch off nothing of it runs.
 
 ## How it fits the code
 - core: `video_sync` (who is in a group, where a video should be, seek or nudge or leave alone), pure and tested;
@@ -65,6 +80,7 @@ moment apart, they stay apart. The owner's
 | 3 | The switch, the show square's icon, Next, Loop | the mockup |
 
 ## Still open
-- How close it gets isn't measured. Displays with different refresh rates can't change
+- How close it gets on Windows, with real displays and sound outputs. Displays with different refresh rates can't change
   picture at the same instant: up to one refresh apart is the best there is.
+- Only MP4 and MOV say how long the picture track is (`core/mp4.rs`); for other files the file's own length is compared.
 - Whether virtual screens take part: a device plays its own copy, so later, if at all.
