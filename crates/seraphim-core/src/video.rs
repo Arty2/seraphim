@@ -337,6 +337,8 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         "--input-media-keys=no".to_owned(),
         "--cursor-autohide=always".to_owned(),
         "--hwdec=auto-safe".to_owned(),
+        // Subtitles are the ones chosen, not any it finds.
+        "--sub-auto=no".to_owned(),
         format!("--loop-file={}", if looping { "inf" } else { "no" }),
         format!("--mute={}", yes(muted)),
         format!("--pause={}", yes(paused)),
@@ -417,6 +419,11 @@ pub fn mpv_set(name: &str, value: serde_json::Value) -> String {
     mpv_command(&["set_property".into(), name.into(), value])
 }
 
+/// Asks one of mpv's properties.
+pub fn mpv_get(name: &str) -> String {
+    mpv_command(&["get_property".into(), name.into()])
+}
+
 /// The properties that colour mpv's ground round the picture: `background-color` on a
 /// newer mpv, `background` on an older one (each ignores the other's).
 pub fn mpv_ground(white: bool) -> [(&'static str, &'static str); 2] {
@@ -464,6 +471,44 @@ pub fn mpv_is_answer(line: &str) -> bool {
         .is_ok_and(|v| v.get("event").is_none() && v.get("error").is_some())
 }
 
+/// The longest line read from mpv's pipe, bytes: a film's list of tracks is the longest
+/// answer asked for.
+const MAX_MPV_LINE: usize = 1024 * 1024;
+
+/// The next answer from mpv's pipe, events skipped; `None` once mpv has gone.
+///
+/// Titles in a file aren't always text, and one with an endless list of tracks
+/// answers nothing (`""`) rather than holding the pipe up.
+pub fn mpv_read_answer(r: &mut impl std::io::BufRead) -> Option<String> {
+    loop {
+        let mut line = Vec::new();
+        let mut too_long = false;
+        loop {
+            let part = r.fill_buf().ok()?;
+            if part.is_empty() {
+                return None;
+            }
+            let end = part.iter().position(|b| *b == b'\n');
+            let n = end.map_or(part.len(), |i| i + 1);
+            too_long |= line.len() + n > MAX_MPV_LINE;
+            if !too_long {
+                line.extend_from_slice(&part[..n]);
+            }
+            r.consume(n);
+            if end.is_some() {
+                break;
+            }
+        }
+        if too_long {
+            return Some(String::new());
+        }
+        let line = String::from_utf8_lossy(&line);
+        if mpv_is_answer(&line) {
+            return Some(line.into_owned());
+        }
+    }
+}
+
 /// The number in an answer from mpv's pipe (`{"data":12.5,"error":"success"}`).
 pub fn mpv_answer_number(line: &str) -> Option<f64> {
     let v: serde_json::Value = serde_json::from_str(line).ok()?;
@@ -481,9 +526,31 @@ pub fn mpv_answer_is_true(line: &str) -> bool {
     })
 }
 
+/// Whether an answer from mpv's pipe says no.
+pub fn mpv_answer_is_false(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|v| v.get("data") == Some(&serde_json::Value::Bool(false)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_are_read_whatever_a_file_puts_in_them() {
+        let mut lines =
+            b"{\"event\":\"seek\"}\n{\"data\":\"\xff\",\"error\":\"success\"}\n".to_vec();
+        lines.extend(vec![b'x'; MAX_MPV_LINE + 1]);
+        lines.extend(b"\n{\"data\":2,\"error\":\"success\"}\n{\"data\":3");
+        let mut r = std::io::BufReader::new(lines.as_slice());
+        assert!(mpv_read_answer(&mut r).unwrap().contains('\u{fffd}'));
+        assert_eq!(mpv_read_answer(&mut r).unwrap(), "");
+        assert_eq!(
+            mpv_answer_number(&mpv_read_answer(&mut r).unwrap()),
+            Some(2.0)
+        );
+        assert_eq!(mpv_read_answer(&mut r), None, "gone halfway through a line");
+    }
 
     #[test]
     fn the_chosen_player_and_where_mpv_is() {

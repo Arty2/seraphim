@@ -86,20 +86,30 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   media <display> camera [<name>]     A camera as the media, Live; part of its name will
                                       do when only one camera has it (\"usb\"); no name:
                                       the only camera there is
+  media <display> open <file|link>    A picture or video file, or a web link (mpv and
+                                      yt-dlp), Live; it takes an empty media place, else
+                                      the last one
   media <display> play | pause | loop | mute | white [on|off|toggle]
                   | volume <0-200> | fit <fit|cover|stretch|tile> | size <10-1000>
-                  | seek <seconds|1:30>
+                  | seek <seconds|1:30> | position <x> <y> | position center
+                  | rotate <-360-360> | mirror <horizontal|vertical|none>
                                       How that screen's media plays and lies (white: the
-                                      ground round it; volume: the video's own)
+                                      ground round it; volume: the video's own; position:
+                                      pixels right and down from the center; rotate:
+                                      degrees clockwise)
+  media <display> subtitles <file|track <n>|off>
+                                      That screen's video's: a file (.srt, .ass, .ssa,
+                                      .vtt) or a track in it (with mpv)
   mask <display> <shape|off>          Black bars round a shape (16:9, 2.39:1), Live
   mask <display> white [on|off|toggle]
                                       The bars white, or black
   cameras                             The cameras Windows has, and the one in use
   audience <display> [on|off|toggle]
   timer <display> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
-                  | set 15 | add 5m | sub 1m | pause | reset | message <text> | off
+                  | set 15 | add 5m | sub 1m | pause | reset | message <text>
+                  | white [on|off|toggle] | off
                                       (0: a stopwatch; lap: its lap; set: not started,
-                                      pause starts it)
+                                      pause starts it; white: its ground)
   clear <display> [timer|media|mask|pattern|all]
                                       Empty a section, or all of them (Clear Everything);
                                       a blackout stays
@@ -116,6 +126,9 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   sync settings <display> [on|off|toggle]
                                       on: every display takes this one's timer, media,
                                       masks and patterns, and is set together with it
+  sync videos <display> [on|off|toggle]
+                                      on: displays whose videos are as long play them in
+                                      sync, from where this one's is (with mpv)
   sync offset <seconds>               Move the Sync pattern's click (-0.5 to 0.5; -0.12:
                                       12 hundredths earlier)
   live <display> <timer|media|mask|pattern|all> [on|off|toggle]
@@ -458,6 +471,21 @@ impl Args {
                     *path = absolute(path)?;
                     *r = replace;
                 }
+                if let seraphim_core::control::Request::MediaOpen { source, .. } = &mut request
+                    && !seraphim_core::video::is_stream(source)
+                {
+                    *source = absolute(source)?;
+                }
+                if let seraphim_core::control::Request::MediaSet {
+                    change:
+                        seraphim_core::control::MediaChange::Subtitles(
+                            seraphim_core::subtitles::Subtitles::File(file),
+                        ),
+                    ..
+                } = &mut request
+                {
+                    *file = absolute(file)?;
+                }
                 if let seraphim_core::control::Request::ProfileSave { replace: r, .. } =
                     &mut request
                 {
@@ -639,7 +667,22 @@ fn control(
     request: &seraphim_core::control::Request,
     start: bool,
 ) -> Result<Value, CliError> {
-    use seraphim_core::control::{Envelope, Reply, VERSION as WIRE};
+    use seraphim_core::control::{Envelope, MediaChange, Reply, Request, VERSION as WIRE};
+    use seraphim_core::subtitles::Subtitles;
+    // Looked for here: a network folder that's away would hold Seraphim's window up.
+    let file = match request {
+        Request::MediaOpen { source, .. } if !seraphim_core::video::is_stream(source) => {
+            Some(source)
+        }
+        Request::MediaSet {
+            change: MediaChange::Subtitles(Subtitles::File(f)),
+            ..
+        } => Some(f),
+        _ => None,
+    };
+    if let Some(f) = file.filter(|f| !std::path::Path::new(f).is_file()) {
+        return Err(CliError::NotFound(format!("{f}: no such file")));
+    }
     let line = serde_json::to_string(&Envelope {
         version: WIRE,
         request: request.clone(),

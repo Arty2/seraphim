@@ -64,9 +64,12 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         }
         'media' {
             if ($n -eq 1) { & $displays }
-            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera', 'play', 'pause', 'loop', 'mute', 'white', 'volume', 'fit', 'size', 'seek' }
+            elseif ($n -eq 2) { '1', '2', '3', '4', 'off', 'camera', 'open', 'play', 'pause', 'loop', 'mute', 'white', 'volume', 'fit', 'size', 'seek', 'position', 'rotate', 'mirror', 'subtitles' }
             elseif ($n -eq 3 -and $words[2] -in 'pause', 'loop', 'mute', 'white') { $onOff }
             elseif ($n -eq 3 -and $words[2] -eq 'fit') { 'fit', 'cover', 'stretch', 'tile' }
+            elseif ($n -eq 3 -and $words[2] -eq 'position') { 'center' }
+            elseif ($n -eq 3 -and $words[2] -eq 'subtitles') { 'off', 'track' }
+            elseif ($n -eq 3 -and $words[2] -eq 'mirror') { 'horizontal', 'vertical', 'none' }
         }
         'mask' {
             if ($n -eq 1) { & $displays }
@@ -75,7 +78,8 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
         }
         'timer' {
             if ($n -eq 1) { & $displays }
-            elseif ($n -eq 2) { 'start', 'to', 'stopwatch', 'lap', 'clock', 'set', 'add', 'sub', 'pause', 'reset', 'message', 'off' }
+            elseif ($n -eq 2) { 'start', 'to', 'stopwatch', 'lap', 'clock', 'set', 'add', 'sub', 'pause', 'reset', 'message', 'white', 'off' }
+            elseif ($n -eq 3 -and $words[2] -eq 'white') { $onOff }
         }
         'clear' {
             if ($n -eq 1) { & $displays }
@@ -102,7 +106,12 @@ Register-ArgumentCompleter -Native -CommandName 'seraphim-cli', 'seraphim-cli.ex
             elseif ($n -eq 2) { 'back', 'stop', 'loop' }
             elseif ($n -eq 3 -and $words[2] -eq 'loop') { $onOff }
         }
-        'sync' { if ($n -eq 1) { 'settings', 'offset' } }
+        'sync' {
+            if ($n -eq 1) { 'settings', 'videos', 'offset' }
+            elseif ($words[1] -eq 'offset') { }
+            elseif ($n -eq 2) { & $displays }
+            elseif ($n -eq 3) { $onOff }
+        }
         'reset' { if ($n -eq 1) { 'queue', 'preview', 'blackouts' } }
         'window' { if ($n -eq 1) { 'show', 'hide', 'widget' } }
         'setting' {

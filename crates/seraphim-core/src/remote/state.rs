@@ -346,7 +346,7 @@ impl State {
     /// display marked for the audience, would change.
     pub fn is_shut_to(&self, r: &Request) -> bool {
         let all = match r {
-            Request::SyncScreens { .. } => true,
+            Request::SyncScreens { .. } | Request::SyncVideos { .. } => true,
             Request::Panic { .. } => {
                 let display = |s: &ScreenState| !super::is_virtual(&s.key);
                 !self.screens.iter().any(|s| s.audience && display(s))

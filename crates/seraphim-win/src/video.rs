@@ -14,16 +14,19 @@
 //!   is done here, by starting over when it stops. It shows cameras too (their own size;
 //!   asking for one needs mpv).
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use seraphim_core::locks::lock;
 use seraphim_core::settings::ImageFit;
+use seraphim_core::subtitles::{self, InVideo, Subtitles};
 use seraphim_core::video as core_video;
+use seraphim_core::video_sync::{Clock, Follower, Track};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
 use windows::Win32::Media::MediaFoundation::{
@@ -87,6 +90,8 @@ pub struct VideoSpec {
     pub camera_size: Option<(u32, u32)>,
     /// White round the picture rather than black (the screen's Media White).
     pub white: bool,
+    /// The subtitles over it (mpv only).
+    pub subtitles: Subtitles,
     /// The mpv to play with (Settings → Show → Video Player, and found); `None` for
     /// Windows' player. Personal: never in Debug.
     pub mpv: Option<PathBuf>,
@@ -514,6 +519,11 @@ impl Video {
                 if old.white != spec.white {
                     m.ground(spec.white);
                 }
+                if old.subtitles != spec.subtitles {
+                    // Off first: a file that's gone would leave the ones before.
+                    m.send(subtitles::mpv_line(&Subtitles::Off));
+                    m.send(subtitles::mpv_line(&spec.subtitles));
+                }
             }
             Player::Windows(m) => {
                 // As with mpv.
@@ -542,11 +552,31 @@ impl Video {
     /// Pauses or plays.
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
+        if let Player::Mpv(m) = &self.player {
+            m.shared.paused.store(paused, Ordering::Relaxed);
+        }
         match &mut self.player {
             Player::Mpv(m) if paused => m.send(core_video::mpv_set("pause", true.into())),
             // At its end (not looping), Play starts it over.
             Player::Mpv(m) => m.send(PLAY.to_owned()),
             Player::Windows(m) => m.set_paused(paused),
+        }
+    }
+
+    /// Keeps it with `clock`, or (`None`) lets it play by itself. mpv only.
+    pub fn follow(&self, clock: Option<Clock>) {
+        if let Player::Mpv(m) = &self.player
+            && std::mem::replace(&mut *lock(&m.shared.clock), clock) != clock
+        {
+            m.send(FOLLOW.to_owned());
+        }
+    }
+
+    /// What else is known of it while mpv plays it; `None` with Windows' player.
+    pub fn told(&self) -> Option<Told> {
+        match &self.player {
+            Player::Mpv(m) => Some(lock(&m.shared.told).clone()),
+            Player::Windows(_) => None,
         }
     }
 
@@ -579,6 +609,9 @@ impl Video {
         let tick = self.tick_player();
         if tick == Tick::Ended {
             self.paused = true;
+            if let Player::Mpv(m) = &self.player {
+                m.shared.paused.store(true, Ordering::Relaxed);
+            }
         }
         tick
     }
@@ -728,23 +761,49 @@ struct MpvShared {
     position: AtomicU64,
     /// How long the video is, seconds, as `f64` bits (negative: not known).
     length: AtomicU64,
+    /// What mpv was last told: paused or not.
+    paused: AtomicBool,
+    /// What it follows ([`Video::follow`]).
+    clock: Mutex<Option<Clock>>,
+    told: Mutex<Told>,
 }
 
-impl Default for MpvShared {
-    fn default() -> Self {
+/// What's known of a video mpv plays, for playing it in sync and for its subtitles.
+#[derive(Debug, Clone)]
+pub struct Told {
+    /// Which of the videos played since Seraphim started: opened again, it's another.
+    pub playing: u32,
+    pub opened: Instant,
+    /// Where it was, seconds, and when that was so.
+    pub at: Option<(f64, Instant)>,
+    /// Its picture track; `None` until it's known, and for what isn't a file.
+    pub track: Option<Track>,
+    /// The subtitle tracks in it.
+    pub subtitles: Vec<InVideo>,
+}
+
+impl MpvShared {
+    /// Of video number `playing`, opened now, `paused` or not.
+    fn new(playing: u32, paused: bool) -> Self {
         Self {
             at_end: AtomicBool::new(false),
             position: AtomicU64::new((-1.0f64).to_bits()),
             length: AtomicU64::new((-1.0f64).to_bits()),
+            paused: AtomicBool::new(paused),
+            clock: Mutex::default(),
+            told: Mutex::new(Told {
+                playing,
+                opened: Instant::now(),
+                at: None,
+                track: None,
+                subtitles: Vec::new(),
+            }),
         }
     }
 }
 
 /// Each mpv's control pipe has its own name.
 static PIPES: AtomicU32 = AtomicU32::new(0);
-
-/// The longest line read from mpv's pipe, bytes.
-const MAX_MPV_LINE: u64 = 64 * 1024;
 
 /// 64 bits no other process can guess (the standard library's hasher keys come from the
 /// system's random source).
@@ -762,7 +821,7 @@ impl Mpv {
             process: None,
             tx: None,
             started: Instant::now(),
-            shared: Arc::default(),
+            shared: Arc::new(MpvShared::new(0, true)),
             told_end: false,
         }
     }
@@ -777,10 +836,11 @@ impl Mpv {
         use std::os::windows::process::CommandExt;
         // Unguessable as well as unique: no other process can make the pipe first and
         // stand in for mpv (talk() also checks who serves it).
+        let number = PIPES.fetch_add(1, Ordering::Relaxed);
         let pipe = format!(
             r"\\.\pipe\seraphim-mpv-{}-{}-{:016x}",
             std::process::id(),
-            PIPES.fetch_add(1, Ordering::Relaxed),
+            number,
             unguessable()
         );
         let args = core_video::mpv_args(
@@ -802,6 +862,11 @@ impl Mpv {
         in_own_folder(&mut command, exe);
         let mut process = command
             .args(args)
+            .arg(subtitles::mpv_arg(match &spec.subtitles {
+                // A file that's gone: mpv would show a track in the video instead.
+                Subtitles::File(p) if !Path::new(p).is_file() => &Subtitles::Off,
+                s => s,
+            }))
             .arg(format!("--start={start:.3}"))
             .arg("--")
             .arg(&spec.path)
@@ -816,11 +881,12 @@ impl Mpv {
             tracing::warn!(error = %e, "video: mpv not tied to Seraphim's life");
         }
         let (tx, rx) = channel::<String>();
-        let shared = Arc::new(MpvShared::default());
+        let shared = Arc::new(MpvShared::new(number, paused));
         let theirs = Arc::clone(&shared);
+        let file = Some(spec.path.clone()).filter(|p| !core_video::is_stream(&p.to_string_lossy()));
         let thread = std::thread::Builder::new()
             .name("mpv-pipe".into())
-            .spawn(move || talk(&pipe, &rx, &theirs));
+            .spawn(move || talk(&pipe, &rx, &theirs, file.as_deref()));
         if let Err(e) = thread {
             // Not left playing into the window the Windows player is about to use.
             let _ = process.kill();
@@ -930,12 +996,33 @@ impl Drop for Mpv {
 /// Not a line for mpv: the pipe thread plays, from the start if it has ended.
 const PLAY: &str = "play";
 
+/// Not a line for mpv either: there's another clock to follow, or none.
+const FOLLOW: &str = "follow";
+
+/// Waits up to this long are slept: a channel's own wait can end a whole timer tick of
+/// Windows' (16 ms) late, which is most of a picture.
+const EXACT_WAIT: Duration = Duration::from_millis(20);
+
+/// How long the picture track of the file at `path` is, seconds, if it says.
+fn picture_secs(path: &Path) -> Option<f64> {
+    let file = std::fs::File::open(path).ok()?;
+    seraphim_core::mp4::picture_secs(&mut BufReader::new(file))
+}
+
 /// The control pipe's thread: connects once mpv has opened it, turns events off, then
 /// writes each line and reads its answer (so the pipe never fills).
-fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) {
+///
+/// Between those it keeps mpv with the clock it follows, and it reads `video`, the file
+/// mpv plays, for its picture track's length.
+fn talk(
+    pipe: &str,
+    rx: &std::sync::mpsc::Receiver<String>,
+    shared: &MpvShared,
+    video: Option<&Path>,
+) {
     let at_end = &shared.at_end;
     use std::os::windows::fs::OpenOptionsExt as _;
-    use std::sync::mpsc::RecvTimeoutError;
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
     use windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
     let start = Instant::now();
     let file = loop {
@@ -969,16 +1056,7 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
     // they're turned off). `None`: mpv has gone.
     let mut ask = |line: &str| -> Option<String> {
         writer.write_all(line.as_bytes()).ok()?;
-        let mut answer = String::new();
-        loop {
-            answer.clear();
-            // A line at most MAX_MPV_LINE long: mpv's answers are short.
-            match std::io::Read::take(&mut reader, MAX_MPV_LINE).read_line(&mut answer) {
-                Ok(0) | Err(_) => return None,
-                Ok(_) if core_video::mpv_is_answer(&answer) => return Some(answer),
-                Ok(_) => {}
-            }
-        }
+        core_video::mpv_read_answer(&mut reader)
     };
     let eof = core_video::mpv_command(&["get_property".into(), "eof-reached".into()]);
     let time_pos = core_video::mpv_command(&["get_property".into(), "time-pos".into()]);
@@ -991,13 +1069,42 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
     // FADE_STEP_MS, which would otherwise hold the end and position back until it's over).
     let mut polled = Instant::now();
     let mut told = core_video::LengthTold::default();
+    let mut follower = Follower::default();
+    let mut follow_at = Instant::now();
+    // What the file says, once: before mpv has opened it, nothing else is known of it.
+    let mut secs = None;
     loop {
-        let wait = END_POLL.saturating_sub(polled.elapsed());
-        let line = match rx.recv_timeout(wait) {
-            Ok(l) => Some(l),
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => return,
+        let wait = END_POLL
+            .saturating_sub(polled.elapsed())
+            .min(follow_at.saturating_duration_since(Instant::now()));
+        let line = if wait <= EXACT_WAIT {
+            match rx.try_recv() {
+                Ok(l) => Some(l),
+                Err(TryRecvError::Disconnected) => return,
+                Err(TryRecvError::Empty) => {
+                    std::thread::sleep(wait);
+                    None
+                }
+            }
+        } else {
+            match rx.recv_timeout(wait) {
+                Ok(l) => Some(l),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
         };
+        if line.as_deref() == Some(FOLLOW) {
+            follow_at = Instant::now();
+        }
+        if Instant::now() >= follow_at {
+            let clock = *lock(&shared.clock);
+            let frame = lock(&shared.told).track.map_or(0.04, |t| t.frame());
+            let paused = shared.paused.load(Ordering::Relaxed);
+            let Some(wait) = follower.turn(clock.as_ref(), paused, frame, &mut ask) else {
+                return;
+            };
+            follow_at = Instant::now() + wait;
+        }
         if polled.elapsed() >= END_POLL {
             polled = Instant::now();
             let Some(a) = ask(&eof) else { return };
@@ -1005,12 +1112,33 @@ fn talk(pipe: &str, rx: &std::sync::mpsc::Receiver<String>, shared: &MpvShared) 
             let Some(a) = ask(&time_pos) else { return };
             if let Some(p) = core_video::mpv_answer_number(&a) {
                 shared.position.store(p.to_bits(), Ordering::Relaxed);
+                lock(&shared.told).at = Some((p, Instant::now()));
             }
             let Some(a) = ask(&duration) else { return };
             let length = told.next(core_video::mpv_answer_number(&a)).unwrap_or(-1.0);
             shared.length.store(length.to_bits(), Ordering::Relaxed);
+            if length > 0.0
+                && let Some(path) = video.filter(|_| lock(&shared.told).track.is_none())
+            {
+                let secs = *secs.get_or_insert_with(|| picture_secs(path));
+                let Some(fps) = ask(&core_video::mpv_get("container-fps")) else {
+                    return;
+                };
+                let Some(tracks) = ask(&core_video::mpv_get("track-list")) else {
+                    return;
+                };
+                let mut told = lock(&shared.told);
+                told.subtitles = subtitles::in_video(&tracks);
+                told.track = Some(Track {
+                    // Other kinds of file say only how long all of it is.
+                    secs: secs.unwrap_or(length),
+                    fps: core_video::mpv_answer_number(&fps),
+                });
+            }
         }
-        let Some(line) = line else { continue };
+        let Some(line) = line.filter(|l| l != FOLLOW) else {
+            continue;
+        };
         let asked = if line == PLAY {
             match ask(&eof).map(|a| core_video::mpv_answer_is_true(&a)) {
                 Some(true) => ask(&core_video::mpv_command(&[

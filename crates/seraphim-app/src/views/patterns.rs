@@ -10,6 +10,7 @@ use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextureHandle
 use seraphim_core::model::Monitor;
 use seraphim_core::patterns::Pattern;
 
+use crate::app::video_sync::InSync;
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::theme;
 
@@ -69,6 +70,7 @@ pub fn swatch(
         .map(|id| app.show.live(&id))
         .unwrap_or_default();
     let inner = rect.shrink(2.0);
+    let sync = app.in_sync(&m.gdi_name);
     let showing = if active.is_some() {
         paint_preview(ui, inner, active);
         true
@@ -88,11 +90,20 @@ pub fn swatch(
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                 ui.painter().image(img.texture.id(), at, uv, Color32::WHITE);
             }
-            None => crate::icons::Icon::Video.paint(
-                ui,
-                Rect::from_center_size(inner.center(), vec2(theme::ICON_SMALL, theme::ICON_SMALL)),
-                theme::TEXT,
-            ),
+            None => {
+                let (icon, tint) = match sync {
+                    InSync::With(_) => (crate::icons::Icon::NetworkTimeProtocol, theme::accent()),
+                    _ => (crate::icons::Icon::Video, theme::TEXT),
+                };
+                icon.paint(
+                    ui,
+                    Rect::from_center_size(
+                        inner.center(),
+                        vec2(theme::ICON_SMALL, theme::ICON_SMALL),
+                    ),
+                    tint,
+                );
+            }
         }
         true
     } else if live.clock.is_some() || !live.message.is_empty() {
@@ -141,6 +152,18 @@ pub fn swatch(
         None if showing => app.i18n.t("show-square-tip"),
         None => app.i18n.t("pattern-tip"),
     };
+    match &sync {
+        InSync::No => {}
+        InSync::With(displays) => {
+            let displays: Vec<String> = displays.iter().map(u32::to_string).collect();
+            let with = app.i18n.t_args(
+                "sync-videos-with",
+                &[("displays", displays.join(", ").into())],
+            );
+            tip = format!("{tip}\n{with}");
+        }
+        InSync::Not(why) => tip = format!("{tip}\n{}", app.i18n.t(why)),
+    }
     // Something held in Preview for this screen: said in the tip.
     if let Some(what) = waiting_list(app, m) {
         tip = format!("{tip}\n{what}");

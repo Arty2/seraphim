@@ -183,6 +183,20 @@ fn edid_by_number_or_id() {
 }
 
 #[test]
+fn a_file_that_isnt_there_is_never_asked_for() {
+    for words in [
+        ["media", "2", "open", "no-such-film.mp4"],
+        ["media", "2", "subtitles", "no-such-film.srt"],
+    ] {
+        let failed = run(&args(&words).unwrap().command, &Demo, None).unwrap_err();
+        assert!(
+            matches!(&failed, CliError::NotFound(why) if why.contains("no such file")),
+            "{failed:?}"
+        );
+    }
+}
+
+#[test]
 fn arguments() {
     let a = args(&["--demo", "--pretty", "queue", "Desk"]).unwrap();
     assert!(a.demo && a.pretty);
@@ -192,6 +206,27 @@ fn arguments() {
         Some(PathBuf::from("x"))
     );
     assert_eq!(args(&[]).unwrap().command, Command::Help);
+    // A file's path is made whole, a link is left as it is.
+    for (words, whole) in [
+        (["media", "2", "open", "film.mp4"], true),
+        (["media", "2", "open", "https://example.com/a"], false),
+        (["media", "2", "subtitles", "film.srt"], true),
+    ] {
+        use seraphim_core::control::{MediaChange, Request};
+        let Command::Control { request, .. } = args(&words).unwrap().command else {
+            panic!("not a control command")
+        };
+        let path = match request {
+            Request::MediaOpen { source, .. } => source,
+            Request::MediaSet {
+                change: MediaChange::Subtitles(seraphim_core::subtitles::Subtitles::File(f)),
+                ..
+            } => f,
+            r => panic!("{r:?}"),
+        };
+        assert_eq!(std::path::Path::new(&path).is_absolute(), whole, "{path}");
+        assert!(path.ends_with(words[3]));
+    }
     // A negative number is a word, not an unknown option.
     assert!(matches!(
         args(&["sync", "offset", "-0.12"]).unwrap().command,

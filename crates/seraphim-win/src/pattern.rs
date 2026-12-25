@@ -9,9 +9,9 @@
 //! follows the pointer until it's dismissed or fades.
 
 use std::cell::RefCell;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -20,7 +20,8 @@ use seraphim_core::model::IRect;
 use seraphim_core::patterns::{ARROW_PAD, Pattern, find_mouse_arrow, sync};
 use seraphim_core::show::Fill;
 
-use crate::video::{Tick, Video, VideoError, VideoSpec};
+use crate::video::{Tick, Told, Video, VideoError, VideoSpec};
+use seraphim_core::video_sync::Clock;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
@@ -121,7 +122,7 @@ pub struct Text {
     pub rgb: [u8; 3],
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PatternEvent {
     /// The pattern on monitor `gdi_name` changed (← →).
     Changed(String, Pattern),
@@ -132,6 +133,9 @@ pub enum PatternEvent {
     /// The video on monitor `gdi_name` ended without looping (it now counts as paused
     /// there; Play starts it over).
     VideoEnded(String),
+    /// ← or → on monitor `gdi_name`, whose video follows a clock with others: they all go
+    /// this many seconds on (back: negative).
+    VideoSeek(String, f64),
     /// Neither player could play the video on monitor `gdi_name`.
     VideoFailed(String, crate::video::VideoError),
     /// ↑ or ↓ over the Sync pattern moved its click: the new offset, milliseconds.
@@ -186,6 +190,8 @@ fn timer_key(key: u16, ctrl: bool) -> Option<TimerKey> {
 enum VideoMsg {
     /// The video to play, if any, and whether the screen's media layer shows it.
     Spec(Option<VideoSpec>, bool),
+    /// The clock it keeps with, if any.
+    Follow(Option<Clock>),
     Paused(bool),
     /// To these seconds from its start.
     Seek(f64),
@@ -257,6 +263,8 @@ pub struct PatternWindow {
     video_at: Arc<AtomicU64>,
     /// How long its video is, as `video_at`; below zero: not known.
     video_length: Arc<AtomicU64>,
+    /// What else is known of its video ([`Video::told`]).
+    video_known: Arc<Mutex<Option<Told>>>,
     /// Covered (blacked out): no hiss, and a moving picture waits ([`PatternWindow::hush`]).
     hushed: Arc<AtomicBool>,
 }
@@ -286,6 +294,9 @@ struct State {
     quiet: Arc<AtomicBool>,
     video_at: Arc<AtomicU64>,
     video_length: Arc<AtomicU64>,
+    video_known: Arc<Mutex<Option<Told>>>,
+    /// The clock its video follows ([`Video::follow`]).
+    video_clock: Option<Clock>,
     /// Where the app was last told the video is, seconds, and when.
     video_told: Option<(f64, Instant)>,
     hushed: Arc<AtomicBool>,
@@ -343,6 +354,8 @@ impl PatternWindow {
         let video_at_here = Arc::clone(&video_at);
         let video_length = Arc::new(AtomicU64::new(NO_POSITION));
         let video_length_here = Arc::clone(&video_length);
+        let video_known = Arc::default();
+        let video_known_here = Arc::clone(&video_known);
         let hushed = Arc::new(AtomicBool::new(false));
         let hushed_here = Arc::clone(&hushed);
         let thread = std::thread::Builder::new()
@@ -371,6 +384,8 @@ impl PatternWindow {
                         quiet: quiet_here,
                         video_at: video_at_here,
                         video_length: video_length_here,
+                        video_known: video_known_here,
+                        video_clock: None,
                         video_told: None,
                         hushed: hushed_here,
                         video_rx,
@@ -411,6 +426,7 @@ impl PatternWindow {
             quiet,
             video_at,
             video_length,
+            video_known,
             hushed,
         })
     }
@@ -499,6 +515,16 @@ impl PatternWindow {
     /// Pauses or plays the video.
     pub fn set_video_paused(&self, paused: bool) {
         self.post_video(VideoMsg::Paused(paused));
+    }
+
+    /// Keeps the video with `clock`; `None` lets it play by itself.
+    pub fn follow_video(&self, clock: Option<Clock>) {
+        self.post_video(VideoMsg::Follow(clock));
+    }
+
+    /// What's known of its video while mpv plays it, up to a few tenths of a second old.
+    pub fn video_told(&self) -> Option<Told> {
+        seraphim_core::locks::lock(&self.video_known).clone()
     }
 
     /// Goes to `secs` from the video's start.
@@ -1310,8 +1336,15 @@ fn sync_video(hwnd: HWND) {
             Some(v)
         }
         (Some(spec), old) => {
-            // The old one stops before the new one starts.
+            // The old one stops before the new one starts, and what was known of it, and
+            // the clock it kept with, go with it.
             drop(old);
+            STATE.with(|s| {
+                if let Some(st) = s.borrow_mut().as_mut() {
+                    st.video_clock = None;
+                    *seraphim_core::locks::lock(&st.video_known) = None;
+                }
+            });
             let path = spec.path.clone();
             Video::open(hwnd.0 as isize, w, h, spec, paused, start)
                 .inspect_err(|e| failed = Some((path, e.clone())))
@@ -1341,6 +1374,7 @@ fn put_video(video: Option<Video>, failed: Option<(std::path::PathBuf, VideoErro
         {
             st.video_at.store(NO_POSITION, Ordering::Relaxed);
             st.video_length.store(NO_POSITION, Ordering::Relaxed);
+            *seraphim_core::locks::lock(&st.video_known) = None;
         }
         let Some(st) = s.as_mut() else { return };
         st.video = video;
@@ -1390,6 +1424,14 @@ fn video_messages(hwnd: HWND) {
                     }
                 });
                 resync = true;
+            }
+            VideoMsg::Follow(clock) => {
+                STATE.with(|s| {
+                    if let Some(st) = s.borrow_mut().as_mut() {
+                        st.video_clock = clock;
+                    }
+                });
+                with_video(|v| v.follow(clock));
             }
             VideoMsg::Seek(secs) => {
                 let playing = with_video(|v| v.seek_to(secs)).is_some();
@@ -1636,7 +1678,19 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 } else {
                     seraphim_core::video::SEEK_STEP
                 };
-                with_video(|v| v.seek(if key == VK_LEFT.0 { -step } else { step }));
+                let delta = if key == VK_LEFT.0 { -step } else { step };
+                let followed = STATE.with(|s| {
+                    let s = s.borrow();
+                    let st = s.as_ref().filter(|st| st.video_clock.is_some())?;
+                    let _ = st
+                        .events
+                        .send(PatternEvent::VideoSeek(st.gdi_name.clone(), delta));
+                    (st.wake)();
+                    Some(())
+                });
+                if followed.is_none() {
+                    with_video(|v| v.seek(delta));
+                }
             } else if key == VK_LEFT.0 || key == VK_RIGHT.0 {
                 // ← → cycle the patterns while one shows.
                 let next = STATE.with(|s| {
@@ -1773,14 +1827,23 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 }
                 let long =
                     st.paused_since.get_or_insert_with(Instant::now).elapsed() > RELEASE_AFTER;
-                Some(long && !st.release_tried)
+                // One in sync stays: played again, it has to start with the others.
+                Some(long && !st.release_tried && st.video_clock.is_none())
             });
             if release == Some(true) {
                 release_video(hwnd);
             }
-            let at = with_video(|v| (v.position(), v.length(), v.paused()));
+            let at = with_video(|v| (v.position(), v.length(), v.paused(), v.told()));
             STATE.with(|s| {
-                if let (Some(st), Some((at, length, paused))) = (s.borrow_mut().as_mut(), at) {
+                if let (Some(st), Some((at, length, paused, told))) = (s.borrow_mut().as_mut(), at)
+                {
+                    let track = |t: &Option<Told>| t.as_ref().and_then(|t| t.track);
+                    let news = {
+                        let mut known = seraphim_core::locks::lock(&st.video_known);
+                        let news = track(&known) != track(&told);
+                        *known = told;
+                        news
+                    };
                     let bits = |v: Option<f64>| v.map_or(NO_POSITION, f64::to_bits);
                     st.video_at.store(bits(at), Ordering::Relaxed);
                     let long = st.video_length.swap(bits(length), Ordering::Relaxed);
@@ -1793,7 +1856,7 @@ extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     } else {
                         (told + since.elapsed().as_secs_f64() - now).abs() > TOLD_NEAR_SECS
                     };
-                    if long != bits(length) || off {
+                    if long != bits(length) || off || news {
                         st.video_told = Some((now, Instant::now()));
                         (st.wake)();
                     }

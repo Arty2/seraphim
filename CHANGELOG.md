@@ -2,6 +2,14 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
+## v0.6.2 · 2026-12-25
+
+### New
+- Show panel → Media → Play in Sync, beside Loop: every display whose video is exactly as long plays it at the same moment. Play, Pause, Stop, Loop and jumps go to all of them; volume, Mute and subtitles stay each display's. The show square above a display's tile has the sync icon while its video is in sync, and says why when it isn't. With the same file on several displays, only the one you turned it on from keeps its sound. It needs mpv
+- Subtitles for each display's video: a file beside it with its name (`film.el.srt`), a track in it, or any other file. They need mpv too. A video that came with subtitles of its own no longer shows them unless you pick them
+- Media: the icon before the file's name says whether it's a video or a picture. On a controlling device, the chosen fit shows its name
+- `seraphim-cli media` takes `open` (a file or link, Live), `position`, `rotate`, `mirror` and `subtitles`; `sync videos` and `timer … white` are new. `state` tells them all
+
 ## v0.6.1 · 2026-12-25
 
 ### New

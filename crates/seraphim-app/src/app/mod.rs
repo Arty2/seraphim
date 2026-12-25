@@ -61,6 +61,7 @@ mod screen_media;
 mod show;
 mod thumbs;
 pub mod updater;
+pub mod video_sync;
 pub mod virtuals;
 mod windows;
 
@@ -313,6 +314,14 @@ pub enum Command {
     SetVideoMuted(bool),
     /// A video's own volume, percent (0–200).
     SetVideoVolume(u32),
+    /// Play in Sync on or off, from this display (by display name).
+    SyncVideos(String, bool),
+    /// The subtitles over the video.
+    SetSubtitles(seraphim_core::subtitles::Subtitles),
+    /// Choose a subtitle file for the video.
+    ChooseSubtitles,
+    /// Lists the subtitle files beside the video again (a worker; the menu reads them).
+    ListSubtitles,
     /// Plays soundboard button n (0-based), once.
     PlaySound(usize),
     /// Ctrl+Shift+digit on a soundboard button: a playlist's entry before (a stream, a
@@ -761,6 +770,11 @@ pub struct SeraphimApp {
     /// A Stop under way: when its fade to black ends, and the screens to take the media
     /// off.
     video_stopping: Option<(std::time::Instant, Vec<String>)>,
+    /// The videos played in sync ([`Self::sync_videos`]).
+    video_sync: video_sync::VideoSync,
+    /// The subtitle files beside a video, by the video's name in the recent list
+    /// ([`Command::ListSubtitles`]). Personal: never in logs.
+    pub beside: Option<(String, Vec<String>)>,
     /// The screens Stop faded to black: playing again lifts their black
     /// ([`Self::resume_after_stop`]).
     stop_blackouts: Vec<String>,
@@ -1381,6 +1395,8 @@ impl SeraphimApp {
             above_overlays: false,
             topmost_set: false,
             video_stopping: None,
+            video_sync: video_sync::VideoSync::default(),
+            beside: None,
             stop_blackouts: Vec::new(),
             bells_checked: None,
             sound_expected: false,
@@ -2262,6 +2278,7 @@ impl eframe::App for SeraphimApp {
         }
         self.follow_media_target(ctx);
         self.pattern_events(ctx);
+        self.sync_videos(ctx);
         if let Some(h) = &mut self.hotkeys {
             let recording =
                 self.settings_open && crate::dialogs::settings::recording(ctx).is_some();

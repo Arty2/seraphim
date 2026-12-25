@@ -686,6 +686,9 @@ pub struct Media {
     /// Video only: its volume, percent.
     #[serde(default = "full_pct")]
     pub volume_pct: u32,
+    /// Video only: its subtitles.
+    #[serde(default)]
+    pub subtitles: crate::subtitles::Subtitles,
 }
 
 const fn full_pct() -> u32 {
@@ -707,6 +710,7 @@ impl Media {
             rotation_deg: 0,
             flip: crate::settings::MediaFlip::None,
             volume_pct: full_pct(),
+            subtitles: crate::subtitles::Subtitles::Off,
         }
     }
 
@@ -3298,6 +3302,7 @@ mod tests {
                 rotation_deg: 90,
                 flip: crate::settings::MediaFlip::Horizontal,
                 volume_pct: 60,
+                subtitles: crate::subtitles::Subtitles::Track(2),
             }),
             timer_white: true,
             ..Default::default()

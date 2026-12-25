@@ -299,7 +299,8 @@ impl SeraphimApp {
         change: seraphim_core::control::MediaChange,
     ) -> Result<(), &'static str> {
         use seraphim_core::control::MediaChange;
-        use seraphim_core::settings::ImageFit;
+        use seraphim_core::settings::{ImageFit, MediaFlip};
+        use seraphim_core::subtitles::Subtitles;
         if let MediaChange::White(to) = change {
             let white = self
                 .screen_id(gdi)
@@ -334,6 +335,36 @@ impl SeraphimApp {
             MediaChange::Fit(ImageFit::Tile) if video => return Err("a video can't be tiled"),
             MediaChange::Fit(fit) => Command::SetImageFit(fit),
             MediaChange::Size(pct) => Command::SetImageScale(pct),
+            MediaChange::Position { x, y } => Command::SetMediaOffset(x, y),
+            // As the Show panel's own field and button: only mpv turns a video.
+            MediaChange::Rotate(d) if d != 0 && video && !self.mpv => {
+                return Err("only mpv turns a video");
+            }
+            MediaChange::Rotate(d) => Command::SetMediaRotation(d),
+            MediaChange::Mirror(f) if f != MediaFlip::None && video && !self.mpv => {
+                return Err("only mpv mirrors a video");
+            }
+            MediaChange::Mirror(f)
+                if f != MediaFlip::None
+                    && self
+                        .pattern_image
+                        .as_ref()
+                        .is_some_and(|i| i.animation.is_some()) =>
+            {
+                return Err("a moving picture can't be mirrored");
+            }
+            MediaChange::Mirror(f) => Command::SetMediaFlip(f),
+            MediaChange::Subtitles(_) if !video => return Err("no video on that screen"),
+            MediaChange::Subtitles(ref s) if *s != Subtitles::Off && !self.mpv => {
+                return Err("only mpv shows subtitles");
+            }
+            // Whether it's there, seraphim-cli looked: not on this thread.
+            MediaChange::Subtitles(Subtitles::File(ref f))
+                if !seraphim_core::subtitles::is_file(f) =>
+            {
+                return Err("not a subtitle file Seraphim knows");
+            }
+            MediaChange::Subtitles(s) => Command::SetSubtitles(s),
             MediaChange::White(_) | MediaChange::Seek(_) => return Ok(()),
         };
         self.dispatch(ctx, command);
@@ -527,7 +558,7 @@ impl SeraphimApp {
                 let done: Vec<Result<(), &str>> = self
                     .set_apart(gdis)
                     .iter()
-                    .map(|g| self.set_media(ctx, g, change))
+                    .map(|g| self.set_media(ctx, g, change.clone()))
                     .collect();
                 match done.iter().find_map(|d| d.err()) {
                     Some(why) if done.iter().all(Result::is_err) => Reply::failed(why),
@@ -617,6 +648,17 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
+                // Only the ground's color: the section stays where it is.
+                if let Timer::White(to) = timer {
+                    for g in self.set_apart(gdis) {
+                        let white = self
+                            .screen_id(&g)
+                            .is_some_and(|id| self.show.screen(&id).timer_white);
+                        let edit = ScreenEdit::TimerWhite(to.wants(white));
+                        self.dispatch(ctx, Command::Screen(g, edit));
+                    }
+                    return Reply::ok();
+                }
                 // Pause, reset, lap and adding time act on a clock already there: with none on
                 // any of the screens there's nothing to do, which the caller is told. A
                 // message shows with a clock or alone.
@@ -652,6 +694,8 @@ impl SeraphimApp {
                     Timer::Reset => vec![ScreenEdit::Reset],
                     Timer::Lap => vec![ScreenEdit::Lap],
                     Timer::Message { text } => vec![ScreenEdit::Message(text)],
+                    // Done above.
+                    Timer::White(_) => Vec::new(),
                     // The Show panel's own Clear beside the time: the message stays.
                     Timer::Off if hold => vec![ScreenEdit::Clock(None)],
                     // Off the screen too, even while the timer waits in Next.
@@ -863,6 +907,45 @@ impl SeraphimApp {
                 }
                 Reply::ok()
             }
+            Request::MediaOpen { target, source } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                if seraphim_core::video::is_stream(&source) {
+                    // Links only: `camera` has the cameras.
+                    if seraphim_core::video::parse_link(&source).as_ref() != Some(&source) {
+                        return Reply::failed("not a web link");
+                    }
+                    if !(self.mpv && self.ytdlp) {
+                        return Reply::failed("links need mpv and yt-dlp");
+                    }
+                } else {
+                    let path = std::path::Path::new(&source);
+                    if !path.is_absolute() || !super::media::is_media_file(path) {
+                        return Reply::failed("not a picture or video Seraphim knows");
+                    }
+                    // Whether it's there, seraphim-cli looked: not on this thread.
+                }
+                // In an empty place, else the last that isn't playing's, as a file dropped
+                // on the canvas: not over the place picked in the panel.
+                let tp = &mut self.settings.test_pattern;
+                if let Some(slot) = tp.place_for_new(&source, &tp.image) {
+                    tp.put(slot, &source);
+                }
+                for g in gdis {
+                    self.dispatch(ctx, Command::UseRecentOn(g.clone(), source.clone()));
+                    self.dispatch(ctx, Command::Screen(g.clone(), ScreenEdit::Media(true)));
+                    self.dispatch(
+                        ctx,
+                        Command::Screen(
+                            g,
+                            ScreenEdit::Stage(seraphim_core::show::Section::Media, false),
+                        ),
+                    );
+                }
+                Reply::ok()
+            }
             Request::Camera { target, name } => {
                 let gdis = match targets(self, &target) {
                     Ok(g) => g,
@@ -946,6 +1029,26 @@ impl SeraphimApp {
                 let on = state.wants(self.settings.ui.sync_screens);
                 if on != self.settings.ui.sync_screens {
                     self.dispatch(ctx, Command::SyncScreens(gdi.clone(), on));
+                }
+                Reply::ok()
+            }
+            Request::SyncVideos { target, state } => {
+                let gdis = match targets(self, &target) {
+                    Ok(g) => g,
+                    Err(r) => return r,
+                };
+                let [gdi] = gdis.as_slice() else {
+                    return Reply::failed("sync videos: name one display");
+                };
+                if super::virtuals::is_virtual_name(gdi) {
+                    return Reply::failed("a virtual screen's video isn't played in sync");
+                }
+                let on = state.wants(self.settings.ui.sync_videos);
+                if on && !self.mpv {
+                    return Reply::failed("only mpv plays videos in sync");
+                }
+                if on != self.settings.ui.sync_videos {
+                    self.dispatch(ctx, Command::SyncVideos(gdi.clone(), on));
                 }
                 Reply::ok()
             }
@@ -1205,6 +1308,11 @@ impl SeraphimApp {
                     s["windows"] = json!(self.windows.iter().filter(here).count());
                 }
                 s["output_open"] = json!(self.outputs.contains_key(&m.gdi_name));
+                // The numbers of the displays its video plays in sync with.
+                s["in_sync_with"] = match self.in_sync(&m.gdi_name) {
+                    super::video_sync::InSync::With(n) => json!(n),
+                    _ => json!([]),
+                };
                 s
             })
             .collect();
@@ -1287,6 +1395,7 @@ impl SeraphimApp {
             "sync_offset_ms": self.settings.test_pattern.sync_offset_ms,
             "preview_on": self.settings.ui.show_preview,
             "sync_screens": self.settings.ui.sync_screens,
+            "sync_videos": self.settings.ui.sync_videos,
             // Display changes waiting in the Queue (0: nothing to Apply).
             "queued": self.staging.changes(self.monitors()).len(),
             // The Show panel's (each screen's own: `media_info`).
