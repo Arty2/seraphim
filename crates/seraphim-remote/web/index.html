@@ -25,6 +25,11 @@
   <p id="wait" role="status"></p>
 </main>
 
+<main id="blocked">
+  <svg><use href="/icons.svg#unlink"/></svg>
+  <p data-t="remote-blocked"></p>
+</main>
+
 <main id="watch">
   <div class="stage" id="watch-stage"><svg class="screen" id="watch-screen" role="img"></svg></div>
   <p id="cant-play" data-t="remote-cant-play" hidden></p>
@@ -74,6 +79,7 @@
       </div>
       <button class="btn square" id="sync" data-label="remote-sync"><svg><use href="/icons.svg#sync-settings"/></svg></button>
     </div>
+    <div id="every" role="group" data-label="remote-screens"></div>
   </section>
 
   <p id="no-choice" data-t="remote-no-choice" hidden></p>
@@ -197,6 +203,6 @@
 
 <p id="lost" role="status" data-t="remote-lost"></p>
 <p id="toast" role="alert"></p>
-<div id="flash"></div>
+<div id="flash"><b></b><span></span><small></small></div>
 </body>
 </html>

@@ -18,7 +18,7 @@ body {
   -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
 main { display: none; }
-body[data-view="pin"] #pin, body[data-view="watch"] #watch, body[data-view="control"] #control { display: flex; }
+body[data-view="pin"] #pin, body[data-view="blocked"] #blocked, body[data-view="watch"] #watch, body[data-view="control"] #control { display: flex; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -79,6 +79,11 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .digits input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; }
 #wait { min-height: 1.4em; color: var(--text2); font-variant-numeric: tabular-nums; }
 
+/* Disconnected on the PC. */
+#blocked { min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; color: var(--text2); text-align: center; }
+#blocked svg { width: 48px; height: 48px; fill: currentColor; }
+#blocked p { max-width: 420px; }
+
 /* Watch: the screen and nothing else; a tap brings its buttons for a while. */
 #watch { position: fixed; inset: 0; background: #000; align-items: center; justify-content: center; }
 #watch nav { position: absolute; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; }
@@ -105,8 +110,8 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #screens button[aria-selected="true"] { border-color: var(--accent); color: var(--text); background: var(--bg3); }
 /* Not one the audience sees: there, but not to be chosen. */
 #screens button:disabled { opacity: .35; }
-#screens b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; border-radius: 3px; color: var(--text); }
-#screens b.letter { border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%); }
+#screens b, #every b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; border-radius: 3px; color: var(--text); }
+:is(#screens, #every) b.letter { border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%); }
 #screens .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
 #control section { padding: 12px; display: flex; flex-direction: column; gap: var(--gap); }
 #pictures { border-bottom: 1px solid var(--line); }
@@ -121,6 +126,15 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 }
 .picture.off .screen { visibility: hidden; }
 .picture .screen { max-height: 30vh; }
+/* Every screen, small: only where the pictures have a column of their own. */
+#every { display: none; }
+#every button { min-width: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; background: none; border: 0; color: var(--text2); font-size: 13px; }
+/* All one shape, a tall screen's too, for an even grid. */
+#every .screen { height: auto; aspect-ratio: 16 / 9; background: #181818; border: 2px solid var(--line); border-radius: 3px; }
+#every [aria-pressed="true"] { color: var(--text); }
+#every [aria-pressed="true"] .screen { border-color: var(--accent); }
+#every span { display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }
+#every b { flex: none; min-width: 24px; height: 24px; font-size: 13px; }
 .switch { flex: 1; display: flex; background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; }
 .switch button { flex: 1; min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: center; gap: 8px; background: none; border: 2px solid transparent; border-radius: 6px; color: var(--text2); }
 .switch [data-to="next"].on { color: var(--next); border-color: var(--next); }
@@ -187,6 +201,7 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
   #sections section:not(.focused) .switch .on { border-color: transparent; }
   #sections section + section { border-top: 1px solid var(--line); }
   #pictures { border: 0; border-right: 1px solid var(--line); }
+  #every { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px var(--gap); margin-top: 12px; }
 }
 @media (max-width: 440px) { #buttons .btn { width: 44px; } #buttons small { left: 3px; top: 0; } #buttons .loop svg { width: 16px; height: 16px; outline-offset: 3px; } #timer .btn { padding: 0 6px; gap: 5px; font-size: 14px; } #timer .btn svg { width: 18px; height: 18px; } }
 @media (max-height: 520px) and (max-width: 859px) { .picture .screen { max-height: 22vh; } }
@@ -208,7 +223,10 @@ dialog h2 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog .btn { flex: none; justify-content: flex-start; }
 
-#flash { display: none; position: fixed; inset: 0; z-index: 9; background: var(--accent); color: var(--accent-ink); place-items: center; text-align: center; font-size: 12vmin; font-weight: 700; }
+#flash { display: none; position: fixed; inset: 0; z-index: 9; background: var(--accent); color: var(--accent-ink); place-content: center; justify-items: center; gap: 2vmin; padding: 4vmin; text-align: center; font-size: 9vmin; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; }
+#flash b { font-size: 40vmin; line-height: 1; }
+#flash small { font-size: 9vmin; font-weight: 400; font-variant-numeric: tabular-nums; }
+#flash :empty { display: none; }
 #flash.on { display: grid; animation: flash .5s steps(1) 5; }
 @keyframes flash { 50% { filter: invert(1); } }
 @media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } .screen .black { transition: none; } }

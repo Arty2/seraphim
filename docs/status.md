@@ -35,11 +35,13 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   Duplicate, with the other virtual screens after it, so two devices can share one) and Control. Each device that mirrors
   gets a virtual screen (`Show::screen_for_device`, by `give_screens`): a free one as it is, unless something the audience
   isn't meant to see is on it or it duplicates a display they don't see, else a new one that duplicates the first audience display; with none there, nothing. As it
-  takes Control, is disconnected or gets another, one nobody set up goes. Tried in the demo only, whose
+  takes Control, is disconnected or gets another, one nobody set up goes. A disconnected device is kept out by its token and
+  its address (`Devices::keeps_out`, in the devices' file apart from the remembered), until the link lets it in or Forget
+  removes it. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
   two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
   Not decided: a device count in the toolbar and a wireless
   mark ([devices.html](../design/mockups/devices.html)), the joined shape on
-  the devices' page, larger pictures on a tablet.
+  the devices' page.
 - A joined pair is one choice under Mirror and Duplicate (`SeraphimApp::followable`), and a device gets the pair's whole
   picture: its live desktop is both displays' in one (`Span::desktop_places`, `remote::live::Whole`, `win/live.rs`), a half
   the audience doesn't see, or that's black, left black. When the half a virtual screen follows is the one unmarked, it
@@ -189,6 +191,8 @@ Windows**: the maximize watcher has only been compiled). Next: TESTING.md, "Maxi
   (`audio::link`), with an open arrowhead. Volumes are one field (`widgets::volume_field`),
   with no presets. The ꙮ is all in the Live color while something is live,
   on a virtual screen too.
+- Its media are a close-up and a video of the same film (`demo::load_media`), the video drawn on the canvas as the
+  demo opens no output windows (`demo::film_texture`).
 - Its video player plays 12 pictures of Big Buck Bunny (`assets/demo/`), and is full screen
   when maximized or double-clicked. Scenes 28 to 32 show the rest.
 - One projector starts in standby, linked over PJLink, with Power On on its tile. The canvas

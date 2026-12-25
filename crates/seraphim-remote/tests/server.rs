@@ -437,10 +437,47 @@ fn events_follow_the_show_the_role_and_a_disconnect() {
     s.set_role(id, Role::Control);
     e.until(r#""role":"control""#);
     s.flash(id);
-    e.until(r#""flash":1"#);
+    let asked = e.until(r#""flash":1"#);
+    assert!(asked.contains(r#""address":"127.0.0.1""#));
+    s.disconnect(id);
+    e.until(r#"{"blocked":true}"#);
+    assert_eq!(get(&s, "/me", &cookie).status, 403);
+}
+
+#[test]
+fn a_disconnected_device_waits_until_its_let_in() {
+    let s = start();
+    s.publish(show("Welcome"));
+    let cookie = join(&s);
+    let id = s.devices()[0].id;
+    s.set_role(id, Role::Control);
+    let mut e = Events::open(&s, &cookie);
+    e.until("Welcome");
     s.disconnect(id);
     e.until("event: gone");
+    // The right PIN doesn't help it, nor another browser on it.
+    let pin = format!(r#"{{"pin":"{}"}}"#, s.pin());
+    for who in [cookie.as_str(), "", "seraphim=made-up"] {
+        let answer = post(&s, "/join", who, &pin);
+        assert_eq!(answer.status, 403, "{who}");
+        assert!(answer.body.contains("blocked"), "{}", answer.body);
+        assert_eq!(get(&s, "/me", who).status, 403, "{who}");
+    }
+    assert_eq!(get(&s, "/events", &cookie).status, 401);
+    let panic = r#"{"version":1,"command":"panic","state":"on"}"#;
+    assert_eq!(post(&s, "/do", &cookie, panic).status, 401);
+    let listed = s.devices();
+    assert!(listed.len() == 1 && listed[0].blocked);
+    // Let in, it's itself again, but controls nothing.
+    s.let_in(id);
+    assert_eq!(get(&s, "/me", &cookie).status, 200);
+    assert_eq!(s.devices()[0].role, Role::Watch);
+    // Forgotten, it's as any other.
+    s.disconnect(id);
+    s.forget(id);
     assert_eq!(get(&s, "/me", &cookie).status, 401);
+    join(&s);
+    assert_eq!(s.devices().len(), 1);
 }
 
 #[test]

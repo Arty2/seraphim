@@ -351,7 +351,8 @@ fn paint_qr(ui: &Ui, r: Rect, code: &Qr, square: f32) {
 }
 
 /// One device: its header, what it mirrors, as in the Inspector's Mode, and whether it
-/// controls the show instead. `all`: every device.
+/// controls the show instead. One that was disconnected is its header alone. `all`: every
+/// device.
 fn device(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -363,6 +364,9 @@ fn device(
     let controls = d.role == Role::Control;
     ui.push_id(d.id, |ui| {
         header(ui, app, d, out);
+        if d.blocked {
+            return;
+        }
         edit_row(ui, &t("devices-mirror"), false, |ui| {
             let menu = ui.scope(|ui| {
                 if controls {
@@ -423,7 +427,8 @@ fn mirror_menu(
 }
 
 /// A device's header, as a tile's: the letter of its virtual screen, or a remote control's
-/// square, its name, and its browser and address. At the right, Flash and Disconnect.
+/// square, its name, and its browser and address. At the right Reveal, and the link that
+/// says it may connect; once disconnected Forget, and the link broken.
 fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
     use super::inspector::{BADGE_GAP, HEADER_BADGE, Name, header_badge_font, sub_font};
     let t = |id: &str| app.i18n.t(id);
@@ -435,7 +440,7 @@ fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
     let controls = d.role == Role::Control;
     let screen = (d.screen.as_deref()).filter(|id| app.show.is_open_to_devices(id));
     let shut = !controls && screen.is_none();
-    let gone = !d.connected || shut;
+    let gone = !d.connected || d.blocked || shut;
     if gone {
         crate::widgets::remote_off_badge(ui, badge, theme::GONE, theme::GONE);
     } else if controls {
@@ -461,20 +466,26 @@ fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
         .layout(Layout::right_to_left(Align::Center));
     let mut buttons = ui.new_child(row);
     let quiet = |icon| Btn::icon(icon).kind(Kind::Quiet);
-    if quiet(Icon::ErrorOutline)
-        .tip(&t("devices-disconnect-tip"))
-        .show(&mut buttons)
-        .clicked()
-    {
-        out.push(Command::Remote(Ask::Disconnect(d.id)));
-    }
-    if quiet(Icon::Flash)
-        .enabled(d.connected)
-        .tip(&t("devices-flash-tip"))
-        .show(&mut buttons)
-        .clicked()
-    {
-        out.push(Command::Remote(Ask::Flash(d.id)));
+    let link = if d.blocked {
+        (Icon::Unlink, "devices-let-in-tip", Ask::LetIn(d.id))
+    } else {
+        (Icon::Link, "devices-disconnect-tip", Ask::Disconnect(d.id))
+    };
+    let other = if d.blocked {
+        (Icon::TrashCan, "devices-forget-tip", Ask::Forget(d.id))
+    } else {
+        (Icon::Flash, "devices-reveal-tip", Ask::Reveal(d.id))
+    };
+    // Blocked: the broken link is on, as a switch would be.
+    for ((icon, tip, ask), on, can) in [
+        (link, d.blocked, true),
+        (other, false, d.blocked || d.connected),
+    ] {
+        let tip = t(tip);
+        let button = quiet(icon).on(on).enabled(can).tip(&tip);
+        if button.show(&mut buttons).clicked() {
+            out.push(Command::Remote(ask));
+        }
     }
     let right = buttons.min_rect().left() - BADGE_GAP;
 

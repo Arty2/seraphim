@@ -60,6 +60,7 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     if app.store_profile(hall) {
         app.settings.ui.profile = HALL.to_owned();
     }
+    load_media(app, ctx);
     speaker_timer(app, ctx);
     // One projector is off, with Power On on its tile; the screenshots start with it on.
     if let Some(key) = second_projector(app) {
@@ -160,7 +161,7 @@ impl Kind {
             Kind::CodeEditor => "seraphim.show.toml - Code",
             Kind::Slides => "Opening night.pptx - PowerPoint",
             Kind::Explorer => "Show files - File Explorer",
-            Kind::MediaPlayer => "Opening.mp4 - Media Player",
+            Kind::MediaPlayer => "Burrow.mp4 - Media Player",
             Kind::Seraphim => "Seraphim",
         }
     }
@@ -286,7 +287,7 @@ pub fn redraw(app: &mut SeraphimApp, ctx: &Context) {
 pub fn play(app: &mut SeraphimApp, ctx: &Context) {
     let playing = app.windows.iter().any(|w| goes_full_screen(w.hwnd));
     // The screenshots' film stands still, so each run saves the same.
-    if !playing || app.shots.is_some() {
+    if !playing || app.shots.is_some() || app.video_paused {
         return;
     }
     let ms = ctx.input(|i| i.time * 1000.0) as u64;
@@ -981,24 +982,53 @@ fn media_player(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4], film: usize) {
 /// Buck Bunny (`assets/demo/README.md`: where from, and its licence).
 const FILM: &[u8] = include_bytes!("../../../assets/demo/burrow.png");
 const FILM_FRAMES: usize = 12;
+/// The same film as a video file, for the media: any player plays it.
+const FILM_FILE: &[u8] = include_bytes!("../../../assets/demo/burrow.mp4");
+/// A still of the film, close up on the bunny's face, in the same few colours.
+const FACE: &[u8] = include_bytes!("../../../assets/demo/face.png");
 /// The picture of the bunny stretching, his arms wide.
 const STRETCH: usize = 6;
 /// How long each stays up, milliseconds: the film's own pace is about twice as fast.
 const FILM_MS: u64 = 300;
+
+fn decoded(bytes: &[u8]) -> Option<image::RgbImage> {
+    image::load_from_memory(bytes)
+        .inspect_err(|e| tracing::error!("demo picture: {e}"))
+        .ok()
+        .map(|i| i.to_rgb8())
+}
+
+/// The film's pictures, one under another.
+fn film_pictures() -> Option<&'static image::RgbImage> {
+    static PICTURES: std::sync::OnceLock<Option<image::RgbImage>> = std::sync::OnceLock::new();
+    PICTURES.get_or_init(|| decoded(FILM)).as_ref()
+}
+
+/// Picture `film` of the film, for the canvas: no screen plays the demo's video.
+pub fn film_texture(ctx: &Context, film: usize) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique(("demo film", film));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(t);
+    }
+    let pictures = film_pictures()?;
+    let (cols, rows) = (pictures.width(), pictures.height() / FILM_FRAMES as u32);
+    let top = (film % FILM_FRAMES) as u32 * rows;
+    let one = image::imageops::crop_imm(pictures, 0, top, cols, rows).to_image();
+    let size = [cols as usize, rows as usize];
+    let image = ColorImage::from_rgb(size, one.as_raw());
+    let t = ctx.load_texture("demo film", image, egui::TextureOptions::NEAREST);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    Some(t)
+}
 
 /// Picture `film` as large as fits [`x0`, `y0`, `x1`, `y1`], in the middle. Small, its
 /// pixels are all one size, so the dithering stays even.
 fn draw_film(c: &mut Canvas, [x0, y0, x1, y1]: [i32; 4], film: usize) {
     /// From this many drawing pixels each, one more or less isn't seen.
     const EVEN_BELOW: f32 = 5.0;
-    static PICTURES: std::sync::OnceLock<Option<image::RgbImage>> = std::sync::OnceLock::new();
-    let pictures = PICTURES.get_or_init(|| {
-        image::load_from_memory(FILM)
-            .inspect_err(|e| tracing::error!("demo film: {e}"))
-            .ok()
-            .map(|i| i.to_rgb8())
-    });
-    let Some(pictures) = pictures else { return };
+    let Some(pictures) = film_pictures() else {
+        return;
+    };
     let (cols, rows) = (pictures.width(), pictures.height() / FILM_FRAMES as u32);
     let (w, h) = ((x1 - x0) as f32, (y1 - y0) as f32);
     let mut k = (w / cols as f32).min(h / rows as f32);
@@ -1138,38 +1168,35 @@ pub enum Focus {
     BlackMenu,
 }
 
-/// The picture the walk shows as media, in the throwaway images folder.
-const PICTURE_NAME: &str = "demo-film.png";
+/// The media the demo has, in the throwaway images folder: a picture and a video.
+const PICTURE_NAME: &str = "Bunny.png";
+const VIDEO_NAME: &str = "Burrow.mp4";
 /// Its size: full HD, the most common screen, so Fit and Cover look as on one.
-const PICTURE_SIZE: (i32, i32) = (1920, 1080);
+const PICTURE_SIZE: (u32, u32) = (1920, 1080);
 
-/// Saves a picture of the film ([`draw_film`]) in the images folder and makes it
-/// the media, as picking a file would.
-fn load_picture(app: &mut SeraphimApp, ctx: &Context) {
+/// Saves the demo's media in the images folder and puts it in the first places, the
+/// picture chosen, as picking the files would.
+fn load_media(app: &mut SeraphimApp, ctx: &Context) {
+    let Some(face) = decoded(FACE) else { return };
     let (w, h) = PICTURE_SIZE;
-    let mut c = Canvas {
-        w,
-        h,
-        px: vec![Color32::BLACK; (w * h) as usize],
-        clip: None,
-    };
-    draw_film(&mut c, [0, 0, w, h], STRETCH);
-    let rgba: Vec<u8> = c.px.iter().flat_map(|p| p.to_array()).collect();
+    // Its pixels stay sharp.
+    let large = image::imageops::resize(&face, w, h, image::imageops::FilterType::Nearest);
     let dir = app.startup.dirs.images();
-    let saved = std::fs::create_dir_all(&dir).and_then(|()| {
-        image::save_buffer(
-            dir.join(PICTURE_NAME),
-            &rgba,
-            w as u32,
-            h as u32,
-            image::ExtendedColorType::Rgba8,
-        )
-        .map_err(std::io::Error::other)
-    });
-    match saved {
-        Ok(()) => app.dispatch(ctx, Command::UseRecentImage(PICTURE_NAME.into())),
-        Err(e) => tracing::error!("demo picture: {e}"),
+    let saved = std::fs::create_dir_all(&dir)
+        .and_then(|()| {
+            large
+                .save(dir.join(PICTURE_NAME))
+                .map_err(std::io::Error::other)
+        })
+        .and_then(|()| std::fs::write(dir.join(VIDEO_NAME), FILM_FILE));
+    if let Err(e) = saved {
+        tracing::error!("demo media: {e}");
+        return;
     }
+    let places = &mut app.settings.test_pattern;
+    places.put(0, PICTURE_NAME);
+    places.put(1, VIDEO_NAME);
+    app.dispatch(ctx, Command::UseRecentImage(PICTURE_NAME.into()));
 }
 
 /// The speaker's display's GDI name, which the Show panel scenes work on: the timer and
@@ -1376,7 +1403,6 @@ const SCENES: &[Scene] = &[
         // picture, a 4:3 mask and the Grid.
         app.settings.ui.show_preview = true;
         use crate::app::ScreenEdit;
-        load_picture(app, ctx);
         on_speaker(app, ctx, ScreenEdit::Media(true));
         on_speaker(
             app,
@@ -1616,8 +1642,17 @@ const SCENES: &[Scene] = &[
             }
         }
     }),
+    // The first disconnected: in the panel with its link broken, and off the canvas.
+    ("35-devices-disconnected", |app, ctx, frame| {
+        if frame == 0 {
+            let devices = app.remote.status().map_or_else(Vec::new, |s| s.devices);
+            if let Some(d) = devices.first() {
+                app.dispatch(ctx, Command::Remote(Ask::Disconnect(d.id)));
+            }
+        }
+    }),
     // Off: all there, grayed out.
-    ("35-devices-off", |app, ctx, frame| {
+    ("36-devices-off", |app, ctx, frame| {
         if frame == 0 {
             app.dispatch(ctx, Command::Remote(Ask::On(false)));
         }

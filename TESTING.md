@@ -266,7 +266,7 @@ Tick what works; note what doesn't.
       themselves none. With an overlap of 0 neither shows any.
 - [ ] Devices, with a mirroring phone and a controlling one: the switch says Enabled; each has a header as a
       tile's, with its letter (or a hand), its name, browser and address. The button after
-      the name changes it: Enter keeps, Esc leaves it and the window stays open. The circle with a slash disconnects.
+      the name changes it: Enter keeps, Esc leaves it and the window stays open. The link disconnects: see Disconnect, below.
       Mirror is the Inspector's Duplicate menu, and both say the same; it also has the virtual screens, to share one. Pick a display the audience doesn't see:
       Disconnected stands in the address's place, and its tooltip says why. Control on: Mirror is grayed out, and
       its letter leaves the canvas unless it was renamed or set up; off: it mirrors again.
@@ -443,7 +443,14 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
 - [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick
-      another display under Mirror; Flash shows which device it is; FTB blacks both out.
+      another display under Mirror; FTB blacks both out.
+- [ ] **Reveal** (the flash icon): the device flashes with its letter, name and address, and beeps once. On an
+      iPhone and an Android phone: without a touch since it joined by the QR code it may stay silent; after one it beeps.
+- [ ] **Disconnect** (the link): the phone says it was disconnected, its letter leaves the canvas, and under Devices only its
+      header stays, with the unlink icon on and the trash can. The QR code and the PIN, in another browser on it
+      too, don't let it in; another phone joins as before. Still so after Seraphim restarts. The unlink icon: the phone
+      comes back by itself in 5 s, mirroring. Disconnect and forget it: it asks for the PIN, and joins with it.
+- [ ] **On a tablet**: under the two pictures, every screen for devices, small; a tap works on that one.
 - [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
       sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
 - [ ] **Media, masks and patterns from a device**: the four places show their pictures, a
@@ -507,7 +514,7 @@ Needs a phone or tablet on the PC's network; two are better.
       over 30 s, and at its end: every screen showing it goes there and the bar agrees with
       it. In the Show panel too, a video's Mute now fades.
 - [ ] **Remembered**: with Remember This Device ticked, quit and start Seraphim: the device
-      comes back by itself. Disconnect: it needs the PIN again. New PIN: the old QR code
+      comes back by itself. New PIN: the old QR code
       doesn't work.
 - [ ] **Link lost**: phone to flight mode: a dashed frame, the timer still counting; back on,
       it reconnects. The same after the PC sleeps.
@@ -1667,7 +1674,9 @@ request #3, in rough order of risk.
       clickable; nothing on your real screens changes (Identify and patterns do nothing).
 - [ ] EPSON R starts off, dashed, with the disconnected icon for its number: the canvas's grid shows through it, with Power On in its middle, and EPSON L's
       picture fades out over the overlap. Inspector → Mode → Fade off: no fade; on again.
-      Click Power On: a count for 6 s, then both pictures whole. PJLink tab → Standby: off again.
+      Click Power On: a count for 6 s, then both pictures whole. PJLink tab → Copy: its name, serial number, address and hours as Markdown; not there on a display with no projector. Standby: off again.
+- [ ] Show panel → Media: Bunny.png (the face, close up) and Burrow.mp4 are in the first places. The video on a
+      display plays on the canvas, and Pause stops it there.
 - [ ] Drag the video player from the main display to a projector and double-click it (Interactive
       on): its film fills both projectors, no taskbar, and shows on the foyer's screen and, under
       the timer, the speaker's. Again: back as it was. The same on the main display.

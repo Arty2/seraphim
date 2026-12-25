@@ -5,11 +5,12 @@
 use egui::{Color32, Id, RichText, Sense, Ui, vec2};
 use seraphim_core::model::Monitor;
 use seraphim_core::pjlink::{ERROR_PARTS, Health, Power};
-use seraphim_core::projector::{Failure, Phase, Secret, Status, Target, serial_matches};
+use seraphim_core::projector::{Failure, Phase, Report, Secret, Status, Target, serial_matches};
 
 use crate::app::{Command, SeraphimApp};
 use crate::i18n::I18n;
 use crate::icons::Icon;
+use crate::specs::{Section, title, to_markdown};
 use crate::theme;
 use crate::views::inspector::edit_row;
 use crate::widgets::{Btn, Kind, caps_heading, field, kv_row, toggle};
@@ -155,46 +156,20 @@ fn connected(
     let t = |id: &str| app.i18n.t(id);
     let status = app.projector_status(address);
     power_state(ui, app, m, status, out);
-    if let Some(r) = status.and_then(|s| s.report.as_ref()) {
-        let title = r.title();
-        if !title.is_empty() {
-            kv_row(ui, &t("k-projector"), &title);
-        }
-        // Set in the projector itself; the nickname is Seraphim's.
-        if !r.name.is_empty() {
-            kv_row(ui, &t("k-projector-name"), &r.name);
-        }
-        if !r.serial.is_empty() {
-            let edid = m.edid.as_ref();
-            let same = serial_matches(
-                &r.serial,
-                edid.and_then(|e| e.serial_str.as_deref())
-                    .or(m.key.serial_str.as_deref()),
-                edid.and_then(|e| e.serial).or(m.key.serial),
-            );
-            let row = kv_row(ui, &t("k-serial"), &r.serial);
-            if same {
-                row.on_hover_text(t("projector-serial-matches"));
-            }
-        }
-    }
-    kv_row(ui, &t("k-address"), address);
-    if let Some(r) = status.and_then(|s| s.report.as_ref()) {
-        if !r.class.is_empty() {
-            kv_row(
-                ui,
-                &t("k-protocol"),
-                &app.i18n
-                    .t_args("projector-class", &[("n", r.class.clone().into())]),
-            );
-        }
-        hours_row(ui, app, r.hours);
-        if let Some(h) = r.health {
-            for (part, state) in ERROR_PARTS.iter().zip(h) {
-                if state != Health::Ok {
-                    kv_row(ui, &t(part_id(part)), &t(health_id(state)));
-                }
-            }
+    let report = status.and_then(|s| s.report.as_ref());
+    let same_serial = report.is_some_and(|r| {
+        let edid = m.edid.as_ref();
+        serial_matches(
+            &r.serial,
+            edid.and_then(|e| e.serial_str.as_deref())
+                .or(m.key.serial_str.as_deref()),
+            edid.and_then(|e| e.serial).or(m.key.serial),
+        )
+    });
+    for (label, value) in rows(&app.i18n, address, report) {
+        let row = kv_row(ui, &t(label), &value);
+        if label == SERIAL && same_serial {
+            row.on_hover_text(t("projector-serial-matches"));
         }
     }
     ui.add_space(12.0);
@@ -241,16 +216,68 @@ fn connected(
     });
 }
 
-/// The light source's hours, when the projector said.
-fn hours_row(ui: &mut Ui, app: &SeraphimApp, hours: Option<u32>) {
-    if let Some(h) = hours {
-        kv_row(
-            ui,
-            &app.i18n.t("k-light-source"),
-            &app.i18n
-                .t_args("projector-hours", &[("n", h.to_string().into())]),
-        );
+const SERIAL: &str = "k-serial";
+
+/// What the projector says about itself, with its address: each row's label's id, and its
+/// value.
+fn rows(i18n: &I18n, address: &str, report: Option<&Report>) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if let Some(r) = report {
+        out.push(("k-projector", r.title()));
+        // Set in the projector itself; the nickname is Seraphim's.
+        out.push(("k-projector-name", r.name.clone()));
+        out.push((SERIAL, r.serial.clone()));
     }
+    out.push(("k-address", address.to_owned()));
+    if let Some(r) = report {
+        if !r.class.is_empty() {
+            let class = i18n.t_args("projector-class", &[("n", r.class.clone().into())]);
+            out.push(("k-protocol", class));
+        }
+        if let Some(h) = r.hours {
+            let hours = i18n.t_args("projector-hours", &[("n", h.to_string().into())]);
+            out.push(("k-light-source", hours));
+        }
+        // Only the parts something is wrong with.
+        for (part, state) in ERROR_PARTS.iter().zip(r.health.into_iter().flatten()) {
+            if state != Health::Ok {
+                out.push((part_id(part), i18n.t(health_id(state))));
+            }
+        }
+    }
+    out.retain(|(_, value)| !value.is_empty());
+    out
+}
+
+/// What the projector showing `m` says over PJLink, as Markdown, for the Copy button: none
+/// until it let Seraphim in.
+pub(super) fn export(app: &SeraphimApp, m: &Monitor) -> Option<String> {
+    let i18n = &app.i18n;
+    let address = app.projector_address(&m.key)?;
+    let status = app.projector_status(address)?;
+    let report = status.report.as_ref()?;
+    let power = progress(i18n, status).or_else(|| {
+        let id = match status.power_now()? {
+            Power::On => "power-on",
+            Power::Standby => "power-standby",
+            // On its way, though not by Seraphim.
+            Power::WarmingUp => "projector-state-warming",
+            Power::Cooling => "projector-state-cooling",
+        };
+        Some(i18n.t(id))
+    });
+    let mut out: Vec<(&str, String)> = power.map(|p| ("k-power", p)).into_iter().collect();
+    if status.muted == Some(true) {
+        out.push(("k-av-mute", i18n.t("power-on")));
+    }
+    out.extend(rows(i18n, address, Some(report)));
+    let section = Section {
+        id: "sec-projector",
+        title: i18n.t("sec-projector"),
+        rows: out.into_iter().map(|(id, v)| (i18n.t(id), v)).collect(),
+    };
+    let heading = format!("{} {} — {}", m.number, title(m), m.gdi_name);
+    Some(to_markdown(&heading, &[section]))
 }
 
 /// Where a projector that's switching is going, what went wrong, and On with Setup.

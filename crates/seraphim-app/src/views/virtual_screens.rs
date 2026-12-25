@@ -59,7 +59,7 @@ pub(super) fn controllers(app: &SeraphimApp) -> Vec<(String, Reached)> {
     app.remote.status().map_or_else(Vec::new, |s| {
         s.devices
             .into_iter()
-            .filter(|d| d.connected && d.role == Role::Control)
+            .filter(|d| d.connected && !d.blocked && d.role == Role::Control)
             .filter_map(|d| Some((d.name, d.reached?)))
             .collect()
     })

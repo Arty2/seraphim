@@ -49,8 +49,12 @@ pub enum Ask {
     /// What a device that only mirrors shows.
     Show(DeviceId, Shows),
     Rename(DeviceId, String),
-    Flash(DeviceId),
+    /// It flashes and beeps, and shows its letter and address.
+    Reveal(DeviceId),
+    /// Out, and kept out until it's let in again or forgotten.
     Disconnect(DeviceId),
+    LetIn(DeviceId),
+    Forget(DeviceId),
 }
 
 /// The certificate's name in Windows' certificate store and key storage.
@@ -118,9 +122,10 @@ impl MadeUp {
             role: d.role,
             screen: d.screen.clone(),
             remembered: d.remembered,
-            connected: true,
+            blocked: d.is_blocked(),
+            connected: !d.is_blocked(),
             last_seen: d.last_seen,
-            reached: self.reached.get(&id).copied(),
+            reached: self.reached.get(&id).copied().filter(|_| !d.is_blocked()),
         };
         Status {
             pin: self.pin,
@@ -139,13 +144,15 @@ impl MadeUp {
             }
             Ask::Rename(id, name) => self.devices.rename(id, &name),
             Ask::Disconnect(id) => self.devices.disconnect(id),
+            Ask::LetIn(id) => self.devices.let_in(id, 0),
+            Ask::Forget(id) => self.devices.forget(id),
             Ask::NewPin => {
                 let mut bytes = [0; 8];
                 if seraphim_win::tls::random(&mut bytes).is_ok() {
                     self.pin = Pin::from_random(bytes);
                 }
             }
-            Ask::Flash(_) | Ask::On(_) | Ask::Address(_) | Ask::Show(..) => {}
+            Ask::Reveal(_) | Ask::On(_) | Ask::Address(_) | Ask::Show(..) => {}
         }
     }
 }
@@ -170,7 +177,7 @@ pub struct Remote {
     /// In the demo, until it's switched off.
     made_up: Option<MadeUp>,
     trouble: Option<Trouble>,
-    /// The remembered devices, while the server is off too.
+    /// The remembered and the disconnected devices, while the server is off too.
     devices: Devices,
     /// `seraphim.devices.toml` may be saved over.
     writable: bool,
@@ -374,7 +381,8 @@ impl Remote {
             Step::On(r) => r.server.devices().iter().filter(|d| d.connected).count(),
             _ => 0,
         };
-        (self.devices.iter().count(), connected)
+        let remembered = self.devices.iter().filter(|(_, d)| d.remembered);
+        (remembered.count(), connected)
     }
 
     /// How a device types the PC's address.
@@ -445,7 +453,7 @@ impl SeraphimApp {
         self.save_devices();
         self.remote.step = Step::Off;
         self.remote.made_up = None;
-        self.remote.devices = self.remote.devices.remembered();
+        self.remote.devices = self.remote.devices.saved();
     }
 
     /// One frame's part: a server that's started, what devices ask, and what they see.
@@ -537,14 +545,14 @@ impl SeraphimApp {
         }
     }
 
-    /// Saves the remembered devices when they changed, or when the last save failed.
+    /// Saves the remembered and the disconnected devices when they changed, or when the last save failed.
     fn save_devices(&mut self) {
         let changed = match &self.remote.step {
             Step::On(r) => r.server.unsaved_devices(),
             _ => None,
         };
         if let Some(devices) = changed {
-            self.remote.devices = devices.remembered();
+            self.remote.devices = devices.saved();
         } else if self.remote.save_again.is_none_or(|at| Instant::now() < at) {
             return;
         }
@@ -596,7 +604,7 @@ impl SeraphimApp {
         let Some(devices) = self.remote.status().map(|s| s.devices) else {
             return;
         };
-        let mirrors = |d: &DeviceView| d.connected && d.role == Role::Watch;
+        let mirrors = |d: &DeviceView| d.connected && !d.blocked && d.role == Role::Watch;
         if !devices.iter().any(mirrors) {
             return;
         }
@@ -1061,8 +1069,10 @@ impl SeraphimApp {
             // Done above.
             Ask::Show(..) => {}
             Ask::Rename(id, name) => server.rename(id, &name),
-            Ask::Flash(id) => server.flash(id),
+            Ask::Reveal(id) => server.flash(id),
             Ask::Disconnect(id) => server.disconnect(id),
+            Ask::LetIn(id) => server.let_in(id),
+            Ask::Forget(id) => server.forget(id),
             Ask::On(_) | Ask::Address(_) => {}
         }
     }

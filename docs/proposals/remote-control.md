@@ -90,9 +90,9 @@ directly on the local network, so no discovery, signalling or relay is needed.
    joins when the fourth digit is typed, remembered if the box is ticked. A device that
    came in by the QR link isn't remembered, and can turn it on in the remote's own menu
    (the same choice, also there for one that typed the PIN). A remembered device gets
-   in again without the PIN until it's disconnected under Devices. Devices lists every device, connected
-   or remembered, each with a Disconnect button (Carbon `error--outline`), which ends its session
-   and forgets it. See "Remembered devices" below.
+   in again without the PIN until it's disconnected under Devices. Devices lists every device, connected,
+   remembered or disconnected, each with a link (Carbon `link`, `unlink`) that disconnects it and
+   lets it in again. See "Remembered devices" below.
 5. **Watch or Control, per device, set on the PC** (Devices has a **Control** switch: off, it's Watch). Every device joins with the same
    PIN and starts as **Watch**: it shows one screen full size (a real one or a virtual
    one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices (as built, always a
@@ -125,7 +125,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
 
 | `?s=` | What |
 |---|---|
-| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices connected (flash, disconnect) |
+| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices (reveal, disconnect, forget) |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
 
 The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)
@@ -278,8 +278,13 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
   written with `settings::write_atomic`): per device a name (from the browser, then
   editable under Devices), first and last seen, and a SHA-256 hash of the token, never
   the token. Settings → Debug shows only how many there are.
-- **Disconnect** (under Devices) ends the device's session at once and deletes its
-  entry, so the cookie no longer opens anything. New PIN doesn't touch remembered
+- **Disconnect** (under Devices) ends the device's session at once and keeps it out: by its
+  cookie wherever it is, and by its address, so another browser on it can't join with the PIN
+  either. Its entry stays, with that address, over restarts too. Let in again, it only mirrors, on a
+  new screen. **Forget**, there for a disconnected one, deletes the entry: it may join with the
+  PIN. An address the router gives to another device later is refused too, unless the
+  disconnected one has been seen elsewhere since. A device that changes both its address and
+  its browser counts as new; New PIN keeps that one out. New PIN doesn't touch remembered
   devices.
 - **Limits:** the browser keeps the cookie for that exact address, so a device has to
   join again when the PC's address changes (another venue's network); so does a
@@ -293,7 +298,7 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
   the PIN and HTTPS are the protection. A new device can only watch until it's given
   Control on the PC.
 - The PIN gets a device a random session token (a cookie), kept until the page closes
-  or the device is disconnected; with Remember This Device, as above. Three wrong PINs
+  or the device is forgotten, and refused while it's disconnected; with Remember This Device, as above. Three wrong PINs
   from one address: a minute's wait, then it doubles. 10,000 PINs can't be tried in a show's length.
 - Every command is checked as a CLI request is: bounded size, known screens only, paths
   only inside Seraphim's folders. Changing the display setup (Apply) isn't offered. Every

@@ -112,6 +112,8 @@ pub struct DeviceView {
     pub role: Role,
     pub screen: Option<String>,
     pub remembered: bool,
+    /// Disconnected on the PC: kept out until it's let in again.
+    pub blocked: bool,
     pub connected: bool,
     /// Unix seconds.
     pub last_seen: i64,
@@ -128,7 +130,7 @@ struct Inner {
     /// Counts every change a device may have to hear of.
     revision: u64,
     devices: Devices,
-    /// The remembered devices changed since they were last saved.
+    /// The devices to be saved changed since they last were.
     unsaved: bool,
     pin: Pin,
     attempts: Attempts,
@@ -371,7 +373,7 @@ impl Server {
         Ok(())
     }
 
-    /// Every device, connected or remembered, in the order they joined.
+    /// Every device, connected, remembered or disconnected, in the order they joined.
     pub fn devices(&self) -> Vec<DeviceView> {
         let mut i = self.shared.lock();
         let i = &mut *i;
@@ -385,6 +387,7 @@ impl Server {
                 role: d.role,
                 screen: d.screen.clone(),
                 remembered: d.remembered,
+                blocked: d.is_blocked(),
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,
                 reached: i.reached.get(&id).copied(),
@@ -408,7 +411,7 @@ impl Server {
         });
     }
 
-    /// Ends the device's session at once and forgets it.
+    /// Ends the device's session at once, and keeps it and its address out.
     pub fn disconnect(&self, id: DeviceId) {
         self.shared.change(|i| {
             i.devices.disconnect(id);
@@ -417,13 +420,30 @@ impl Server {
         });
     }
 
-    /// The device flashes its name, to tell which it is.
+    /// Lets a disconnected device in again: its page notices by itself.
+    pub fn let_in(&self, id: DeviceId) {
+        self.shared.change(|i| {
+            i.devices.let_in(id, unix_now());
+            i.unsaved = true;
+        });
+    }
+
+    /// Forgets a device: it may join again with the PIN.
+    pub fn forget(&self, id: DeviceId) {
+        self.shared.change(|i| {
+            i.devices.forget(id);
+            i.flashes.remove(&id);
+            i.unsaved = true;
+        });
+    }
+
+    /// The device flashes and beeps, with its letter and address, to tell which it is.
     pub fn flash(&self, id: DeviceId) {
         self.shared
             .change(|i| *i.flashes.entry(id).or_default() += 1);
     }
 
-    /// The remembered devices, when they changed since the last call: to be saved.
+    /// The devices, when those to be saved changed since the last call.
     pub fn unsaved_devices(&self) -> Option<Devices> {
         let mut i = self.shared.lock();
         std::mem::take(&mut i.unsaved).then(|| i.devices.clone())

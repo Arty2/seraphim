@@ -603,17 +603,20 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
     ui.painter()
         .hline(row.x_range(), row.bottom(), Stroke::new(1.0, theme::LINE));
 
-    // Nothing to copy on the PJLink tab.
-    if app.settings.ui.inspector_tab != InspectorTab::PjLink {
+    // On the PJLink tab, what the projector says: nothing to copy until it's connected.
+    let tab = app.settings.ui.inspector_tab;
+    let projector = (tab == InspectorTab::PjLink)
+        .then(|| super::projector::export(app, m))
+        .flatten();
+    if tab != InspectorTab::PjLink || projector.is_some() {
         // Copy: the specs, or the settings as they're staged; an icon, as three tabs leave
         // no room for its word.
-        let settings = app.settings.ui.inspector_tab == InspectorTab::Settings;
         let copy = app.i18n.t("copy");
-        let tip = if settings {
-            app.i18n.t("copy-settings-tip")
-        } else {
-            app.i18n.t("copy-specs-tip")
-        };
+        let tip = app.i18n.t(match tab {
+            InspectorTab::Settings => "copy-settings-tip",
+            InspectorTab::Specs => "copy-specs-tip",
+            InspectorTab::PjLink => "copy-projector-tip",
+        });
         // Its icon right under the header's power icon.
         let icon_x = row.right() - HEADER_INSET - theme::ICON / 2.0;
         let r = Rect::from_center_size(
@@ -654,13 +657,15 @@ fn tabs(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Command>) {
             )
             .inner;
         if resp.clicked() {
-            let text = if settings {
-                // Overlaid with every monitor, so a duplicate finds its source.
-                let staged = app.staging.overlay(app.monitors());
-                let shown = staged.iter().find(|s| s.key == m.key).unwrap_or(m);
-                specs::settings_export(&app.i18n, shown, true)
-            } else {
-                specs::export(&app.i18n, m, true)
+            let text = match (tab, projector) {
+                (_, Some(text)) => text,
+                (InspectorTab::Settings, _) => {
+                    // Overlaid with every monitor, so a duplicate finds its source.
+                    let staged = app.staging.overlay(app.monitors());
+                    let shown = staged.iter().find(|s| s.key == m.key).unwrap_or(m);
+                    specs::settings_export(&app.i18n, shown, true)
+                }
+                _ => specs::export(&app.i18n, m, true),
             };
             out.push(Command::CopyText(text));
             ui.ctx().data_mut(|d| d.insert_temp(copied_key, now));

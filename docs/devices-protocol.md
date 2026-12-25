@@ -36,6 +36,7 @@ server's own address. Otherwise the answer is 403.
 |---|---|
 | 200 | In. `Set-Cookie: seraphim=<token>` is the device's way in: send it back as `Cookie` with every request, and keep it as you would a password |
 | 400 | Not JSON of this shape |
+| 403 `{"blocked": true}` | Disconnected on the PC, or at the address of a device that was: the PIN wasn't looked at. Ask `/me` again now and then |
 | 403 `{"wait": 0}` | A wrong PIN; `wait`: seconds before the next try is looked at. A 403 without JSON is about the headers, above |
 | 429 `{"wait": 20}` | Too soon after wrong ones; the PIN wasn't looked at |
 | 503 `{"full": true}` | The list of devices is full |
@@ -43,7 +44,9 @@ server's own address. Otherwise the answer is 403.
 A device joins as **Watch**: it's told of one screen, and can ask for nothing. Someone at the PC
 makes it **Control**.
 
-`GET /me` answers 200 while the token is good, else 401. `POST /remember` with `{"on": false}`
+`GET /me` answers 200 while the token is good, 403 `{"blocked": true}` while the device is kept
+out, else 401. A device disconnected on the PC keeps its token: once it's let in there, `/me` is
+200 again, and it's **Watch**. `POST /remember` with `{"on": false}`
 changes `remember`, and `POST /leave` with `{}` ends the session and forgets the device.
 
 A device that isn't remembered is forgotten after 30 minutes away.
@@ -57,11 +60,12 @@ device counts as connected while it has one open.
 |---|---|
 | `state` | Everything the device may know, whole, on connecting and after each change |
 | `ping` | `{}`, after 5 seconds with nothing else. Take three missed ones for a lost connection |
-| `gone` | `{}`: disconnected on the PC. The token no longer works |
+| `gone` | `{"blocked": true}`: disconnected on the PC, and kept out until it's let in there. `false`: forgotten, so the token no longer works |
 
 `state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch` or `control`),
-`remembered` and `flash`, a count that goes up when the PC asks the device to show which one it
-is. `show` is `remote::state::State`:
+`remembered`, `address` (its own, as the PC sees it) and `flash`, a count that goes up at each
+Reveal on the PC: the device then shows which one it is, by its screen's letter and its address,
+and beeps. `show` is `remote::state::State`:
 
 - `version`: see [Versions](#versions). **0 is a server the app hasn't told of the show yet: wait
   for the next event.**

@@ -13,6 +13,13 @@ import {
 /** Three of the server's pings (serve.rs, PING) with no word: the link is lost. */
 const QUIET_MS = 16000;
 const RETRY_MS = 1500;
+/** How often a device that was disconnected on the PC asks whether it's let in again. */
+const BLOCKED_RETRY_MS = 5000;
+/** How long Reveal shows, and its tone: an A, short. */
+const REVEAL_MS = 2500;
+const TONE_HZ = 880;
+const TONE_SECS = 0.35;
+const TONE_GAIN = 0.4;
 const CLOCK_EVERY_MS = 60000;
 const CLOCK_SAMPLES = 5;
 const HOLD_MS = 500;
@@ -112,6 +119,7 @@ async function start() {
     status = 0;
   }
   if (run !== starts) return;
+  if (status === 403) return blocked();
   if (status !== 200 && status !== 401) return lose();
   const pin = linked;
   linked = null;
@@ -122,10 +130,12 @@ async function start() {
   events.onerror = lose;
   heard();
   events.addEventListener("ping", heard);
-  events.addEventListener("gone", () => {
+  events.addEventListener("gone", (e) => {
     events.close();
+    events = null;
     clearTimeout(quiet);
-    askPin();
+    if (JSON.parse(e.data).blocked) blocked();
+    else askPin();
   });
   events.addEventListener("state", (e) => {
     heard();
@@ -137,9 +147,10 @@ async function start() {
     });
     keepPictures(named);
     // Counted from 0 again when Seraphim restarts: fewer isn't a flash.
-    if (me && next.me.flash > me.flash) flash(next.me.name);
+    const asked = me && next.me.flash > me.flash;
     me = next.me;
     show = next.show;
+    if (asked) reveal();
     body.dataset.view = me.role;
     paint(show.colors);
     update();
@@ -179,7 +190,8 @@ document.addEventListener("visibilitychange", () => {
 
 let waiting = 0;
 
-function askPin() {
+/** Nothing of the show stays on a device that's out. */
+function forgetShow() {
   me = null;
   show = null;
   for (const where of Object.keys(players)) rest(where);
@@ -191,8 +203,20 @@ function askPin() {
     }
   }
   body.classList.remove("lost");
-  body.dataset.view = "pin";
   for (const d of all("dialog[open]")) d.close();
+}
+
+/** Disconnected on the PC: says so, and goes on by itself once it's let in. */
+function blocked() {
+  forgetShow();
+  body.dataset.view = "blocked";
+  clearTimeout(retry);
+  retry = setTimeout(start, BLOCKED_RETRY_MS);
+}
+
+function askPin() {
+  forgetShow();
+  body.dataset.view = "pin";
   $("digits").value = "";
   $("wait").textContent = "";
   drawPin();
@@ -240,6 +264,7 @@ async function join(pin, remember) {
     start();
     return;
   }
+  if (answer.data.blocked) return blocked();
   if (body.dataset.view !== "pin") askPin();
   // The PIN was right, but Seraphim can't let another device in.
   if (answer.status === 503) {
@@ -344,6 +369,19 @@ function keepPictures(named) {
   }
 }
 
+/** What a screen is called by: a display's number, a virtual screen's letter (V1 is A). */
+function sign(key) {
+  const remote = /^V(\d+)$/.exec(key);
+  return remote ? String.fromCharCode(64 + Number(remote[1])) : key;
+}
+/** A screen's sign in its square, as on the PC. */
+function badge(key) {
+  const b = document.createElement("b");
+  b.textContent = sign(key);
+  b.classList.toggle("letter", key.startsWith("V"));
+  return b;
+}
+
 /** The chosen screen, while it's one a device may have. */
 const screen = () => show?.screens.find((s) => s.key === chosen && s.open);
 
@@ -376,7 +414,7 @@ function drawDebug() {
   const v = players.watch;
   const rows = [
     ["remote-debug-screen", s && [
-      `${s.key.replace(/^V(\d+)$/, (_, n) => String.fromCharCode(64 + Number(n)))}, ${s.width} × ${s.height}`,
+      `${sign(s.key)}, ${s.width} × ${s.height}`,
       s.copy_of && `copy of ${s.copy_of.join(" × ")}`,
       `${s.fit ?? "fit"}, turned ${s.turned_deg ?? 0}°`,
       s.blackout && "black",
@@ -458,8 +496,18 @@ function drawScreens() {
   const next = show.preview_on ? preview(s) : s.live;
   draw($("next-picture").firstElementChild, s, next, at, show.cues, drawWords, "#181818");
   drawLive("live", s, at, "#181818");
+  drawEvery(at);
   drawTime(s, at);
   drawSeek(s.own.media);
+}
+
+/** Every screen, small, where there's room for them: still pictures of what they show. */
+function drawEvery(at) {
+  if (!$("every").offsetParent) return;
+  for (const b of $("every").children) {
+    const s = show.screens.find((x) => x.key === b.dataset.key);
+    if (s) draw(b.firstElementChild, s, s.live, at, show.cues, drawWords, "#181818");
+  }
 }
 
 /** Draws again on each of the PC's seconds. */
@@ -531,6 +579,16 @@ function update() {
 let hadClock = false;
 let sentMessage = "";
 
+/** This device works on another screen from now on. */
+function choose(key) {
+  chosen = key;
+  seeking.from = null;
+  $("typed").value = "";
+  hadClock = false;
+  sentMessage = null;
+  update();
+}
+
 function updateControl() {
   if (!screen()) {
     const open = show.screens.filter((s) => s.open);
@@ -544,27 +602,27 @@ function updateControl() {
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", s.key === chosen);
     b.disabled = !s.open;
-    const n = document.createElement("b");
-    // A virtual screen is called by a letter: V1 is A.
-    const remote = /^V(\d+)$/.exec(s.key);
-    n.textContent = remote ? String.fromCharCode(64 + Number(remote[1])) : s.key;
-    n.classList.toggle("letter", !!remote);
     const name = document.createElement("span");
     name.textContent = s.name;
-    b.append(n, name);
+    b.append(badge(s.key), name);
     if (live) {
       const d = document.createElement("i");
       d.className = "live-dot";
       b.append(d);
     }
-    b.onclick = () => {
-      chosen = s.key;
-      seeking.from = null;
-      $("typed").value = "";
-      hadClock = false;
-      sentMessage = null;
-      update();
-    };
+    b.onclick = () => choose(s.key);
+    return b;
+  }));
+  // One alone is in Live's picture already.
+  const open = show.screens.filter((s) => s.open);
+  const others = open.length > 1 ? open : [];
+  rebuild("every", [chosen, others.map((s) => [s.key, s.name])], () => others.map((s) => {
+    const b = document.createElement("button");
+    b.dataset.key = s.key;
+    b.setAttribute("aria-pressed", s.key === chosen);
+    b.innerHTML = "<svg class=\"screen\"></svg><span></span>";
+    b.lastElementChild.append(badge(s.key), s.name);
+    b.onclick = () => choose(s.key);
     return b;
   }));
   drawSounds();
@@ -1100,10 +1158,46 @@ function toast(text) {
   toasting = setTimeout(() => $("toast").classList.remove("on"), 3000);
 }
 
-function flash(name) {
-  $("flash").textContent = name;
+let revealing = 0;
+/** Says which device this is, across a room: its letter and address, flashing, and a tone. */
+function reveal() {
+  const [letter, name, address] = $("flash").children;
+  // A Control device has no screen: its name is all there is.
+  const s = me.role === "watch" && show.screens[0];
+  letter.textContent = s ? sign(s.key) : "";
+  name.textContent = me.name;
+  address.textContent = me.address ?? "";
   $("flash").classList.add("on");
-  setTimeout(() => $("flash").classList.remove("on"), 2500);
+  clearTimeout(revealing);
+  revealing = setTimeout(() => $("flash").classList.remove("on"), REVEAL_MS);
+  tone();
+}
+
+let audio = null;
+/** Browsers give a page sound only once it was touched: got ready then, for Reveal. */
+function readyTone() {
+  audio ??= window.AudioContext && new AudioContext();
+  audio?.resume().catch(() => {});
+}
+for (const e of ["pointerup", "keydown"]) addEventListener(e, readyTone);
+
+async function tone() {
+  const from = performance.now();
+  audio ??= window.AudioContext && new AudioContext();
+  if (!audio) return;
+  // Refused until a touch, which may come much later: then it's no longer wanted.
+  await audio.resume().catch(() => {});
+  if (audio.state !== "running" || performance.now() - from > REVEAL_MS) return;
+  const [wave, gain, at] = [audio.createOscillator(), audio.createGain(), audio.currentTime];
+  wave.frequency.value = TONE_HZ;
+  // In and out softly: cut off, it would click.
+  gain.gain.setValueAtTime(0, at);
+  gain.gain.linearRampToValueAtTime(TONE_GAIN, at + 0.01);
+  gain.gain.setValueAtTime(TONE_GAIN, at + TONE_SECS - 0.05);
+  gain.gain.linearRampToValueAtTime(0, at + TONE_SECS);
+  wave.connect(gain).connect(audio.destination);
+  wave.start(at);
+  wave.stop(at + TONE_SECS);
 }
 
 // --- Start ----------------------------------------------------------------------------

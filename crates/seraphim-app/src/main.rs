@@ -338,7 +338,11 @@ fn gpu_options(transparent: bool) -> eframe::egui_wgpu::WgpuConfiguration {
 /// The shipped sounds and patterns are copied in from beside the app, so the demo has
 /// them and a sound dropped on its soundboard stays in the copy.
 fn demo_dirs() -> Option<DataDirs> {
-    let root = std::env::temp_dir().join(format!("seraphim-demo-{}", std::process::id()));
+    // Windows gives a process's number again once it has ended; the time is new each run.
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let root = std::env::temp_dir().join(format!("seraphim-demo-{started}-{}", std::process::id()));
     let dirs = DataDirs {
         logs: root.join("logs"),
         app: root.clone(),

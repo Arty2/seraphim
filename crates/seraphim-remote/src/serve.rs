@@ -186,6 +186,24 @@ pub(crate) fn device(shared: &Shared, r: &Request) -> Option<DeviceId> {
     i.devices.find(r.cookie(COOKIE)?)
 }
 
+/// The answer to a device that was disconnected on the PC, or comes from the address of
+/// one: it waits there until it's let in. None for any other.
+fn kept_out(shared: &Shared, r: &Request, from: IpAddr) -> Option<Response> {
+    let token = r.cookie(COOKIE);
+    let mut i = shared.lock();
+    if !i.devices.keeps_out(token, from) {
+        return None;
+    }
+    // Its address may be another by now.
+    let moved = token.is_some_and(|t| i.devices.seen_at(t, from));
+    i.unsaved |= moved;
+    drop(i);
+    if moved {
+        (shared.wake)();
+    }
+    Some(Response::json(403, &json!({ "blocked": true })))
+}
+
 fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
     match (r.method, r.path.as_str()) {
         (Method::Get, "/words.json") => {
@@ -194,7 +212,7 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
         // Whether this device is in, before it opens its events.
         (Method::Get, "/me") => match device(shared, r) {
             Some(id) => renewed(shared, r, id, Response::json(200, &json!({}))),
-            None => Response::status(401),
+            None => kept_out(shared, r, from).unwrap_or_else(|| Response::status(401)),
         },
         // The PC's clock, for the device to measure how far its own is off.
         (Method::Get, "/time") => Response::json(
@@ -218,7 +236,7 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
                 "/remember" => remember(shared, r, id),
                 "/leave" => {
                     shared.change(|i| {
-                        i.devices.disconnect(id);
+                        i.devices.forget(id);
                         i.unsaved = true;
                     });
                     Response::json(200, &json!({})).with("Set-Cookie", cookie("", Some(0)))
@@ -293,6 +311,11 @@ fn check_pin(shared: &Shared, pin: &str, from: IpAddr) -> Option<Response> {
 }
 
 fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
+    // Before the PIN is looked at, so it isn't told whether that was right.
+    if let Some(refused) = kept_out(shared, r, from) {
+        tracing::info!("remote: a disconnected device tried to join");
+        return refused;
+    }
     let Ok(asked) = serde_json::from_slice::<Join>(&r.body) else {
         return Response::status(400);
     };
@@ -320,13 +343,12 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
     let joined = shared.change(|i| {
         i.unsaved |= asked.remember;
         let streams = &i.streams;
-        i.devices.join(
-            name,
-            TokenHash::of(&token),
-            asked.remember,
-            unix_now(),
-            |id| streams.contains_key(&id),
-        )
+        let connected = |id| streams.contains_key(&id);
+        let hash = TokenHash::of(&token);
+        let id = (i.devices).join(name, hash, asked.remember, unix_now(), connected);
+        // Known from now on, should it be disconnected before its events open.
+        i.devices.seen_at(&token, from);
+        id
     });
     if joined.is_none() {
         tracing::warn!("remote: a device can't join, the list is full");
@@ -411,8 +433,9 @@ struct Stream<'a> {
 }
 
 impl<'a> Stream<'a> {
-    fn open(shared: &'a Shared, id: DeviceId, reached: Reached) -> Self {
+    fn open(shared: &'a Shared, id: DeviceId, reached: Reached, token: &str) -> Self {
         shared.change(|i| {
+            i.unsaved |= i.devices.seen_at(token, reached.address);
             i.reached.insert(id, reached);
             *i.streams.entry(id).or_default() += 1;
             if let Some(d) = i.devices.get_mut(id) {
@@ -442,10 +465,10 @@ impl Drop for Stream<'_> {
     }
 }
 
-/// The show as a device's role gets it.
+/// The show as a device's role gets it; none for one that was disconnected.
 pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
     use std::borrow::Cow;
-    let d = i.devices.get(id)?;
+    let d = i.devices.get(id).filter(|d| !d.is_blocked())?;
     let mut state = match d.role {
         Role::Control => Cow::Borrowed(&*i.state),
         Role::Watch => Cow::Owned(i.state.for_watch(d.screen.as_deref())),
@@ -467,6 +490,7 @@ fn view(i: &crate::Inner, id: DeviceId) -> Option<Value> {
             "role": d.role,
             "remembered": d.remembered,
             "flash": i.flashes.get(&id).copied().unwrap_or(0),
+            "address": i.reached.get(&id).map(|r| r.address),
         },
         "show": show,
     }))
@@ -483,7 +507,8 @@ fn events(shared: &Shared, to: &mut dyn Connection, r: &Request, from: IpAddr) -
         browser: browser_from_agent(r.header("user-agent").unwrap_or_default()),
         address: from,
     };
-    let _open = Stream::open(shared, id, reached);
+    let token = r.cookie(COOKIE).unwrap_or_default();
+    let _open = Stream::open(shared, id, reached, token);
     http::write_events_head(&mut to)?;
     let mut sent = None;
     let mut last = None;
@@ -513,16 +538,18 @@ fn events(shared: &Shared, to: &mut dyn Connection, r: &Request, from: IpAddr) -
                 None
             } else {
                 last = Some(i.revision);
-                Some(view(&i, id))
+                let blocked = i.devices.get(id).is_some_and(|d| d.is_blocked());
+                Some(view(&i, id).ok_or(blocked))
             }
         };
         match next {
-            // Disconnected on the PC: the page goes back to the PIN.
-            Some(None) => {
-                to.write_all(b"event: gone\ndata: {}\n\n")?;
+            // Disconnected on the PC, or forgotten: the page goes back to the PIN.
+            Some(Err(blocked)) => {
+                let why = json!({ "blocked": blocked });
+                to.write_all(format!("event: gone\ndata: {why}\n\n").as_bytes())?;
                 return to.flush();
             }
-            Some(Some(v)) => {
+            Some(Ok(v)) => {
                 let text = v.to_string();
                 if sent.as_ref() != Some(&text) {
                     to.write_all(format!("event: state\ndata: {text}\n\n").as_bytes())?;
