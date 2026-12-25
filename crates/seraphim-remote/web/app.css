@@ -154,18 +154,21 @@ body:not([data-view="watch"]) #debug-panel { background: #000; }
 }
 .debug-lines { columns: 15em; column-gap: 1.5em; }
 #debug-panel .debug-lines { grid-area: 1 / 1; min-height: 0; column-fill: auto; margin-top: -.29em; }
-/* For a phone to read off this device. `--squares`: how wide its squares are together;
-   `--whole`: how much wider it is with its rim. Older TVs don't know dvh. */
+/* For a phone to read off this device: in the middle of the right side, or of the width on
+   an upright one. As large as it takes for that, a TV's from across the room, and no larger;
+   on a small screen not under 260px, or its squares are too fine for a camera.
+   `--squares`: how wide its squares are together; `--whole`: how much wider it is with its
+   rim. Older TVs don't know dvh. */
 #debug-qr {
   --high: 100vh;
-  --squares: min(42vw, var(--high) - var(--edge) - var(--under) - env(safe-area-inset-top));
-  grid-area: 1 / 2; align-self: start; image-rendering: pixelated;
+  --squares: min(42vw, max(52vh, 260px), var(--high) - var(--edge) - var(--under) - env(safe-area-inset-top));
+  grid-area: 1 / 2; align-self: center; image-rendering: pixelated;
   width: calc(var(--squares) * var(--whole)); margin: calc(var(--squares) * (1 - var(--whole)) / 2);
 }
 @supports (height: 100dvh) { #debug-qr { --high: 100dvh; } }
 @media (orientation: portrait) {
   #debug-panel { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
-  #debug-qr { --squares: min(100vw - var(--left) - var(--right), 42vh); grid-area: 3 / 1; justify-self: start; }
+  #debug-qr { --squares: min(72vw, 36vh); grid-area: 3 / 1; justify-self: center; }
 }
 /* An upright phone has no room for both: the code comes with its button, there with Debug. */
 #over #debug-code { display: none; }

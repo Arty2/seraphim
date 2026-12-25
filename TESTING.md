@@ -258,6 +258,8 @@ Tick what works; note what doesn't.
       it is. On an iPhone, an Android phone and a TV: the right browser, its version, system and address, and
       nothing cut off. PC names the Wi-Fi network the PC is on, as Windows does, and its speed; with the PC on
       a cable, that. Play a video the browser can't (HEVC): Video says so, with the error.
+      Its QR code is in the middle of the right side, or of the width on an upright screen, and another phone reads it: off a phone
+      held upright and on its side, off a tablet, and off a TV from where you'd stand.
       Buttons, messages and the dashed frame of a lost link are black and white, and the PIN screen: a wrong PIN turns its fields white for a moment.
       Debug is also at the bottom left of the PIN screen and of a disconnected device's: what the device is,
       whether the PC answers, and nothing of the show, the PC's version or its network.

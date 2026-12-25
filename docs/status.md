@@ -52,6 +52,8 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   Debug covers the picture, dimmed; on a wide screen the date and time stand beside its button, as tall as it (`text-box`,
   or a guess at the font's room where a browser hasn't that). All but a controlling device is black
   and white (the variables under `body:not([data-view="control"])`), the dashed frame of a lost link too.
+  Its QR code is about half the height, in the middle of the right side, or of the width on an upright screen; at six sizes, zxing
+  read it blurred, turned and at 3 pixels a square.
   Tried in Chromium, not on a phone or TV.
 - The toolbar: Settings, then Devices, after the version; with the Show panel docked, at its right side, and the
   rest from the canvas's left edge (`chrome.rs`).
