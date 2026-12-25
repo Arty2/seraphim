@@ -71,6 +71,27 @@ pub fn builder(
     }
 }
 
+/// Draws the window. Where the system can't give it one of its own, egui draws it in
+/// Seraphim's: its frame takes the window's ground then, with no edge of another colour.
+pub fn show(
+    ctx: &egui::Context,
+    id: egui::ViewportId,
+    builder: egui::ViewportBuilder,
+    mut contents: impl FnMut(&mut Ui),
+) {
+    let style = ctx.embed_viewports().then(|| ctx.global_style());
+    if style.is_some() {
+        ctx.global_style_mut(|s| {
+            s.visuals.window_fill = FILL;
+            s.spacing.window_margin = egui::Margin::ZERO;
+        });
+    }
+    ctx.show_viewport_immediate(id, builder, |ui, _| contents(ui));
+    if let Some(style) = style {
+        ctx.set_global_style(style);
+    }
+}
+
 /// The header: the icon and the title, then `extra` right to left before Close, all their
 /// middles on one line. Returns whether Close was clicked.
 pub fn header(

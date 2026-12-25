@@ -1120,7 +1120,7 @@ remote-size = Size: Tap for 100 %
 remote-shape = A Shape of Your Own
 
 # Devices: the remote on the PC (the Show panel's title bar) and Settings → Remote
-devices = Devices
+devices = Remote Devices
 devices-tip = Show a screen on a phone, tablet or TV on this network, or control the show from one
 devices-on-tip = Devices on this network can join with the PIN
 devices-switch-tip = Let devices on this network join. Off, every device is disconnected.

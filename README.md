@@ -61,7 +61,7 @@ and its displays stay awake while a screen shows something.
 
 ### Use phones, tablets and TVs
 
-Switch on **Devices**, first in the toolbar, and scan its QR code, or type the
+Switch on **Remote Devices**, beside Settings in the toolbar, and scan its QR code, or type the
 address and the PIN: any browser on the same network then shows one of your screens, full
 size, with its timer to the second and its video playing, or its desktop live. Only displays
 marked for the audience can be shown or run. Give a device Control to run their timer,

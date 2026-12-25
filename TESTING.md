@@ -430,7 +430,7 @@ each prints, especially the `probe` table: it answers the questions in
 
 Needs a phone or tablet on the PC's network; two are better.
 
-- [ ] **Join**: Devices, first in the toolbar → on. Windows asks once about the firewall: allow
+- [ ] **Join**: Devices, left of Settings in the toolbar → on. Windows asks once about the firewall: allow
       it. The dot shows on the button. Scan the QR code: the browser warns once, then the
       phone shows a screen. Type the address on another device: it asks for the PIN; three
       wrong ones make it wait.

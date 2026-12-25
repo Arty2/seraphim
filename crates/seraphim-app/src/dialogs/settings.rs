@@ -85,11 +85,11 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     // The page is its own height.
     let title = app.i18n.t("settings-title");
     let builder = window::builder(&ctx, app, WINDOW, &title, vec2(WIDTH, height));
-    // Where the system can't give it a window of its own, egui draws one in Seraphim's.
-    ctx.show_viewport_immediate(
+    window::show(
+        &ctx,
         egui::ViewportId::from_hash_of("settings_window"),
         builder,
-        |ui, _| {
+        |ui| {
             let ctx = ui.ctx().clone();
             // Opened (not drawn last frame): go back to the section looked at last time. The
             // window's own frames are counted, not Seraphim's.

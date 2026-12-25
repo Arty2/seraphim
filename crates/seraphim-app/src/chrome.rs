@@ -87,7 +87,6 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             .layout(Layout::left_to_right(Align::Center)),
         |ui| {
             brand(ui, app, out);
-            crate::views::devices::button(ui, app, out);
 
             // As wide whichever view it names, so the buttons after it don't move.
             let view_w = [
@@ -133,14 +132,16 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 out.push(Command::TogglePreview);
             }
 
-            // The gear is the last button of the group; while this session has logged
+            // Devices and the gear end the group, bare icons; while this session has logged
             // problems, the warning sign takes its place (one button, not two).
-            let settings_button = |ui: &mut Ui, out: &mut Vec<Command>| {
+            let last_buttons = |ui: &mut Ui, out: &mut Vec<Command>| {
+                ui.add_space(GEAR_SPACE);
+                crate::views::devices::button(ui, app, out);
                 if warning_button(ui, app, out) {
                     return;
                 }
-                // A real button, as the others in the bar.
                 if Btn::icon(Icon::Settings)
+                    .kind(Kind::Quiet)
                     .tip(&t("settings-tip"))
                     .show(ui)
                     .clicked()
@@ -149,9 +150,9 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 }
             };
             if table {
-                // Devices · Tabular · ⚙: Interactive and the frame rate don't apply here, so they're hidden rather than greyed.
-                ui.add_space(GEAR_SPACE);
-                settings_button(ui, out);
+                // Interactive and the frame rate don't apply here, so they're hidden
+                // rather than greyed.
+                last_buttons(ui, out);
                 crate::views::usage::in_row(ui, app);
                 return ui.min_rect().width();
             }
@@ -193,8 +194,7 @@ fn toolbar_contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let r = fps_btn.show(ui);
             fps_menu(app, &r, out);
 
-            ui.add_space(GEAR_SPACE);
-            settings_button(ui, out);
+            last_buttons(ui, out);
             crate::views::usage::in_row(ui, app);
             ui.min_rect().width()
         },
@@ -350,7 +350,8 @@ pub fn fps_label(app: &SeraphimApp, fps: u32, adaptive: bool) -> String {
 /// whatever the rate.
 pub const FPS_WIDEST: u32 = 888;
 
-/// More room before the gear than between the other buttons, as it ends the group.
+/// More room before Devices and the gear than between the other buttons, as they end the
+/// group.
 const GEAR_SPACE: f32 = 6.0;
 
 /// How often the frame-rate button's measured rate may change, so it doesn't flicker.
@@ -679,23 +680,11 @@ fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) -> boo
     }
     let size = egui::Vec2::splat(theme::BUTTON_H);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    // Drawn as the gear's button it stands in for.
-    let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
-    ui.painter().rect_filled(
-        rect,
-        radius,
-        if resp.hovered() {
-            theme::HOVER
-        } else {
-            theme::BG3
-        },
-    );
-    ui.painter().rect_stroke(
-        rect,
-        radius,
-        egui::Stroke::new(1.0, theme::LINE),
-        egui::StrokeKind::Inside,
-    );
+    // Bare, as the gear it stands in for.
+    if resp.hovered() {
+        let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
+        ui.painter().rect_filled(rect, radius, theme::BG3);
+    }
     let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
     Icon::SettingsView.paint(ui, icon, theme::WARNING);
     let tip = app.i18n.t_args(

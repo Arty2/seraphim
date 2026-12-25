@@ -35,9 +35,13 @@ fn relation(app: &SeraphimApp, v: &VirtualScreen) -> Option<String> {
     Some(app.i18n.t_args("mirror-of", &[("n", n.into())]))
 }
 
-/// Where the devices that show it are.
+/// Where the devices that show it are: none while it duplicates a display the audience
+/// doesn't see, as they don't get it.
 fn watching(app: &SeraphimApp, v: &VirtualScreen) -> Vec<Reached> {
     let id = v.id();
+    if !app.show.is_open_to_devices(&id) {
+        return Vec::new();
+    }
     app.remote.status().map_or_else(Vec::new, |s| {
         s.devices
             .iter()
@@ -352,7 +356,7 @@ fn header(
     let top = mark.center().y - cap / 2.0 - (crate::widgets::baseline(&title) - cap);
     // Whose picture it has is in the Inspector.
     let what = if gone {
-        size_label(v.size())
+        app.i18n.t("canvas-disconnected")
     } else {
         shown_by(app, v)
     };
