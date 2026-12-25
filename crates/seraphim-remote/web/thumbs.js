@@ -8,8 +8,17 @@ export const RATES = [0, 1, 2, 5, 10];
 const USUAL = 2;
 /** How often it's looked whether any is wanted again. */
 const IDLE_MS = 500;
+/** One that takes longer is given up. */
+const WAIT_MS = 5000;
 /** Where this browser keeps the choice. */
 const KEPT = "seraphim-rate";
+
+/** A signal that ends a request after `ms`. `AbortSignal.timeout` isn't in a TV's older browser. */
+export function within(ms) {
+  const c = new AbortController();
+  setTimeout(() => c.abort(new DOMException("no answer in time", "TimeoutError")), ms);
+  return c.signal;
+}
 
 /** @returns what the browser kept; it may not keep anything (private windows). */
 function kept() {
@@ -71,8 +80,7 @@ export class Thumbs {
   async #get(id) {
     const old = this.have.get(id);
     const headers = old ? { "If-None-Match": old.tag } : {};
-    const signal = AbortSignal.timeout?.(5000);
-    const a = await fetch(`/thumb/${id}/${this.fps || 1}`, { headers, signal });
+    const a = await fetch(`/thumb/${id}/${this.fps || 1}`, { headers, signal: within(WAIT_MS) });
     if (a.status !== 200) return;
     const url = URL.createObjectURL(await a.blob());
     if (!this.fps) {

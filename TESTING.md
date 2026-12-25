@@ -262,13 +262,13 @@ Tick what works; note what doesn't.
       Buttons, messages and the dashed frame of a lost link are black and white, and the PIN screen: a wrong PIN turns its fields white for a moment.
       Debug is also at the bottom left of the PIN screen and of a disconnected device's: what the device is,
       whether the PC answers, and nothing of the show, the PC's version or its network.
-      Switch Devices off with a device joined: its page stays, and Debug opens in it. "opens without the server"
+      Switch Devices off with a device joined: its page stays, Debug opens in it, and a controlling device's Debug is copied. "opens without the server"
       in Debug: note what an iPhone, an Android phone, Firefox and a TV say. Where it says yes, close the page and open
       it again with Devices off: the logo, "Connection lost", and Debug; Devices on again, it goes on by itself.
       A controlling phone has Debug as its last tab, a tablet held sideways as its last section; with the link
       lost the tabs still switch. Its copy button puts all of it on the clipboard (Safari too). On a mirroring
-      device a QR code button is beside Debug, while that's open; the code shows only once it's pressed, at the right, or
-      between the text and the date on an upright screen, with room round it, and all of both is on the screen. The code, read with a phone's camera off a TV and off a
+      device a QR code button is beside Debug, while that's open; the code shows only once it's pressed, alone on black in the
+      middle of the screen, and the two buttons stay, untouched for a while too. The code, read with a phone's camera off a TV and off a
       tablet, gives the same `key: value` lines (YAML) as the screen, with the date and time to the minute. A mirroring device's buttons are
       black and white only; a controlling one's have the accent.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume

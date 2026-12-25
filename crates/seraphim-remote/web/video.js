@@ -4,6 +4,7 @@
 
 import { sound, stamp, video as told } from "./debug.js";
 import { chase, ground, lay, playedAt } from "./face.js";
+import { within } from "./thumbs.js";
 
 /** A video that stopped coming is asked for again after this. */
 const RETRY_MS = 3000;
@@ -171,7 +172,7 @@ export class Player {
     // "Not supported" is also what a refused or lost connection says: ask for one byte.
     let size = 0;
     try {
-      const r = await fetch(`/video/${id}`, { headers: { Range: "bytes=0-0" } });
+      const r = await fetch(`/video/${id}`, { headers: { Range: "bytes=0-0" }, signal: within(STUCK_MS) });
       size = Number(r.headers.get("Content-Range")?.split("/")[1]);
       if (this.id !== id) return;
       if (!r.ok) {

@@ -360,7 +360,7 @@ impl Server {
 
     /// What devices asked for since the last call, but for what they no longer wait for:
     /// told it failed, they may have asked again. Nor what one asked that has lost Control, or
-    /// was disconnected, since.
+    /// was disconnected, since, or for a screen that was closed to devices since.
     pub fn asks(&self) -> Vec<Ask> {
         let asked = self.asks.try_iter();
         let asked: Vec<Ask> = asked.filter(|a| a.since.elapsed() < REPLY_WAIT).collect();
@@ -369,7 +369,10 @@ impl Server {
         }
         let i = self.shared.lock();
         let controls = |id| i.devices.get(id).is_some_and(|d| d.role == Role::Control);
-        asked.into_iter().filter(|a| controls(a.device)).collect()
+        asked
+            .into_iter()
+            .filter(|a| controls(a.device) && !i.state.is_shut_to(&a.request))
+            .collect()
     }
 
     /// The PIN a new device joins with.

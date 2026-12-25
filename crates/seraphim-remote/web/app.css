@@ -118,15 +118,13 @@ body.touched #cant-play { bottom: calc(var(--bottom) + var(--tall) + 12px); }
 #over .space { flex: 1; }
 .middle { position: absolute; max-width: 640px; color: var(--text3); padding: 24px; text-align: center; }
 /* Over the whole picture, dimmed, so it's seen to move; never in the way of a press. The clock
-   is on a line of its own over the buttons. The code comes with its button only: beside the
-   lines, or between them and the clock on a screen that's taller than wide. Letters, the
-   code's own squares and the buttons keep one distance from the edges: the code's white rim,
-   and the room over and under the letters, stick out. */
+   is on a line of its own over the buttons. Letters and
+   buttons keep one distance from the edges. */
 #debug-panel {
   --gap: 24px;
   --under: calc(var(--bottom) + var(--tall) + var(--gap) / 2);
   position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none;
-  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: calc(var(--gap) / 2) calc(var(--edge) * 1.6);
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: calc(var(--gap) / 2);
   padding: calc(var(--edge) + env(safe-area-inset-top)) var(--right) var(--under) var(--left);
   color: #fff; background: rgb(0 0 0 / .6); font-size: 20px; line-height: 1.3;
 }
@@ -139,22 +137,20 @@ body:not([data-view="watch"]) #debug-panel { background: #000; }
 #debug-tab .debug-clock { position: sticky; bottom: -12px; margin: auto 0 -12px; padding: 12px 0; background: var(--bg); }
 .debug-lines { columns: 15em; column-gap: 1.5em; }
 #debug-panel .debug-lines { grid-area: 1 / 1; min-height: 0; column-fill: auto; margin-top: -.29em; }
-/* For a phone to read off this device. `--squares`: how wide its squares are together;
-   `--whole`: how much wider it is with its rim. Older TVs don't know dvh. */
+/* For a phone to read off this device: alone on black in the middle of the screen, as large as
+   fits clear of the buttons, over them or between them. Older TVs don't know dvh. */
+#debug-panel.code { place-content: center; padding: 0; grid-template: auto / auto; background: #000; }
+#debug-panel.code > :not(#debug-qr), #debug-panel:not(.code) #debug-qr, #debug-panel[hidden] ~ #over #debug-code { display: none; }
 #debug-qr {
-  --high: 100vh;
-  --squares: min(42vw, var(--high) - var(--edge) - var(--under) - var(--gap) - env(safe-area-inset-top));
-  grid-area: 1 / 2 / 3 / 3; align-self: center; image-rendering: pixelated;
-  width: calc(var(--squares) * var(--whole)); margin: calc(var(--squares) * (1 - var(--whole)) / 2);
+  --high: 100vh; --clear: calc(var(--edge) + var(--tall) + var(--gap));
+  image-rendering: pixelated;
+  width: min(100vw - 2 * var(--edge), var(--high) - 2 * var(--edge), max(100vw - 2 * (var(--clear) + var(--tall)), var(--high) - 2 * var(--clear)));
 }
 @supports (height: 100dvh) { #debug-qr { --high: 100dvh; } }
-#debug-panel:not(.code) #debug-qr, #debug-panel[hidden] ~ #over #debug-code { display: none; }
-#debug-panel.code { grid-template-columns: minmax(0, 1fr) auto; }
-@media (orientation: portrait) {
-  #debug-panel.code { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
-  #debug-panel.code .debug-clock { grid-area: 3 / 1; }
-  #debug-qr { --squares: min(100vw - var(--left) - var(--right), 42vh); grid-area: 2 / 1; justify-self: center; margin-block: calc(var(--gap) / 2); }
-}
+/* The two that take it away again stay. */
+#debug-panel.code:not([hidden]) ~ #over { opacity: 1; }
+#debug-panel.code:not([hidden]) ~ #over .btn:is(#debug, #debug-code) { pointer-events: auto; }
+body[data-view="watch"]:not(.touched) #debug-panel.code ~ #over .btn:not(#debug):not(#debug-code) { visibility: hidden; }
 .debug-lines div { margin-bottom: .6em; }
 .debug-lines dt { font-weight: 600; break-after: avoid; }
 .debug-lines p { break-inside: avoid; }
@@ -259,7 +255,8 @@ body:not([data-view="watch"]) #debug-panel { background: #000; }
 #control footer .dot { position: absolute; top: 7px; left: calc(50% + 16px); background: var(--live); visibility: hidden; }
 #control footer .on .dot { visibility: visible; }
 
-@media not ((min-width: 860px) and (orientation: landscape)) {
+/* The other way round of the next one; `not (…)` is too new for some browsers. */
+@media (max-width: 859.98px), (orientation: portrait) {
   body:not([data-tab="timer"]) #timer, body:not([data-tab="media"]) #media,
   body:not([data-tab="mask"]) #mask, body:not([data-tab="pattern"]) #pattern,
   body:not([data-tab="debug"]) #debug-tab { display: none !important; }
@@ -292,9 +289,9 @@ body.lost #lost { display: block; }
 body:not([data-view="control"]) #debug-panel:not([hidden]) ~ #lost { display: none; }
 body.lost::after { content: ""; position: fixed; inset: 0; border: 3px dashed var(--text3); pointer-events: none; z-index: 4; }
 body.lost #control .dot { background: var(--text3); }
-/* The tabs still switch: Debug says why. */
-body.lost #control :is(section, header, #sounds) :is(button, input, select) { pointer-events: none; }
-body.lost #control :is(.btn, .switch, .field, .volume, .seek) { opacity: .45; }
+/* The tabs still switch: Debug says why, and is copied. */
+body.lost #control :is(section:not(#debug-tab), header, #sounds) :is(button, input, select) { pointer-events: none; }
+body.lost #control :is(.btn:not(#debug-copy), .switch, .field, .volume, .seek) { opacity: .45; }
 
 dialog { margin: auto; min-width: 260px; max-width: 90vw; padding: 18px; background: #2a2a2a; color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
 dialog[open] { display: flex; flex-direction: column; gap: 12px; }

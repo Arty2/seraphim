@@ -196,12 +196,10 @@ export function qr(text) {
   return all[scores.indexOf(Math.min(...scores))];
 }
 
-/** Draws it on `canvas`, four pixels to a square; the page scales it, with `--whole` as how
-    much wider it is than its squares alone. */
+/** Draws it on `canvas`, four pixels to a square; the page scales it. */
 export function drawCode(canvas, rows) {
   const K = 4;
   canvas.width = canvas.height = (rows.length + 2 * QUIET) * K;
-  canvas.style.setProperty("--whole", 1 + (2 * QUIET) / rows.length);
   const to = canvas.getContext("2d");
   to.fillStyle = "#fff";
   to.fillRect(0, 0, canvas.width, canvas.height);

@@ -5,7 +5,7 @@
 import * as debug from "./debug.js";
 import { draw } from "./draw.js";
 import { Desktop } from "./live.js";
-import { RATES, Thumbs } from "./thumbs.js";
+import { RATES, Thumbs, within } from "./thumbs.js";
 import { drawCode, qr } from "./qr.js";
 import { Player, dressStage } from "./video.js";
 import {
@@ -66,23 +66,27 @@ async function post(path, data) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
+    signal: within(QUIET_MS),
   });
   return { status: r.status, data: await r.json().catch(() => ({})) };
 }
 
-/** Sends a request in seraphim-cli's format; says so when it couldn't be done. */
+/** Sends a request in seraphim-cli's format; says so when it couldn't be done, and returns
+    whether it was. */
 async function ask(request) {
   try {
     const { status, data } = await post("/do", { version: REQUEST_VERSION, ...request });
-    if (status === 401) return start();
-    if (!data.ok) toast(t("remote-failed"));
+    if (status === 401) start();
+    else if (!data.ok) toast(t("remote-failed"));
+    return data.ok === true;
   } catch {
     lose();
+    return false;
   }
 }
 
 const target = (key = chosen) => (/^\d+$/.test(key) ? { number: Number(key) } : { id: key });
-const timer = (what) => ask({ command: "timer", target: target(), timer: what, hold: true });
+const timer = (what, on = target()) => ask({ command: "timer", target: on, timer: what, hold: true });
 
 let events = null;
 let quiet = 0;
@@ -128,7 +132,7 @@ async function start() {
   const run = ++starts;
   let status;
   try {
-    ({ status } = await fetch("/me", { signal: AbortSignal.timeout(QUIET_MS) }));
+    ({ status } = await fetch("/me", { signal: within(QUIET_MS) }));
   } catch (e) {
     status = 0;
     failed = `${debug.stamp()} ${e.message}`;
@@ -194,7 +198,9 @@ async function setClock() {
   try {
     for (let i = 0; i < CLOCK_SAMPLES; i += 1) {
       const from = performance.now();
-      const { ms } = await (await fetch("/time")).json();
+      const r = await fetch("/time", { signal: within(QUIET_MS) });
+      if (!r.ok) return;
+      const { ms } = await r.json();
       const took = performance.now() - from;
       if (took < best) {
         best = took;
@@ -231,7 +237,7 @@ function forgetControl() {
   }
   $("buttons").replaceChildren();
   drawnSounds = "";
-  for (const id of ["message", "typed", "shape"]) $(id).value = "";
+  leaveScreen();
   $("sound-menu").replaceChildren();
   for (const svg of all("#control svg")) {
     if (svg.still) {
@@ -240,8 +246,6 @@ function forgetControl() {
     }
   }
   all("#debug-tab .debug-lines").forEach((e) => e.replaceChildren());
-  sentMessage = null;
-  hadClock = false;
   chosen = null;
   lastCountdown.clear();
   for (const d of all("dialog[open]")) d.close();
@@ -254,6 +258,7 @@ function forgetShow() {
   me = null;
   show = null;
   network = null;
+  letSleep();
   tellClock();
   for (const lines of all(".debug-lines")) lines.replaceChildren();
   $("debug-qr").width = 0;
@@ -411,7 +416,7 @@ function picture(id) {
   if (!id) return null;
   if (!pictures.has(id)) {
     pictures.set(id, null);
-    fetch(`/picture/${id}`).then(async (r) => {
+    fetch(`/picture/${id}`, { signal: within(QUIET_MS) }).then(async (r) => {
       if (!r.ok) throw new Error(r.status);
       const blob = await r.blob();
       // Dropped meanwhile, or here already from an earlier request.
@@ -479,7 +484,7 @@ function rest(where) {
     it's neither. */
 let debugSeen = false;
 new IntersectionObserver((e) => {
-  debugSeen = e.at(-1).isIntersecting;
+  debugSeen = e[e.length - 1].isIntersecting;
   if (debugSeen) openDebug();
 }).observe($("debug-tab"));
 function debugAt() {
@@ -495,7 +500,7 @@ async function askNetwork() {
   // Only a device that's in is told.
   if (!show) return;
   try {
-    const got = await fetch("/network", { signal: AbortSignal.timeout(QUIET_MS) });
+    const got = await fetch("/network", { signal: within(QUIET_MS) });
     const found = got.ok ? await got.json() : null;
     // Put out meanwhile, it's no longer for this device.
     network = show && found;
@@ -512,7 +517,7 @@ const PROBE_MS = 5000;
 async function probe() {
   probed = performance.now();
   try {
-    await fetch("/me", { signal: AbortSignal.timeout(PROBE_MS) });
+    await fetch("/me", { signal: within(PROBE_MS) });
     trip = performance.now() - probed;
     answers = true;
   } catch (e) {
@@ -658,7 +663,7 @@ $("debug-copy").onclick = async () => {
   }
   toast(t("copied"));
 };
-/** The code of it all, beside the lines or under them. Drawn anew now and then only: one that
+/** The code of it all, in their place. Drawn anew now and then only: one that
     changes is hard to read. */
 const CODE_EVERY_MS = 10000;
 let coded = -Infinity;
@@ -694,7 +699,6 @@ function showCode(on) {
 }
 $("debug-code").onclick = () => {
   showCode(!$("debug-panel").classList.contains("code"));
-  // The letters have more room, or less.
   openDebug();
 };
 $("debug").onclick = () => {
@@ -848,8 +852,10 @@ function dress(button, icon, text) {
 /** The seek bar: where the video is, unless it's being dragged or has just been. */
 const seeking = { dragged: false, from: null };
 function drawSeek(media) {
-  // The length of one on a virtual screen comes from the file, once it's here.
-  const length_ms = media?.played?.length_ms ?? players.live.length;
+  // The length of one on a virtual screen comes from the file, once it's here: Live's, not
+  // that of another one waiting in Next.
+  const here = media?.video && media.video === players.live.id;
+  const length_ms = media?.played?.length_ms ?? (here ? players.live.length : null);
   const played = media?.played && length_ms && { ...media.played, length_ms };
   $("seek-row").hidden = !played;
   if (!played) {
@@ -895,23 +901,32 @@ function update() {
 }
 
 let hadClock = false;
-let sentMessage = "";
+/** The message and the mask's shape as the PC last had them: what's typed stays until these change. */
+let sentMessage = null;
+let sentShape = null;
+
+/** Nothing typed for one screen, or dragged there, goes to another. */
+function leaveScreen() {
+  seeking.from = null;
+  seeking.dragged = false;
+  for (const id of ["message", "typed", "shape"]) $(id).value = "";
+  hadClock = false;
+  sentMessage = null;
+  sentShape = null;
+}
 
 /** This device works on another screen from now on. */
 function choose(key) {
+  leaveScreen();
   chosen = key;
-  seeking.from = null;
-  $("typed").value = "";
-  hadClock = false;
-  sentMessage = null;
   update();
 }
 
 function updateControl() {
   if (!screen()) {
     const open = show.screens.filter((s) => s.open);
+    leaveScreen();
     chosen = (open.find((s) => s.audience) ?? open[0])?.key ?? null;
-    hadClock = false;
   }
   const row = show.screens.map((s) => [s, SECTIONS.some((x) => has(s.live, x)) || s.blackout]);
   const drawn = [chosen, row.map(([s, live]) => [s.key, s.name, s.open, live])];
@@ -941,6 +956,9 @@ function updateControl() {
   // Nothing of the screen it had stays to be seen.
   for (const id of ["pictures", ...SECTIONS]) $(id).classList.toggle("none", !s);
   for (const id of SECTIONS) $(id).inert = !s;
+  for (const b of all("footer button")) {
+    b.classList.toggle("on", Boolean(s) && SECTIONS.includes(b.dataset.tab) && has(s.live, b.dataset.tab));
+  }
   if (!s) return;
 
   // The pictures: with Next off, all is Live.
@@ -1003,12 +1021,6 @@ function updateControl() {
   }
   sentMessage = s.own.message;
   messageChanged();
-
-  const lit = {
-    timer: has(s.live, "timer"), media: has(s.live, "media"),
-    mask: has(s.live, "mask"), pattern: has(s.live, "pattern"),
-  };
-  for (const b of all("footer button")) b.classList.toggle("on", lit[b.dataset.tab]);
 }
 
 /** How a chosen thing is outlined: red while Live, dashed green while it waits. */
@@ -1087,7 +1099,9 @@ function drawLayers(s) {
     return b;
   }));
   const custom = own?.kind === "aspect" && !SHAPES.some(is);
-  if (document.activeElement !== $("shape")) $("shape").value = custom ? shapeName([own.w, own.h]) : "";
+  const shape = custom ? shapeName([own.w, own.h]) : "";
+  if (shape !== sentShape && document.activeElement !== $("shape")) $("shape").value = shape;
+  sentShape = shape;
   $("shape").className = `field${mark(s, "mask", custom)}`;
   $("shape-set").disabled = !parseAspect($("shape").value);
   $("mask-white").classList.toggle("white", s.own.mask_white);
@@ -1113,8 +1127,10 @@ function press(button, tap, hold) {
   let held = 0;
   let done = false;
   const long = () => {
-    done = true;
     clearTimeout(held);
+    // Drawn anew, or off, under the finger: its end is never told then.
+    if (!button.isConnected || button.disabled) return;
+    done = true;
     hold();
   };
   button.addEventListener("pointerdown", (e) => {
@@ -1242,15 +1258,16 @@ $("typed-form").addEventListener("submit", async (e) => {
   const mode = parseTyped($("typed").value);
   if (screen()?.own.clock || !mode) return;
   $("typed").blur();
-  // Enter sets it and starts it, as on the PC.
-  await timer({ do: "set", mode });
-  timer({ do: "pause" });
+  // Enter sets it and starts it, as on the PC: on the screen it was typed for.
+  const on = target();
+  if (await timer({ do: "set", mode }, on)) timer({ do: "pause" }, on);
 });
 
 const startPause = async () => {
   const clock = screen()?.own.clock;
-  if (!clock) await timer({ do: "set", mode: DEFAULT_COUNTDOWN });
-  if (clock?.mode.kind !== "clock") timer({ do: "pause" });
+  const on = target();
+  if (!clock && !await timer({ do: "set", mode: DEFAULT_COUNTDOWN }, on)) return;
+  if (clock?.mode.kind !== "clock") timer({ do: "pause" }, on);
 };
 $("start").onclick = () => {
   const clock = screen().own.clock;
@@ -1276,9 +1293,11 @@ $("heads-up").onclick = () => cue("heads_up");
 $("times-up").onclick = () => cue("times_up");
 $("fade-out").onclick = () => cue("fade_out");
 
+/** What's typed; a tab pasted in is a space, as the PC takes no control characters. */
+const typedMessage = () => $("message").value.replace(/\p{Cc}/gu, " ").trim();
 /** Send, or Hide while what's in the field is what shows. */
 function messageChanged() {
-  const text = $("message").value.trim();
+  const text = typedMessage();
   const shown = screen()?.own.message ?? "";
   const hide = shown !== "" && (text === shown || text === "");
   $("send").textContent = t(hide ? "pw-message-hide" : "pw-message-send");
@@ -1287,7 +1306,7 @@ function messageChanged() {
 $("message").addEventListener("input", messageChanged);
 $("message-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = $("message").value.trim();
+  const text = typedMessage();
   const shown = screen()?.own.message ?? "";
   const hide = shown !== "" && (text === shown || text === "");
   if (!hide && !text) return;
@@ -1455,15 +1474,26 @@ document.addEventListener("fullscreenchange", () => {
 });
 
 let lock = null;
+let locking = false;
 /** A screen that shows the show mustn't go to sleep, where the browser lets a page ask. */
 async function keepAwake() {
-  if (!me || document.visibilityState !== "visible" || lock || !navigator.wakeLock) return;
+  if (!me || document.visibilityState !== "visible" || lock || locking || !navigator.wakeLock) return;
+  locking = true;
   try {
-    lock = await navigator.wakeLock.request("screen");
-    lock.addEventListener("release", () => { lock = null; });
+    const got = await navigator.wakeLock.request("screen");
+    lock = got.released ? null : got;
+    got.addEventListener("release", () => { if (lock === got) lock = null; });
   } catch {
-    lock = null; // Low battery, or the browser says no.
+    // Low battery, or the browser says no.
   }
+  locking = false;
+  // Put out meanwhile.
+  if (!me) letSleep();
+}
+/** A device that's out may go to sleep. */
+function letSleep() {
+  lock?.release().catch(() => {});
+  lock = null;
 }
 
 for (const d of all("dialog")) {
@@ -1524,7 +1554,7 @@ async function tone() {
 
 async function load() {
   try {
-    words = await (await fetch("/words.json")).json();
+    words = await (await fetch("/words.json", { signal: within(QUIET_MS) })).json();
   } catch {
     setTimeout(load, RETRY_MS);
     return;
@@ -1535,7 +1565,7 @@ async function load() {
   for (const e of all("[data-label]")) e.setAttribute("aria-label", t(e.dataset.label));
   for (const e of all("[data-hint]")) e.placeholder = t(e.dataset.hint);
   tab("timer");
-  linked = pinFromLink();
+  linked = pinFromLink() ?? linked;
   start();
 }
 load();

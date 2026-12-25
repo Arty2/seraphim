@@ -314,7 +314,7 @@ fn head(status: u16, kind: &str) -> String {
     format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\n\
          Content-Security-Policy: {POLICY}\r\nX-Content-Type-Options: nosniff\r\n\
-         Referrer-Policy: no-referrer\r\n"
+         Referrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\n"
     )
 }
 

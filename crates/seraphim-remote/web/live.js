@@ -128,7 +128,12 @@ export class Desktop {
     // What the page waits for of the browser: one thing at a time, by one listener each,
     // however long it plays. Once stopped it may never come: the wait ends then, too.
     let waits = null;
-    const settled = () => new Promise((done, bad) => { waits = { done, bad }; });
+    const settled = () => {
+      const wait = new Promise((done, bad) => { waits = { done, bad }; });
+      // What it was for may fail at once, and then nothing waits for it.
+      wait.catch(() => {});
+      return wait;
+    };
     signal.addEventListener("abort", () => waits?.bad(signal.reason), { once: true });
     heard(QUIET_MS.first);
     this.told.state = "starting";
