@@ -589,6 +589,9 @@ pub fn fit_menu<R>(
     })
 }
 
+/// The title of a menu's own window: the app's.
+pub const MENU_TITLE: &str = "Seraphim";
+
 /// A right-click menu on `resp`, as wide as its rows; with `own_window`, in a small
 /// window of its own at the pointer. Returns whether it's open.
 ///
@@ -625,7 +628,7 @@ pub fn context_menu(resp: &Response, own_window: bool, add: impl FnOnce(&mut Ui)
         return false;
     };
     let builder = egui::ViewportBuilder::default()
-        .with_title("Seraphim")
+        .with_title(MENU_TITLE)
         .with_decorations(false)
         .with_resizable(false)
         .with_taskbar(false)

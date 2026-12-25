@@ -34,7 +34,7 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   header, renamed as in the Inspector (`inspector::typed_over`), Mirror (`virtual_screens::shows_menu`, the Inspector's
   Duplicate, with the other virtual screens after it, so two devices can share one) and Control. Each device that mirrors
   gets a virtual screen (`Show::screen_for_device`, by `give_screens`): a free one as it is, unless something the audience
-  isn't meant to see is on it, else a new one that duplicates the first audience display; with none there, nothing. As it
+  isn't meant to see is on it or it duplicates a display they don't see, else a new one that duplicates the first audience display; with none there, nothing. As it
   takes Control, is disconnected or gets another, one nobody set up goes. Tried in the demo only, whose
   two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
   Not decided: a device count in the toolbar and a wireless
@@ -42,11 +42,13 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   the devices' page, larger pictures on a tablet.
 - A joined pair is one choice under Mirror and Duplicate (`SeraphimApp::followable`), and a device gets the pair's whole
   picture: its live desktop is both displays' in one (`Span::desktop_places`, `remote::live::Whole`, `win/live.rs`), a half
-  the audience doesn't see, or that's black, left black. Not run on Windows.
-- Three code reviews and two security audits of Devices (the server, joining, requests, the page's reads, TLS, the updater):
+  the audience doesn't see, or that's black, left black. When the half a virtual screen follows is the one unmarked, it
+  follows the other (`follow_seen_halves`). Not run on Windows.
+- Five code reviews and four security audits of Devices (the server, joining, requests, the page's reads, TLS, the updater):
   Settings and Devices, with its PIN, are kept out of screen captures as Seraphim's window is (they showed in the live
-  picture and in OBS); a request waiting when its device loses Control, or its screen is closed to devices, isn't carried
-  out; hidden and direction characters are left out of devices' names; a letter's next screen isn't an earlier device's.
+  picture and in OBS), as are the widget's menus, from the frame after they open; a request waiting when its device loses Control, or its screen is closed to devices, isn't carried
+  out; hidden and direction characters are left out of devices' names; a letter's next screen isn't an earlier device's, nor after the
+  show's file was deleted.
 - The logo while something is live is its seven eyes as dots (`assets/icon/seraphim-live.svg`), each on its eye.
 - The canvas always shows an overlap's two dashed lines; Seam Line is for a plain seam, and for the displays themselves.
 - The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.

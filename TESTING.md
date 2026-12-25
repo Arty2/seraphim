@@ -271,9 +271,10 @@ Tick what works; note what doesn't.
       Disconnected stands in the address's place, and its tooltip says why. Control on: Mirror is grayed out, and
       its letter leaves the canvas unless it was renamed or set up; off: it mirrors again.
 - [ ] Two displays joined, both for the audience: Mirror lists them once (2 + 3), and a phone that mirrors them shows
-      the desktop across both, then a timer drawn once. Unmark one: its half of the desktop turns black on the phone.
+      the desktop across both, then a timer drawn once. Unmark one, then only the other: its half of the desktop turns
+      black on the phone, and the other half stays.
 - [ ] Remote Devices open over an audience display that a phone mirrors, and over one OBS captures: neither shows it, nor
-      Settings (Settings → Hide from Screen Captures on). Seraphim on a display left of the main one: both open there.
+      Settings, nor the widget's right-click menu (Settings → Hide from Screen Captures on). Seraphim on a display left of the main one: both open there.
 - [ ] The logo turns into red dots while something is live, and back: nothing beside it or in it moves.
 - [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
       Previews → Preview Button in the Toolbar keeps it there.

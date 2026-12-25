@@ -272,18 +272,21 @@ impl Remote {
         self.lives.displays_changed();
     }
 
-    /// Virtual screen `screen` is gone: the next with its letter isn't for the devices that
-    /// had it, there or not.
-    pub(super) fn forget_screen(&mut self, screen: &str) {
-        let has = |s: &Option<String>| s.as_deref() == Some(screen);
+    /// Takes the virtual screens that are `gone` from the devices that had them, there or
+    /// not: the next with the letter isn't for them.
+    pub(super) fn forget_screens(&mut self, gone: impl Fn(&str) -> bool) {
+        let had = |s: &Option<String>| {
+            let s = s.as_deref();
+            s.is_some_and(|s| seraphim_core::remote::is_virtual(s) && gone(s))
+        };
         if let Some(status) = self.status() {
-            for d in status.devices.iter().filter(|d| has(&d.screen)) {
+            for d in status.devices.iter().filter(|d| had(&d.screen)) {
                 self.set_screen(d.id, None);
             }
             return;
         }
         let ids: Vec<DeviceId> = (self.devices.iter())
-            .filter(|(_, d)| has(&d.screen))
+            .filter(|(_, d)| had(&d.screen))
             .map(|(id, _)| id)
             .collect();
         for id in &ids {
@@ -567,8 +570,29 @@ impl SeraphimApp {
         }
     }
 
+    /// A virtual screen that duplicates the half of a joined pair the audience no longer
+    /// sees goes over to the other half, which it does: it shows the pair either way.
+    fn follow_seen_halves(&mut self) {
+        let moves = self.show.virtual_screens.iter().filter_map(|v| {
+            let id = v
+                .follows
+                .as_deref()
+                .filter(|id| !self.show.is_audience(id))?;
+            let half = self.followed_as(id);
+            self.show.is_audience(&half).then_some((v.number, half))
+        });
+        for (n, half) in moves.collect::<Vec<_>>() {
+            self.edit_virtual(super::virtuals::Edit::Follow(n, Some(half)));
+        }
+    }
+
     /// Gives each device that only mirrors a virtual screen of its own as it connects.
     fn give_screens(&mut self) {
+        self.follow_seen_halves();
+        // The show's file may have been deleted, or changed, while Seraphim was closed.
+        let show = &self.show;
+        self.remote
+            .forget_screens(|id| show.virtual_screen(id).is_none());
         let Some(devices) = self.remote.status().map(|s| s.devices) else {
             return;
         };

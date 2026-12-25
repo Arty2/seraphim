@@ -648,19 +648,27 @@ pub fn bring_forward(h: Hwnd) {
     let _ = unsafe { SetForegroundWindow(hwnd(h)) };
 }
 
-/// Seraphim's own top-level window with this exact title. Another app's never counts, nor
-/// hides Seraphim's: Windows' own Settings has the title Seraphim's has.
+/// Seraphim's own top-level window with this exact title.
 pub fn own_window(title: &str) -> Option<Hwnd> {
+    own_windows(title).into_iter().next()
+}
+
+/// Seraphim's own top-level windows with this exact title. Another app's never counts, nor
+/// hides Seraphim's: Windows' own Settings has the title Seraphim's has.
+pub fn own_windows(title: &str) -> Vec<Hwnd> {
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
     /// Looked through at most: windows come and go meanwhile.
     const MOST: usize = 64;
     let title = HSTRING::from(title);
+    let mut found = Vec::new();
     let mut last = None;
     for _ in 0..MOST {
         // SAFETY: plain Win32 call; the title outlives it, and a window that's gone meanwhile
         // only ends the search.
-        let h = unsafe { FindWindowExW(None, last, None, &title) }.ok()?;
+        let Ok(h) = (unsafe { FindWindowExW(None, last, None, &title) }) else {
+            break;
+        };
         let mut pid = 0u32;
         // SAFETY: plain Win32 calls; `pid` is valid for them.
         let own = unsafe {
@@ -668,9 +676,9 @@ pub fn own_window(title: &str) -> Option<Hwnd> {
             pid == GetCurrentProcessId()
         };
         if own {
-            return Some(Hwnd(h.0 as isize));
+            found.push(Hwnd(h.0 as isize));
         }
         last = Some(h);
     }
-    None
+    found
 }

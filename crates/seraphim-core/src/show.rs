@@ -1480,7 +1480,7 @@ impl Show {
         }
         let had = has.filter(|id| !crate::remote::is_virtual(id));
         if had.is_none() {
-            let free = |v: &&VirtualScreen| !kept.contains(&v.id()) && !self.is_private(v);
+            let free = |v: &&VirtualScreen| !kept.contains(&v.id()) && self.is_for_newcomers(v);
             if let Some(v) = self.virtual_screens.iter().find(free) {
                 return Some(v.id());
             }
@@ -1500,11 +1500,14 @@ impl Show {
         Some(crate::virtuals::id(number))
     }
 
-    /// Whether virtual screen `v` shows something of its own that the audience isn't meant
-    /// to see, as notes for the speaker: a device only gets it by someone's choice.
-    fn is_private(&self, v: &VirtualScreen) -> bool {
+    /// Whether a device may be given virtual screen `v` without anyone's choice: not one
+    /// that duplicates a display the audience doesn't see, where it would see nothing, nor
+    /// one with something of its own on it that isn't for the audience, as notes for the
+    /// speaker.
+    fn is_for_newcomers(&self, v: &VirtualScreen) -> bool {
         let id = v.id();
-        v.follows.is_none() && !self.is_audience(&id) && self.screen(&id) != Screen::default()
+        self.is_audience(self.source(&id))
+            || v.follows.is_none() && self.screen(&id) == Screen::default()
     }
 
     /// Whether virtual screen `v` is as it was added, whatever it duplicates: nothing of it
@@ -2826,7 +2829,12 @@ mod tests {
         let real = show.screen_for_device(Some("SIDE"), &kept, Some("HALL"));
         assert_eq!(real.as_deref(), Some("V2"));
         assert_eq!(follows(&show, "V2").as_deref(), Some("SIDE"));
-        // A free one goes to the next to join, as it is; one kept for a device doesn't.
+        // A free one goes to the next to join, as it is, while the audience sees what it
+        // duplicates; one kept for a device doesn't.
+        show.set_audience("HALL", true);
+        let shut = show.clone().screen_for_device(None, &kept, Some("HALL"));
+        assert_eq!(shut.as_deref(), Some("V3"));
+        show.set_audience("SIDE", true);
         let next = show.screen_for_device(None, &kept, Some("HALL"));
         assert_eq!(next.as_deref(), Some("V2"));
         assert_eq!(follows(&show, "V2").as_deref(), Some("SIDE"));

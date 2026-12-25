@@ -175,8 +175,8 @@ impl SeraphimApp {
         }
     }
 
-    /// Drops the media, and a Stop still fading, of virtual screens no longer in the show:
-    /// the next one with the number starts with nothing of theirs.
+    /// Drops the media, a Stop still fading and the devices of virtual screens no longer in
+    /// the show: the next one with the number starts with nothing of theirs.
     pub(super) fn forget_gone_virtuals(&mut self) {
         let show = &self.show;
         let kept =
@@ -185,6 +185,7 @@ impl SeraphimApp {
         self.screen_media.retain(|id, _| kept(id));
         self.on_air_media.retain(|id, _| kept(id));
         self.media_of = self.media_of.take().filter(|id| kept(id));
+        self.remote.forget_screens(|id| !kept(id));
         self.stop_blackouts.retain(kept_name);
         if let Some((_, stopping)) = &mut self.video_stopping {
             stopping.retain(kept_name);
@@ -213,7 +214,6 @@ impl SeraphimApp {
             }
             Edit::Remove(n) => {
                 self.show.remove_virtual(n);
-                self.remote.forget_screen(&virtuals::id(n));
                 self.forget_gone_virtuals();
                 let gone = |k: &MonitorKey| virtuals::number_of(k) == Some(n);
                 if self.selected.as_ref().is_some_and(gone) {

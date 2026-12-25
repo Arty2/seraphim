@@ -1606,7 +1606,11 @@ const SCENES: &[Scene] = &[
         } else if frame == 2 {
             let seen = second_projector(app).map(|k| k.id());
             let unseen = app.monitors().first().map(|m| m.key.id());
-            let numbers: Vec<u32> = app.show.virtual_screens.iter().map(|v| v.number).collect();
+            let devices = app.remote.status().map_or_else(Vec::new, |s| s.devices);
+            let numbers = devices
+                .iter()
+                .filter_map(|d| Some(app.show.virtual_screen(d.screen.as_deref()?)?.number));
+            let numbers: Vec<u32> = numbers.collect();
             for (n, id) in numbers.into_iter().zip([seen, unseen]) {
                 app.dispatch(ctx, Command::Virtual(Edit::Follow(n, id)));
             }

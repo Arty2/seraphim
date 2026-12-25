@@ -878,7 +878,8 @@ pub struct SeraphimApp {
     pub self_rect: Option<IRect>,
     /// The floating Show panel's window in desktop pixels, outlined in previews too.
     pub panel_rect: Option<IRect>,
-    /// The windows besides Seraphim's own (the floating Show panel, Settings, Devices), and
+    /// The windows besides Seraphim's own (the floating Show panel, Settings, Devices, the
+    /// widget's menus), and
     /// whether each is hidden from capture, as last set.
     windows_capture: Vec<(isize, bool)>,
     /// The pointer is over the widget (its background shows then, see-through or not).
@@ -1536,6 +1537,17 @@ impl SeraphimApp {
         }
         if answered {
             self.update_checked(ctx);
+        }
+    }
+
+    /// One of Seraphim's windows opened in this frame: another at once, as only the next
+    /// finds it to hide it from captures.
+    fn hide_new_windows(&self, ctx: &Context) {
+        let panel = views::pattern_window::window_title(ctx, self).is_some();
+        let open = [panel, self.settings_open, self.devices_open];
+        let open = open.into_iter().filter(|o| *o).count();
+        if !self.is_demo() && !ctx.embed_viewports() && self.windows_capture.len() < open {
+            ctx.request_repaint();
         }
     }
 
@@ -2357,8 +2369,8 @@ impl eframe::App for SeraphimApp {
         let panel = views::pattern_window::window_title(ctx, self)
             .and_then(|title| seraphim_win::shell::own_window(&title));
         self.panel_rect = panel.and_then(seraphim_win::shell::frame_bounds);
-        // The floating Show panel, Settings and Devices, with the PIN in it, as Seraphim's
-        // window: out of the previews and what devices are sent (Settings → Hide from Screen
+        // The floating Show panel, Settings, Devices, with the PIN in it, and the widget's
+        // menus, as Seraphim's window: out of the previews and what devices are sent (Settings → Hide from Screen
         // Captures); the Live picture marks where the panel covers the screen.
         let titles = [
             (self.settings_open, "settings-title"),
@@ -2366,10 +2378,17 @@ impl eframe::App for SeraphimApp {
         ];
         let open = titles.iter().filter(|(open, _)| *open);
         let dialogs = open.filter_map(|(_, id)| seraphim_win::shell::own_window(&self.i18n.t(id)));
+        // By a title Seraphim's own window has too.
+        let menus = (self.widget.as_ref())
+            .map(|_| seraphim_win::shell::own_windows(crate::widgets::MENU_TITLE))
+            .into_iter()
+            .flatten()
+            .filter(|h| self.hwnd != Some(*h));
         let hide = self.settings.window.hide_from_capture;
         let want: Vec<(isize, bool)> = panel
             .into_iter()
             .chain(dialogs)
+            .chain(menus)
             .map(|h| (h.0, hide))
             .collect();
         for w in want.iter().filter(|w| !self.windows_capture.contains(w)) {
@@ -2574,6 +2593,7 @@ impl eframe::App for SeraphimApp {
         } else {
             views::devices::closed(ui.ctx());
         }
+        self.hide_new_windows(ui.ctx());
         if self.profiles_open {
             dialogs::profiles::show(ui, self, &mut cmds);
         }
