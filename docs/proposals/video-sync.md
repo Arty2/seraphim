@@ -1,6 +1,6 @@
 # Videos in sync, and subtitles
 
-| Status | Idea (mockup drawn; the questions below are open) |
+| Status | Designed (decided 2026-12-25; nothing built) |
 |---|---|
 | Size | Medium (the clock, the lengths and the subtitles are small; trying it on real displays isn't) |
 | Depends on | mpv, for both |
@@ -29,13 +29,14 @@ moment apart, they stay apart. The owner's
   capture), without its subtitles, which would then be drawn by Seraphim. Worth trying if
   several 4K players prove too much for a PC; it doesn't help with different files.
 
-## Proposed
+## Decided
 1. The second option. The reference is the PC's clock, not one of the players, so a display that's
    unplugged or stops doesn't hold back the others.
-2. One switch for all displays, **Play in Sync**, in the Media section, with Carbon's
-   `network-time-protocol`. Displays join by their video's length alone: Live, played by mpv,
+2. One switch for all displays, **Play in Sync**, an icon in the Media section's play row, with Carbon's
+   `network-time-protocol`; the displays that take part show under it while it's on. It's apart from Sync
+   Settings, which sets the entire show together, not only the video. Displays join by their video's length alone: Live, played by mpv,
    from a file. Two groups of different lengths each keep their own time.
-3. The same length means the video tracks' lengths, less than one frame apart. The file's own length
+3. The same length means the video tracks' lengths, at most one frame apart. The file's own length
    won't do: a sound track that ends a little later changes it.
 4. Play, pause, stop, jumps and Loop go to the whole group. Volume, Mute, fit, position, turning and
    subtitles stay each display's.
@@ -45,6 +46,8 @@ moment apart, they stay apart. The owner's
 7. Subtitles are kept per display, as its other media settings are: none, a file beside the video with its name
    (`film.el.srt`), a track in the video, or a file picked. A picked file is a personal path: never in logs.
    Given to mpv as `sub-add`.
+8. When several displays play the same file, turning it on mutes all but the panel's display; any can be
+   unmuted. Displays with different files keep their sound.
 
 ## How it fits the code
 - core: `video_sync` (who is in a group, where a video should be, seek or nudge or leave alone), pure and tested;
@@ -61,9 +64,6 @@ moment apart, they stay apart. The owner's
 | 3 | The switch, the row of displays, Next, Loop | the mockup |
 
 ## Still open
-- Where the switch goes: in the play row, or a row of its own.
-- The sound when several displays play the same file: only the panel's display, or as each is set.
-- How different two lengths may be. One frame is strict: a file exported again may miss it.
 - How close it gets isn't measured. Displays with different refresh rates can't change
   picture at the same instant: up to one refresh apart is the best there is.
 - Whether virtual screens take part: a device plays its own copy, so later, if at all.

@@ -49,7 +49,7 @@ Rules:
 | [remote-control.md](remote-control.md) | Built in part (v0.5.0) | Large | The Show panel and soundboard from a phone or tablet, served by Seraphim on the local network |
 | [screen-reset.md](screen-reset.md) | Built | Small | Clear All in the Show panel: every section of one screen cleared in a click, on a top row after Blackout (the panic button) and FTB; Black stays |
 | [startup-widget.md](startup-widget.md) | Designed | Small | With Start with Windows on, a dropdown to start as the widget: Off, or where on the screen |
-| [video-sync.md](video-sync.md) | Idea, with a mockup | Medium | Videos of the same length play together on every display that has one, by the PC's clock; subtitles for each display |
+| [video-sync.md](video-sync.md) | Designed | Medium | Videos of the same length play together on every display that has one, by the PC's clock; subtitles for each display |
 | [virtual-duplicate.md](virtual-duplicate.md) | Idea | Medium | A display that shows a live copy of another, or of a joined pair, with its own timer and message over it: a speaker's view |
 | [virtual-screens.md](virtual-screens.md) | Built in part (v0.5.0) | Large | Screens with no monitor behind them, shown on the remote's Watch devices: a speaker's timer first, then an overflow room; NDI later |
 

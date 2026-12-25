@@ -9,7 +9,7 @@ lives in Git and `CHANGELOG.md`.
 the reviews marked "in v0.6.1" below** (checked as v0.6.0 was; **not run on Windows**). Next: as under v0.6.0.
 
 **Proposed, nothing built:** videos in sync and subtitles ([video-sync.md](proposals/video-sync.md), with a mockup).
-Next: the owner's answers to its open questions.
+Decided with the owner. Next: its phase 1, subtitles for each display.
 
 **v0.6.0, for the pre-release `v0.6.0-beta`: the owner's list and three code reviews** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on
 Linux, clippy for Windows, `--demo` under Wine, by hand and by `--screenshots`, and the devices' page in Chromium with made-up shows; **not run on Windows**). Next: the
