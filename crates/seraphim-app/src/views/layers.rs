@@ -57,10 +57,10 @@ pub fn paint_screen(
     let (picture, video, look) = app.media_shown(app.show.source(&id), screen, on_air);
     let (kx, ky) = app
         .virtual_of(&m.key)
-        .and_then(|v| app.followed(v))
-        .map_or((1.0, 1.0), |d| {
-            let of = |own: i32, its: i32| own as f32 / its.max(1) as f32;
-            (of(own.w, d.rect.w), of(own.h, d.rect.h))
+        .and_then(|v| app.followed_size(v))
+        .map_or((1.0, 1.0), |(w, h)| {
+            let of = |own: i32, its: u32| own as f32 / its.max(1) as f32;
+            (of(own.w, w), of(own.h, h))
         });
     let video = picture.is_none() && video.is_some();
     let [gr, gg, gb] = screen.background_rgb();

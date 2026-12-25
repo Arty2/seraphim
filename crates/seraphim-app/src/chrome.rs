@@ -289,8 +289,8 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     ui.add_space(10.0);
 }
 
-/// The ꙮ logo, as big as on the tiles' previews: all of it in the Live colour while any
-/// screen, a virtual one too, shows something (a pattern, media, the timer, a message, a mask or black), so
+/// The ꙮ logo, as big as on the tiles' previews: its seven eyes alone, as dots in the Live
+/// colour and each where it is in the logo, while any screen, a virtual one too, shows something (a pattern, media, the timer, a message, a mask or black), so
 /// it's seen with the Show panel closed; then a click opens the Show panel on the first of
 /// them. Otherwise the text's colour, and not a button.
 fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
@@ -318,7 +318,7 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         theme::live()
     };
-    Icon::Seraphim.paint(ui, r, color);
+    Icon::SeraphimLive.paint(ui, r, color);
     let resp = resp
         .on_hover_text(
             app.i18n

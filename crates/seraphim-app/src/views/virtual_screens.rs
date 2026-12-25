@@ -9,6 +9,7 @@ use seraphim_core::virtuals::VirtualScreen;
 
 use super::canvas::{BADGE, EYE_GAP, EYE_MARGIN, HEADER_GAP, HEADER_H, MARKER_DROP, SPEC_GAP};
 use super::inspector::edit_row;
+use crate::app::remote::Shows;
 use crate::app::virtuals::Edit;
 use crate::app::{Command, SeraphimApp};
 use crate::icons::Icon;
@@ -27,6 +28,8 @@ fn relation(app: &SeraphimApp, v: &VirtualScreen) -> Option<String> {
         |m| {
             if m.number == 0 {
                 crate::specs::title(&m)
+            } else if let Some((a, b)) = app.joined_pair(&m) {
+                format!("{} + {}", a.number, b.number)
             } else {
                 m.number.to_string()
             }
@@ -397,46 +400,65 @@ fn off_square(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
-/// Whose show it has, in a menu: its own, or a duplicate of a display's.
-pub(super) fn mirror_menu(
+/// What it shows, in a menu: a show of its own, or a display's. `more` go after those, and
+/// `now` is the one marked, if there's one.
+pub(super) fn shows_menu(
     ui: &mut Ui,
     app: &SeraphimApp,
-    v: &VirtualScreen,
-    out: &mut Vec<Command>,
-) {
+    now: Option<&Shows>,
+    more: Vec<(Shows, String)>,
+) -> Option<Shows> {
     let i18n = &app.i18n;
-    let mut ids: Vec<String> = Vec::new();
     // Not None: it shows its own picture, as a virtual screen.
-    let mut options = vec![(0usize, i18n.t("virtual-screen"))];
-    let connected = app.monitors().iter().filter(|m| m.mirror_of.is_none());
-    for m in connected {
-        ids.push(m.key.id());
-        let label = format!("{} · {}", m.number, crate::specs::title(m));
-        options.push((ids.len(), label));
-    }
+    let mut all = vec![(Shows::Own, i18n.t("virtual-screen"))];
+    let displays = app.followable().into_iter();
+    all.extend(displays.map(|(id, label)| (Shows::Display(id), label)));
+    // Either half of a joined pair is the pair.
+    let now = now.map(|n| match n {
+        Shows::Display(id) => Shows::Display(app.followed_as(id)),
+        other => other.clone(),
+    });
     // One that isn't connected, or a duplicate itself, stays listed while it's the one.
-    if let Some(id) = v.follows.as_ref().filter(|id| !ids.contains(id)) {
-        ids.push(id.clone());
-        let label = app.followed(v).map_or_else(
+    if let Some(Shows::Display(id)) = now.as_ref().filter(|n| !all.iter().any(|(s, _)| s == *n)) {
+        let label = app.display_with(id).map_or_else(
             || i18n.t("canvas-disconnected"),
             |m| crate::specs::title(&m),
         );
-        options.push((ids.len(), label));
+        all.push((Shows::Display(id.clone()), label));
     }
-    let now = (v.follows.as_ref())
-        .and_then(|id| ids.iter().position(|i| i == id))
-        .map_or(0, |i| i + 1);
-    if let Some(pick) = dropdown(ui, now, &options, VALUE_W) {
-        let id = pick.checked_sub(1).and_then(|i| ids.get(i).cloned());
-        out.push(Command::Virtual(Edit::Follow(v.number, id)));
+    all.extend(more);
+    let at = now.and_then(|n| all.iter().position(|(s, _)| *s == n));
+    let mut options: Vec<(Option<usize>, String)> = Vec::new();
+    if at.is_none() {
+        options.push((None, i18n.t("mirror-none")));
     }
+    let labels = all.iter().enumerate();
+    options.extend(labels.map(|(i, (_, label))| (Some(i), label.clone())));
+    let pick = dropdown(ui, at, &options, VALUE_W)??;
+    Some(all.swap_remove(pick).0)
+}
+
+/// What `v` shows.
+pub(super) fn shows(v: &VirtualScreen) -> Shows {
+    v.follows.clone().map_or(Shows::Own, Shows::Display)
+}
+
+/// The change that makes virtual screen `number` show `what`; none to another virtual one.
+pub(super) fn show_on(number: u32, what: Shows) -> Option<Command> {
+    let follows = match what {
+        Shows::Own => None,
+        Shows::Display(id) => Some(id),
+        Shows::Virtual(_) => return None,
+    };
+    Some(Command::Virtual(Edit::Follow(number, follows)))
 }
 
 /// A display's Mode, on a virtual screen.
 fn mode_rows(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Command>) {
     let i18n = &app.i18n;
     edit_row(ui, &i18n.t("k-mirror"), false, |ui| {
-        mirror_menu(ui, app, v, out);
+        let pick = shows_menu(ui, app, Some(&shows(v)), Vec::new());
+        out.extend(pick.and_then(|what| show_on(v.number, what)));
     });
     // It touches no display, so it can't be joined with one.
     edit_row(ui, &i18n.t("k-join"), false, |ui| {

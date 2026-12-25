@@ -9,7 +9,8 @@ use seraphim_core::virtuals::VirtualScreen;
 use seraphim_remote::DeviceView;
 
 use super::inspector::edit_row;
-use crate::app::remote::{Ask, Status, Trouble};
+use super::virtual_screens::{show_on, shows, shows_menu};
+use crate::app::remote::{Ask, Shows, Status, Trouble};
 use crate::app::{Command, SeraphimApp};
 use crate::dialogs::window;
 use crate::icons::Icon;
@@ -171,7 +172,7 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                         if i > 0 {
                             ui.add_space(DEVICE_GAP);
                         }
-                        device(ui, app, d, out);
+                        device(ui, app, d, devices, out);
                     }
                 });
             divider(ui);
@@ -349,23 +350,26 @@ fn paint_qr(ui: &Ui, r: Rect, code: &Qr, square: f32) {
     p.add(mesh);
 }
 
-/// One device: its header, the display it mirrors, as in the Inspector's Mode, and whether
-/// it controls the show instead.
-fn device(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
+/// One device: its header, what it mirrors, as in the Inspector's Mode, and whether it
+/// controls the show instead. `all`: every device.
+fn device(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    d: &DeviceView,
+    all: &[DeviceView],
+    out: &mut Vec<Command>,
+) {
     let t = |id: &str| app.i18n.t(id);
     let controls = d.role == Role::Control;
-    let own = (d.screen.as_deref())
-        .filter(|_| !controls)
-        .and_then(|id| app.show.virtual_screen(id));
     ui.push_id(d.id, |ui| {
-        header(ui, app, d, own, out);
+        header(ui, app, d, out);
         edit_row(ui, &t("devices-mirror"), false, |ui| {
-            let menu = ui.scope(|ui| match own {
-                Some(v) => super::virtual_screens::mirror_menu(ui, app, v, out),
-                None => {
-                    ui.add_enabled_ui(false, |ui| {
-                        dropdown(ui, 0, &[(0, t("mirror-none"))], VALUE_W)
-                    });
+            let menu = ui.scope(|ui| {
+                if controls {
+                    let none = [(0, t("mirror-none"))];
+                    ui.add_enabled_ui(false, |ui| dropdown(ui, 0, &none, VALUE_W));
+                } else {
+                    mirror_menu(ui, app, d, all, out);
                 }
             });
             menu.response.on_hover_text(t("devices-mirror-tip"));
@@ -382,35 +386,78 @@ fn device(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
     });
 }
 
-/// A device's header, as a tile's: the letter of its virtual screen (`own`), or a remote
-/// control's square, its name, and its browser and address. At the right, Flash and Disconnect.
-fn header(
+/// What device `d` mirrors: what its virtual screen shows, or one that another device has
+/// too, or that none has, by its letter.
+fn mirror_menu(
     ui: &mut Ui,
     app: &SeraphimApp,
     d: &DeviceView,
-    own: Option<&VirtualScreen>,
+    all: &[DeviceView],
     out: &mut Vec<Command>,
 ) {
+    let screen = d.screen.as_deref();
+    let shared = all
+        .iter()
+        .any(|o| o.id != d.id && o.screen.as_deref() == screen);
+    let virtual_one = screen.and_then(|id| app.show.virtual_screen(id));
+    // Its own: a pick changes that screen, not which one the device has.
+    let own = virtual_one.filter(|_| !shared);
+    let now = match virtual_one {
+        Some(v) if own.is_none() && v.follows.is_none() => Some(Shows::Virtual(v.id())),
+        Some(v) => Some(shows(v)),
+        None => screen.map(|id| Shows::Display(id.to_owned())),
+    };
+    let more = app.virtual_monitors(&[]);
+    let more = more
+        .iter()
+        .filter(|(v, _)| v.follows.is_none() && own.is_none_or(|own| own.number != v.number))
+        .map(|(v, m)| {
+            let label = format!("{} · {}", v.letter(), crate::specs::title(m));
+            (Shows::Virtual(v.id()), label)
+        });
+    let Some(pick) = shows_menu(ui, app, now.as_ref(), more.collect()) else {
+        return;
+    };
+    let change = own.and_then(|own| show_on(own.number, pick.clone()));
+    out.push(change.unwrap_or(Command::Remote(Ask::Show(d.id, pick))));
+}
+
+/// A device's header, as a tile's: the letter of its virtual screen, or a remote control's
+/// square, its name, and its browser and address. At the right, Flash and Disconnect.
+fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
     use super::inspector::{BADGE_GAP, HEADER_BADGE, Name, header_badge_font, sub_font};
     let t = |id: &str| app.i18n.t(id);
     let size = vec2(ui.available_width(), HEADER_BADGE);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let badge = Rect::from_min_size(rect.min, egui::Vec2::splat(HEADER_BADGE));
     let (fill, stroke) = (super::canvas::NUMBER_FILL, super::canvas::NUMBER_STROKE);
-    // A display the audience doesn't see isn't for devices: nothing of it gets there.
-    let shut = own.is_some_and(|v| !app.show.is_open_to_devices(&v.id()));
+    // Only what's open to devices gets there.
+    let controls = d.role == Role::Control;
+    let screen = (d.screen.as_deref()).filter(|id| app.show.is_open_to_devices(id));
+    let shut = !controls && screen.is_none();
     let gone = !d.connected || shut;
-    match own {
-        _ if gone => crate::widgets::remote_off_badge(ui, badge, theme::GONE, theme::GONE),
-        Some(v) => {
-            let font = header_badge_font();
-            crate::widgets::letter_badge(ui, badge, &v.letter(), font, fill, stroke);
-        }
-        None => crate::widgets::controller_badge(ui, badge, fill, stroke),
+    if gone {
+        crate::widgets::remote_off_badge(ui, badge, theme::GONE, theme::GONE);
+    } else if controls {
+        crate::widgets::controller_badge(ui, badge, fill, stroke);
+    } else {
+        let id = screen.unwrap_or_default();
+        // A display's number, when there was no room for a virtual screen.
+        let sign = app.show.virtual_screen(id).map_or_else(
+            || (app.display_with(id)).map_or_else(String::new, |m| m.number.to_string()),
+            VirtualScreen::letter,
+        );
+        crate::widgets::letter_badge(ui, badge, &sign, header_badge_font(), fill, stroke);
     }
 
+    // On the name's line, as the Inspector's power button.
+    let middle = badge.top() + super::canvas::MARKER_DROP + theme::ICON_SMALL / 2.0;
+    let line = Rect::from_x_y_ranges(
+        rect.x_range(),
+        egui::Rangef::point(middle).expand(theme::BUTTON_H / 2.0),
+    );
     let row = egui::UiBuilder::new()
-        .max_rect(rect)
+        .max_rect(line)
         .layout(Layout::right_to_left(Align::Center));
     let mut buttons = ui.new_child(row);
     let quiet = |icon| Btn::icon(icon).kind(Kind::Quiet);
@@ -432,7 +479,6 @@ fn header(
     let right = buttons.min_rect().left() - BADGE_GAP;
 
     let left = badge.right() + BADGE_GAP;
-    let middle = badge.top() + super::canvas::MARKER_DROP + theme::ICON_SMALL / 2.0;
     let name = Name {
         id: Id::unique(("device name", d.id)),
         shown: &d.name,

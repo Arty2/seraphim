@@ -31,14 +31,23 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   Not checked: on Windows 10 with the taskbar at the top or left, whether a maximized window's stored place
   (`rcNormalPosition`, counted from the work area) returns off by the taskbar's size.
 - Devices' window (`views/devices.rs`; it and Settings share `dialogs/window.rs`): each device has a tile's
-  header, renamed as in the Inspector (`inspector::typed_over`), Mirror (`virtual_screens::mirror_menu`, the Inspector's
-  Duplicate) and Control. Each device that mirrors has a virtual screen of its own (`Show::virtual_for_device`, given by
-  `give_screens`): a free one as it is, else a new one that duplicates the first audience display. As it takes Control or
-  is disconnected, one nobody set up goes. Two devices can't share one anymore. Tried in the demo only, whose
+  header, renamed as in the Inspector (`inspector::typed_over`), Mirror (`virtual_screens::shows_menu`, the Inspector's
+  Duplicate, with the other virtual screens after it, so two devices can share one) and Control. Each device that mirrors
+  gets a virtual screen (`Show::screen_for_device`, by `give_screens`): a free one as it is, unless something the audience
+  isn't meant to see is on it, else a new one that duplicates the first audience display; with none there, nothing. As it
+  takes Control, is disconnected or gets another, one nobody set up goes. Tried in the demo only, whose
   two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
   Not decided: a device count in the toolbar and a wireless
   mark ([devices.html](../design/mockups/devices.html)), the joined shape on
   the devices' page, larger pictures on a tablet.
+- A joined pair is one choice under Mirror and Duplicate (`SeraphimApp::followable`), and a device gets the pair's whole
+  picture: its live desktop is both displays' in one (`Span::desktop_places`, `remote::live::Whole`, `win/live.rs`), a half
+  the audience doesn't see, or that's black, left black. Not run on Windows.
+- Three code reviews and two security audits of Devices (the server, joining, requests, the page's reads, TLS, the updater):
+  Settings and Devices, with its PIN, are kept out of screen captures as Seraphim's window is (they showed in the live
+  picture and in OBS); a request waiting when its device loses Control, or its screen is closed to devices, isn't carried
+  out; hidden and direction characters are left out of devices' names; a letter's next screen isn't an earlier device's.
+- The logo while something is live is its seven eyes as dots (`assets/icon/seraphim-live.svg`), each on its eye.
 - The canvas always shows an overlap's two dashed lines; Seam Line is for a plain seam, and for the displays themselves.
 - The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
 - Devices moved from the Show panel's title bar to the toolbar (`views/devices.rs`); the virtual screens' settings
@@ -764,7 +773,7 @@ a screenshot never replaces a file):
   the dot-in-circle icon when it fits; Preview has none. Dividers stop at the right edge
   and leave the left margin.
 - Floating Show panel: hidden from capture with Seraphim's window (Settings → Hide from
-  Screen Captures, on by default; `panel_capture`). In the panel's header pictures,
+  Screen Captures, on by default; `windows_capture`). In the panel's header pictures,
   Preview outlines Seraphim's windows (`canvas::self_marker`); Live fills their places
   (when hidden from capture) and outlines them in white (`header::own_windows_live`).
   Not tried on Windows.

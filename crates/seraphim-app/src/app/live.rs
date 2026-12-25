@@ -4,11 +4,9 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use seraphim_core::model::IRect;
 use seraphim_core::remote::live::Writer;
-use seraphim_core::settings::ScreenResolution;
 use seraphim_remote::Server;
-use seraphim_win::live::LiveDisplay;
+use seraphim_win::live::{LiveDisplay, Source};
 
 /// How long after one failed it's tried again.
 const RETRY: Duration = Duration::from_secs(10);
@@ -16,9 +14,6 @@ const RETRY: Duration = Duration::from_secs(10);
 /// How long one goes on with no device watching: a page asks again at once when its film
 /// ends, and shouldn't wait for a new capture.
 pub(super) const LINGER: Duration = Duration::from_secs(3);
-
-/// A display that may be sent: its name in Windows, where it is, and how large it's sent.
-pub(super) type Source = (String, IRect, ScreenResolution);
 
 /// The ones being sent, by the ids the state names them with.
 #[derive(Default)]
@@ -69,8 +64,7 @@ impl Lives {
             };
             let out = server.live(&id);
             let mut writer: Option<Writer> = None;
-            let (name, rect, most) = source.clone();
-            let started = LiveDisplay::start(name, rect, most, move |encoded, size| {
+            let started = LiveDisplay::start(source.clone(), move |encoded, size| {
                 let w = writer.get_or_insert_with(|| Writer::new(size));
                 if let Some(piece) = w.picture(encoded) {
                     out.send(piece);

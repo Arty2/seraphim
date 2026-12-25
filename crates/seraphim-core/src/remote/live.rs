@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+use crate::model::IRect;
 use crate::settings::ScreenResolution;
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
@@ -121,6 +122,76 @@ impl Nv12 {
         )
         .ok()
     }
+}
+
+/// One picture made of several displays'.
+#[derive(Debug, Default)]
+pub struct Whole {
+    resizer: Resizer,
+    /// One of them in its new size.
+    part: Vec<u8>,
+    /// RGBA, black where there's none of them.
+    pub rgba: Vec<u8>,
+}
+
+impl Whole {
+    /// Black, `size` large.
+    pub fn clear(&mut self, size: (u32, u32)) {
+        self.rgba.clear();
+        let black = [0, 0, 0, u8::MAX];
+        self.rgba
+            .extend(black.repeat(size.0 as usize * size.1 as usize));
+    }
+
+    /// Puts `rgba`, `from` in size, at `at`, on this picture of size `size`; what's outside
+    /// is left out. One with fewer bytes than its size says isn't put there.
+    pub fn put(&mut self, size: (u32, u32), rgba: &[u8], from: (u32, u32), at: IRect) {
+        let _ = self.try_put(size, rgba, from, at);
+    }
+
+    fn try_put(
+        &mut self,
+        size: (u32, u32),
+        rgba: &[u8],
+        (w, h): (u32, u32),
+        at: IRect,
+    ) -> Option<()> {
+        let (tw, th) = (u32::try_from(at.w).ok()?, u32::try_from(at.h).ok()?);
+        let bytes = |w: u32, h: u32| w as usize * h as usize * 4;
+        let rgba = rgba.get(..bytes(w, h)).filter(|b| !b.is_empty())?;
+        self.part.resize(bytes(tw, th), 0);
+        let from = ImageRef::new(w, h, rgba, PixelType::U8x4).ok()?;
+        let mut to = Image::from_slice_u8(tw, th, &mut self.part, PixelType::U8x4).ok()?;
+        let how = ResizeOptions::new()
+            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+            .use_alpha(false);
+        self.resizer.resize(&from, &mut to, &how).ok()?;
+        let all = IRect::new(0, 0, size.0.cast_signed(), size.1.cast_signed());
+        let (left, right) = (at.x.max(0), at.right().min(all.w));
+        if left >= right {
+            return None;
+        }
+        // Nothing here is negative: both rectangles hold it.
+        let index = |x: i32, y: i32, w: i32| (y as usize * w as usize + x as usize) * 4;
+        let row = (right - left) as usize * 4;
+        for y in at.y.max(0)..at.bottom().min(all.h) {
+            let from = index(left - at.x, y - at.y, at.w);
+            let to = index(left, y, all.w);
+            let from = self.part.get(from..from + row)?;
+            self.rgba.get_mut(to..to + row)?.copy_from_slice(from);
+        }
+        Some(())
+    }
+}
+
+/// `r`, in a picture `from` large, in the same one `to` large: what touched still does.
+pub fn scaled(r: IRect, from: (u32, u32), to: (u32, u32)) -> IRect {
+    let at = |v: i32, from: u32, to: u32| {
+        (f64::from(v) * f64::from(to) / f64::from(from.max(1))).round() as i32
+    };
+    let (x, y) = (at(r.x, from.0, to.0), at(r.y, from.1, to.1));
+    let (right, bottom) = (at(r.right(), from.0, to.0), at(r.bottom(), from.1, to.1));
+    IRect::new(x, y, right - x, bottom - y)
 }
 
 /// The parts (NAL units) of an encoder's output, without the start codes between them.
@@ -368,6 +439,31 @@ fn fragment(number: u32, key: bool, sample: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_displays_make_one_picture() {
+        let of = |c: u8, n: usize| [c, c, c, 255].repeat(n);
+        let mut whole = Whole::default();
+        whole.clear((4, 2));
+        // The second starts half way, goes out at the right, and the first lies over it.
+        whole.put((4, 2), &of(20, 8), (4, 2), IRect::new(1, 0, 4, 2));
+        whole.put((4, 2), &of(10, 4), (2, 2), IRect::new(0, 0, 2, 1));
+        let grey: Vec<u8> = whole.rgba.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(grey, [10, 10, 20, 20, 0, 20, 20, 20]);
+        // One with too few bytes, or wholly outside, changes nothing.
+        let before = whole.rgba.clone();
+        whole.put((4, 2), &[1, 2], (2, 2), IRect::new(0, 0, 2, 2));
+        whole.put((4, 2), &of(9, 4), (2, 2), IRect::new(4, 0, 2, 2));
+        whole.put((4, 2), &of(9, 4), (2, 2), IRect::new(-2, 0, 2, 2));
+        assert_eq!(whole.rgba, before);
+        // Halves still touch at an odd size.
+        let halves = [
+            IRect::new(0, 0, 1920, 1080),
+            IRect::new(1920, 0, 1920, 1080),
+        ];
+        let [a, b] = halves.map(|r| scaled(r, (3840, 1080), (1278, 360)));
+        assert_eq!((a.right(), b.right()), (b.x, 1278));
+    }
 
     #[test]
     fn a_screen_is_sent_in_its_shape_and_never_larger() {

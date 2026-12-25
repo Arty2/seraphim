@@ -84,7 +84,65 @@ impl SeraphimApp {
 
     /// The display a virtual screen follows, connected or not.
     pub fn followed(&self, v: &VirtualScreen) -> Option<Monitor> {
-        let id = v.follows.as_deref()?;
+        self.display_with(v.follows.as_deref()?)
+    }
+
+    /// The size of what a virtual screen follows: a display, or the joined pair it's in.
+    pub fn followed_size(&self, v: &VirtualScreen) -> Option<(u32, u32)> {
+        let m = self.followed(v)?;
+        Some(self.span_of(&m.key).map_or_else(
+            || (m.rect.w.unsigned_abs(), m.rect.h.unsigned_abs()),
+            |s| (s.width, s.height),
+        ))
+    }
+
+    /// The displays there are to duplicate, by the id to follow and how they're called: a
+    /// joined pair is one, by the half the audience sees.
+    pub fn followable(&self) -> Vec<(String, String)> {
+        let all = self.monitors().iter().filter(|m| m.mirror_of.is_none());
+        all.filter_map(|m| {
+            let label = |m: &Monitor| (m.number.to_string(), crate::specs::title(m));
+            let Some((lead, follow)) = self.joined_pair(m) else {
+                let (number, name) = label(m);
+                return Some((m.key.id(), format!("{number} · {name}")));
+            };
+            if lead.key != m.key {
+                return None;
+            }
+            let ((a, name_a), (b, name_b)) = (label(lead), label(follow));
+            Some((
+                self.followed_as(&m.key.id()),
+                format!("{a} + {b} · {name_a} + {name_b}"),
+            ))
+        })
+        .collect()
+    }
+
+    /// The id [`Self::followable`] has for display `id`: a joined pair's, for either half.
+    pub fn followed_as(&self, id: &str) -> String {
+        let m = self.monitors().iter().find(|m| m.key.id() == id);
+        let Some((lead, follow)) = m.and_then(|m| self.joined_pair(m)) else {
+            return id.to_owned();
+        };
+        let seen = |m: &Monitor| self.show.is_audience(&m.key.id());
+        let one = if !seen(lead) && seen(follow) {
+            follow
+        } else {
+            lead
+        };
+        one.key.id()
+    }
+
+    /// The joined pair `m` is in, the left or top one first.
+    pub fn joined_pair(&self, m: &Monitor) -> Option<(&Monitor, &Monitor)> {
+        let span = self.span_of(&m.key)?;
+        let [a, b] = span.slices.map(|(key, _)| key);
+        let find = |key: &MonitorKey| self.monitors().iter().find(|m| m.key == *key);
+        Some((find(&a)?, find(&b)?))
+    }
+
+    /// The display with this id in the show, connected or not.
+    pub fn display_with(&self, id: &str) -> Option<Monitor> {
         self.monitors()
             .iter()
             .find(|m| m.key.id() == id)
@@ -155,6 +213,7 @@ impl SeraphimApp {
             }
             Edit::Remove(n) => {
                 self.show.remove_virtual(n);
+                self.remote.forget_screen(&virtuals::id(n));
                 self.forget_gone_virtuals();
                 let gone = |k: &MonitorKey| virtuals::number_of(k) == Some(n);
                 if self.selected.as_ref().is_some_and(gone) {

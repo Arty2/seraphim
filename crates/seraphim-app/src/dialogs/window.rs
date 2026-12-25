@@ -36,11 +36,13 @@ fn place(
     let ppp = ctx
         .input(|i| i.viewport().native_pixels_per_point)
         .unwrap_or(1.0);
-    let centre = pos2(
-        (window.x + window.w / 2) as f32 / ppp,
-        (window.y + window.h / 2) as f32 / ppp,
+    let window = Rect::from_min_size(
+        pos2(window.x as f32, window.y as f32) / ppp,
+        vec2(window.w as f32, window.h as f32) / ppp,
     );
-    let at = (centre - size / 2.0).max(egui::Pos2::ZERO);
+    // Never past Seraphim's corner, where there may be no display. It may be left of or above
+    // the main one: less than 0.
+    let at = (window.center() - size / 2.0).max(window.min);
     ctx.data_mut(|d| d.insert_temp(place_id(name), at));
     Some(at)
 }

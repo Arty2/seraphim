@@ -267,9 +267,14 @@ Tick what works; note what doesn't.
 - [ ] Devices, with a mirroring phone and a controlling one: the switch says Enabled; each has a header as a
       tile's, with its letter (or a hand), its name, browser and address. The button after
       the name changes it: Enter keeps, Esc leaves it and the window stays open. The circle with a slash disconnects.
-      Mirror is the Inspector's Duplicate menu, and both say the same. Pick a display the audience doesn't see:
+      Mirror is the Inspector's Duplicate menu, and both say the same; it also has the virtual screens, to share one. Pick a display the audience doesn't see:
       Disconnected stands in the address's place, and its tooltip says why. Control on: Mirror is grayed out, and
       its letter leaves the canvas unless it was renamed or set up; off: it mirrors again.
+- [ ] Two displays joined, both for the audience: Mirror lists them once (2 + 3), and a phone that mirrors them shows
+      the desktop across both, then a timer drawn once. Unmark one: its half of the desktop turns black on the phone.
+- [ ] Remote Devices open over an audience display that a phone mirrors, and over one OBS captures: neither shows it, nor
+      Settings (Settings → Hide from Screen Captures on). Seraphim on a display left of the main one: both open there.
+- [ ] The logo turns into red dots while something is live, and back: nothing beside it or in it moves.
 - [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
       Previews → Preview Button in the Toolbar keeps it there.
 - [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it
@@ -514,8 +519,8 @@ Needs a phone or tablet on the PC's network; two are better.
       it and no display does. Its Inspector looks as a display's:
       rename it with the pencil; Join With is greyed out. Duplicate display 2: it shows what 2
       does, stands above or below 2 on the canvas, its Inspector says Duplicate of 2, and the Show panel opens on 2. Restart: it's still there. Close the device's page,
-      then click the disconnected icon in A's square: A is gone. Two phones: A and B. Close A's page: the next device to join gets A as it
-      was. A phone with Control: its browser and address are on its card.
+      then click the disconnected icon in A's square: A is gone. Two phones: A and B. Disconnect A's phone after renaming A: the next
+      device to join gets A as it was. A phone with Control: its browser and address are on its card.
 - [ ] **Virtual screen's picture**: A duplicates an audience display with nothing over its desktop. 1080p
       is sharper on the device than 720p, and the picture comes back by itself after the change (watch
       the processor and the Wi-Fi). Fit, Cover and Stretch on a phone and a 16:10 tablet, and on

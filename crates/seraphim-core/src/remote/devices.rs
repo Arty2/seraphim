@@ -237,22 +237,41 @@ impl Devices {
     }
 }
 
-/// A name fit to show and save: one line, no control characters, not too long.
+/// Whether a character shows nothing itself but may turn the text round it, or hide that two
+/// names differ. The joiners inside an emoji and some scripts' words aren't among them.
+fn is_hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
+/// Joins letters or emoji; nothing by itself.
+fn is_joiner(c: char) -> bool {
+    matches!(c, '\u{200c}' | '\u{200d}')
+}
+
+/// A name fit to show and save: one line, no control or hidden characters, not too long.
 fn clean_name(name: &str) -> String {
+    if !says_something(name) {
+        return "Device".to_owned();
+    }
     let n: String = name
         .chars()
+        .filter(|c| !is_hidden(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .take(MAX_NAME_CHARS)
         .collect();
-    let n = n.trim();
-    if n.is_empty() { "Device" } else { n }.to_owned()
+    n.trim().to_owned()
 }
 
-/// Whether a name has anything to show: not only spaces and control characters.
+/// Whether a name has anything to show: not only spaces, control and hidden characters.
 pub fn says_something(name: &str) -> bool {
     name.chars()
+        .filter(|c| !is_hidden(*c))
         .take(MAX_NAME_CHARS)
-        .any(|c| !c.is_control() && !c.is_whitespace())
+        .any(|c| !c.is_control() && !c.is_whitespace() && !is_joiner(c))
 }
 
 /// What to call a device at first, from its browser's `User-Agent`.
@@ -436,6 +455,10 @@ mod tests {
     fn names_are_one_clean_line() {
         assert_eq!(clean_name(" a\nb\u{1b} "), "a b");
         assert_eq!(clean_name("\t"), "Device");
+        // Nothing turns the text round, or makes a name look like another's.
+        assert_eq!(clean_name("\u{202e}iPad\u{200b}"), "iPad");
+        assert_eq!(clean_name("\u{200d}\u{feff}"), "Device");
+        assert_eq!(clean_name("👩\u{200d}🚀"), "👩\u{200d}🚀");
         assert_eq!(clean_name(&"é".repeat(99)).chars().count(), MAX_NAME_CHARS);
     }
 

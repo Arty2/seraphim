@@ -202,7 +202,12 @@ fn show(message: &str) -> State {
             &NoMedia,
         )
     };
-    let open = |s: ScreenState| ScreenState { open: true, ..s };
+    // A display is open because the audience sees it.
+    let open = |s: ScreenState| ScreenState {
+        open: true,
+        audience: true,
+        ..s
+    };
     State {
         screens: vec![
             open(screen("ID-ONE", "1", &s)),
@@ -379,6 +384,36 @@ fn a_request_told_it_failed_isnt_carried_out_later() {
     // The app is busy: nobody takes the request.
     assert_eq!(post(&s, "/do", &cookie, panic).status, 503);
     assert!(s.asks().is_empty());
+}
+
+#[test]
+fn a_request_waiting_when_control_is_taken_away_isnt_carried_out() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let wakes = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&wakes);
+    let s = Server::start(Config {
+        wake: Box::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }),
+        ..config()
+    })
+    .unwrap();
+    let cookie = join(&s);
+    let id = s.devices()[0].id;
+    s.set_role(id, Role::Control);
+    let before = wakes.load(Ordering::SeqCst);
+    let panic = r#"{"version":1,"command":"panic","state":"on"}"#;
+    let port = s.port();
+    std::thread::scope(|scope| {
+        let asked =
+            scope.spawn(|| send_port(port, &post_text("https://pc", "/do", &cookie, panic)));
+        eventually("the app is told of it", || {
+            wakes.load(Ordering::SeqCst) > before
+        });
+        s.set_role(id, Role::Watch);
+        assert!(s.asks().is_empty());
+        assert_eq!(asked.join().unwrap().status, 503);
+    });
 }
 
 #[test]
@@ -588,6 +623,7 @@ fn plays(id: &'static str) -> State {
     State {
         screens: vec![ScreenState {
             open: true,
+            audience: true,
             ..ScreenState::new(
                 "ID-ONE".into(),
                 "1".into(),
@@ -772,6 +808,21 @@ fn a_live_picture_goes_only_where_the_desktop_shows_and_only_while_watched() {
     }
     events.0.read_to_string(&mut rest).unwrap();
     assert_eq!(get(&s, "/live/abc", &cookie).status, 404);
+}
+
+#[test]
+fn a_new_device_isnt_shown_a_screen_the_audience_doesnt_see() {
+    let s = start();
+    // Open, as a virtual screen is, but with notes for the speaker on it.
+    let mut state = show("Wrap up");
+    state.screens[0].audience = false;
+    state.screens[1].audience = false;
+    s.publish(state);
+    let mut e = Events::open(&s, &join(&s));
+    assert!(!e.until(r#""role":"watch""#).contains("Wrap up"));
+    // Someone's choice gives it.
+    s.set_screen(s.devices()[0].id, Some("ID-ONE".into()));
+    e.until("Wrap up");
 }
 
 #[test]

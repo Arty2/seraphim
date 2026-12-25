@@ -9,6 +9,9 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use egui::Context;
+use seraphim_core::control::Reply;
+use seraphim_core::model::{IRect, MonitorKey};
+use seraphim_core::remote::Refused;
 use seraphim_core::remote::devices::{Device, DeviceId, Devices, Reached, Role, TokenHash};
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
@@ -19,8 +22,20 @@ use seraphim_core::remote::state::{
 use seraphim_core::remote::videos::{self, Counted, Playing};
 use seraphim_core::settings::ScreenResolution;
 use seraphim_remote::{DeviceView, Server};
+use seraphim_win::live::{Part, Source};
 
 use super::SeraphimApp;
+
+/// What a virtual screen, or a device, shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shows {
+    /// A show of its own.
+    Own,
+    /// A display, by its id in the show.
+    Display(String),
+    /// A virtual screen that's there, by its id.
+    Virtual(String),
+}
 
 /// What Devices asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +46,8 @@ pub enum Ask {
     /// Which of the PC's addresses the link and the QR code hold.
     Address(Ipv4Addr),
     Role(DeviceId, Role),
+    /// What a device that only mirrors shows.
+    Show(DeviceId, Shows),
     Rename(DeviceId, String),
     Flash(DeviceId),
     Disconnect(DeviceId),
@@ -128,7 +145,7 @@ impl MadeUp {
                     self.pin = Pin::from_random(bytes);
                 }
             }
-            Ask::Flash(_) | Ask::On(_) | Ask::Address(_) => {}
+            Ask::Flash(_) | Ask::On(_) | Ask::Address(_) | Ask::Show(..) => {}
         }
     }
 }
@@ -253,6 +270,30 @@ impl Remote {
 
     pub(super) fn displays_changed(&mut self) {
         self.lives.displays_changed();
+    }
+
+    /// Virtual screen `screen` is gone: the next with its letter isn't for the devices that
+    /// had it, there or not.
+    pub(super) fn forget_screen(&mut self, screen: &str) {
+        let has = |s: &Option<String>| s.as_deref() == Some(screen);
+        if let Some(status) = self.status() {
+            for d in status.devices.iter().filter(|d| has(&d.screen)) {
+                self.set_screen(d.id, None);
+            }
+            return;
+        }
+        let ids: Vec<DeviceId> = (self.devices.iter())
+            .filter(|(_, d)| has(&d.screen))
+            .map(|(id, _)| id)
+            .collect();
+        for id in &ids {
+            if let Some(d) = self.devices.get_mut(*id) {
+                d.screen = None;
+            }
+        }
+        if !ids.is_empty() {
+            self.save_again = Some(Instant::now());
+        }
     }
 
     /// Gives device `id` a screen, or none.
@@ -456,7 +497,12 @@ impl SeraphimApp {
                 command = crate::freeze::command_name(&ask.request),
                 "remote: request"
             );
-            let reply = self.control_from_device(ctx, ask.request.clone());
+            // The server went by the state it had: a screen may have been closed to devices since.
+            let reply = if self.remote_state().is_shut_to(&ask.request) {
+                Reply::failed(Refused::Shut.to_string())
+            } else {
+                self.control_from_device(ctx, ask.request.clone())
+            };
             ask.answer(reply);
         }
         // What they asked for may have changed what plays.
@@ -526,8 +572,8 @@ impl SeraphimApp {
         let Some(devices) = self.remote.status().map(|s| s.devices) else {
             return;
         };
-        let mirrors = |d: &&DeviceView| d.connected && d.role == Role::Watch;
-        if !devices.iter().any(|d| mirrors(&d)) {
+        let mirrors = |d: &DeviceView| d.connected && d.role == Role::Watch;
+        if !devices.iter().any(mirrors) {
             return;
         }
         // What a device sees at first.
@@ -535,24 +581,41 @@ impl SeraphimApp {
         let display = displays
             .map(|m| m.key.id())
             .find(|id| self.show.is_audience(id));
-        let mut shown: Vec<String> = Vec::new();
-        for d in devices.iter().filter(mirrors) {
-            let others = devices.iter().filter(|o| o.id != d.id);
-            let mut kept: Vec<String> = others.filter_map(|o| o.screen.clone()).collect();
-            kept.extend(shown.iter().cloned());
-            let has = d.screen.as_deref();
-            let own = self
-                .show
-                .virtual_for_device(has, &shown, &kept, display.as_deref());
-            if own.is_some() && own != d.screen {
+        // By device: the screens change as they're given.
+        let mut has: Vec<(DeviceId, Option<String>)> =
+            devices.iter().map(|d| (d.id, d.screen.clone())).collect();
+        for (i, d) in devices.iter().enumerate().filter(|(_, d)| mirrors(d)) {
+            let others = has.iter().filter(|(id, _)| *id != d.id);
+            let kept: Vec<String> = others.filter_map(|(_, s)| s.clone()).collect();
+            let screen =
+                self.show
+                    .screen_for_device(d.screen.as_deref(), &kept, display.as_deref());
+            if screen != d.screen {
                 self.demo_redraw = true;
-                self.remote.set_screen(d.id, own.clone());
+                self.remote.set_screen(d.id, screen.clone());
+                has[i].1 = screen;
             }
-            shown.extend(own);
         }
     }
 
-    /// Device `id` no longer mirrors: its virtual screen goes too, unless it was set up.
+    /// Device `id` shows `what` from now on.
+    fn device_shows(&mut self, id: DeviceId, what: &Shows) {
+        self.demo_redraw = true;
+        let screen = match what {
+            Shows::Virtual(screen) => Some(screen.clone()),
+            Shows::Own => self.show.add_virtual_of(None),
+            // With no room for one more, the display itself.
+            Shows::Display(display) => {
+                (self.show.add_virtual_of(Some(display))).or_else(|| Some(display.clone()))
+            }
+        };
+        if screen.is_some() {
+            self.leave_screen(id);
+            self.remote.set_screen(id, screen);
+        }
+    }
+
+    /// Device `id` leaves its screen: its virtual screen goes too, unless it was set up.
     fn leave_screen(&mut self, id: DeviceId) {
         let devices = self.remote.status().map_or_else(Vec::new, |s| s.devices);
         let Some(screen) = devices
@@ -570,7 +633,6 @@ impl SeraphimApp {
             .map(|v| v.number);
         if let Some(n) = untouched {
             self.edit_virtual(super::virtuals::Edit::Remove(n));
-            self.remote.set_screen(id, None);
         }
     }
 
@@ -595,7 +657,7 @@ impl SeraphimApp {
                 s.audience = self.show.is_audience(&id);
                 s.blackout = self.is_blacked_out(&m.gdi_name);
                 s.open = self.show.is_open_to_devices(&id);
-                s.desktop = self.desktop_id(&s, &id);
+                s.desktop = self.desktop_id(&s);
                 s
             })
             .collect();
@@ -613,15 +675,13 @@ impl SeraphimApp {
                     id: source,
                 },
             );
-            s.copy_of = self
-                .followed(v)
-                .map(|d| (d.rect.w.unsigned_abs(), d.rect.h.unsigned_abs()));
+            s.copy_of = self.followed_size(v);
             s.fit = v.fit;
             s.turned_deg = u32::from(v.rotation.degrees());
             s.audience = self.show.is_audience(source);
             s.blackout = self.virtual_black(v);
             s.open = self.show.is_open_to_devices(&id);
-            s.desktop = self.desktop_id(&s, source);
+            s.desktop = self.desktop_id(&s);
             screens.push(s);
         }
         let playing = self.sound_playing();
@@ -731,21 +791,72 @@ impl SeraphimApp {
             .filter(|n| Self::media_name_ok(n) && media_kind(n) != MediaKind::Camera)
     }
 
-    /// What devices call the desktop of display `source`, which screen `s` shows, while
-    /// the audience sees it and nothing covers it.
-    fn desktop_id(&self, s: &ScreenState, source: &str) -> Option<String> {
+    /// What devices call the desktop that screen `s` shows, while the audience sees it and
+    /// nothing covers it.
+    fn desktop_id(&self, s: &ScreenState) -> Option<String> {
         // The demo's displays aren't there; what is, is the PC's own.
-        if self.is_demo() {
+        if self.is_demo() || !s.audience || !s.shows_desktop() {
             return None;
         }
-        let there = self.monitors().iter().any(|m| m.key.id() == source);
-        // Each size is a film of its own; screens that share both share it.
-        let size = match self.sent_at(&s.id) {
+        let source = self.live_source(&s.id)?;
+        // Each size is a film of its own, and each set of displays; screens that share both
+        // share it.
+        let size = match source.most {
             ScreenResolution::P720 => "",
             ScreenResolution::P1080 => " 1080p",
         };
-        (s.audience && there && s.shows_desktop())
-            .then(|| videos::id(&self.remote.salt, &format!("desktop {source}{size}")))
+        let of = |p: &Part| {
+            let m = self.monitors().iter().find(|m| m.gdi_name == p.gdi_name)?;
+            Some(m.key.id())
+        };
+        let parts: Vec<String> = source.parts.iter().filter_map(of).collect();
+        let what = format!("desktop {}{size}", parts.join(" + "));
+        // A half alone isn't that display alone.
+        let what = match source.parts.as_slice() {
+            [p] if (p.at.w.unsigned_abs(), p.at.h.unsigned_abs()) != source.size => {
+                format!("{what} of {:?} in {:?}", p.at, source.size)
+            }
+            _ => what,
+        };
+        Some(videos::id(&self.remote.salt, &what))
+    }
+
+    /// The displays whose desktops screen `id` shows: its own, or the one a virtual screen
+    /// duplicates, with the one that's joined to. A joined one the audience doesn't see, or
+    /// that's black, is left out.
+    fn live_source(&self, id: &str) -> Option<Source> {
+        let source = self.show.source(id);
+        let m = self.monitors().iter().find(|m| m.key.id() == source)?;
+        let most = self.sent_at(id);
+        let span = (self.span_of(&m.key)).filter(|_| seraphim_core::remote::is_virtual(id));
+        let Some(span) = span else {
+            let (w, h) = (m.rect.w, m.rect.h);
+            return Some(Source {
+                parts: vec![Part {
+                    gdi_name: m.gdi_name.clone(),
+                    rect: m.rect,
+                    at: IRect::new(0, 0, w, h),
+                }],
+                size: (w.unsigned_abs(), h.unsigned_abs()),
+                most,
+            });
+        };
+        let carried = seraphim_core::join::join_of(&self.joins, &m.key).is_some_and(|j| j.desktop);
+        let part = |(key, at): (MonitorKey, IRect)| {
+            let o = self.monitors().iter().find(|o| o.key == key)?;
+            let seen = self.show.is_audience(&key.id()) && !self.is_blacked_out(&o.gdi_name);
+            (key == m.key || seen).then(|| Part {
+                gdi_name: o.gdi_name.clone(),
+                rect: o.rect,
+                at,
+            })
+        };
+        let places = span.desktop_places(carried);
+        Some(Source {
+            parts: places.into_iter().filter_map(part).collect(),
+            size: (span.width, span.height),
+            most,
+        })
     }
 
     /// How large the desktop is sent for screen `id`: a virtual one's resolution.
@@ -756,17 +867,9 @@ impl SeraphimApp {
     }
 
     /// The displays whose desktops `state` says devices may have.
-    fn live_sources(&self, state: &State) -> HashMap<String, super::live::Source> {
-        // By screen, not by display: a virtual one may follow a duplicate, which isn't told.
-        state
-            .screens
-            .iter()
-            .filter_map(|s| {
-                let desktop = s.desktop.clone()?;
-                let source = self.show.source(&s.id);
-                let m = self.monitors().iter().find(|m| m.key.id() == source)?;
-                Some((desktop, (m.gdi_name.clone(), m.rect, self.sent_at(&s.id))))
-            })
+    fn live_sources(&self, state: &State) -> HashMap<String, Source> {
+        let told = state.screens.iter();
+        told.filter_map(|s| Some((s.desktop.clone()?, self.live_source(&s.id)?)))
             .collect()
     }
 
@@ -903,6 +1006,10 @@ impl SeraphimApp {
                 }
                 return;
             }
+            Ask::Show(id, what) => {
+                self.device_shows(id, &what);
+                return;
+            }
             Ask::Address(a) => {
                 self.remote.chosen = Some(a);
                 return;
@@ -927,6 +1034,8 @@ impl SeraphimApp {
                 }
             }
             Ask::Role(id, role) => server.set_role(id, role),
+            // Done above.
+            Ask::Show(..) => {}
             Ask::Rename(id, name) => server.rename(id, &name),
             Ask::Flash(id) => server.flash(id),
             Ask::Disconnect(id) => server.disconnect(id),
@@ -938,7 +1047,7 @@ impl SeraphimApp {
 /// Keeps the live picture of a display from a browser that's on that display, on this PC:
 /// it would show itself, over and over. By the page's title, as Windows doesn't say which
 /// window a connection is of. Whether there's such a device, to look again.
-fn hold_back(server: &Server, sources: &HashMap<String, super::live::Source>) -> bool {
+fn hold_back(server: &Server, sources: &HashMap<String, Source>) -> bool {
     let here = server
         .devices()
         .into_iter()
@@ -954,7 +1063,10 @@ fn hold_back(server: &Server, sources: &HashMap<String, super::live::Source>) ->
             .filter(|w| seraphim_core::remote::is_page_title(&w.title))
             .map(|w| (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2))
             .collect();
-        let on = |(_, rect, _): &super::live::Source| pages.iter().any(|p| rect.contains(p.0, p.1));
+        let on = |s: &Source| {
+            let mut on = s.parts.iter().map(|d| d.rect);
+            on.any(|r| pages.iter().any(|p| r.contains(p.0, p.1)))
+        };
         let on = sources.iter().filter(|(_, s)| on(s));
         shown.extend(on.map(|(id, _)| id.clone()));
     }

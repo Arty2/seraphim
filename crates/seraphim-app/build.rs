@@ -66,11 +66,12 @@ fn generate_icons(assets: &Path) {
         .into_iter()
         .map(|(name, path)| (name, read(&path)))
         .collect();
-    // The ꙮ glyph.
-    let glyph = assets.join("icon/seraphim.svg");
-    println!("cargo:rerun-if-changed={}", glyph.display());
-    let glyph = read(&glyph);
-    files.push(("seraphim".into(), glyph));
+    // The ꙮ glyph, and its eyes alone, for while something is live.
+    for name in ["seraphim", "seraphim-live"] {
+        let glyph = assets.join(format!("icon/{name}.svg"));
+        println!("cargo:rerun-if-changed={}", glyph.display());
+        files.push((name.into(), read(&glyph)));
+    }
 
     let mut variants = String::new();
     let mut names = String::new();

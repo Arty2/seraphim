@@ -335,12 +335,17 @@ impl Server {
     }
 
     /// What devices asked for since the last call, but for what they no longer wait for:
-    /// told it failed, they may have asked again.
+    /// told it failed, they may have asked again. Nor what one asked that has lost Control, or
+    /// was disconnected, since.
     pub fn asks(&self) -> Vec<Ask> {
-        self.asks
-            .try_iter()
-            .filter(|a| a.since.elapsed() < REPLY_WAIT)
-            .collect()
+        let asked = self.asks.try_iter();
+        let asked: Vec<Ask> = asked.filter(|a| a.since.elapsed() < REPLY_WAIT).collect();
+        if asked.is_empty() {
+            return asked;
+        }
+        let i = self.shared.lock();
+        let controls = |id| i.devices.get(id).is_some_and(|d| d.role == Role::Control);
+        asked.into_iter().filter(|a| controls(a.device)).collect()
     }
 
     /// The PIN a new device joins with.
