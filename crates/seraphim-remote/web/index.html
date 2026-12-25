@@ -190,7 +190,7 @@
       <button class="btn square" id="debug-copy" data-label="debug-copy-tip"><svg><use href="/icons.svg#copy"/></svg></button>
     </div>
     <dl class="debug-lines"></dl>
-    <time class="debug-clock"><small></small><span></span></time>
+    <time class="debug-clock"><span></span><span></span></time>
   </section>
   </div>
 
@@ -203,13 +203,13 @@
   </footer>
 </main>
 
-<div id="debug-panel" hidden><time class="debug-clock"><small></small><span></span></time><dl class="debug-lines"></dl><canvas id="debug-qr" hidden></canvas></div>
+<div id="debug-panel" hidden><dl class="debug-lines"></dl><canvas id="debug-qr" hidden></canvas><time class="debug-clock"><span></span><span></span></time></div>
 <nav id="over">
   <button class="btn" id="debug" data-label="remote-debug" aria-pressed="false"><svg><use href="/icons.svg#debug"/></svg></button>
   <button class="btn" id="debug-code" data-label="remote-debug-code" aria-pressed="false"><svg><use href="/icons.svg#qr-code"/></svg></button>
   <i class="space"></i>
   <button class="btn" id="sound-here" data-label="remote-sound-here" aria-pressed="false" hidden><svg><use href="/icons.svg#volume--mute"/></svg></button>
-  <button id="full" class="btn"><svg><use href="/icons.svg#maximize"/></svg><span data-t="remote-full-screen"></span></button>
+  <button id="full" class="btn" data-label="remote-full-screen"><svg><use href="/icons.svg#maximize"/></svg></button>
 </nav>
 
 <dialog id="sound-menu"></dialog>

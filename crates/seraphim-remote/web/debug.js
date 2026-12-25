@@ -52,17 +52,25 @@ const TYPES = [
   ["H.264", 'video/mp4; codecs="avc1.42e01f"'], ["HEVC", 'video/mp4; codecs="hvc1.1.6.L93.B0"'],
   ["AV1", 'video/mp4; codecs="av01.0.04M.08"'], ["VP9", 'video/webm; codecs="vp9"'],
 ];
-let plays = null;
+const SOUNDS = [
+  ["AAC", 'audio/mp4; codecs="mp4a.40.2"'], ["MP3", "audio/mpeg"], ["Opus", 'audio/webm; codecs="opus"'],
+  ["FLAC", "audio/flac"], ["AC-3", 'audio/mp4; codecs="ac-3"'],
+];
+/** Those of `types` a `<video>` says it can play, and those it can't. */
+function able(types) {
+  const v = document.createElement("video");
+  const [can, no] = [[], []];
+  for (const [name, type] of types) (v.canPlayType(type) ? can : no).push(name);
+  return `${can.join(", ") || "nothing"}${no.length ? `; not ${no.join(", ")}` : ""}`;
+}
+let [plays, hears] = [null, null];
 /** What it can play from a file, and whether it can show a live desktop. */
 function canPlay() {
   if (plays) return plays;
-  const v = document.createElement("video");
-  const [can, no] = [[], []];
-  for (const [name, type] of TYPES) (v.canPlayType(type) ? can : no).push(name);
   const Source = globalThis.ManagedMediaSource ?? globalThis.MediaSource;
   const live = Source?.isTypeSupported(TYPES[0][1]);
   plays = [
-    `${can.join(", ") || "nothing"}${no.length ? `; not ${no.join(", ")}` : ""}`,
+    able(TYPES),
     live ? "yes" : Source ? "no, not H.264" : "no, no Media Source",
   ];
   return plays;
@@ -81,7 +89,7 @@ export function device(address) {
     processors: navigator.hardwareConcurrency,
     memory: navigator.deviceMemory && `${navigator.deviceMemory} GB`,
     "can play": can,
-    "live desktops": live,
+    "can show live desktop": live,
   };
 }
 
@@ -140,6 +148,30 @@ export function yaml(sections) {
   }).join("\n");
 }
 
+/** Whether a `<video>`'s file has sound: each browser says it its own way, or not at all. */
+function hasSound(v) {
+  if (v.audioTracks) return yes(v.audioTracks.length);
+  if (v.mozHasAudio !== undefined) return yes(v.mozHasAudio);
+  // How much of it was read so far: none yet isn't none.
+  if (v.webkitAudioDecodedByteCount !== undefined) return v.webkitAudioDecodedByteCount ? "yes" : "none so far";
+  return null;
+}
+/** The sound: a video's, and what this device plays it on. `v`: the `<video>`, when there's
+    one; `off`: why it's silent; `out`: the page's `AudioContext`, once it was touched. */
+export function sound(v, off, out) {
+  hears ??= able(SOUNDS);
+  const ms = out && ((out.baseLatency ?? 0) + (out.outputLatency ?? 0)) * 1000;
+  return {
+    state: off ? `off, ${off}` : "on",
+    volume: v && `${Math.round(v.volume * 100)} %`,
+    "video has sound": v && hasSound(v),
+    "allowed by the browser": yes(out?.state === "running") + (out?.state === "running" ? "" : ", not before a touch"),
+    output: out && `${out.sampleRate} Hz, ${out.destination.maxChannelCount} channels`,
+    delay: ms > 0 && `${Math.round(ms)} ms`,
+    "can play": hears,
+  };
+}
+
 const READY = ["nothing", "size only", "this frame only", "a little", "enough"];
 const LOADING = ["empty", "idle", "loading", "no source"];
 /** A `<video>`: its sizes, how far it is, and what holds it up. */
@@ -159,7 +191,6 @@ export function video(v) {
     paused: v.paused && "yes",
     seeking: v.seeking && "yes",
     ended: v.ended && "yes",
-    sound: v.muted ? "muted" : `${Math.round(v.volume * 100)} %`,
     loaded: `${READY[v.readyState]}, ${s(ahead)} s ahead`,
     loading: LOADING[v.networkState],
     frames: q && `${q.totalVideoFrames - q.droppedVideoFrames} shown, ${q.droppedVideoFrames} dropped`,

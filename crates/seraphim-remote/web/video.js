@@ -2,7 +2,7 @@
 // lies behind the drawn screen (draw.js), which is left clear where it plays: the timer,
 // the masks and the black stay on top.
 
-import { stamp, video as told } from "./debug.js";
+import { sound, stamp, video as told } from "./debug.js";
 import { chase, ground, lay, playedAt } from "./face.js";
 
 /** A video that stopped coming is asked for again after this. */
@@ -220,6 +220,16 @@ export class Player {
       "waits for a touch": this.refused && "yes",
       "last error": this.wrong,
     };
+  }
+
+  /** Its sound, for Debug; `out`: the page's `AudioContext`. */
+  debugSound(out) {
+    const { media, quiet } = this.last ?? {};
+    const off = !this.shows ? "no video plays"
+      : media.muted ? "muted on the server"
+      : quiet ? "everything is black on the server"
+      : !this.sound ? "not switched on here" : null;
+    return sound(this.shows ? this.video : null, off, out);
   }
 
   setSound(on) {

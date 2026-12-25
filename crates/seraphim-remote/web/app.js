@@ -556,13 +556,13 @@ function debugSections({ where, s }) {
       turned: s.turned_deg ? `${s.turned_deg} deg` : null,
       shows: s.blackout ? "black" : shows || "desktop",
     } : show && { name: "none" }],
-    ["device", {
+    ["this device", {
       name: me?.name,
       role: me && (me.role === "watch" ? "mirrors" : "controls"),
       ...debug.device(me?.address),
       "stays awake": debug.yes(lock && !lock.released),
     }],
-    ["pc", {
+    ["server", {
       address: location.origin,
       seraphim: me?.server,
       ...(network && debug.pcNetwork(network)),
@@ -570,18 +570,19 @@ function debugSections({ where, s }) {
     }],
     ["link", {
       state: STATES[body.dataset.view] ?? (body.classList.contains("lost") ? "lost" : "connected"),
-      "pc answers": !show && answers !== null && debug.yes(answers),
+      "server answers": !show && answers !== null && debug.yes(answers),
       "last heard": heardAt > 0 && `${((performance.now() - heardAt) / 1000).toFixed(0)} s ago`,
       connections: joined,
       "last lost": lostAt,
       "last failure": failed,
       "round trip": trip > 0 && `${Math.round(trip)} ms`,
       "clock difference": clocked ? `${Math.round(offset)} ms` : "not known, times are this device's",
-      "opens without the pc": kept,
+      "opens without the server": kept,
       ...debug.network(),
     }],
     ["desktop", show && (s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug())],
     ["video", show && players[where].debug()],
+    ["audio", show && players[where].debugSound(audio)],
     ["errors", Object.fromEntries(debug.errors.map((e, i) => [i + 1, e]))],
   ].filter(([, section]) => section);
 }
@@ -595,12 +596,11 @@ function drawDebug() {
   };
   at.lines.replaceChildren(...debugSections(at).flatMap(([name, section]) => {
     const lines = debug.known(section).map(([k, v]) => add("p", add("i", `${k}: `), v));
-    return lines.length ? [add("div", add("dt", t(`remote-debug-${name}`)), add("dd", ...lines))] : [];
+    return lines.length ? [add("div", add("dt", t(`remote-debug-${name.replace(" ", "-")}`)), add("dd", ...lines))] : [];
   }));
   if (at.where !== "watch") return;
-  // Not while it waits at its button: it's much to work out.
-  const seen = $("debug-panel").classList.contains("code") || getComputedStyle($("debug-code")).display === "none";
-  if (seen && performance.now() - coded >= CODE_EVERY_MS) drawDebugCode();
+  // Not before its button is pressed: it's much to work out.
+  if ($("debug-panel").classList.contains("code") && performance.now() - coded >= CODE_EVERY_MS) drawDebugCode();
   fitDebug();
 }
 /** The overlay's letters as large as fit, down to a size still read up close: all of it is on
@@ -628,9 +628,9 @@ function runClock() {
   clockRuns = at ? requestAnimationFrame(runClock) : 0;
   if (!at) return;
   const [date, time] = debug.pcTime().split("T");
-  const [small, span] = at.clock.children;
-  small.textContent = date;
-  span.textContent = time.slice(0, 10);
+  const [day, tenths] = at.clock.children;
+  day.textContent = date;
+  tenths.textContent = time.slice(0, 10);
 }
 /** All of it as text, to copy or for the QR code: the same words as on the screen. */
 function debugText() {
@@ -686,16 +686,21 @@ function showDebug() {
 debug.askHints();
 addEventListener("error", (e) => debug.keepError(e.message));
 addEventListener("unhandledrejection", (e) => debug.keepError(e.reason));
-$("debug-code").onclick = () => {
-  const on = $("debug-panel").classList.toggle("code");
+/** Shows the code, or hides it. */
+function showCode(on) {
+  $("debug-panel").classList.toggle("code", on);
   $("debug-code").setAttribute("aria-pressed", on);
   $("debug-code").classList.toggle("on", on);
+}
+$("debug-code").onclick = () => {
+  showCode(!$("debug-panel").classList.contains("code"));
   // The letters have more room, or less.
   openDebug();
 };
 $("debug").onclick = () => {
   const panel = $("debug-panel");
   panel.hidden = !panel.hidden;
+  showCode(false);
   $("debug").setAttribute("aria-pressed", !panel.hidden);
   $("debug").classList.toggle("on", !panel.hidden);
   if (!panel.hidden) openDebug();
@@ -1445,7 +1450,8 @@ $("full").onclick = () => (document.fullscreenElement
   : document.documentElement.requestFullscreen());
 document.addEventListener("fullscreenchange", () => {
   const on = !!document.fullscreenElement;
-  dress($("full"), on ? "minimize" : "maximize", t(on ? "remote-full-screen-exit" : "remote-full-screen"));
+  dress($("full"), on ? "minimize" : "maximize");
+  $("full").setAttribute("aria-label", t(on ? "remote-full-screen-exit" : "remote-full-screen"));
 });
 
 let lock = null;

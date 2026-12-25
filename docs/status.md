@@ -39,7 +39,7 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   its address (`Devices::keeps_out`, in the devices' file apart from the others), until the link lets it in or Forget
   removes it. Every device that joins gets in again by itself until then; when 64 are kept, the one gone longest,
   30 minutes at least, makes room (`MAKES_ROOM_AFTER_SECS`).
-  Debug on a mirroring device has a QR code of its text, made on the device (`web/qr.js`), so it's there with the link lost too, beside its text on one screen (on an upright phone at a button). The text is YAML (`web/debug.js`), the same on the screen, in the code and copied; its times are the PC's, or the device's until it's told them. It's on the PIN, disconnected and no-PC screens too, where it asks `/me` every 5 s whether the PC answers. `web/worker.js` keeps the page for when the PC is gone; tried in Chromium on Linux only, which runs it with a trusted certificate and refuses it with a clicked-through one ("opens without the pc" in Debug says which). The PC's network comes from `seraphim-win/src/network.rs` through `GET /network`, when Debug opens. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
+  Debug on a mirroring device has a QR code of its text, made on the device (`web/qr.js`), so it's there with the link lost too, on one screen with its text, at a button. The text is YAML (`web/debug.js`), the same on the screen, in the code and copied; its times are the PC's, or the device's until it's told them. It's on the PIN, disconnected and no-PC screens too, where it asks `/me` every 5 s whether the PC answers. `web/worker.js` keeps the page for when the PC is gone; tried in Chromium on Linux only, which runs it with a trusted certificate and refuses it with a clicked-through one ("opens without the server" in Debug says which). The PC's network comes from `seraphim-win/src/network.rs` through `GET /network`, when Debug opens. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
   two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
   Not decided: a device count in the toolbar and a wireless
   mark ([devices.html](../design/mockups/devices.html)), the joined shape on
@@ -49,11 +49,11 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   JPEG only when something changed). Requests, 304s and stopping are tested in Chromium and in `tests/server.rs`;
   the capture isn't run on Windows, nor its CPU measured.
 - A mirroring device's buttons (`touch` in `web/app.js`) come only by a touch, a key or a pointer that really moved, for 4 s;
-  Debug covers the picture, dimmed; on a wide screen the date and time stand beside its button, as tall as it (`text-box`,
-  or a guess at the font's room where a browser hasn't that). All but a controlling device is black
+  Debug covers the picture, dimmed, the date and time on a line over
+  its button, as large as the text's headings. All but a controlling device is black
   and white (the variables under `body:not([data-view="control"])`), the dashed frame of a lost link too.
-  Its QR code is about half the height, in the middle of the right side, or of the width on an upright screen; at six sizes, zxing
-  read it blurred, turned and at 3 pixels a square.
+  Its QR code is made only once its button, beside Debug's, is pressed, and is off again when Debug closes. Audio says why there's
+  no sound, by the page's `AudioContext`, which is there after the first touch; what a video's file has isn't told by every browser.
   Tried in Chromium, not on a phone or TV.
 - The toolbar: Settings, then Devices, after the version; with the Show panel docked, at its right side, and the
   rest from the canvas's left edge (`chrome.rs`).

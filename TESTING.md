@@ -253,24 +253,22 @@ Tick what works; note what doesn't.
 - [ ] A mirroring device's buttons: Debug at the left; Full Screen at the right, Exit Full Screen
       while it is. They go 4 s after the last touch or movement, the pointer with them, also after one was pressed,
       and stay away while a video starts or ends. Debug: white text over the whole picture, dimmed and still moving.
-      The PC's date, and its time to a tenth of a second, are beside the Debug button on a wide screen, their top and bottom level with
-      its, and under the text on an upright one: beside the PC's own clock, or another device's, how late
+      The PC's date, and its time to a tenth of a second, are on one line over the Debug button:
+      beside the PC's own clock, or another device's, how late
       it is. On an iPhone, an Android phone and a TV: the right browser, its version, system and address, and
-      nothing cut off. PC names the Wi-Fi network the PC is on, as Windows does, and its speed; with the PC on
+      nothing cut off. Server names the Wi-Fi network the PC is on, as Windows does, and its speed; with the PC on
       a cable, that. Play a video the browser can't (HEVC): Video says so, with the error.
-      Its QR code is in the middle of the right side, or of the width on an upright screen, and another phone reads it: off a phone
-      held upright and on its side, off a tablet, and off a TV from where you'd stand.
+      Audio: with a video playing, its sound button off and on, and muted on the PC, state says which; "video has sound" is right.
       Buttons, messages and the dashed frame of a lost link are black and white, and the PIN screen: a wrong PIN turns its fields white for a moment.
       Debug is also at the bottom left of the PIN screen and of a disconnected device's: what the device is,
       whether the PC answers, and nothing of the show, the PC's version or its network.
-      Switch Devices off with a device joined: its page stays, and Debug opens in it. "opens without the pc"
+      Switch Devices off with a device joined: its page stays, and Debug opens in it. "opens without the server"
       in Debug: note what an iPhone, an Android phone, Firefox and a TV say. Where it says yes, close the page and open
       it again with Devices off: the logo, "Connection lost", and Debug; Devices on again, it goes on by itself.
       A controlling phone has Debug as its last tab, a tablet held sideways as its last section; with the link
       lost the tabs still switch. Its copy button puts all of it on the clipboard (Safari too). On a mirroring
-      device a QR code comes with Debug, beside the text, or
-      under it on an upright tablet, and all of both is on the screen. An upright phone has a QR code button beside
-      Debug, while that's open, and shows the code only while it's on. The code, read with a phone's camera off a TV and off a
+      device a QR code button is beside Debug, while that's open; the code shows only once it's pressed, at the right, or
+      between the text and the date on an upright screen, with room round it, and all of both is on the screen. The code, read with a phone's camera off a TV and off a
       tablet, gives the same `key: value` lines (YAML) as the screen, with the date and time to the minute. A mirroring device's buttons are
       black and white only; a controlling one's have the accent.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
