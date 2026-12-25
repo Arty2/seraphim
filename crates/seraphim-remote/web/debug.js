@@ -57,48 +57,90 @@ let plays = null;
 function canPlay() {
   if (plays) return plays;
   const v = document.createElement("video");
-  const [yes, no] = [[], []];
-  for (const [name, type] of TYPES) (v.canPlayType(type) ? yes : no).push(name);
+  const [can, no] = [[], []];
+  for (const [name, type] of TYPES) (v.canPlayType(type) ? can : no).push(name);
   const Source = globalThis.ManagedMediaSource ?? globalThis.MediaSource;
   const live = Source?.isTypeSupported(TYPES[0][1]);
   plays = [
-    `${yes.join(", ") || "nothing"}${no.length ? `; not ${no.join(", ")}` : ""}`,
-    `live desktop: ${live ? "yes" : Source ? "no, not H.264" : "no, no Media Source"}`,
+    `${can.join(", ") || "nothing"}${no.length ? `; not ${no.join(", ")}` : ""}`,
+    live ? "yes" : Source ? "no, not H.264" : "no, no Media Source",
   ];
   return plays;
 }
 
-/** This device: what it is and what it can play. */
+/** This device: what it is, the browser's window on it, and what it can play. */
 export function device(address) {
   const { browser, system } = who(navigator.userAgent, hints);
-  return [address ?? "address not known", browser, system, ...canPlay()];
-}
-
-/** The browser's window the page is in, and the screen that's on. */
-export function page() {
-  const k = Math.round(devicePixelRatio * 100) / 100;
-  return [
-    `${innerWidth} × ${innerHeight} at ${Math.round(k * 100)} %`,
-    `the device's screen: ${Math.round(screen.width * k)} × ${Math.round(screen.height * k)}`,
-    [document.fullscreenElement && "full screen", document.hidden && "hidden"].filter(Boolean).join(", "),
-  ];
+  const k = devicePixelRatio;
+  const [can, live] = canPlay();
+  return {
+    address, browser, system,
+    screen: `${Math.round(screen.width * k)} x ${Math.round(screen.height * k)}, scale ${Math.round(k * 100)} %`,
+    window: `${innerWidth} x ${innerHeight}`,
+    "full screen": yes(document.fullscreenElement),
+    processors: navigator.hardwareConcurrency,
+    memory: navigator.deviceMemory && `${navigator.deviceMemory} GB`,
+    "can play": can,
+    "live desktops": live,
+  };
 }
 
 /** The network the PC is on, as the PC says. */
 export function pcNetwork({ name, wifi, speed }) {
-  if (wifi === undefined) return null;
-  const rate = speed && `${Math.round(speed / 1e6)} Mbit/s`;
-  return `PC on ${[wifi ? "Wi-Fi" : "a cable", name && `"${name}"`].filter(Boolean).join(" ")}${rate ? `, ${rate}` : ""}`;
+  return {
+    network: wifi === undefined ? null : wifi ? "Wi-Fi" : "cable",
+    "network name": name,
+    "network speed": speed && `${Math.round(speed / 1e6)} Mbit/s`,
+  };
 }
 
-/** What the browser says of the network, where it does. */
+/** What the browser says of this device's own network, where it does. */
 export function network() {
   const c = navigator.connection;
-  const said = [c?.type, c?.downlink && `about ${c.downlink} Mbit/s`].filter(Boolean).join(", ");
-  return [!navigator.onLine && "the device says it's offline", said && `device: ${said}`];
+  return {
+    "device network": navigator.onLine ? c?.type : "offline",
+    "device speed": c?.downlink && `about ${c.downlink} Mbit/s`,
+  };
 }
 
-const READY = ["nothing yet", "its size only", "this picture only", "a little ahead", "enough ahead"];
+/** What goes wrong in the page itself, the latest last. */
+export const errors = [];
+const [ERRORS_KEPT, ERROR_LONGEST] = [3, 160];
+export function keepError(what) {
+  errors.push(`${stamp()} ${String(what?.message ?? what).slice(0, ERROR_LONGEST)}`);
+  if (errors.length > ERRORS_KEPT) errors.shift();
+}
+
+/** How far the PC's local time is ahead of this device's UTC, ms: every time in Debug is the
+    PC's, to be found in its log. */
+export const clock = { ahead: 0 };
+export const pcTime = () => new Date(Date.now() + clock.ahead).toISOString();
+export const stamp = () => pcTime().slice(11, 19);
+/** `+02:00`, of seconds. */
+export function zone(secs) {
+  const m = Math.abs(Math.round(secs / 60));
+  const two = (n) => String(n).padStart(2, "0");
+  return `${secs < 0 ? "-" : "+"}${two(Math.floor(m / 60))}:${two(m % 60)}`;
+}
+
+export const yes = (on) => (on ? "yes" : "no");
+/** A section's keys and values, without those that aren't known. */
+export const known = (section) => Object.entries(section).filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false);
+/** Quoted only where YAML would take it for something else. */
+const plain = (v) => {
+  const s = String(v).replace(/\s+/g, " ").trim();
+  return /^[\p{L}\p{N}+/-]/u.test(s) && !/^-( |$)|: |:$| #/.test(s) ? s : JSON.stringify(s);
+};
+/** All of it as YAML, which people read too: `[name, section]`s, or `[name, value]`s. */
+export function yaml(sections) {
+  return sections.flatMap(([name, section]) => {
+    if (typeof section !== "object") return [`${name}: ${plain(section)}`];
+    const lines = known(section).map(([k, v]) => `  ${k}: ${plain(v)}`);
+    return lines.length ? [`${name}:`, ...lines] : [];
+  }).join("\n");
+}
+
+const READY = ["nothing", "size only", "this frame only", "a little", "enough"];
 const LOADING = ["empty", "idle", "loading", "no source"];
 /** A `<video>`: its sizes, how far it is, and what holds it up. */
 export function video(v) {
@@ -109,12 +151,17 @@ export function video(v) {
   for (let i = 0; i < v.buffered.length; i += 1) {
     if (v.buffered.start(i) <= v.currentTime) ahead = Math.max(0, v.buffered.end(i) - v.currentTime);
   }
-  return [
-    `${v.videoWidth} × ${v.videoHeight}, drawn ${Math.round(box.width)} × ${Math.round(box.height)}`,
-    `at ${s(v.currentTime)} of ${s(v.duration)} s, × ${v.playbackRate.toFixed(2)}`,
-    [v.paused && "paused", v.seeking && "seeking", v.ended && "ended", v.muted ? "silent" : `sound ${Math.round(v.volume * 100)} %`]
-      .filter(Boolean).join(", "),
-    `has ${READY[v.readyState]}, ${s(ahead)} s; ${LOADING[v.networkState]}`,
-    q && `${q.totalVideoFrames} pictures, ${q.droppedVideoFrames} dropped`,
-  ];
+  return {
+    size: `${v.videoWidth} x ${v.videoHeight}`,
+    "drawn at": `${Math.round(box.width)} x ${Math.round(box.height)}`,
+    position: `${s(v.currentTime)} s of ${s(v.duration)} s`,
+    speed: v.playbackRate.toFixed(2),
+    paused: v.paused && "yes",
+    seeking: v.seeking && "yes",
+    ended: v.ended && "yes",
+    sound: v.muted ? "muted" : `${Math.round(v.volume * 100)} %`,
+    loaded: `${READY[v.readyState]}, ${s(ahead)} s ahead`,
+    loading: LOADING[v.networkState],
+    frames: q && `${q.totalVideoFrames - q.droppedVideoFrames} shown, ${q.droppedVideoFrames} dropped`,
+  };
 }

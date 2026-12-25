@@ -255,13 +255,13 @@ Tick what works; note what doesn't.
       and stay away while a video starts or ends. Debug: white text over the whole picture, dimmed and still moving.
       Under it, over the buttons (on an upright phone over the QR code), the PC's date, and its time to a tenth of a second: beside the PC's own clock, or another device's, how late
       it is. On an iPhone, an Android phone and a TV: the right browser, its version, system and address, and
-      nothing cut off. Link names the Wi-Fi network the PC is on, as Windows does, and its speed; with the PC on
+      nothing cut off. PC names the Wi-Fi network the PC is on, as Windows does, and its speed; with the PC on
       a cable, that. Play a video the browser can't (HEVC): Video says so, with the error.
       A controlling phone has Debug as its last tab, a tablet held sideways as its last section; with the link
       lost the tabs still switch. Its copy button puts all of it on the clipboard (Safari too). On a mirroring
       device a QR code comes with Debug, beside the text, or
       under it on an upright phone, and all of both is on the screen. The code, read with a phone's camera off a TV and off a
-      tablet, gives the same text, with the date and time to the minute. A mirroring device's buttons are
+      tablet, gives the same `key: value` lines (YAML) as the screen, with the date and time to the minute. A mirroring device's buttons are
       black and white only; a controlling one's have the accent.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
       (Safari too). Preview off: Next stays beside Live, crossed out;

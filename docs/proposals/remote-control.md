@@ -137,9 +137,9 @@ with no other text.
 | `tablet` | Tablet, landscape: pictures │ sections, the sounds over both |
 | `states` | What a picture shows in each case, and with the connection lost |
 
-On a phone the screen's pictures and its Preview | Live switch stay on top. The four
-tabs underneath are Timer, Media, Masks, Patterns and Debug; the sounds are a bar at the top. A red dot on a tab means
-that section is Live. On a tablet held sideways, and on a laptop, the layout follows the
+On a phone the screen's pictures and its Preview | Live switch stay on top. The five
+tabs underneath are Timer, Media, Masks, Patterns and Debug; the sounds are a bar at the top. A red dot on a display's square, or on a tab, means
+something there is Live. On a tablet held sideways, and on a laptop, the layout follows the
 docked panel instead: pictures on the left, the sections on the right, the sounds still
 across the top. A device chooses its screen itself, and that doesn't change the selection on
 the PC.

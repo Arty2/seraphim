@@ -119,10 +119,12 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
   color: #fff; background: rgb(0 0 0 / .6); font-size: 20px; line-height: 1.3;
 }
 .debug-clock { font-size: clamp(32px, 7vmin, 80px); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* On a controlling device it stays at the bottom left while the lines scroll under it. */
+#debug-tab .debug-clock { position: sticky; bottom: -12px; margin: auto 0 -12px; padding: 12px 0; background: var(--bg); }
 /* The date over it. */
 .debug-clock small { display: block; margin: 0 0 .35em .06em; font-size: .42em; font-weight: 400; }
 #debug-panel .debug-clock { grid-area: 2 / 1; margin: 0 0 -.135em -.04em; }
-.debug-lines { columns: 20em; column-gap: 2em; }
+.debug-lines { columns: 15em; column-gap: 1.5em; }
 #debug-panel .debug-lines { grid-area: 1 / 1; min-height: 0; column-fill: auto; margin-top: -.29em; }
 /* For a phone to read off this device. `--squares`: how wide its squares are together;
    `--whole`: how much wider it is with its rim. Older TVs don't know dvh. */
@@ -137,9 +139,11 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
   #debug-panel { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
   #debug-qr { --squares: min(100vw - var(--left) - var(--right), 42vh); grid-area: 3 / 1; justify-self: start; }
 }
-.debug-lines div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 0 .7em; break-inside: avoid; margin-bottom: .5em; }
-.debug-lines dt { font-weight: 600; }
-.debug-lines dd { white-space: pre-line; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.debug-lines div { margin-bottom: .6em; }
+.debug-lines dt { font-weight: 600; break-after: avoid; }
+.debug-lines p { break-inside: avoid; }
+.debug-lines dd { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.debug-lines i { font-style: normal; opacity: .65; }
 
 /* Control, on a phone: the pictures on top, one tab under them. */
 #control { height: 100%; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
@@ -149,9 +153,11 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #screens button[aria-selected="true"] { border-color: var(--accent); color: var(--text); background: var(--bg3); }
 /* Not one the audience sees: there, but not to be chosen. */
 #screens button:disabled { opacity: .35; }
-#screens b, #overview b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; border-radius: 3px; color: var(--text); }
-:is(#screens, #overview) b.letter { border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%); }
-#screens .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
+#screens b, #overview b { min-width: 28px; height: 28px; padding: 0 5px; display: grid; place-items: center; background: #3a3a3a; color: var(--text); }
+:is(#screens, #overview) b.letter { clip-path: polygon(0 0, 100% 0, 100% 70%, 70% 100%, 0 100%); }
+/* Something is live there: on the top right corner of its square, cut out of it. */
+#screens .sign { position: relative; }
+#screens .live-dot { position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 2px var(--bg2); }
 #control section { padding: 12px; display: flex; flex-direction: column; gap: var(--gap); }
 #pictures { border-bottom: 1px solid var(--line); }
 .pair { display: flex; gap: var(--gap); }
@@ -178,7 +184,7 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #layout button { position: absolute; padding: 0; background: #181818; border: 2px solid var(--line2); border-radius: 3px; overflow: hidden; }
 #layout img { position: absolute; inset: 0; width: 100%; height: 100%; }
 #layout .screen { position: relative; }
-#layout b { position: absolute; left: 0; top: 0; min-width: 24px; height: 24px; font-size: 13px; border-radius: 0 0 3px 0; }
+#layout b { position: absolute; left: 0; top: 0; min-width: 24px; height: 24px; font-size: 13px; }
 #overview [aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
 /* Not one the audience sees: only that it's there. */
 #layout button:disabled { background: none; border-style: dashed; cursor: default; opacity: .6; }

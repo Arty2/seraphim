@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
-import { who } from "./debug.js";
+import { who, yaml, zone } from "./debug.js";
 import { qr } from "./qr.js";
 import {
   WHITE, canTakeOff, chase, cuts, face, ground, ink, lay, length, parseAspect, parseTyped, playedAt,
@@ -105,6 +105,17 @@ test("Debug names the browser and the system", () => {
   const android = "Mozilla/5.0 (Android 15; Mobile; rv:141.0) Gecko/141.0 Firefox/141.0";
   assert.deepEqual(who(android), { browser: "Firefox 141.0", system: "Android 15" });
   assert.deepEqual(who("curl/8"), { browser: "unknown", system: "unknown" });
+});
+
+test("Debug's text is YAML", () => {
+  assert.equal(
+    yaml([["when", "2026-12-25 13:39 +02:00"], ["pc", { address: "https://192.0.2.1:7420", name: 'a: "b"', none: null, empty: "" }], ["video", { state: "off", wrong: "12:01:02 error 4: x\ny" }], ["errors", {}]]),
+    [
+      "when: 2026-12-25 13:39 +02:00", "pc:", "  address: https://192.0.2.1:7420", '  name: "a: \\"b\\""',
+      "video:", "  state: off", '  wrong: "12:01:02 error 4: x y"',
+    ].join("\n"),
+  );
+  assert.deepEqual([zone(7200), zone(-12600), zone(0)], ["+02:00", "-03:30", "+00:00"]);
 });
 
 test("Debug's QR code", () => {

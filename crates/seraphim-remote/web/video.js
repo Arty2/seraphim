@@ -2,7 +2,7 @@
 // lies behind the drawn screen (draw.js), which is left clear where it plays: the timer,
 // the masks and the black stay on top.
 
-import { video as told } from "./debug.js";
+import { stamp, video as told } from "./debug.js";
 import { chase, ground, lay, playedAt } from "./face.js";
 
 /** A video that stopped coming is asked for again after this. */
@@ -158,7 +158,7 @@ export class Player {
     const { id } = this;
     const code = this.video.error?.code;
     if (!id || !this.video.hasAttribute("src")) return;
-    const say = (what) => { this.wrong = `${new Date().toLocaleTimeString()} ${what}`; };
+    const say = (what) => { this.wrong = `${stamp()} ${what}`; };
     say(`error ${code} ${this.video.error?.message ?? ""}`);
     const again = () => {
       this.retry = setTimeout(() => {
@@ -210,16 +210,16 @@ export class Player {
     }
   }
 
-  /** For Debug, line by line. */
+  /** For Debug. */
   debug() {
-    if (!this.id) return [this.last ? "waiting" : "off", this.wrong];
-    return [
-      this.failed ? "can't play" : this.shows ? "playing" : "waiting",
-      ...(this.failed ? [] : told(this.video)),
-      this.whole && "read whole first",
-      this.refused && "the browser won't start it without a press",
-      this.wrong,
-    ];
+    if (!this.id) return { state: this.last ? "waiting" : "none", "last error": this.wrong };
+    return {
+      state: this.failed ? "can't play" : this.shows ? "playing" : "waiting",
+      ...(this.failed ? {} : told(this.video)),
+      "read whole first": this.whole && "yes",
+      "waits for a touch": this.refused && "yes",
+      "last error": this.wrong,
+    };
   }
 
   setSound(on) {

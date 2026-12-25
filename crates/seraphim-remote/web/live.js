@@ -2,7 +2,7 @@
 // as one film without an end; Media Source Extensions play it as it comes. An iPhone has
 // them by another name.
 
-import { video as told } from "./debug.js";
+import { stamp, video as told } from "./debug.js";
 import { placeBox, silentVideo } from "./video.js";
 
 const Source = globalThis.ManagedMediaSource ?? globalThis.MediaSource;
@@ -200,7 +200,7 @@ export class Desktop {
     // Over: the desktop was covered, or the link went. The next state says which; until
     // then the last picture stays, but not for long.
     this.told.state = this.failed ? "can't play" : "waiting";
-    this.told.ended = `${new Date().toLocaleTimeString()} ${why}`;
+    this.told.ended = `${stamp()} ${why}`;
     if (this.failed) this.clear();
     this.changed();
     if (this.failed) return;
@@ -240,10 +240,10 @@ export class Desktop {
     if (this.video) this.video.style.objectFit = FILLS[this.screen.fit] ?? "contain";
   }
 
-  /** For Debug, line by line. */
+  /** For Debug. */
   debug() {
     const { state, kind, began, ended } = this.told;
-    if (state === "off") return [state];
+    if (state === "off") return { state: "none" };
     const v = this.video;
     // Since Debug last asked.
     const now = performance.now();
@@ -253,13 +253,14 @@ export class Desktop {
       this.asked = [this.told.bytes, now];
       this.rate = rate;
     }
-    return [
+    return {
       state,
-      ...(v ? told(v) : []),
-      v && `${(this.behind ?? 0).toFixed(2)} s behind, ${(this.rate ?? 0).toFixed(1)} Mbit/s`,
-      kind,
-      `began ${began} ×`,
-      ended && `ended ${ended}`,
-    ].filter(Boolean);
+      ...(v ? told(v) : {}),
+      behind: v && `${(this.behind ?? 0).toFixed(2)} s`,
+      rate: v && `${(this.rate ?? 0).toFixed(1)} Mbit/s`,
+      format: kind,
+      starts: began,
+      "last ended": ended,
+    };
   }
 }

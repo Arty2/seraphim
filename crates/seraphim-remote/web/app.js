@@ -108,7 +108,7 @@ function lose() {
   clearTimeout(quiet);
   clearTimeout(retry);
   if (body.dataset.view) {
-    if (!body.classList.contains("lost")) lostAt = new Date().toLocaleTimeString();
+    if (!body.classList.contains("lost")) lostAt = debug.stamp();
     body.classList.add("lost");
   }
   retry = setTimeout(start, RETRY_MS);
@@ -160,6 +160,7 @@ async function start() {
     const asked = me && next.me.flash > me.flash;
     me = next.me;
     show = next.show;
+    tellClock();
     if (asked) reveal();
     body.dataset.view = me.role;
     paint(show.colors);
@@ -168,6 +169,7 @@ async function start() {
   setClock();
 }
 
+const tellClock = () => { debug.clock.ahead = offset + (show?.utc_offset_secs ?? 0) * 1000; };
 /** Measures the PC's clock: of a few round trips, the quickest tells it best. */
 async function setClock() {
   let best = Infinity;
@@ -180,6 +182,7 @@ async function setClock() {
         best = took;
         trip = took;
         offset = ms + took / 2 - Date.now();
+        tellClock();
       }
     }
   } catch {
@@ -445,47 +448,58 @@ async function askNetwork() {
   }
 }
 
-/** Debug's rows: what this device shows, over what link, and how its pictures come. */
-function debugRows({ where, s }) {
+/** Debug's sections: what this device shows, over what link, and how its pictures come. */
+function debugSections({ where, s }) {
   const l = s?.live;
   const shows = l && [
     l.clock && "timer", l.message && "message", l.media && l.media.kind, l.pattern && `pattern ${l.pattern}`, l.mask && "mask",
   ].filter(Boolean).join(", ");
   return [
-    ["remote-debug-screen", s && [
-      `${sign(s.key)}, ${s.width} × ${s.height}`,
-      s.copy_of && `copy of ${s.copy_of.join(" × ")}`,
-      `${s.fit ?? "fit"}, turned ${s.turned_deg ?? 0}°`,
-      s.blackout ? "black" : shows || "desktop",
-    ]],
-    ["remote-debug-device", [me.name, ...debug.device(me.address)]],
-    ["remote-debug-server", [
-      `${location.protocol}//${location.host}`,
-      `Seraphim ${me.server ?? "?"}`,
-      !isSecureContext && "not a secure page",
-    ]],
-    ["remote-debug-link", [
-      body.classList.contains("lost") ? "lost" : "connected",
-      `last word ${((performance.now() - heardAt) / 1000).toFixed(0)} s ago, joined ${joined} ×`,
-      `round trip ${Math.round(trip)} ms, clock ${Math.round(offset)} ms off`,
-      lostAt && `last lost ${lostAt}`,
-      network && debug.pcNetwork(network),
+    ["screen", s ? {
+      name: sign(s.key),
+      size: `${s.width} x ${s.height}`,
+      "copy of": s.copy_of?.join(" x "),
+      fit: s.fit ?? "fit",
+      turned: s.turned_deg ? `${s.turned_deg} deg` : null,
+      shows: s.blackout ? "black" : shows || "desktop",
+    } : { name: "none" }],
+    ["device", {
+      name: me.name,
+      role: me.role === "watch" ? "mirrors" : "controls",
+      ...debug.device(me.address),
+      "stays awake": debug.yes(lock && !lock.released),
+    }],
+    ["pc", {
+      address: location.origin,
+      seraphim: me.server,
+      ...(network && debug.pcNetwork(network)),
+      "secure page": !isSecureContext && "no",
+    }],
+    ["link", {
+      state: body.classList.contains("lost") ? "lost" : "connected",
+      "last heard": `${((performance.now() - heardAt) / 1000).toFixed(0)} s ago`,
+      connections: joined,
+      "last lost": lostAt,
+      "round trip": `${Math.round(trip)} ms`,
+      "clock difference": `${Math.round(offset)} ms`,
       ...debug.network(),
-    ]],
-    ["remote-debug-page", [...debug.page(), lock && !lock.released ? "the screen stays on" : "the screen may turn off by itself"]],
-    ["remote-debug-desktop", s?.shows_itself ? ["this window is on it"] : desktops[where].debug()],
-    ["remote-debug-video", players[where].debug()],
+    }],
+    ["desktop", s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug()],
+    ["video", players[where].debug()],
+    ["errors", Object.fromEntries(debug.errors.map((e, i) => [i + 1, e]))],
   ];
 }
 function drawDebug() {
   const at = debugAt();
   if (!at) return;
-  at.lines.replaceChildren(...debugRows(at).map(([id, lines]) => {
-    const [row, dt, dd] = ["div", "dt", "dd"].map((x) => document.createElement(x));
-    dt.textContent = t(id);
-    dd.textContent = lines ? lines.filter(Boolean).join("\n") : "none";
-    row.append(dt, dd);
-    return row;
+  const add = (tag, text, ...inside) => {
+    const e = document.createElement(tag);
+    e.append(text, ...inside);
+    return e;
+  };
+  at.lines.replaceChildren(...debugSections(at).flatMap(([name, section]) => {
+    const lines = debug.known(section).map(([k, v]) => add("p", add("i", `${k}: `), v));
+    return lines.length ? [add("div", add("dt", t(`remote-debug-${name}`)), add("dd", ...lines))] : [];
   }));
   if (at.where !== "watch") return;
   if (performance.now() - coded >= CODE_EVERY_MS) drawDebugCode();
@@ -508,30 +522,27 @@ function fitDebug() {
 }
 addEventListener("resize", () => { debugSize = largest(); });
 setInterval(showDebug, 500);
-/** The PC's date, and its time to a tenth, running with every picture the page draws: next to another
-    screen it shows how late this one is, and standing still that the page hangs. */
+/** The PC's date, and its time to a tenth, running with every picture the page draws: next to
+    another screen it shows how late this one is, and standing still that the page hangs. */
 let clockRuns = 0;
 function runClock() {
   const at = debugAt();
   clockRuns = at ? requestAnimationFrame(runClock) : 0;
   if (!at) return;
-  const now = new Date(Date.now() + offset + show.utc_offset_secs * 1000);
-  const [date, time] = now.toISOString().split("T");
+  const [date, time] = debug.pcTime().split("T");
   const [small, span] = at.clock.children;
   small.textContent = date;
   span.textContent = time.slice(0, 10);
 }
-/** All of it as text, to copy or for the QR code: in plain letters, as some readers take
-    others for something else. */
+/** All of it as text, to copy or for the QR code: the same words as on the screen. */
 function debugText() {
   const at = debugAt();
   if (!at) return "";
-  const now = new Date(Date.now() + offset + show.utc_offset_secs * 1000);
-  return [
-    `Seraphim Debug, ${now.toISOString().slice(0, 16).replace("T", " ")}`,
-    ...debugRows(at).map(([id, lines]) => `${t(id)}: ${lines ? lines.filter(Boolean).join("; ") : "none"}`),
-    navigator.userAgent,
-  ].join("\n").replaceAll("×", "x").replaceAll("°", " deg");
+  return debug.yaml([
+    ["seraphim debug", `${debug.pcTime().slice(0, 16).replace("T", " ")} ${debug.zone(show.utc_offset_secs)}`],
+    ...debugSections(at),
+    ["user agent", navigator.userAgent],
+  ]);
 }
 $("debug-copy").onclick = async () => {
   const text = debugText();
@@ -574,6 +585,8 @@ function showDebug() {
   if (!clockRuns) runClock();
 }
 debug.askHints();
+addEventListener("error", (e) => debug.keepError(e.message));
+addEventListener("unhandledrejection", (e) => debug.keepError(e.reason));
 $("debug").onclick = () => {
   const panel = $("debug-panel");
   panel.hidden = !panel.hidden;
@@ -797,12 +810,15 @@ function updateControl() {
     b.disabled = !s.open;
     const name = document.createElement("span");
     name.textContent = s.name;
-    b.append(badge(s.key), name);
+    const square = document.createElement("span");
+    square.className = "sign";
+    square.append(badge(s.key));
     if (live) {
       const d = document.createElement("i");
       d.className = "live-dot";
-      b.append(d);
+      square.append(d);
     }
+    b.append(square, name);
     b.onclick = () => choose(s.key);
     return b;
   }));
