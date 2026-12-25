@@ -170,6 +170,7 @@ async function start() {
     // Counted from 0 again when Seraphim restarts: fewer isn't a flash.
     const asked = me && next.me.flash > me.flash;
     const first = !show;
+    if (me?.role === "control" && next.me.role !== "control") forgetControl();
     me = next.me;
     show = next.show;
     tellClock();
@@ -221,6 +222,31 @@ document.addEventListener("visibilitychange", () => {
 
 let waiting = 0;
 
+/** A device that no longer controls keeps nothing of what only that is told, in hidden parts
+    of the page either: names, tiles, pictures, and what was typed. */
+function forgetControl() {
+  for (const e of all("[data-drawn]")) {
+    delete e.dataset.drawn;
+    e.replaceChildren();
+  }
+  $("buttons").replaceChildren();
+  drawnSounds = "";
+  for (const id of ["message", "typed", "shape"]) $(id).value = "";
+  $("sound-menu").replaceChildren();
+  for (const svg of all("#control svg")) {
+    if (svg.still) {
+      svg.still = null;
+      svg.replaceChildren();
+    }
+  }
+  all("#debug-tab .debug-lines").forEach((e) => e.replaceChildren());
+  sentMessage = null;
+  hadClock = false;
+  chosen = null;
+  lastCountdown.clear();
+  for (const d of all("dialog[open]")) d.close();
+}
+
 /** Nothing of the show stays on a device that's out. */
 function forgetShow() {
   // One may quote what it was sent.
@@ -240,8 +266,10 @@ function forgetShow() {
       svg.replaceChildren();
     }
   }
+  forgetControl();
+  for (const e of $("flash").children) e.textContent = "";
+  $("flash").classList.remove("on");
   body.classList.remove("lost");
-  for (const d of all("dialog[open]")) d.close();
 }
 
 /** Disconnected on the PC: says so, and goes on by itself once it's let in. */
@@ -468,7 +496,9 @@ async function askNetwork() {
   if (!show) return;
   try {
     const got = await fetch("/network", { signal: AbortSignal.timeout(QUIET_MS) });
-    network = got.ok ? await got.json() : null;
+    const found = got.ok ? await got.json() : null;
+    // Put out meanwhile, it's no longer for this device.
+    network = show && found;
   } catch {
     network = null;
   }
@@ -568,7 +598,9 @@ function drawDebug() {
     return lines.length ? [add("div", add("dt", t(`remote-debug-${name}`)), add("dd", ...lines))] : [];
   }));
   if (at.where !== "watch") return;
-  if (performance.now() - coded >= CODE_EVERY_MS) drawDebugCode();
+  // Not while it waits at its button: it's much to work out.
+  const seen = $("debug-panel").classList.contains("code") || getComputedStyle($("debug-code")).display === "none";
+  if (seen && performance.now() - coded >= CODE_EVERY_MS) drawDebugCode();
   fitDebug();
 }
 /** The overlay's letters as large as fit, down to a size still read up close: all of it is on
@@ -780,7 +812,7 @@ const thumbs = new Thumbs(() => {
     && $("layout").offsetParent;
   if (!seen) return [];
   return show.screens.filter((s) => s.at && s.desktop).map((s) => s.desktop);
-}, () => drawLayout(Date.now() + offset));
+}, () => drawLayout(now()));
 
 function drawRates() {
   $("rate").replaceChildren(...RATES.map((n) => {

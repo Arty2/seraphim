@@ -272,7 +272,8 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
 - **On the device:** a cookie holding a random token of 128 bits, `Secure; HttpOnly;
   SameSite=Strict`, renewed on each visit, kept for 400 days (the most browsers allow).
-  The page itself stores nothing of the show. Where the browser trusts the certificate, a
+  The page itself stores nothing of the show, and empties its hidden parts too once the
+  device is out, or no longer controls. Where the browser trusts the certificate, a
   service worker (`web/worker.js`) keeps the page's own files, the ones anyone may have before
   joining, so it opens without the PC and Debug is there. Chrome refuses it on a certificate
   whose warning was only clicked through; the page then works as without it, and an open one

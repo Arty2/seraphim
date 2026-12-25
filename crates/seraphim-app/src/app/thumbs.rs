@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use seraphim_core::pixels::Region;
@@ -28,7 +29,7 @@ enum Msg {
 }
 
 /// Handle to the thread; dropped, it stops, and every capture with it.
-struct Worker(Sender<Msg>);
+struct Worker(Sender<Msg>, JoinHandle<()>);
 
 impl Drop for Worker {
     fn drop(&mut self) {
@@ -79,6 +80,11 @@ impl Thumbs {
             return false;
         }
         targets.sort_by(|a, b| a.0.cmp(&b.0));
+        // It ends by itself only when it can't capture.
+        if self.worker.as_ref().is_some_and(|w| w.1.is_finished()) {
+            self.worker = None;
+            self.failed = Some(Instant::now());
+        }
         if self.worker.is_none() && self.failed.is_none_or(|at| at.elapsed() >= RETRY) {
             self.worker = start(server.thumbs())
                 .inspect_err(|e| tracing::error!(error = %e, "small pictures not started"))
@@ -97,7 +103,7 @@ impl Thumbs {
 fn start(out: ThumbsOut) -> std::io::Result<Worker> {
     let (tx, rx) = channel();
     let frame = tx.clone();
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("thumbs".into())
         .spawn(move || {
             let capture = Capture::start(move || {
@@ -108,7 +114,7 @@ fn start(out: ThumbsOut) -> std::io::Result<Worker> {
                 Err(e) => tracing::error!(error = %e, "small pictures not captured"),
             }
         })?;
-    Ok(Worker(tx))
+    Ok(Worker(tx, thread))
 }
 
 /// A display's picture so far: only what changed comes from the capture.

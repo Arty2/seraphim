@@ -134,7 +134,7 @@ impl Devices {
                 .iter()
                 .enumerate()
                 .filter(|(_, (id, d))| {
-                    let away = now - d.last_seen >= MAKES_ROOM_AFTER_SECS;
+                    let away = now.saturating_sub(d.last_seen) >= MAKES_ROOM_AFTER_SECS;
                     away && !d.blocked && !connected(*id)
                 })
                 .min_by_key(|(_, (_, d))| d.last_seen)
