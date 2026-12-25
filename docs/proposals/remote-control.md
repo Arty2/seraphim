@@ -93,9 +93,10 @@ directly on the local network, so no discovery, signalling or relay is needed.
    in again without the PIN until it's disconnected under Devices. Devices lists every device, connected
    or remembered, each with a Disconnect button (Carbon `error--outline`), which ends its session
    and forgets it. See "Remembered devices" below.
-5. **Watch or Control, per device, set on the PC** (Devices calls Watch **Mirror**). Every device joins with the same
+5. **Watch or Control, per device, set on the PC** (Devices has a **Control** switch: off, it's Watch). Every device joins with the same
    PIN and starts as **Watch**: it shows one screen full size (a real one or a virtual
-   one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices, and no
+   one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices (as built, always a
+   virtual one of its own, which Mirror has duplicate a display), and no
    controls. Only the PC chooses its screen; the device can't switch. A Control device
    switches screens itself, with its own picker, and doesn't follow the PC's. **Control** is
    switched on per device under Devices; it gets the Show panel and the soundboard. A

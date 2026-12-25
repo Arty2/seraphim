@@ -3,18 +3,18 @@
 //! (docs/proposals/remote-control.md).
 
 use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
-use seraphim_core::model::{Monitor, MonitorKey};
 use seraphim_core::remote::devices::{MAX_NAME_CHARS, Role};
 use seraphim_core::remote::qr::{QUIET, Qr};
+use seraphim_core::virtuals::VirtualScreen;
 use seraphim_remote::DeviceView;
 
+use super::inspector::edit_row;
 use crate::app::remote::{Ask, Status, Trouble};
-use crate::app::virtuals::Edit;
 use crate::app::{Command, SeraphimApp};
 use crate::dialogs::window;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, JOINED_POINT, Kind, Square};
+use crate::widgets::{Btn, Kind, VALUE_W, dropdown};
 
 /// How wide what's in the window is, points.
 const WIDTH: f32 = 328.0;
@@ -22,7 +22,7 @@ const WIDTH: f32 = 328.0;
 /// distance.
 const QR: f32 = 132.0;
 /// How tall the list of devices gets before it scrolls.
-const LIST_MAX: f32 = 260.0;
+const LIST_MAX: f32 = 340.0;
 /// Between a device and the next.
 const DEVICE_GAP: f32 = 10.0;
 /// The PIN's size: read across a room.
@@ -59,6 +59,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let size = vec2(WIDTH + 2.0 * PAD, height);
     let builder = window::builder(&ctx, app, WINDOW, &title, size);
     ctx.show_viewport_immediate(window_id(), builder, |ui, _| {
+        // An open menu closes by the same Esc.
+        let menu = egui::Popup::is_any_open(ui.ctx());
         let panel = egui::CentralPanel::default().frame(egui::Frame::new().fill(window::FILL));
         let needs = panel.show(ui, |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -101,7 +103,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 i.viewport().close_requested(),
             )
         });
-        if esc || asked {
+        if (esc && !menu) || asked {
             out.push(Command::OpenDevices(false));
         }
     });
@@ -163,27 +165,16 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         ui.add_space(4.0);
         let devices = status.as_ref().map_or(&[][..], |s| &s.devices);
         if !devices.is_empty() {
-            let choices = choices(app);
             egui::ScrollArea::vertical()
                 .max_height(LIST_MAX)
                 .show(ui, |ui| {
                     for d in devices {
-                        device(ui, app, d, &choices, out);
+                        device(ui, app, d, out);
                         ui.add_space(DEVICE_GAP);
                     }
                 });
             ui.add_space(4.0);
         }
-        // Set up in the Inspector, which opens on it.
-        if Btn::new(Icon::Add, &t("virtual-add"))
-            .min_width(ui.available_width())
-            .tip(&t("virtual-add-tip"))
-            .show(ui)
-            .clicked()
-        {
-            out.push(Command::Virtual(Edit::Add));
-        }
-        ui.add_space(4.0);
         let note = RichText::new(t("devices-certificate"))
             .font(theme::small())
             .color(theme::TEXT3);
@@ -327,123 +318,64 @@ fn paint_qr(ui: &Ui, r: Rect, code: &Qr) {
     p.add(mesh);
 }
 
-/// A screen a device may mirror.
-struct Choice {
-    id: String,
-    /// Its number, or a virtual screen's letter.
-    sign: String,
-    title: String,
-    what: Square,
-    open: bool,
-}
-
-/// The displays, then the virtual screens.
-fn choices(app: &SeraphimApp) -> Vec<Choice> {
-    let choice = |key: &MonitorKey, sign, m: &Monitor, what| Choice {
-        id: key.id(),
-        sign,
-        title: crate::specs::title(m),
-        what,
-        open: app.show.is_open_to_devices(&key.id()),
-    };
-    let displays = app.monitors().iter().filter(|m| m.mirror_of.is_none());
-    let mut all: Vec<Choice> = displays
-        .map(|m| {
-            let what = if app.joined_left(&m.key) {
-                Square::Joined
-            } else {
-                Square::Display
-            };
-            choice(&m.key, m.number.to_string(), m, what)
-        })
-        .collect();
-    let virtuals = app.virtual_monitors(&[]);
-    all.extend((virtuals.iter()).map(|(v, m)| choice(&v.key(), v.letter(), m, Square::Virtual)));
-    all
-}
-
-/// One device: its header, what's wrong with its screen, what it may do and, when it only
-/// mirrors, its screen.
-fn device(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    d: &DeviceView,
-    choices: &[Choice],
-    out: &mut Vec<Command>,
-) {
+/// One device: its header, the display it mirrors, as in the Inspector's Mode, and whether
+/// it controls the show instead.
+fn device(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
-    let mirrors = d.role == Role::Watch;
-    let id = d.screen.clone().or_else(|| app.watched_by_default());
-    let named = choices.iter().find(|c| Some(&c.id) == id.as_ref());
-    let now = named.filter(|c| c.open);
+    let controls = d.role == Role::Control;
+    let own = (d.screen.as_deref())
+        .filter(|_| !controls)
+        .and_then(|id| app.show.virtual_screen(id));
     ui.push_id(d.id, |ui| {
-        header(ui, app, d, now, out);
-        // Only of one that was chosen: with none open to devices, the squares' tips say why.
-        if mirrors && d.screen.is_some() && now.is_none() {
-            let why = if named.is_some() {
-                "devices-screen-shut"
-            } else {
-                "devices-screen-gone"
-            };
-            say(ui, &t(why), theme::WARNING_ORANGE);
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (role, label, tip) in [
-                (Role::Watch, "devices-mirror", "devices-mirror-tip"),
-                (Role::Control, "devices-control", "devices-control-tip"),
-            ] {
-                if Btn::text(&t(label))
-                    .on(d.role == role)
-                    .tip(&t(tip))
-                    .show(ui)
-                    .clicked()
-                {
-                    out.push(Command::Remote(Ask::Role(d.id, role)));
+        header(ui, app, d, own, out);
+        edit_row(ui, &t("devices-mirror"), false, |ui| {
+            let menu = ui.scope(|ui| match own {
+                Some(v) => super::virtual_screens::mirror_menu(ui, app, v, out),
+                None => {
+                    ui.add_enabled_ui(false, |ui| {
+                        dropdown(ui, 0, &[(0, t("mirror-none"))], VALUE_W)
+                    });
                 }
-            }
-            if mirrors {
-                screens(ui, app, d, choices, now, out);
+            });
+            menu.response.on_hover_text(t("devices-mirror-tip"));
+        });
+        edit_row(ui, &t("devices-control"), false, |ui| {
+            if crate::widgets::toggle(ui, controls, true)
+                .on_hover_text(t("devices-control-tip"))
+                .clicked()
+            {
+                let role = if controls { Role::Watch } else { Role::Control };
+                out.push(Command::Remote(Ask::Role(d.id, role)));
             }
         });
     });
 }
 
-/// A device's header, as a tile's: the square of what it shows (`now`), or a remote
-/// control's, its name, and its browser and address. At the right, Flash and Disconnect.
+/// A device's header, as a tile's: the letter of its virtual screen (`own`), or a remote
+/// control's square, its name, and its browser and address. At the right, Flash and Disconnect.
 fn header(
     ui: &mut Ui,
     app: &SeraphimApp,
     d: &DeviceView,
-    now: Option<&Choice>,
+    own: Option<&VirtualScreen>,
     out: &mut Vec<Command>,
 ) {
     use super::inspector::{BADGE_GAP, HEADER_BADGE, Name, header_badge_font, sub_font};
     let t = |id: &str| app.i18n.t(id);
     let size = vec2(ui.available_width(), HEADER_BADGE);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let badge = Rect::from_min_size(
-        rect.min + vec2(HEADER_BADGE * JOINED_POINT, 0.0),
-        vec2(HEADER_BADGE, HEADER_BADGE),
-    );
+    let badge = Rect::from_min_size(rect.min, egui::Vec2::splat(HEADER_BADGE));
     let (fill, stroke) = (super::canvas::NUMBER_FILL, super::canvas::NUMBER_STROKE);
-    let empty = |stroke, icon| {
-        let square = Stroke::new(1.0, stroke);
-        (ui.painter()).rect_stroke(badge, 0.0, square, egui::StrokeKind::Inside);
-        let at = Rect::from_center_size(badge.center(), egui::Vec2::splat(theme::ICON));
-        Icon::ScreenOff.paint(ui, at, icon);
-    };
-    match now {
-        _ if !d.connected => empty(theme::GONE, theme::GONE),
-        _ if d.role == Role::Control => {
-            crate::widgets::controller_badge(ui, badge, fill, stroke);
-        }
-        None => empty(theme::WARNING_ORANGE, theme::WARNING_ORANGE),
-        Some(c) => {
+    // A display the audience doesn't see isn't for devices: nothing of it gets there.
+    let shut = own.is_some_and(|v| !app.show.is_open_to_devices(&v.id()));
+    let gone = !d.connected || shut;
+    match own {
+        _ if gone => crate::widgets::remote_off_badge(ui, badge, theme::GONE, theme::GONE),
+        Some(v) => {
             let font = header_badge_font();
-            crate::widgets::square_badge(ui, badge, &c.sign, c.what, font, fill, stroke);
-            ui.interact(badge, Id::unique(("device shows", d.id)), Sense::hover())
-                .on_hover_text(&c.title);
+            crate::widgets::letter_badge(ui, badge, &v.letter(), font, fill, stroke);
         }
+        None => crate::widgets::controller_badge(ui, badge, fill, stroke),
     }
 
     let row = egui::UiBuilder::new()
@@ -476,50 +408,24 @@ fn header(
         typed: &d.name,
         hint: "",
         most: MAX_NAME_CHARS,
-        color: if d.connected {
-            theme::TEXT
-        } else {
-            theme::GONE
-        },
+        color: if gone { theme::GONE } else { theme::TEXT },
     };
     let typed = super::inspector::typed_over(ui, app, &name, pos2(left, middle), right);
     if let Some(name) = typed.filter(|n| !n.trim().is_empty()) {
         out.push(Command::Remote(Ask::Rename(d.id, name)));
     }
-    let (under, color) = if d.connected {
+    let (under, color) = if gone {
+        (t("inspector-disconnected"), theme::GONE)
+    } else {
         let at = super::virtual_screens::reached_line(d.reached.as_slice());
         (at, theme::TEXT3)
-    } else {
-        (t("devices-away"), theme::GONE)
     };
     let g = crate::widgets::truncated(ui, &under, sub_font(), color, right - left);
     let at = pos2(left, badge.bottom() - g.size().y);
-    ui.painter().galley(at, g, color);
-}
-
-/// The screens, as their numbers, the virtual ones last by their letters, for a device to
-/// mirror one; `now` is marked. Those the audience doesn't see are there, but can't be chosen.
-fn screens(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    d: &DeviceView,
-    choices: &[Choice],
-    now: Option<&Choice>,
-    out: &mut Vec<Command>,
-) {
-    for c in choices {
-        let tip = if c.open {
-            "devices-screen-tip"
-        } else {
-            "devices-screen-off-tip"
-        };
-        let tip = (app.i18n).t_args(tip, &[("screen", c.title.clone().into())]);
-        let on = now.is_some_and(|n| n.id == c.id);
-        if crate::widgets::square_choice(ui, &c.sign, c.what, on, c.open)
-            .on_hover_text(tip)
-            .clicked()
-        {
-            out.push(Command::Remote(Ask::Screen(d.id, c.id.clone())));
-        }
+    if d.connected && shut {
+        let r = Rect::from_min_size(at, g.size());
+        ui.interact(r, Id::unique(("device shut", d.id)), Sense::hover())
+            .on_hover_text(t("devices-shut-tip"));
     }
+    ui.painter().galley(at, g, color);
 }

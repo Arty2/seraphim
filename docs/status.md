@@ -31,9 +31,12 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   Not checked: on Windows 10 with the taskbar at the top or left, whether a maximized window's stored place
   (`rcNormalPosition`, counted from the work area) returns off by the taskbar's size.
 - Devices' window (`views/devices.rs`; it and Settings share `dialogs/window.rs`): each device has a tile's
-  header (its square is the screen's it mirrors), renamed as in the Inspector (`inspector::typed_over`), and says when
-  its screen is gone or shut to devices. The demo has two made-up devices (`remote::MadeUp`), with no server behind them until
-  Devices is switched off and on. Not decided: a device count in the toolbar and a wireless
+  header, renamed as in the Inspector (`inspector::typed_over`), Mirror (`virtual_screens::mirror_menu`, the Inspector's
+  Duplicate) and Control. Each device that mirrors has a virtual screen of its own (`Show::virtual_for_device`, given by
+  `give_screens`): a free one as it is, else a new one that duplicates the first audience display. As it takes Control or
+  is disconnected, one nobody set up goes. Two devices can't share one anymore. Tried in the demo only, whose
+  two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
+  Not decided: a device count in the toolbar and a wireless
   mark ([devices.html](../design/mockups/devices.html)), the joined shape on
   the devices' page, larger pictures on a tablet.
 - The canvas always shows an overlap's two dashed lines; Seam Line is for a plain seam, and for the displays themselves.

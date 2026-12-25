@@ -238,7 +238,7 @@ Tick what works; note what doesn't.
       and no background left for a moment.
 - [ ] The Show panel has no ×. Holding Ctrl+Shift, docked or detached, its dock button is an × that closes it.
 - [ ] The detached Show panel's edge is one thin line, as thick at the top as at the sides.
-- [ ] Devices, off: address, QR code, PIN and Add Virtual Screen are there, grayed out; on: they work.
+- [ ] Devices, off: address, QR code, and PIN are there, grayed out; on: they work.
 - [ ] Devices opens as a window, centered on Seraphim's: its header drags it, to another display too. Its button
       brings it to the front when it's behind. × and Esc close it: a docked Show panel stays, and Esc twice doesn't
       go to the widget. It grows and shrinks with its list. With its port taken by another program the switch
@@ -265,9 +265,11 @@ Tick what works; note what doesn't.
 - [ ] Two displays joined with an overlap, Seam Line off: the canvas shows its two dashed lines, the displays
       themselves none. With an overlap of 0 neither shows any.
 - [ ] Devices, with a mirroring phone and a controlling one: the switch says Enabled; each has a header as a
-      tile's, with the square of the screen it mirrors (or a hand), its name, browser and address. The button after
+      tile's, with its letter (or a hand), its name, browser and address. The button after
       the name changes it: Enter keeps, Esc leaves it and the window stays open. The circle with a slash disconnects.
-      Delete the virtual screen one mirrors, then unmark a display another mirrors: each says to choose another.
+      Mirror is the Inspector's Duplicate menu, and both say the same. Pick a display the audience doesn't see:
+      Disconnected stands in the address's place, and its tooltip says why. Control on: Mirror is grayed out, and
+      its letter leaves the canvas unless it was renamed or set up; off: it mirrors again.
 - [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
       Previews → Preview Button in the Toolbar keeps it there.
 - [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it
@@ -434,8 +436,8 @@ Needs a phone or tablet on the PC's network; two are better.
       wrong ones make it wait.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
-- [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Choose
-      another screen's number for it; Flash shows which device it is; FTB blacks both out.
+- [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick
+      another display under Mirror; Flash shows which device it is; FTB blacks both out.
 - [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
       sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
 - [ ] **Media, masks and patterns from a device**: the four places show their pictures, a
@@ -505,15 +507,15 @@ Needs a phone or tablet on the PC's network; two are better.
       it reconnects. The same after the PC sleeps.
 - [ ] **Off**: Devices off: every device is cut off, and the address doesn't open.
       Settings → Remote: Off, On and Last State at start; another Port moves the address.
-- [ ] **Virtual screen**: Devices → Add Virtual Screen. The Inspector opens on A, which is on the canvas right of the displays. Until
-      a device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
+- [ ] **Virtual screen**: a phone joins: A is added, on the canvas by the audience display it duplicates (Mirror under
+      Devices says which). Pick Virtual Screen there: it stands right of the displays. While no device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
       its border is solid, A is in a square with a cut corner, and the device's browser and address
       are under its name. Click it: the Show panel sets its timer; a mirroring device on A shows
       it and no display does. Its Inspector looks as a display's:
       rename it with the pencil; Join With is greyed out. Duplicate display 2: it shows what 2
       does, stands above or below 2 on the canvas, its Inspector says Duplicate of 2, and the Show panel opens on 2. Restart: it's still there. Close the device's page,
-      then click the disconnected icon in A's square: A is gone. Two devices on one screen: the
-      first's address and +1. A phone with Control: its browser and address are on its card.
+      then click the disconnected icon in A's square: A is gone. Two phones: A and B. Close A's page: the next device to join gets A as it
+      was. A phone with Control: its browser and address are on its card.
 - [ ] **Virtual screen's picture**: A duplicates an audience display with nothing over its desktop. 1080p
       is sharper on the device than 720p, and the picture comes back by itself after the change (watch
       the processor and the Wi-Fi). Fit, Cover and Stretch on a phone and a 16:10 tablet, and on

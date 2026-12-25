@@ -22,6 +22,7 @@ use seraphim_core::settings::{CanvasUnits, InspectorTab, SettingsSection, View};
 use seraphim_core::show::{ClockMode, Section};
 
 use crate::app::remote::Ask;
+use crate::app::virtuals::Edit;
 use crate::app::{Command, SeraphimApp};
 
 /// What `--demo` was asked for.
@@ -1595,14 +1596,19 @@ const SCENES: &[Scene] = &[
             app.dispatch(ctx, Command::OpenDevices(true));
         }
     }),
-    // The first's screen is gone; the second mirrors the display joined to its left.
+    // The first mirrors a display the audience sees, the second one it doesn't.
     ("34-devices-screens", |app, ctx, frame| {
         if frame == 0 {
-            let joined = second_projector(app).map(|k| k.id()).unwrap_or_default();
             let devices = app.remote.status().map_or_else(Vec::new, |s| s.devices);
-            for (d, screen) in devices.iter().zip(["V9".to_owned(), joined]) {
+            for d in devices {
                 app.dispatch(ctx, Command::Remote(Ask::Role(d.id, Role::Watch)));
-                app.dispatch(ctx, Command::Remote(Ask::Screen(d.id, screen)));
+            }
+        } else if frame == 2 {
+            let seen = second_projector(app).map(|k| k.id());
+            let unseen = app.monitors().first().map(|m| m.key.id());
+            let numbers: Vec<u32> = app.show.virtual_screens.iter().map(|v| v.number).collect();
+            for (n, id) in numbers.into_iter().zip([seen, unseen]) {
+                app.dispatch(ctx, Command::Virtual(Edit::Follow(n, id)));
             }
         }
     }),

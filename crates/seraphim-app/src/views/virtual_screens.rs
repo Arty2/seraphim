@@ -38,14 +38,10 @@ fn relation(app: &SeraphimApp, v: &VirtualScreen) -> Option<String> {
 /// Where the devices that show it are.
 fn watching(app: &SeraphimApp, v: &VirtualScreen) -> Vec<Reached> {
     let id = v.id();
-    let default = app.watched_by_default();
     app.remote.status().map_or_else(Vec::new, |s| {
         s.devices
             .iter()
-            .filter(|d| {
-                let screen = d.screen.as_ref().or(default.as_ref());
-                d.connected && d.role == Role::Watch && screen == Some(&id)
-            })
+            .filter(|d| d.connected && d.role == Role::Watch && d.screen.as_ref() == Some(&id))
             .filter_map(|d| d.reached)
             .collect()
     })
@@ -397,13 +393,17 @@ fn off_square(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
-/// Whose show it has, as a display's Mode: its own, or a duplicate of a display's.
-fn mode_rows(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Command>) {
+/// Whose show it has, in a menu: its own, or a duplicate of a display's.
+pub(super) fn mirror_menu(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    v: &VirtualScreen,
+    out: &mut Vec<Command>,
+) {
     let i18n = &app.i18n;
-    let none = || (0usize, i18n.t("mirror-none"));
     let mut ids: Vec<String> = Vec::new();
     // Not None: it shows its own picture, as a virtual screen.
-    let mut options = vec![(0, i18n.t("virtual-screen"))];
+    let mut options = vec![(0usize, i18n.t("virtual-screen"))];
     let connected = app.monitors().iter().filter(|m| m.mirror_of.is_none());
     for m in connected {
         ids.push(m.key.id());
@@ -422,15 +422,23 @@ fn mode_rows(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Co
     let now = (v.follows.as_ref())
         .and_then(|id| ids.iter().position(|i| i == id))
         .map_or(0, |i| i + 1);
+    if let Some(pick) = dropdown(ui, now, &options, VALUE_W) {
+        let id = pick.checked_sub(1).and_then(|i| ids.get(i).cloned());
+        out.push(Command::Virtual(Edit::Follow(v.number, id)));
+    }
+}
+
+/// A display's Mode, on a virtual screen.
+fn mode_rows(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut Vec<Command>) {
+    let i18n = &app.i18n;
     edit_row(ui, &i18n.t("k-mirror"), false, |ui| {
-        if let Some(pick) = dropdown(ui, now, &options, VALUE_W) {
-            let id = pick.checked_sub(1).and_then(|i| ids.get(i).cloned());
-            out.push(Command::Virtual(Edit::Follow(v.number, id)));
-        }
+        mirror_menu(ui, app, v, out);
     });
     // It touches no display, so it can't be joined with one.
     edit_row(ui, &i18n.t("k-join"), false, |ui| {
-        ui.add_enabled_ui(false, |ui| dropdown(ui, 0, &[none()], VALUE_W));
+        ui.add_enabled_ui(false, |ui| {
+            dropdown(ui, 0, &[(0, i18n.t("mirror-none"))], VALUE_W)
+        });
     });
 }
 

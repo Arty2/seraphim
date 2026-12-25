@@ -31,8 +31,6 @@ pub enum Ask {
     /// Which of the PC's addresses the link and the QR code hold.
     Address(Ipv4Addr),
     Role(DeviceId, Role),
-    /// The screen a Watch device shows, by its id in `seraphim.show.toml`.
-    Screen(DeviceId, String),
     Rename(DeviceId, String),
     Flash(DeviceId),
     Disconnect(DeviceId),
@@ -120,11 +118,6 @@ impl MadeUp {
             Ask::Role(id, role) => {
                 if let Some(d) = self.devices.get_mut(id) {
                     d.role = role;
-                }
-            }
-            Ask::Screen(id, screen) => {
-                if let Some(d) = self.devices.get_mut(id) {
-                    d.screen = Some(screen);
                 }
             }
             Ask::Rename(id, name) => self.devices.rename(id, &name),
@@ -262,21 +255,14 @@ impl Remote {
         self.lives.displays_changed();
     }
 
-    /// Devices that show virtual screen `n` only because it's the first there is
-    /// (`by_default`) stay on it: once it follows a display, that display would be the
-    /// first, and they'd be on it for good.
-    pub(super) fn stay_on(&self, n: u32, by_default: Option<&str>) {
-        let id = seraphim_core::virtuals::id(n);
-        let Step::On(r) = &self.step else {
-            return;
-        };
-        if by_default != Some(&id) {
-            return;
-        }
-        for d in r.server.devices() {
-            if d.connected && d.role == Role::Watch && d.screen.is_none() {
-                r.server.set_screen(d.id, Some(id.clone()));
+    /// Gives device `id` a screen, or none.
+    fn set_screen(&mut self, id: DeviceId, screen: Option<String>) {
+        if let Some(m) = &mut self.made_up {
+            if let Some(d) = m.devices.get_mut(id) {
+                d.screen = screen;
             }
+        } else if let Step::On(r) = &self.step {
+            r.server.set_screen(id, screen);
         }
     }
 
@@ -454,6 +440,7 @@ impl SeraphimApp {
         if matches!(self.displays, super::Displays::Reading) {
             return;
         }
+        self.give_screens();
         self.save_devices();
         if let Some(at) = self.remote.save_again {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
@@ -534,19 +521,57 @@ impl SeraphimApp {
         }
     }
 
-    /// The id of the screen a Watch device shows with none chosen for it, as
-    /// [`State::watched`] picks it: the audience's first, else the first it may have.
-    pub fn watched_by_default(&self) -> Option<String> {
+    /// Gives each device that only mirrors a virtual screen of its own as it connects.
+    fn give_screens(&mut self) {
+        let Some(devices) = self.remote.status().map(|s| s.devices) else {
+            return;
+        };
+        let mirrors = |d: &&DeviceView| d.connected && d.role == Role::Watch;
+        if !devices.iter().any(|d| mirrors(&d)) {
+            return;
+        }
+        // What a device sees at first.
         let displays = self.monitors().iter().filter(|m| m.mirror_of.is_none());
-        let ids: Vec<String> = displays
+        let display = displays
             .map(|m| m.key.id())
-            .chain(self.show.virtual_screens.iter().map(|v| v.id()))
-            .filter(|id| self.show.is_open_to_devices(id))
-            .collect();
-        ids.iter()
-            .find(|id| self.show.is_audience(self.show.source(id)))
-            .or(ids.first())
-            .cloned()
+            .find(|id| self.show.is_audience(id));
+        let mut shown: Vec<String> = Vec::new();
+        for d in devices.iter().filter(mirrors) {
+            let others = devices.iter().filter(|o| o.id != d.id);
+            let mut kept: Vec<String> = others.filter_map(|o| o.screen.clone()).collect();
+            kept.extend(shown.iter().cloned());
+            let has = d.screen.as_deref();
+            let own = self
+                .show
+                .virtual_for_device(has, &shown, &kept, display.as_deref());
+            if own.is_some() && own != d.screen {
+                self.demo_redraw = true;
+                self.remote.set_screen(d.id, own.clone());
+            }
+            shown.extend(own);
+        }
+    }
+
+    /// Device `id` no longer mirrors: its virtual screen goes too, unless it was set up.
+    fn leave_screen(&mut self, id: DeviceId) {
+        let devices = self.remote.status().map_or_else(Vec::new, |s| s.devices);
+        let Some(screen) = devices
+            .iter()
+            .find(|d| d.id == id)
+            .and_then(|d| d.screen.clone())
+        else {
+            return;
+        };
+        let shared = devices
+            .iter()
+            .any(|d| d.id != id && d.screen.as_ref() == Some(&screen));
+        let untouched = (self.show.virtual_screen(&screen))
+            .filter(|v| !shared && self.show.is_untouched(v))
+            .map(|v| v.number);
+        if let Some(n) = untouched {
+            self.edit_virtual(super::virtuals::Edit::Remove(n));
+            self.remote.set_screen(id, None);
+        }
     }
 
     /// The show as devices are told of it.
@@ -884,6 +909,9 @@ impl SeraphimApp {
             }
             _ => {}
         }
+        if let Ask::Role(id, Role::Control) | Ask::Disconnect(id) = &ask {
+            self.leave_screen(*id);
+        }
         if let Some(m) = &mut self.remote.made_up {
             m.ask(ask);
             return;
@@ -899,7 +927,6 @@ impl SeraphimApp {
                 }
             }
             Ask::Role(id, role) => server.set_role(id, role),
-            Ask::Screen(id, screen) => server.set_screen(id, Some(screen)),
             Ask::Rename(id, name) => server.rename(id, &name),
             Ask::Flash(id) => server.flash(id),
             Ask::Disconnect(id) => server.disconnect(id),

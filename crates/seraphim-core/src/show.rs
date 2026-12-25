@@ -1465,6 +1465,50 @@ impl Show {
         self.set_audience(&id, false);
     }
 
+    /// The virtual screen for a device that only mirrors, by id: the one it `has`, else one
+    /// that's free, else a new one. `shown` are those of the devices before it, never given
+    /// twice, and `kept` those of every other device, there or not. A new one duplicates the
+    /// display it had, or what it had did, else `display`. `None` when there's no room.
+    pub fn virtual_for_device(
+        &mut self,
+        has: Option<&str>,
+        shown: &[String],
+        kept: &[String],
+        display: Option<&str>,
+    ) -> Option<String> {
+        let had = has.and_then(|id| self.virtual_screen(id));
+        let real = has.filter(|id| !crate::remote::is_virtual(id));
+        let follows = match had {
+            Some(v) if !shown.contains(&v.id()) => return Some(v.id()),
+            Some(v) => v.follows.clone(),
+            None => real.or(display).map(str::to_owned),
+        };
+        // One set up before, or left by a device that's gone, isn't changed.
+        if had.is_none() && real.is_none() {
+            let ids = self.virtual_screens.iter().map(VirtualScreen::id);
+            if let Some(free) = ids.into_iter().find(|id| !kept.contains(id)) {
+                return Some(free);
+            }
+        }
+        let number = self.add_virtual()?;
+        if let Some(v) = self.virtual_screens.iter_mut().find(|v| v.number == number) {
+            v.follows = follows;
+        }
+        Some(crate::virtuals::id(number))
+    }
+
+    /// Whether virtual screen `v` is as it was added, whatever it duplicates: nothing of it
+    /// is lost when it goes.
+    pub fn is_untouched(&self, v: &VirtualScreen) -> bool {
+        let id = v.id();
+        let added = VirtualScreen {
+            number: v.number,
+            follows: v.follows.clone(),
+            ..Default::default()
+        };
+        *v == added && !self.is_audience(&id) && self.screen(&id) == Screen::default()
+    }
+
     /// The screen whose layers `id` shows: the one it follows, for a virtual screen that
     /// does; else itself.
     pub fn source<'a>(&'a self, id: &'a str) -> &'a str {
@@ -2752,6 +2796,52 @@ mod tests {
         show.update("V1", |s| s.blackout = true);
         show.keep_only_blackouts();
         assert_eq!(show, Show::default());
+    }
+
+    #[test]
+    fn each_device_has_a_virtual_screen_of_its_own() {
+        let mut show = Show::default();
+        let ids = |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).into()).collect() };
+        let follows = |show: &Show, id: &str| show.virtual_screen(id).unwrap().follows.clone();
+        // The first: a new one, with the audience's display. It keeps it.
+        let a = show.virtual_for_device(None, &[], &[], Some("HALL"));
+        assert_eq!(a.as_deref(), Some("V1"));
+        assert_eq!(follows(&show, "V1").as_deref(), Some("HALL"));
+        assert_eq!(show.virtual_for_device(Some("V1"), &[], &[], None), a);
+        // Another one that had the same, or a display: one each, with the same picture.
+        let same = show.virtual_for_device(Some("V1"), &ids(&["V1"]), &ids(&["V1"]), None);
+        assert_eq!(same.as_deref(), Some("V2"));
+        assert_eq!(follows(&show, "V2").as_deref(), Some("HALL"));
+        let two = ids(&["V1", "V2"]);
+        let real = show.virtual_for_device(Some("SIDE"), &two, &two, Some("HALL"));
+        assert_eq!(real.as_deref(), Some("V3"));
+        assert_eq!(follows(&show, "V3").as_deref(), Some("SIDE"));
+        // One that's free goes to the next to join, as it is; one kept for a device doesn't.
+        let next = show.virtual_for_device(None, &[], &ids(&["V1", "V2"]), Some("HALL"));
+        assert_eq!(next.as_deref(), Some("V3"));
+        assert_eq!(follows(&show, "V3").as_deref(), Some("SIDE"));
+        // One that's gone: as with none. No room: none.
+        show.remove_virtual(1);
+        let gone = show.virtual_for_device(Some("V1"), &[], &ids(&["V2", "V3"]), None);
+        assert_eq!(gone.as_deref(), Some("V1"));
+        assert_eq!(follows(&show, "V1"), None);
+        while show.add_virtual().is_some() {}
+        let all: Vec<String> = show.virtual_screens.iter().map(VirtualScreen::id).collect();
+        assert_eq!(show.virtual_for_device(None, &all, &all, None), None);
+    }
+
+    #[test]
+    fn an_untouched_virtual_screen_has_nothing_to_lose() {
+        let mut show = Show::default();
+        show.add_virtual();
+        show.virtual_screens[0].follows = Some("HALL".into());
+        assert!(show.is_untouched(&show.virtual_screens[0]));
+        show.update("V1", |s| s.message = "Wrap up".into());
+        assert!(!show.is_untouched(&show.virtual_screens[0]));
+        show.update("V1", |s| s.message.clear());
+        assert!(show.is_untouched(&show.virtual_screens[0]));
+        show.virtual_screens[0].name = "Lectern".into();
+        assert!(!show.is_untouched(&show.virtual_screens[0]));
     }
 
     #[test]

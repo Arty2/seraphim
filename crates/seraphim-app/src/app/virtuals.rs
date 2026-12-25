@@ -11,7 +11,6 @@ use super::SeraphimApp;
 /// A change to the virtual screens; each by its number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
-    Add,
     Name(u32, String),
     Rotation(u32, Rotation),
     Resolution(u32, ScreenResolution),
@@ -136,7 +135,6 @@ impl SeraphimApp {
 
     pub(super) fn edit_virtual(&mut self, edit: Edit) {
         self.demo_redraw = true;
-        let by_default = self.watched_by_default();
         let find = |list: &mut Vec<VirtualScreen>, n: u32, f: &dyn Fn(&mut VirtualScreen)| {
             if let Some(v) = list.iter_mut().find(|v| v.number == n) {
                 f(v);
@@ -144,23 +142,11 @@ impl SeraphimApp {
         };
         let list = &mut self.show.virtual_screens;
         match edit {
-            Edit::Add => {
-                // Its settings are in the Inspector.
-                let added = self.show.add_virtual();
-                let screens = &self.show.virtual_screens;
-                if let Some(v) = screens.iter().find(|v| Some(v.number) == added) {
-                    self.selected = Some(v.key());
-                    if !self.settings.ui.inspector_open() {
-                        self.settings.ui.toggle_inspector();
-                    }
-                }
-            }
             Edit::Name(n, name) => find(list, n, &|v| name.trim().clone_into(&mut v.name)),
             Edit::Rotation(n, r) => find(list, n, &|v| v.rotation = r),
             Edit::Resolution(n, r) => find(list, n, &|v| v.resolution = Some(r)),
             Edit::Fit(n, f) => find(list, n, &|v| v.fit = f),
             Edit::Follow(n, id) => {
-                self.remote.stay_on(n, by_default.as_deref());
                 find(list, n, &|v| v.follows.clone_from(&id));
                 if id.is_some() {
                     // The audience's mark is the followed display's.

@@ -82,7 +82,7 @@ part and is left out at first.
 `core/virtuals.rs` and `show.rs` (saved in `seraphim.show.toml`), `app/virtuals.rs`,
 `views/virtual_screens.rs`. In the app one stands as a display that nothing on the desktop
 has, as a disconnected display's stand-in does, so the Show panel, FTB and Preview work on
-it unchanged. Added under Devices and set up in the Inspector; the canvas
+it unchanged. Each device that mirrors gets one of its own as it connects, set up in the Inspector; the canvas
 has them right of the displays. One that follows a display opens that display's Show
 panel. The panic button blacks out one with a show of its own only when it's marked for the
 audience: a speaker's timer stays. For
