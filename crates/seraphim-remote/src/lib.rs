@@ -38,6 +38,9 @@ pub use words::WORDS;
 const MAX_CONNECTIONS: usize = 160;
 /// Connections at once from one address, so one device can't take them all.
 const MAX_FROM_ONE: usize = 16;
+/// How often the log says the same thing of what any device can bring about: one that asks
+/// again and again would fill the disk.
+const SAY_AGAIN: Duration = Duration::from_secs(60);
 /// How long a device waits for the app to carry out its request: a frame takes
 /// milliseconds; this only covers a busy UI.
 const REPLY_WAIT: Duration = Duration::from_secs(2);
@@ -176,6 +179,8 @@ struct Shared {
     lives: live::Lives,
     thumbs: thumbs::Thumbs,
     started: Instant,
+    /// What the log was told, and when ([`Shared::says`]).
+    said: Mutex<HashMap<&'static str, Instant>>,
 }
 
 impl Shared {
@@ -201,6 +206,19 @@ impl Shared {
     /// Seconds since the server started, for the PIN's waits.
     fn uptime(&self) -> u64 {
         self.started.elapsed().as_secs()
+    }
+
+    /// Whether the log is to say `what` now: once in [`SAY_AGAIN`].
+    fn says(&self, what: &'static str) -> bool {
+        let mut said = self
+            .said
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let due = said.get(what).is_none_or(|at| at.elapsed() >= SAY_AGAIN);
+        if due {
+            said.insert(what, Instant::now());
+        }
+        due
     }
 
     fn stopping(&self) -> bool {
@@ -268,6 +286,7 @@ impl Server {
             lives: live::Lives::default(),
             thumbs: thumbs::Thumbs::default(),
             started: Instant::now(),
+            said: Mutex::default(),
         });
         let for_thread = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
@@ -360,7 +379,7 @@ impl Server {
 
     /// What devices asked for since the last call, but for what they no longer wait for:
     /// told it failed, they may have asked again. Nor what one asked that has lost Control, or
-    /// was disconnected, since, or for a screen that was closed to devices since.
+    /// was disconnected, since.
     pub fn asks(&self) -> Vec<Ask> {
         let asked = self.asks.try_iter();
         let asked: Vec<Ask> = asked.filter(|a| a.since.elapsed() < REPLY_WAIT).collect();
@@ -369,10 +388,7 @@ impl Server {
         }
         let i = self.shared.lock();
         let controls = |id| i.devices.get(id).is_some_and(|d| d.role == Role::Control);
-        asked
-            .into_iter()
-            .filter(|a| controls(a.device) && !i.state.is_shut_to(&a.request))
-            .collect()
+        asked.into_iter().filter(|a| controls(a.device)).collect()
     }
 
     /// The PIN a new device joins with.
@@ -572,7 +588,9 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
             }
         };
         if !is_local(from.ip()) {
-            tracing::warn!("remote: a connection from outside the local network, refused");
+            if shared.says("outside") {
+                tracing::warn!("remote: a connection from outside the local network, refused");
+            }
             continue;
         }
         let Some(slot) = Slot::take(shared, from.ip(), &socket) else {

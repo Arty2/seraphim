@@ -262,7 +262,7 @@ Tick what works; note what doesn't.
       Buttons, messages and the dashed frame of a lost link are black and white, and the PIN screen: a wrong PIN turns its fields white for a moment.
       Debug is also at the bottom left of the PIN screen and of a disconnected device's: what the device is,
       whether the PC answers, and nothing of the show, the PC's version or its network.
-      Switch Devices off with a device joined: its page stays, Debug opens in it, and a controlling device's Debug is copied. "opens without the server"
+      Switch Devices off with a device joined: its page stays, Debug opens in it, and a controlling device's Debug is copied. "works offline"
       in Debug: note what an iPhone, an Android phone, Firefox and a TV say. Where it says yes, close the page and open
       it again with Devices off: the logo, "Connection lost", and Debug; Devices on again, it goes on by itself.
       A controlling phone has Debug as its last tab, a tablet held sideways as its last section; with the link

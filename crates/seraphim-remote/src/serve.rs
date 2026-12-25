@@ -345,7 +345,9 @@ fn check_pin(shared: &Shared, pin: &str, from: IpAddr) -> Option<Response> {
 fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
     // Before the PIN is looked at, so it isn't told whether that was right.
     if let Some(refused) = kept_out(shared, r, from) {
-        tracing::info!("remote: a disconnected device tried to join");
+        if shared.says("kept out") {
+            tracing::info!("remote: a disconnected device tried to join");
+        }
         return refused;
     }
     let Ok(asked) = serde_json::from_slice::<Join>(&r.body) else {
@@ -404,7 +406,9 @@ fn carry_out(shared: &Shared, r: &Request, id: DeviceId) -> Response {
         (!shut).then_some(()).ok_or(Refused::Shut)
     };
     if let Err(why) = seraphim_core::remote::check(&request).and_then(|()| open()) {
-        tracing::warn!(error = %why, "remote: request refused");
+        if shared.says("refused") {
+            tracing::warn!(error = %why, "remote: request refused");
+        }
         return refused(403, why.to_string());
     }
     let (tx, rx) = channel();

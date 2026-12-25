@@ -39,7 +39,7 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   its address (`Devices::keeps_out`, in the devices' file apart from the others), until the link lets it in or Forget
   removes it. Every device that joins gets in again by itself until then; when 64 are kept, the one gone longest,
   30 minutes at least, makes room (`MAKES_ROOM_AFTER_SECS`).
-  Debug on a mirroring device has a QR code of its text, made on the device (`web/qr.js`), so it's there with the link lost too, alone on black in the middle of the screen, at a button. The text is YAML (`web/debug.js`), the same on the screen, in the code and copied; its times are the PC's, or the device's until it's told them. It's on the PIN, disconnected and no-PC screens too, where it asks `/me` every 5 s whether the PC answers. `web/worker.js` keeps the page for when the PC is gone; tried in Chromium on Linux only, which runs it with a trusted certificate and refuses it with a clicked-through one ("opens without the server" in Debug says which). The PC's network comes from `seraphim-win/src/network.rs` through `GET /network`, when Debug opens. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
+  Debug on a mirroring device has a QR code of its text, made on the device (`web/qr.js`), so it's there with the link lost too, alone on black in the middle of the screen, at a button. The text is YAML (`web/debug.js`), the same on the screen, in the code and copied; its times are the PC's, or the device's until it's told them. It's on the PIN, disconnected and no-PC screens too, where it asks `/me` every 5 s whether the PC answers. `web/worker.js` keeps the page for when the PC is gone; tried in Chromium on Linux only, which runs it with a trusted certificate and refuses it with a clicked-through one ("works offline" in Debug says which). The PC's network comes from `seraphim-win/src/network.rs` through `GET /network`, when Debug opens. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
   two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
   Not decided: a device count in the toolbar and a wireless
   mark ([devices.html](../design/mockups/devices.html)), the joined shape on
@@ -76,17 +76,18 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
 - The detached Show panel that flashed: the cause isn't proven. Its title no longer ticks, and the log
   says when its level among the windows changes. If it still flashes, read that first.
 
-**Four code reviews and a security audit of the devices' page and its server** (in v0.6.0; tests on Linux and the page
-in Chromium; **not run on Windows, a phone, a tablet or a TV**). Read: all of `web/`, `seraphim-remote`, core's `remote`, and
-`seraphim-win`'s TLS handshake. Fixed:
+**Seven code reviews and two security audits of the devices' page and its server** (in v0.6.0; tests on Linux and the page
+in Chromium; **not run on Windows, a phone, a tablet or a TV**). Read: all of `web/`, `seraphim-remote`, core's `remote`, the
+app's `remote.rs`, `live.rs` and `thumbs.rs`, and `seraphim-win`'s TLS handshake. Fixed:
 - Older browsers (a TV's): the page used `AbortSignal.timeout` and never joined without it (`within` in `web/thumbs.js`);
   upright, every section showed at once, for `@media not (…)`.
 - Control: what's typed or started for one screen could reach another when that one closed or was changed meanwhile; a typed
   shape went when anything else changed; a sound button drawn anew under a finger opened its menu; Debug couldn't be copied
   with the link lost; the seek bar took Live's length for a waiting video; marks of what's live stayed with no screen left.
 - Both: requests had no time limit, so a link gone without a word held them for minutes; a device put out stayed awake.
-- Security: a request is dropped when its screen was closed to devices before the app took it, not only when it came;
-  other sites can't load the page's files (`Cross-Origin-Resource-Policy`). Nothing else was found.
+- Control: quick taps on − and + of the media's size add up; a keyboard's place stays when buttons are drawn anew.
+- Security: other sites can't load the page's files (`Cross-Origin-Resource-Policy`); a device that's out, or one outside the
+  local network, could fill the log by asking again and again (`Shared::says`: once a minute).
 
 **Five code reviews and a security audit of the whole app** (in v0.6.0; core, remote and CLI tests on Linux,
 the app's and `seraphim-win`'s under Wine, clippy for Windows; **not run on Windows**). Read: most of `seraphim-win`, the app's

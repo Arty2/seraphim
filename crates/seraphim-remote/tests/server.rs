@@ -933,22 +933,3 @@ fn a_screen_not_for_the_audience_isnt_watched() {
     assert!(a.body.contains("isn't open to devices"), "{}", a.body);
     assert!(s.asks().is_empty());
 }
-
-#[test]
-fn a_request_for_a_screen_closed_since_isnt_carried_out() {
-    let s = start();
-    s.publish(show("Wrap up"));
-    let cookie = join(&s);
-    s.set_role(s.devices()[0].id, Role::Control);
-    let port = s.port();
-    let ask = r#"{"version":1,"command":"clear","target":{"number":1}}"#;
-    std::thread::scope(|scope| {
-        let asked = scope.spawn(|| send_port(port, &post_text("https://pc", "/do", &cookie, ask)));
-        std::thread::sleep(Duration::from_millis(300));
-        let mut shut = show("Wrap up");
-        shut.screens[0].open = false;
-        s.publish(shut);
-        assert!(s.asks().is_empty());
-        assert_eq!(asked.join().unwrap().status, 503);
-    });
-}

@@ -34,6 +34,8 @@ const SEEK_STEPS_MS = [5000, 30000];
 const VOLUMES = [0, 5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 100];
 /** After a seek, until the player tells its new place. */
 const SEEK_SETTLES_MS = 1500;
+/** After a size was asked for, until the PC has told it. */
+const SIZE_SETTLES_MS = 1500;
 /** show.rs, MASK_PRESETS. */
 const SHAPES = [[16, 9], [4, 3], [239, 100], [1, 1]];
 /** ClockMode::DEFAULT_COUNTDOWN, what Start makes with no timer. */
@@ -235,8 +237,6 @@ function forgetControl() {
     delete e.dataset.drawn;
     e.replaceChildren();
   }
-  $("buttons").replaceChildren();
-  drawnSounds = "";
   leaveScreen();
   $("sound-menu").replaceChildren();
   for (const svg of all("#control svg")) {
@@ -487,10 +487,10 @@ new IntersectionObserver((e) => {
   debugSeen = e[e.length - 1].isIntersecting;
   if (debugSeen) openDebug();
 }).observe($("debug-tab"));
-function debugAt() {
+function debugAt(seen = debugSeen) {
   const of = (id) => ({ clock: document.querySelector(`#${id} .debug-clock`), lines: document.querySelector(`#${id} .debug-lines`) });
   if (me?.role !== "control") return $("debug-panel").hidden ? null : { where: "watch", s: show?.screens[0], ...of("debug-panel") };
-  return debugSeen ? { where: "live", s: screen(), ...of("debug-tab") } : null;
+  return seen ? { where: "live", s: screen(), ...of("debug-tab") } : null;
 }
 
 /** The network the PC is on, asked each time Debug opens or the link is back: only the PC
@@ -582,7 +582,7 @@ function debugSections({ where, s }) {
       "last failure": failed,
       "round trip": trip > 0 && `${Math.round(trip)} ms`,
       "clock difference": clocked ? `${Math.round(offset)} ms` : "not known, times are this device's",
-      "opens without the server": kept,
+      "works offline": kept,
       ...debug.network(),
     }],
     ["desktop", show && (s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug())],
@@ -639,7 +639,8 @@ function runClock() {
 }
 /** All of it as text, to copy or for the QR code: the same words as on the screen. */
 function debugText() {
-  const at = debugAt();
+  // Its button is pressed: it's seen, whether the page was told already or not.
+  const at = debugAt(true);
   if (!at) return "";
   return debug.yaml([
     ["seraphim debug", `${debug.pcTime().slice(0, 16).replace("T", " ")} ${debug.zone(zoneSecs())}`],
@@ -669,9 +670,11 @@ const CODE_EVERY_MS = 10000;
 let coded = -Infinity;
 function drawDebugCode() {
   const rows = qr(debugText());
-  if (rows) drawCode($("debug-qr"), rows);
-  $("debug-qr").hidden = !rows;
   coded = performance.now();
+  // Too long for one: the lines stay.
+  if (!rows) return showCode(false);
+  drawCode($("debug-qr"), rows);
+  $("debug-qr").hidden = false;
 }
 /** Debug opens: all of it anew. */
 function openDebug() {
@@ -904,11 +907,14 @@ let hadClock = false;
 /** The message and the mask's shape as the PC last had them: what's typed stays until these change. */
 let sentMessage = null;
 let sentShape = null;
+/** The size last asked for, until the PC has told it: quick taps on - and + add up. */
+let sizing = null;
 
 /** Nothing typed for one screen, or dragged there, goes to another. */
 function leaveScreen() {
   seeking.from = null;
   seeking.dragged = false;
+  sizing = null;
   for (const id of ["message", "typed", "shape"]) $(id).value = "";
   hadClock = false;
   sentMessage = null;
@@ -1029,9 +1035,13 @@ const mark = (s, section, on) => (on ? (s.staged[section] ? " is-next" : " is-li
 /** Rebuilds a row of buttons only when it changed, so none goes from under a finger. */
 function rebuild(id, key, make) {
   const now = JSON.stringify(key);
-  if ($(id).dataset.drawn === now) return;
-  $(id).dataset.drawn = now;
-  $(id).replaceChildren(...make());
+  const box = $(id);
+  if (box.dataset.drawn === now) return;
+  box.dataset.drawn = now;
+  // A keyboard's place among them stays.
+  const at = [...box.children].indexOf(document.activeElement);
+  box.replaceChildren(...make());
+  if (at >= 0) box.children[at]?.focus({ preventScroll: true });
 }
 
 function tile(url, icon, name, state, tap) {
@@ -1222,13 +1232,18 @@ $("seek").addEventListener("keydown", (e) => {
 });
 $("media-white").onclick = () => setMedia({ white: "toggle" });
 for (const b of all("[data-fit]")) b.onclick = () => setMedia({ fit: b.dataset.fit });
+async function setSize(to) {
+  const mine = { to, until: performance.now() + SIZE_SETTLES_MS };
+  sizing = mine;
+  if (!await setMedia({ size: to }) && sizing === mine) sizing = null;
+}
 for (const b of all("[data-by]")) {
   b.onclick = () => {
-    const to = screen().own.media.size_pct + Number(b.dataset.by);
-    setMedia({ size: Math.min(SIZES[1], Math.max(SIZES[0], to)) });
+    const from = sizing && performance.now() < sizing.until ? sizing.to : screen().own.media.size_pct;
+    setSize(Math.min(SIZES[1], Math.max(SIZES[0], from + Number(b.dataset.by))));
   };
 }
-$("size").onclick = () => setMedia({ size: 100 });
+$("size").onclick = () => setSize(100);
 $("mask-white").onclick = () => mask({ white: "toggle" });
 $("shape").addEventListener("input", () => { $("shape-set").disabled = !parseAspect($("shape").value); });
 $("shape-form").addEventListener("submit", (e) => {
@@ -1320,41 +1335,35 @@ const SOUND_ICONS = {
 };
 const sound = (s, action) => ask({ command: "sound", slot: s.number - 1, action });
 
-let drawnSounds = "";
 function drawSounds() {
-  // Rebuilt only when it changed, so a button held isn't taken from under the finger.
-  const key = JSON.stringify([show.music, show.sounds]);
-  if (key !== drawnSounds) {
-    drawnSounds = key;
-    const button = (number, icon, label, on, loop, tap, hold) => {
-      const b = document.createElement("button");
-      b.className = `btn${on ? " on" : ""}${loop ? " loop" : ""}`;
-      b.setAttribute("aria-label", `${label} ${number}`);
-      b.setAttribute("aria-pressed", on);
-      b.innerHTML = `<small></small><svg><use href="/icons.svg#${icon}"/></svg>`;
-      b.firstElementChild.textContent = number;
-      press(b, tap, hold);
-      return b;
-    };
-    $("buttons").replaceChildren(
-      button(0, show.music ? "pause" : "music", t("remote-music"), show.music, false,
-        () => ask({ command: "music", state: "toggle" }),
-        () => soundMenu([["renew", "remote-new-piece", () => ask({ command: "music_shuffle" })]])),
-      ...show.sounds.filter((s) => s.filled).map((s) => button(
-        s.number, s.playing ? "stop--filled" : SOUND_ICONS[s.icon], t("remote-sound"), s.playing, s.looping,
-        () => sound(s, s.playing ? "stop" : "play"),
-        () => {
-          const rows = [["play", "pw-play", () => sound(s, "play")], ["stop--filled", "remote-stop", () => sound(s, "stop")]];
-          if (s.icon === "playlist") rows.push(["skip--back", "remote-back", () => sound(s, "back")]);
-          // The built-in sounds don't loop.
-          if (["playlist", "sound"].includes(s.icon)) {
-            rows.push([s.looping ? "checkbox--checked" : "checkbox", "remote-loop", () => sound(s, { loop: s.looping ? "off" : "on" })]);
-          }
-          soundMenu(rows);
-        },
-      )),
-    );
-  }
+  const button = (number, icon, label, on, loop, tap, hold) => {
+    const b = document.createElement("button");
+    b.className = `btn${on ? " on" : ""}${loop ? " loop" : ""}`;
+    b.setAttribute("aria-label", `${label} ${number}`);
+    b.setAttribute("aria-pressed", on);
+    b.innerHTML = `<small></small><svg><use href="/icons.svg#${icon}"/></svg>`;
+    b.firstElementChild.textContent = number;
+    press(b, tap, hold);
+    return b;
+  };
+  rebuild("buttons", [show.music, show.sounds], () => [
+    button(0, show.music ? "pause" : "music", t("remote-music"), show.music, false,
+      () => ask({ command: "music", state: "toggle" }),
+      () => soundMenu([["renew", "remote-new-piece", () => ask({ command: "music_shuffle" })]])),
+    ...show.sounds.filter((s) => s.filled).map((s) => button(
+      s.number, s.playing ? "stop--filled" : SOUND_ICONS[s.icon], t("remote-sound"), s.playing, s.looping,
+      () => sound(s, s.playing ? "stop" : "play"),
+      () => {
+        const rows = [["play", "pw-play", () => sound(s, "play")], ["stop--filled", "remote-stop", () => sound(s, "stop")]];
+        if (s.icon === "playlist") rows.push(["skip--back", "remote-back", () => sound(s, "back")]);
+        // The built-in sounds don't loop.
+        if (["playlist", "sound"].includes(s.icon)) {
+          rows.push([s.looping ? "checkbox--checked" : "checkbox", "remote-loop", () => sound(s, { loop: s.looping ? "off" : "on" })]);
+        }
+        soundMenu(rows);
+      },
+    )),
+  ]);
   const v = show.volume;
   $("mute").hidden = $("volume").hidden = !v;
   if (v) {

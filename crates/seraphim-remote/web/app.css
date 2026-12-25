@@ -204,8 +204,11 @@ body[data-view="watch"]:not(.touched) #debug-panel.code ~ #over .btn:not(#debug)
 #virtuals button { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px 0 5px; background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--text2); font-size: 13px; }
 #virtuals button:disabled { opacity: .35; }
 #overview .volume { flex: none; width: 96px; margin-top: auto; }
-.switch { flex: 1; display: flex; background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; }
+/* The line between its halves is behind them: a lit one's outline lies over it. */
+.switch { flex: 1; display: flex; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat var(--bg3); border: 1px solid var(--line); border-radius: 6px; }
 .switch button { flex: 1; min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: center; gap: 8px; background: none; border: 2px solid transparent; border-radius: 6px; color: var(--text2); }
+.switch button:first-child { border-radius: 6px 0 0 6px; }
+.switch button:last-child { border-radius: 0 6px 6px 0; }
 .switch [data-to="next"].on { color: var(--next); border-color: var(--next); }
 .switch [data-to="live"].on { color: var(--live); border-color: var(--live); }
 .radio { width: 13px; height: 13px; border: 1.5px solid; border-radius: 50%; }
