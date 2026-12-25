@@ -309,7 +309,8 @@ fn head(status: u16, kind: &str) -> String {
         505 => "HTTP Version Not Supported",
         _ => "Error",
     };
-    // Nothing is kept in a cache: the next Seraphim may serve another page here.
+    // Nothing is kept in a browser's own cache: the next Seraphim may serve another page here
+    // (web/worker.js keeps the page for when none answers).
     format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\n\
          Content-Security-Policy: {POLICY}\r\nX-Content-Type-Options: nosniff\r\n\

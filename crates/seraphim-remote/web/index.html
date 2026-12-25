@@ -29,18 +29,16 @@
   <p data-t="remote-blocked"></p>
 </main>
 
+<main id="away">
+  <img src="/seraphim.svg" alt="Seraphim" width="72" height="72">
+  <p role="status" data-t="remote-lost"></p>
+</main>
+
 <main id="watch">
   <div class="stage" id="watch-stage"><svg class="screen" id="watch-screen" role="img"></svg></div>
   <p id="cant-play" data-t="remote-cant-play" hidden></p>
   <p id="no-screen" class="middle" data-t="remote-no-screen"></p>
   <p id="shows-itself" class="middle" data-t="remote-shows-itself" hidden></p>
-  <div id="debug-panel" hidden><time class="debug-clock"><small></small><span></span></time><dl class="debug-lines"></dl><canvas id="debug-qr" hidden></canvas></div>
-  <nav>
-    <button class="btn" id="debug" data-label="remote-debug" aria-pressed="false"><svg><use href="/icons.svg#debug"/></svg></button>
-    <i class="space"></i>
-    <button class="btn" id="sound-here" data-label="remote-sound-here" aria-pressed="false" hidden><svg><use href="/icons.svg#volume--mute"/></svg></button>
-    <button id="full" class="btn"><svg><use href="/icons.svg#maximize"/></svg><span data-t="remote-full-screen"></span></button>
-  </nav>
 </main>
 
 <main id="control">
@@ -204,6 +202,15 @@
     <button data-tab="debug"><svg><use href="/icons.svg#debug"/></svg><span data-t="remote-debug"></span></button>
   </footer>
 </main>
+
+<div id="debug-panel" hidden><time class="debug-clock"><small></small><span></span></time><dl class="debug-lines"></dl><canvas id="debug-qr" hidden></canvas></div>
+<nav id="over">
+  <button class="btn" id="debug" data-label="remote-debug" aria-pressed="false"><svg><use href="/icons.svg#debug"/></svg></button>
+  <button class="btn" id="debug-code" data-label="remote-debug-code" aria-pressed="false"><svg><use href="/icons.svg#qr-code"/></svg></button>
+  <i class="space"></i>
+  <button class="btn" id="sound-here" data-label="remote-sound-here" aria-pressed="false" hidden><svg><use href="/icons.svg#volume--mute"/></svg></button>
+  <button id="full" class="btn"><svg><use href="/icons.svg#maximize"/></svg><span data-t="remote-full-screen"></span></button>
+</nav>
 
 <dialog id="sound-menu"></dialog>
 

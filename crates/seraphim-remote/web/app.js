@@ -52,6 +52,8 @@ let me = null;
 let show = null;
 /** The PC's clock less this device's, ms. */
 let offset = 0;
+/** It was measured. */
+let clocked = false;
 /** The screen this Control device works on: its own choice, not the PC's. */
 let chosen = null;
 /** Each screen's last countdown, for Timer after the stopwatch. */
@@ -94,6 +96,8 @@ let heardAt = 0;
 let trip = 0;
 let joined = 0;
 let lostAt = null;
+/** And why the last try failed. */
+let failed = null;
 
 function heard() {
   heardAt = performance.now();
@@ -107,8 +111,10 @@ function lose() {
   events = null;
   clearTimeout(quiet);
   clearTimeout(retry);
-  if (body.dataset.view) {
-    if (!body.classList.contains("lost")) lostAt = debug.stamp();
+  body.dataset.view ||= "away";
+  // That one says so itself.
+  if (body.dataset.view !== "away") {
+    if (show && !body.classList.contains("lost")) lostAt = debug.stamp();
     body.classList.add("lost");
   }
   retry = setTimeout(start, RETRY_MS);
@@ -123,12 +129,17 @@ async function start() {
   let status;
   try {
     ({ status } = await fetch("/me", { signal: AbortSignal.timeout(QUIET_MS) }));
-  } catch {
+  } catch (e) {
     status = 0;
+    failed = `${debug.stamp()} ${e.message}`;
   }
   if (run !== starts) return;
+  answers = status !== 0;
   if (status === 403) return blocked();
-  if (status !== 200 && status !== 401) return lose();
+  if (status !== 200 && status !== 401) {
+    if (status) failed = `${debug.stamp()} answered ${status}`;
+    return lose();
+  }
   const pin = linked;
   linked = null;
   if (status === 401) return pin ? join(pin) : askPin();
@@ -158,6 +169,7 @@ async function start() {
     keepPictures(named);
     // Counted from 0 again when Seraphim restarts: fewer isn't a flash.
     const asked = me && next.me.flash > me.flash;
+    const first = !show;
     me = next.me;
     show = next.show;
     tellClock();
@@ -165,11 +177,16 @@ async function start() {
     body.dataset.view = me.role;
     paint(show.colors);
     update();
+    // Open since the PIN: there's more to say now.
+    if (first && debugAt()) openDebug();
   });
   setClock();
 }
 
-const tellClock = () => { debug.clock.ahead = offset + (show?.utc_offset_secs ?? 0) * 1000; };
+/** The PC's time zone, or this device's while it isn't told. */
+const zoneSecs = () => show?.utc_offset_secs ?? -new Date().getTimezoneOffset() * 60;
+const tellClock = () => { debug.clock.ahead = offset + zoneSecs() * 1000; };
+tellClock();
 /** Measures the PC's clock: of a few round trips, the quickest tells it best. */
 async function setClock() {
   let best = Infinity;
@@ -182,6 +199,7 @@ async function setClock() {
         best = took;
         trip = took;
         offset = ms + took / 2 - Date.now();
+        clocked = true;
         tellClock();
       }
     }
@@ -205,9 +223,12 @@ let waiting = 0;
 
 /** Nothing of the show stays on a device that's out. */
 function forgetShow() {
+  // One may quote what it was sent.
+  if (show) debug.errors.length = 0;
   me = null;
   show = null;
   network = null;
+  tellClock();
   for (const lines of all(".debug-lines")) lines.replaceChildren();
   $("debug-qr").width = 0;
   coded = -Infinity;
@@ -237,8 +258,11 @@ function askPin() {
   $("digits").value = "";
   $("wait").textContent = "";
   drawPin();
-  $("digits").focus();
+  focusPin();
 }
+
+/** Not under Debug: it would bring a phone's keyboard over it. */
+const focusPin = () => { if ($("debug-panel").hidden) $("digits").focus(); };
 
 function drawPin() {
   const typed = $("digits").value;
@@ -261,7 +285,7 @@ function pinWait(secs) {
       : "";
     if (left <= 0) {
       clearInterval(waiting);
-      $("digits").focus();
+      if (body.dataset.view === "pin") focusPin();
     }
   };
   say();
@@ -422,17 +446,17 @@ function rest(where) {
   desktops[where].stop();
 }
 
-/** Where Debug is seen now: over a Watch device's picture, or a Control one's own section
-    (`where` its video and desktop play); null while it's neither. */
+/** Where Debug is seen now: over a Watch device's picture, or the PIN and what else is there
+    before one, or a Control one's own section (`where` its video and desktop play); null while
+    it's neither. */
 let debugSeen = false;
 new IntersectionObserver((e) => {
   debugSeen = e.at(-1).isIntersecting;
   if (debugSeen) openDebug();
 }).observe($("debug-tab"));
 function debugAt() {
-  if (!show || !me) return null;
   const of = (id) => ({ clock: document.querySelector(`#${id} .debug-clock`), lines: document.querySelector(`#${id} .debug-lines`) });
-  if (me.role === "watch") return $("debug-panel").hidden ? null : { where: "watch", s: show.screens[0], ...of("debug-panel") };
+  if (me?.role !== "control") return $("debug-panel").hidden ? null : { where: "watch", s: show?.screens[0], ...of("debug-panel") };
   return debugSeen ? { where: "live", s: screen(), ...of("debug-tab") } : null;
 }
 
@@ -440,6 +464,8 @@ function debugAt() {
     knows, no browser tells a page. */
 let network = null;
 async function askNetwork() {
+  // Only a device that's in is told.
+  if (!show) return;
   try {
     const got = await fetch("/network", { signal: AbortSignal.timeout(QUIET_MS) });
     network = got.ok ? await got.json() : null;
@@ -447,6 +473,43 @@ async function askNetwork() {
     network = null;
   }
 }
+
+/** Whether the PC answers at all, asked while Debug is open and nothing else would tell: on the
+    PIN no events come. */
+let answers = null;
+let probed = -Infinity;
+const PROBE_MS = 5000;
+async function probe() {
+  probed = performance.now();
+  try {
+    await fetch("/me", { signal: AbortSignal.timeout(PROBE_MS) });
+    trip = performance.now() - probed;
+    answers = true;
+  } catch (e) {
+    answers = false;
+    failed = `${debug.stamp()} ${e.message}`;
+  }
+}
+const STATES = { pin: "waits for the PIN", blocked: "disconnected by the operator", away: "not connected since the page opened" };
+
+/** Whether the page opens without the PC, or why not. */
+let kept = "not yet";
+/** Has the browser keep the page (worker.js). It takes a certificate it trusts: one whose warning
+    was passed isn't enough for most. */
+async function keepPage() {
+  if (!navigator.serviceWorker) {
+    kept = isSecureContext ? "no, the browser can't" : "no, not a secure page";
+    return;
+  }
+  try {
+    await navigator.serviceWorker.register("/worker.js");
+    await navigator.serviceWorker.ready;
+    kept = "yes";
+  } catch (e) {
+    kept = e.name === "SecurityError" ? "no, the browser doesn't trust the certificate" : `no, ${e.message}`;
+  }
+}
+keepPage();
 
 /** Debug's sections: what this device shows, over what link, and how its pictures come. */
 function debugSections({ where, s }) {
@@ -462,32 +525,35 @@ function debugSections({ where, s }) {
       fit: s.fit ?? "fit",
       turned: s.turned_deg ? `${s.turned_deg} deg` : null,
       shows: s.blackout ? "black" : shows || "desktop",
-    } : { name: "none" }],
+    } : show && { name: "none" }],
     ["device", {
-      name: me.name,
-      role: me.role === "watch" ? "mirrors" : "controls",
-      ...debug.device(me.address),
+      name: me?.name,
+      role: me && (me.role === "watch" ? "mirrors" : "controls"),
+      ...debug.device(me?.address),
       "stays awake": debug.yes(lock && !lock.released),
     }],
     ["pc", {
       address: location.origin,
-      seraphim: me.server,
+      seraphim: me?.server,
       ...(network && debug.pcNetwork(network)),
       "secure page": !isSecureContext && "no",
     }],
     ["link", {
-      state: body.classList.contains("lost") ? "lost" : "connected",
-      "last heard": `${((performance.now() - heardAt) / 1000).toFixed(0)} s ago`,
+      state: STATES[body.dataset.view] ?? (body.classList.contains("lost") ? "lost" : "connected"),
+      "pc answers": !show && answers !== null && debug.yes(answers),
+      "last heard": heardAt > 0 && `${((performance.now() - heardAt) / 1000).toFixed(0)} s ago`,
       connections: joined,
       "last lost": lostAt,
-      "round trip": `${Math.round(trip)} ms`,
-      "clock difference": `${Math.round(offset)} ms`,
+      "last failure": failed,
+      "round trip": trip > 0 && `${Math.round(trip)} ms`,
+      "clock difference": clocked ? `${Math.round(offset)} ms` : "not known, times are this device's",
+      "opens without the pc": kept,
       ...debug.network(),
     }],
-    ["desktop", s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug()],
-    ["video", players[where].debug()],
+    ["desktop", show && (s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug())],
+    ["video", show && players[where].debug()],
     ["errors", Object.fromEntries(debug.errors.map((e, i) => [i + 1, e]))],
-  ];
+  ].filter(([, section]) => section);
 }
 function drawDebug() {
   const at = debugAt();
@@ -539,7 +605,7 @@ function debugText() {
   const at = debugAt();
   if (!at) return "";
   return debug.yaml([
-    ["seraphim debug", `${debug.pcTime().slice(0, 16).replace("T", " ")} ${debug.zone(show.utc_offset_secs)}`],
+    ["seraphim debug", `${debug.pcTime().slice(0, 16).replace("T", " ")} ${debug.zone(zoneSecs())}`],
     ...debugSections(at),
     ["user agent", navigator.userAgent],
   ]);
@@ -581,18 +647,27 @@ function openDebug() {
   });
 }
 function showDebug() {
+  if (body.dataset.view === "pin" && debugAt() && performance.now() - probed >= PROBE_MS) probe();
   drawDebug();
   if (!clockRuns) runClock();
 }
 debug.askHints();
 addEventListener("error", (e) => debug.keepError(e.message));
 addEventListener("unhandledrejection", (e) => debug.keepError(e.reason));
+$("debug-code").onclick = () => {
+  const on = $("debug-panel").classList.toggle("code");
+  $("debug-code").setAttribute("aria-pressed", on);
+  $("debug-code").classList.toggle("on", on);
+  // The letters have more room, or less.
+  openDebug();
+};
 $("debug").onclick = () => {
   const panel = $("debug-panel");
   panel.hidden = !panel.hidden;
   $("debug").setAttribute("aria-pressed", !panel.hidden);
   $("debug").classList.toggle("on", !panel.hidden);
   if (!panel.hidden) openDebug();
+  else if (body.dataset.view === "pin") focusPin();
 };
 
 /** Draws what a screen shows, its video or its desktop moving behind it. */
@@ -1314,12 +1389,12 @@ addEventListener("keydown", (e) => {
 let touched = 0;
 /** Shows Watch's buttons for a while: only a hand on the device brings them. */
 function touch() {
-  $("watch").classList.add("touched");
+  body.classList.add("touched");
   clearTimeout(touched);
-  touched = setTimeout(() => $("watch").classList.remove("touched"), 4000);
+  touched = setTimeout(() => body.classList.remove("touched"), 4000);
 }
 let pointed = "";
-$("watch").addEventListener("pointermove", (e) => {
+addEventListener("pointermove", (e) => {
   // Browsers also say so when the picture under a resting mouse changes.
   const at = `${e.screenX} ${e.screenY}`;
   if (pointed && at !== pointed) touch();

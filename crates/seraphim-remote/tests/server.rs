@@ -230,6 +230,7 @@ fn the_page_is_open_and_the_show_is_not() {
     for path in [
         "/",
         "/app.js",
+        "/worker.js",
         "/app.css",
         "/face.js",
         "/draw.js",

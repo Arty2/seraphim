@@ -1087,6 +1087,7 @@ remote-sound-here = Sound on This Device
 remote-cant-play = This device can't play this video
 remote-shows-itself = This window is on the display it would show, so it would show itself over and over. Move it to another display, or open this page on another device.
 remote-debug = Debug
+remote-debug-code = QR Code
 remote-debug-screen = Screen
 remote-debug-device = Device
 remote-debug-pc = PC

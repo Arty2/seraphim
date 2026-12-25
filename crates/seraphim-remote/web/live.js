@@ -243,7 +243,7 @@ export class Desktop {
   /** For Debug. */
   debug() {
     const { state, kind, began, ended } = this.told;
-    if (state === "off") return { state: "none" };
+    if (state === "off") return { state: "none", "last ended": ended };
     const v = this.video;
     // Since Debug last asked.
     const now = performance.now();

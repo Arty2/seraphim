@@ -272,7 +272,11 @@ address, then the PIN after `#`. The address alone, typed, opens the PIN page.
 
 - **On the device:** a cookie holding a random token of 128 bits, `Secure; HttpOnly;
   SameSite=Strict`, renewed on each visit, kept for 400 days (the most browsers allow).
-  The page itself stores nothing.
+  The page itself stores nothing of the show. Where the browser trusts the certificate, a
+  service worker (`web/worker.js`) keeps the page's own files, the ones anyone may have before
+  joining, so it opens without the PC and Debug is there. Chrome refuses it on a certificate
+  whose warning was only clicked through; the page then works as without it, and an open one
+  goes on.
 - **On the PC:** `seraphim.devices.toml` in the settings folder (`schema_version`,
   written with `settings::write_atomic`): per device a name (from the browser, then
   editable under Devices), first and last seen, and a SHA-256 hash of the token, never

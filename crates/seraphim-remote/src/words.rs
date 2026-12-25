@@ -13,6 +13,7 @@ pub const WORDS: &[&str] = &[
     "remote-sound-here",
     "remote-cant-play",
     "remote-debug",
+    "remote-debug-code",
     "debug-copy-tip",
     "copied",
     "remote-debug-screen",

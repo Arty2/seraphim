@@ -91,6 +91,11 @@ const FILES: &[(&str, &str, &[u8])] = &[
         include_bytes!("../web/draw.js"),
     ),
     (
+        "/worker.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/worker.js"),
+    ),
+    (
         "/icons.svg",
         "image/svg+xml",
         include_bytes!("../web/icons.svg"),
@@ -566,5 +571,34 @@ fn events(shared: &Shared, to: &mut dyn Connection, r: &Request, from: IpAddr) -
             to.flush()?;
             said = Instant::now();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FILES;
+
+    /// One it doesn't know would be missing from the page it keeps.
+    #[test]
+    fn the_worker_keeps_every_file() {
+        let worker = include_str!("../web/worker.js");
+        let list = worker.split("const FILES = [").nth(1).unwrap();
+        let mut kept: Vec<&str> = list
+            .split(']')
+            .next()
+            .unwrap()
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .collect();
+        let mut files: Vec<&str> = FILES
+            .iter()
+            .map(|(p, _, _)| *p)
+            .filter(|p| *p != "/worker.js")
+            .collect();
+        files.push("/words.json");
+        kept.sort_unstable();
+        files.sort_unstable();
+        assert_eq!(kept, files);
     }
 }
