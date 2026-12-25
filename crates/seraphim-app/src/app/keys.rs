@@ -92,6 +92,8 @@ impl SeraphimApp {
             || self.history_open
             || self.confirm.is_some()
             || self.patterns_docked()
+            // Drawn in Seraphim's own window, it reads the same Esc.
+            || (self.devices_open && ctx.embed_viewports())
             || crate::views::sound_popup::is_sticky_open(ctx)
             // A focused button or tab (the Inspector, the Show panel) doesn't use Esc; only
             // a field being typed in does.

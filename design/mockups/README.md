@@ -8,7 +8,7 @@ what `seraphim.exe --demo --screenshots <dir>` saves. Remove a sketch when its f
 |---|---|
 | `show.html` | The remote control's screens ([docs/proposals/remote-control.md](../../docs/proposals/remote-control.md)); `node show-render.js <dir>` renders them (Node and Playwright with Chromium). |
 | `remote-control-join.html` | The remote's HTTPS and joining: Devices with the QR code and PIN, a phone scanning or typing. Self-contained. |
-| `devices.html` | Devices: where it is in the toolbar, its panel as built and two proposals; the number of a display joined to its left (built), its overlap on the canvas, and a wireless display's mark. `?s=now` shows one section (`toolbar`, `now`, `a`, `b`, `joined`, `wireless`). Self-contained. |
+| `devices.html` | Not decided: how many devices are connected, in the toolbar, and a wireless display's mark. `?s=toolbar` or `?s=wireless` shows one. Self-contained. |
 | `virtual-screens.html` | Screens with no monitor, sent to a browser or as NDI ([docs/proposals/virtual-screens.md](../../docs/proposals/virtual-screens.md)). Self-contained. |
 | `screen-reset.html` | Blackout, FTB and Clear All in the Show panel ([docs/proposals/screen-reset.md](../../docs/proposals/screen-reset.md)). Self-contained. |
 | `screen-settings.html` | Proposal (v0.4.17): settings for a disconnected or anticipated screen applied when it connects, the matched note where DISCONNECTED was, the header mark's click and double-click swapped, and the Match Displays dialog. Self-contained. |

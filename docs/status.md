@@ -30,9 +30,13 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
 - `win/leaving.rs` waits `RETRY_EVERY` while an overdue move can't be made; it looped without a pause.
   Not checked: on Windows 10 with the taskbar at the top or left, whether a maximized window's stored place
   (`rcNormalPosition`, counted from the work area) returns off by the taskbar's size.
-- Waiting for the owner: Devices' panel, the overlap on the canvas and the wireless mark
-  ([devices.html](../design/mockups/devices.html)). The README's pictures are from before a joined display's
-  number had a mark, and Seam Line is off in the demo.
+- Devices' window (`views/devices.rs`; it and Settings share `dialogs/window.rs`): each device has a tile's
+  header (its square is the screen's it mirrors), renamed as in the Inspector (`inspector::typed_over`), and says when
+  its screen is gone or shut to devices. The demo has two made-up devices (`remote::MadeUp`), with no server behind them until
+  Devices is switched off and on. Not decided: a device count in the toolbar and a wireless
+  mark ([devices.html](../design/mockups/devices.html)), the joined shape on
+  the devices' page, larger pictures on a tablet.
+- The canvas always shows an overlap's two dashed lines; Seam Line is for a plain seam, and for the displays themselves.
 - The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
 - Devices moved from the Show panel's title bar to the toolbar (`views/devices.rs`); the virtual screens' settings
   are only in the Inspector. The README's pictures were taken of v0.6.0 under Wine, built for

@@ -91,9 +91,9 @@ directly on the local network, so no discovery, signalling or relay is needed.
    came in by the QR link isn't remembered, and can turn it on in the remote's own menu
    (the same choice, also there for one that typed the PIN). A remembered device gets
    in again without the PIN until it's disconnected under Devices. Devices lists every device, connected
-   or remembered, each with a Disconnect button (Carbon `close`), which ends its session
+   or remembered, each with a Disconnect button (Carbon `error--outline`), which ends its session
    and forgets it. See "Remembered devices" below.
-5. **Watch or Control, per device, set on the PC.** Every device joins with the same
+5. **Watch or Control, per device, set on the PC** (Devices calls Watch **Mirror**). Every device joins with the same
    PIN and starts as **Watch**: it shows one screen full size (a real one or a virtual
    one, [virtual-screens.md](virtual-screens.md)), chosen for it under Devices, and no
    controls. Only the PC chooses its screen; the device can't switch. A Control device

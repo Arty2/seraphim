@@ -921,6 +921,18 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
 
 /// [`toggle`], saying `on_word` instead of "On" when on ("On (Scheduled)").
 pub fn toggle_worded(ui: &mut Ui, on: bool, enabled: bool, custom_on: Option<&str>) -> Response {
+    let (on_word, off_word) = toggle_words(ui.ctx());
+    toggle_saying(ui, on, enabled, custom_on.unwrap_or(&on_word), &off_word)
+}
+
+/// [`toggle`], with words of its own for on and off.
+pub fn toggle_saying(
+    ui: &mut Ui,
+    on: bool,
+    enabled: bool,
+    on_word: &str,
+    off_word: &str,
+) -> Response {
     let sense = if enabled {
         Sense::click()
     } else {
@@ -928,16 +940,12 @@ pub fn toggle_worded(ui: &mut Ui, on: bool, enabled: bool, custom_on: Option<&st
     };
     // Its state in words left of the switch, as Windows Settings has it ("On", "Off");
     // as wide as the longer word, so the switch doesn't move. A click there toggles too.
-    let (mut on_word, off_word) = toggle_words(ui.ctx());
-    if let Some(w) = custom_on {
-        w.clone_into(&mut on_word);
-    }
     let a = if enabled { 1.0 } else { theme::DISABLED_ALPHA };
     let word = |w: &str| {
         ui.painter()
             .layout_no_wrap(w.to_owned(), theme::body(), theme::TEXT2.gamma_multiply(a))
     };
-    let (g_on, g_off) = (word(&on_word), word(&off_word));
+    let (g_on, g_off) = (word(on_word), word(off_word));
     let words_w = g_on.size().x.max(g_off.size().x);
     const WORD_GAP: f32 = 8.0;
     let (whole, resp) = ui.allocate_exact_size(vec2(words_w + WORD_GAP + 34.0, 18.0), sense);
@@ -1880,54 +1888,87 @@ pub fn letter_badge(ui: &Ui, rect: Rect, text: &str, font: FontId, fill: Color32
     centred_text(ui, rect, text, font, Color32::WHITE);
 }
 
-/// A square button holding a display's number or a virtual screen's letter (`remote`, as
-/// [`letter_badge`]), outlined when it's the one chosen.
-pub fn square_choice(ui: &mut Ui, text: &str, remote: bool, on: bool) -> Response {
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(theme::BUTTON_H), Sense::click());
-    let fill = if resp.hovered() {
+/// What a [`square_choice`] stands for, which gives it its shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Square {
+    Display,
+    /// A display joined to the one on its left.
+    Joined,
+    /// A virtual screen.
+    Virtual,
+}
+
+/// The badge of what `what` stands for: a display's number or a virtual screen's letter.
+pub fn square_badge(
+    ui: &Ui,
+    rect: Rect,
+    text: &str,
+    what: Square,
+    font: FontId,
+    fill: Color32,
+    stroke: Color32,
+) {
+    match what {
+        Square::Virtual => paint_remote_square(ui, rect, fill, stroke),
+        Square::Joined => paint_joined_tag(ui, rect, fill, stroke),
+        Square::Display => {
+            let p = ui.painter();
+            p.rect_filled(rect, CornerRadius::ZERO, fill);
+            let stroke = Stroke::new(1.0, stroke);
+            p.rect_stroke(rect, CornerRadius::ZERO, stroke, StrokeKind::Inside);
+        }
+    }
+    centred_text(ui, rect, text, font, Color32::WHITE);
+}
+
+/// A square button holding a display's number or a virtual screen's letter, shaped as its
+/// badge is, outlined when it's the one chosen. Not in a scope when it isn't `enabled`, as a
+/// row that wraps doesn't wrap those.
+pub fn square_choice(ui: &mut Ui, text: &str, what: Square, on: bool, enabled: bool) -> Response {
+    let side = theme::BUTTON_H;
+    let point = if what == Square::Joined {
+        side * JOINED_POINT
+    } else {
+        0.0
+    };
+    let enabled = enabled && ui.is_enabled();
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (whole, resp) = ui.allocate_exact_size(vec2(point + side, side), sense);
+    let r = whole.with_min_x(whole.left() + point);
+    let fill = if !enabled {
+        theme::BG3.gamma_multiply(theme::DISABLED_ALPHA)
+    } else if resp.hovered() {
         theme::HOVER
     } else {
         theme::BG3
     };
     let stroke = if on { theme::accent() } else { fill };
-    if remote {
-        paint_remote_square(ui, r, fill, stroke);
-    } else {
-        ui.painter().rect_filled(r, theme::BUTTON_RADIUS, fill);
-        ui.painter().rect_stroke(
-            r,
-            theme::BUTTON_RADIUS,
-            Stroke::new(1.0, stroke),
-            StrokeKind::Inside,
-        );
+    match what {
+        Square::Virtual => paint_remote_square(ui, r, fill, stroke),
+        Square::Joined => paint_joined_tag(ui, r, fill, stroke),
+        Square::Display => {
+            ui.painter().rect_filled(r, theme::BUTTON_RADIUS, fill);
+            ui.painter().rect_stroke(
+                r,
+                theme::BUTTON_RADIUS,
+                Stroke::new(1.0, stroke),
+                StrokeKind::Inside,
+            );
+        }
     }
-    let color = if on { theme::accent() } else { theme::TEXT2 };
+    let color = if on {
+        theme::accent()
+    } else if enabled {
+        theme::TEXT2
+    } else {
+        theme::TEXT2.gamma_multiply(theme::DISABLED_ALPHA)
+    };
     centred_text(ui, r, text, theme::body(), color);
     resp
-}
-
-/// A name typed over to change it, in the width left; the new one once it's left.
-/// `key` keeps what's being typed.
-pub fn name_field(
-    ui: &mut Ui,
-    key: egui::Id,
-    now: &str,
-    hint: &str,
-    most: usize,
-) -> Option<String> {
-    let mut typed = ui
-        .data(|m| m.get_temp::<String>(key))
-        .unwrap_or_else(|| now.to_owned());
-    let resp = ui.add_sized(
-        vec2(ui.available_width(), theme::BUTTON_H),
-        field(&mut typed).hint_text(hint).char_limit(most),
-    );
-    if resp.has_focus() {
-        ui.data_mut(|m| m.insert_temp(key, typed));
-        return None;
-    }
-    ui.data_mut(|m| m.remove::<String>(key));
-    (resp.lost_focus() && typed != now).then_some(typed)
 }
 
 /// A one-line text field as tall as a button ([`theme::BUTTON_H`]), its text centred, for

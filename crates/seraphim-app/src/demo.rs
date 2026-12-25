@@ -17,9 +17,11 @@ use seraphim_core::demo::{OFF_AT_START, SPEAKER};
 use seraphim_core::join::{Span, join_of, span};
 use seraphim_core::model::{IRect, Monitor, MonitorKey, Rotation};
 use seraphim_core::pjlink::Power;
+use seraphim_core::remote::devices::Role;
 use seraphim_core::settings::{CanvasUnits, InspectorTab, SettingsSection, View};
 use seraphim_core::show::{ClockMode, Section};
 
+use crate::app::remote::Ask;
 use crate::app::{Command, SeraphimApp};
 
 /// What `--demo` was asked for.
@@ -43,6 +45,7 @@ pub fn load(app: &mut SeraphimApp, ctx: &Context) {
     app.set_demo_state(monitors, audio, ddc);
     app.open_show_at_start();
     app.show.virtual_screens = seraphim_core::demo::remote_screens(app.monitors()).into();
+    app.remote.make_up(app.settings.remote.port);
     // The audience sees both projectors.
     let projectors = app.monitors().iter().filter(|m| matches!(m.number, 2 | 3));
     let projectors: Vec<String> = projectors.map(|m| m.key.id()).collect();
@@ -1583,11 +1586,30 @@ const SCENES: &[Scene] = &[
             }
         }
     }),
-    // The Devices panel, off: all there, grayed out.
+    // The Devices panel, with the demo's two devices.
     ("33-devices", |app, ctx, frame| {
         if frame == 0 {
             app.set_projector_status(PROJECTOR_OFF_AT, projector(Power::On));
-            egui::Popup::open_id(ctx, crate::views::devices::popup_id());
+            // Drawn in Seraphim's own window, to be in its picture.
+            ctx.set_embed_viewports(true);
+            app.dispatch(ctx, Command::OpenDevices(true));
+        }
+    }),
+    // The first's screen is gone; the second mirrors the display joined to its left.
+    ("34-devices-screens", |app, ctx, frame| {
+        if frame == 0 {
+            let joined = second_projector(app).map(|k| k.id()).unwrap_or_default();
+            let devices = app.remote.status().map_or_else(Vec::new, |s| s.devices);
+            for (d, screen) in devices.iter().zip(["V9".to_owned(), joined]) {
+                app.dispatch(ctx, Command::Remote(Ask::Role(d.id, Role::Watch)));
+                app.dispatch(ctx, Command::Remote(Ask::Screen(d.id, screen)));
+            }
+        }
+    }),
+    // Off: all there, grayed out.
+    ("35-devices-off", |app, ctx, frame| {
+        if frame == 0 {
+            app.dispatch(ctx, Command::Remote(Ask::On(false)));
         }
     }),
 ];

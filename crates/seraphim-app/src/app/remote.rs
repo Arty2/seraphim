@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use egui::Context;
-use seraphim_core::remote::devices::{DeviceId, Devices, Role};
+use seraphim_core::remote::devices::{Device, DeviceId, Devices, Reached, Role, TokenHash};
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
 use seraphim_core::remote::state::{
@@ -62,6 +62,84 @@ pub enum Trouble {
     Other,
 }
 
+/// The demo's devices, with no server behind them: nothing listens until Devices is switched
+/// off and on again.
+struct MadeUp {
+    devices: Devices,
+    reached: HashMap<DeviceId, Reached>,
+    pin: Pin,
+}
+
+impl MadeUp {
+    fn new() -> Self {
+        use seraphim_core::demo::{CONTROLLER, CONTROLLING, FOYER, WATCHER, WATCHING};
+        let foyer = seraphim_core::virtuals::id(FOYER);
+        let mut devices = Devices::default();
+        let mut reached = HashMap::new();
+        for (name, role, screen, at) in [
+            (WATCHER, Role::Watch, Some(foyer), WATCHING),
+            (CONTROLLER, Role::Control, None, CONTROLLING),
+        ] {
+            let Some(id) = devices.join(name, TokenHash::of(name), false, 0, |_| true) else {
+                continue;
+            };
+            reached.insert(id, at);
+            if let Some(d) = devices.get_mut(id) {
+                d.role = role;
+                d.screen = screen;
+            }
+        }
+        Self {
+            devices,
+            reached,
+            pin: Pin::from_random([0; 8]),
+        }
+    }
+
+    fn status(&self) -> Status<'_> {
+        let view = |(id, d): (DeviceId, &Device)| DeviceView {
+            id,
+            name: d.name.clone(),
+            role: d.role,
+            screen: d.screen.clone(),
+            remembered: d.remembered,
+            connected: true,
+            last_seen: d.last_seen,
+            reached: self.reached.get(&id).copied(),
+        };
+        Status {
+            pin: self.pin,
+            fingerprint: "",
+            devices: self.devices.iter().map(view).collect(),
+            port: seraphim_core::remote::DEFAULT_PORT,
+        }
+    }
+
+    fn ask(&mut self, ask: Ask) {
+        match ask {
+            Ask::Role(id, role) => {
+                if let Some(d) = self.devices.get_mut(id) {
+                    d.role = role;
+                }
+            }
+            Ask::Screen(id, screen) => {
+                if let Some(d) = self.devices.get_mut(id) {
+                    d.screen = Some(screen);
+                }
+            }
+            Ask::Rename(id, name) => self.devices.rename(id, &name),
+            Ask::Disconnect(id) => self.devices.disconnect(id),
+            Ask::NewPin => {
+                let mut bytes = [0; 8];
+                if seraphim_win::tls::random(&mut bytes).is_ok() {
+                    self.pin = Pin::from_random(bytes);
+                }
+            }
+            Ask::Flash(_) | Ask::On(_) | Ask::Address(_) => {}
+        }
+    }
+}
+
 struct Running {
     server: Server,
     fingerprint: String,
@@ -79,6 +157,8 @@ enum Step {
 #[derive(Default)]
 pub struct Remote {
     step: Step,
+    /// In the demo, until it's switched off.
+    made_up: Option<MadeUp>,
     trouble: Option<Trouble>,
     /// The remembered devices, while the server is off too.
     devices: Devices,
@@ -217,15 +297,24 @@ impl Remote {
 
     /// Switched on (listening, or about to).
     pub fn is_on(&self) -> bool {
-        !matches!(self.step, Step::Off)
+        self.made_up.is_some() || !matches!(self.step, Step::Off)
     }
 
     pub fn trouble(&self) -> Option<Trouble> {
         self.trouble
     }
 
+    /// The demo's devices, in the place of real ones; `port` as Settings has it.
+    pub fn make_up(&mut self, port: u32) {
+        self.port = port;
+        self.made_up = Some(MadeUp::new());
+    }
+
     /// The server's own, once it listens.
     pub fn status(&self) -> Option<Status<'_>> {
+        if let Some(m) = &self.made_up {
+            return Some(m.status());
+        }
         let Step::On(r) = &self.step else {
             return None;
         };
@@ -325,6 +414,7 @@ impl SeraphimApp {
         self.remote.save_again = self.remote.save_again.map(|_| Instant::now());
         self.save_devices();
         self.remote.step = Step::Off;
+        self.remote.made_up = None;
         self.remote.devices = self.remote.devices.remembered();
     }
 
@@ -350,7 +440,7 @@ impl SeraphimApp {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        if egui::Popup::is_id_open(ctx, crate::views::devices::popup_id()) {
+        if self.devices_open {
             self.remote_seen(ctx);
         }
         // Another port in Settings: on again there (a failed one is tried again too).
@@ -793,6 +883,10 @@ impl SeraphimApp {
                 return;
             }
             _ => {}
+        }
+        if let Some(m) = &mut self.remote.made_up {
+            m.ask(ask);
+            return;
         }
         let Step::On(r) = &self.remote.step else {
             return;

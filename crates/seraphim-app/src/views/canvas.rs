@@ -1046,12 +1046,14 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     for (mine, theirs, a) in &edge_guides {
         draw_edge_guide(ui, *mine, *theirs, a);
     }
-    // Joined pairs with Seam Line on: a dashed seam where their tiles meet, over both
-    // pictures, as on the screens. With an overlap in Pixels the tiles
+    // Joined pairs that overlap, or with Seam Line on: a dashed seam where their tiles
+    // meet, over both pictures. With an overlap in Pixels the tiles
     // lie over each other by it, so their edges are its two; in Physical they touch, so
     // its other edge is drawn inside each.
     for (m, r) in monitors.iter().zip(&rects) {
-        if !seraphim_core::join::join_of(&app.joins, &m.key).is_some_and(|j| j.seam) {
+        if !seraphim_core::join::join_of(&app.joins, &m.key)
+            .is_some_and(|j| j.seam || j.overlap_px > 0)
+        {
             continue;
         }
         let Some([a, b]) = seam_edge(app, all, m, *r) else {
@@ -1147,8 +1149,8 @@ pub(super) const TILE_BORDER: f32 = 1.0;
 /// An audience screen's is red (tally), selected or not (its number square shows the
 /// selection then); a blacked-out one's black; the selected one's the accent.
 ///
-/// The edge a joined one shares with its partner is left out (its Seam Line is drawn there
-/// after, when it's on); all of it is dashed when it's off, as a disconnected one's. `all`
+/// The edge a joined one shares with its partner is left out (its seam is drawn there
+/// after, when it shows); all of it is dashed when it's off, as a disconnected one's. `all`
 /// as staged.
 fn tile_border(ui: &Ui, app: &SeraphimApp, all: &[Monitor], m: &Monitor, r: Rect) {
     let color = border_color(app, m);
@@ -1369,6 +1371,9 @@ const STAGED_EXTEND_DIM: Color32 = Color32::from_rgba_premultiplied(
     BOX_FILL.b() * 2 / 3,
     170,
 );
+/// An unselected tile's number square.
+pub(super) const NUMBER_FILL: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+pub(super) const NUMBER_STROKE: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
 /// The number badge's side (mockup `.hd .n`).
 pub(crate) const BADGE: f32 = 30.0;
 /// The number's size in the badge, sized to fill `BADGE` (mockup `.hd .n`); the Show
@@ -1933,10 +1938,7 @@ fn header(
     } else if app.is_blacked_out(&m.gdi_name) {
         (Color32::BLACK, Color32::BLACK)
     } else {
-        (
-            egui::Color32::from_rgb(0x3a, 0x3a, 0x3a),
-            egui::Color32::from_rgb(0x4a, 0x4a, 0x4a),
-        )
+        (NUMBER_FILL, NUMBER_STROKE)
     };
     let link = m.link();
     crate::widgets::number_badge(
@@ -2627,8 +2629,8 @@ fn before_outline(ui: &Ui, r: Rect, label: &str, dashed: bool, m: &Monitor) {
             m.number,
             egui::FontId::new(12.0, theme::semibold()),
             // As an unselected tile's number.
-            Color32::from_rgb(0x3a, 0x3a, 0x3a),
-            Color32::from_rgb(0x4a, 0x4a, 0x4a),
+            NUMBER_FILL,
+            NUMBER_STROKE,
             false,
         );
         let text_left = badge.right() + 7.0;

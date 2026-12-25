@@ -35,15 +35,8 @@ fn relation(app: &SeraphimApp, v: &VirtualScreen) -> Option<String> {
     Some(app.i18n.t_args("mirror-of", &[("n", n.into())]))
 }
 
-/// Where the devices that show it are. In the demo, one shows the foyer's.
+/// Where the devices that show it are.
 fn watching(app: &SeraphimApp, v: &VirtualScreen) -> Vec<Reached> {
-    if app.is_demo() {
-        let foyer = v.number == seraphim_core::demo::FOYER;
-        return foyer
-            .then_some(seraphim_core::demo::WATCHING)
-            .into_iter()
-            .collect();
-    }
     let id = v.id();
     let default = app.watched_by_default();
     app.remote.status().map_or_else(Vec::new, |s| {
@@ -58,12 +51,8 @@ fn watching(app: &SeraphimApp, v: &VirtualScreen) -> Vec<Reached> {
     })
 }
 
-/// The connected devices that control the show, by name. The demo has one.
+/// The connected devices that control the show, by name.
 pub(super) fn controllers(app: &SeraphimApp) -> Vec<(String, Reached)> {
-    use seraphim_core::demo::{CONTROLLER, CONTROLLING};
-    if app.is_demo() {
-        return vec![(CONTROLLER.to_owned(), CONTROLLING)];
-    }
     app.remote.status().map_or_else(Vec::new, |s| {
         s.devices
             .into_iter()

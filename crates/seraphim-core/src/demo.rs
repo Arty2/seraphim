@@ -245,6 +245,9 @@ pub fn remote_screens(monitors: &[Monitor]) -> [crate::virtuals::VirtualScreen; 
 /// The device that controls the show.
 pub const CONTROLLER: &str = "REMOTE";
 
+/// The device that shows the foyer's screen.
+pub const WATCHER: &str = "Foyer TV";
+
 /// Where the device that controls the show is.
 pub const CONTROLLING: Reached = Reached {
     browser: Some("Safari"),

@@ -399,6 +399,13 @@ impl SeraphimApp {
             Command::Open(target) => seraphim_win::shell::open(&target),
             Command::CopyText(text) => ctx.copy_text(text),
             Command::OpenSettings(open) => self.settings_open = open,
+            Command::OpenDevices(open) => {
+                if open && self.devices_open {
+                    let window = crate::views::devices::window_id();
+                    ctx.send_viewport_cmd_to(window, egui::ViewportCommand::Focus);
+                }
+                self.devices_open = open;
+            }
             Command::OpenSettingsAt(section) => {
                 // Settings opens at the remembered section.
                 self.settings.ui.settings_section = section;

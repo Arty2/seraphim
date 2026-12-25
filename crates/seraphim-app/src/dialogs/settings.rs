@@ -20,6 +20,7 @@ use seraphim_core::keymap::{Action, Keymap, MAX_KEYS, Refusal};
 use seraphim_core::shortcut::Shortcut;
 
 use crate::app::{Command, SeraphimApp};
+use crate::dialogs::window::{self, FILL as DIALOG_FILL, HEADER_H};
 use crate::icons::Icon;
 use crate::widgets::{Btn, Kind, caps_heading, dropdown, toggle};
 use crate::{debug, theme};
@@ -27,11 +28,9 @@ use seraphim_core::settings::SettingsSection as Section;
 
 const WIDTH: f32 = 820.0;
 const MAX_HEIGHT: f32 = 760.0;
-const HEADER_H: f32 = 50.0;
 const FOOTER_H: f32 = 56.0;
 const NAV_W: f32 = 200.0;
 const CONTROL_W: f32 = 168.0;
-const DIALOG_FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const ROW_LINE: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 
 /// In the order the page shows them: the app (About, General, Appearance), what's in
@@ -69,34 +68,8 @@ struct PageState {
     settle: u8,
 }
 
-/// Where the dialog's window starts, in points, kept until it closes.
-fn place_id() -> Id {
-    Id::unique("settings-window-at")
-}
-
-/// Forgets where the dialog's window was, so it opens centred on Seraphim's next time.
-pub fn forget_place(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove::<egui::Pos2>(place_id()));
-}
-
-/// The dialog's window centred on Seraphim's, chosen when it opens and kept so a drag
-/// isn't undone. `None` where Seraphim's place isn't known (the demo): the system picks.
-fn place(ctx: &egui::Context, app: &SeraphimApp, size: egui::Vec2) -> Option<egui::Pos2> {
-    if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(place_id())) {
-        return Some(at);
-    }
-    let window = app.self_rect.filter(|_| !app.is_demo())?;
-    let ppp = ctx
-        .input(|i| i.viewport().native_pixels_per_point)
-        .unwrap_or(1.0);
-    let centre = egui::pos2(
-        (window.x + window.w / 2) as f32 / ppp,
-        (window.y + window.h / 2) as f32 / ppp,
-    );
-    let at = (centre - size / 2.0).max(egui::Pos2::ZERO);
-    ctx.data_mut(|d| d.insert_temp(place_id(), at));
-    Some(at)
-}
+/// The window's name, for its place ([`window::forget_place`]).
+pub const WINDOW: &str = "settings";
 
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let ctx = ui.ctx().clone();
@@ -109,22 +82,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
 
     let recording_before = recording(&ctx).is_some();
     let searching_before = !search_text(&ctx).is_empty();
-    let mut builder = egui::ViewportBuilder::default()
-        .with_title(app.i18n.t("settings-title"))
-        .with_inner_size([WIDTH, height])
-        // The page is its own height; the window isn't resized.
-        .with_resizable(false)
-        // No title bar: the dialog's own header moves it and has Close.
-        .with_decorations(false)
-        .with_window_level(if app.overlays_up() {
-            egui::WindowLevel::AlwaysOnTop
-        } else {
-            egui::WindowLevel::Normal
-        });
-    // The same spot every frame, so a drag isn't undone.
-    if let Some(at) = place(&ctx, app, vec2(WIDTH, height)) {
-        builder = builder.with_position(at);
-    }
+    // The page is its own height.
+    let title = app.i18n.t("settings-title");
+    let builder = window::builder(&ctx, app, WINDOW, &title, vec2(WIDTH, height));
     // Where the system can't give it a window of its own, egui draws one in Seraphim's.
     ctx.show_viewport_immediate(
         egui::ViewportId::from_hash_of("settings_window"),
@@ -152,7 +112,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     let nav = Rect::from_min_size(body.min, vec2(NAV_W, body.height()));
                     let content = Rect::from_min_max(pos2(nav.right(), body.top()), body.max);
 
-                    dialog_header(ui, app, header, out);
+                    if window::header(ui, app, header, Icon::Settings, &title, |_| {}) {
+                        out.push(Command::OpenSettings(false));
+                    }
                     // The nav pane's fill first, then the lines over it: its top border shows as
                     // its bottom one does.
                     ui.painter().rect_filled(nav, CornerRadius::ZERO, theme::BG);
@@ -173,15 +135,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                     });
                     dialog_footer(ui, app, footer);
                 });
-            // A window of its own has no edge without a title bar: a line round it.
-            if !ctx.embed_viewports() {
-                ui.painter().rect_stroke(
-                    ctx.content_rect(),
-                    0.0,
-                    Stroke::new(1.0, theme::LINE2),
-                    egui::StrokeKind::Inside,
-                );
-            }
+            window::edge(ui);
             // Esc while recording a shortcut cancels the recording, not the window. (The flag is
             // read before this frame's keys cleared it.)
             // Esc while searching clears the search first, not the window.
@@ -225,50 +179,6 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         },
     );
     ctx.data_mut(|d| d.insert_temp(state_id, state));
-}
-
-fn dialog_header(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
-    // In a window of its own the header moves it, anywhere the close button isn't (it's
-    // added after, so it takes the pointer first). Dragged past Seraphim's window or off
-    // it to another monitor, the dialog goes with it.
-    if !ui.ctx().embed_viewports() {
-        let grab = ui.interact(
-            rect,
-            Id::unique("settings-move-window"),
-            egui::Sense::drag(),
-        );
-        if grab.drag_started() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
-    }
-    let icon = Rect::from_min_size(
-        pos2(rect.left() + 18.0, rect.center().y - 9.0),
-        vec2(18.0, 18.0),
-    );
-    Icon::Settings.paint(ui, icon, theme::TEXT);
-    ui.painter().text(
-        pos2(icon.right() + 10.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        app.i18n.t("settings-title"),
-        egui::FontId::new(14.5, theme::semibold()),
-        theme::TEXT,
-    );
-    let close = Rect::from_min_size(
-        pos2(rect.right() - 8.0 - theme::BUTTON_H, rect.center().y - 17.0),
-        vec2(34.0, 34.0),
-    );
-    let clicked = ui
-        .scope_builder(UiBuilder::new().max_rect(close), |ui| {
-            Btn::icon(Icon::Close)
-                .kind(Kind::Quiet)
-                .tip(&app.i18n.t("close"))
-                .show(ui)
-                .clicked()
-        })
-        .inner;
-    if clicked {
-        out.push(Command::OpenSettings(false));
-    }
 }
 
 fn dialog_footer(ui: &mut Ui, app: &SeraphimApp, rect: Rect) {

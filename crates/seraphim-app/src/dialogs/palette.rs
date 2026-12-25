@@ -233,6 +233,7 @@ fn icon_of(app: &SeraphimApp, cmd: &Command) -> Option<Icon> {
         Command::OpenProfiles(_) | Command::SelectProfile(_) => Icon::Template,
         Command::OpenSaveAs(_) => Icon::Save,
         Command::OpenSettings(_) => Icon::Settings,
+        Command::OpenDevices(_) => Icon::Devices,
         Command::OpenSettingsAt(section) => SECTIONS
             .iter()
             .find(|(s, _, _)| s == section)
@@ -308,6 +309,7 @@ fn entries(app: &SeraphimApp) -> Vec<Entry> {
         String::new(),
         Command::OpenSettings(true),
     );
+    add(t("devices"), String::new(), Command::OpenDevices(true));
     add(
         t("sc-widget-toggle"),
         keys(Action::WidgetMode),

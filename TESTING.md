@@ -239,8 +239,10 @@ Tick what works; note what doesn't.
 - [ ] The Show panel has no ×. Holding Ctrl+Shift, docked or detached, its dock button is an × that closes it.
 - [ ] The detached Show panel's edge is one thin line, as thick at the top as at the sides.
 - [ ] Devices, off: address, QR code, PIN and Add Virtual Screen are there, grayed out; on: they work.
-- [ ] Devices: × at the right of its On / Off switch closes it, and so does Esc, which then does nothing
-      else: a docked Show panel stays, and Esc twice doesn't go to the widget.
+- [ ] Devices opens as a window, centered on Seraphim's: its header drags it, to another display too. Its button
+      brings it to the front when it's behind. × and Esc close it: a docked Show panel stays, and Esc twice doesn't
+      go to the widget. It grows and shrinks with its list. With its port taken by another program the switch
+      says Error, and its tooltip why.
 - [ ] **Virtual screen that duplicates** (A, on a phone or tablet): Duplicate display 2, an audience display
       with nothing over it. The desktop plays without going black, for a few minutes. If it flashes, tap the
       screen, press Debug (bottom left) and send a picture of it: "began" and "ended" say why. Then
@@ -260,6 +262,12 @@ Tick what works; note what doesn't.
       connect it again: note whether its name and place in the setup come back.
 - [ ] Every display disconnected or off for a minute with windows open (a laptop's lid closed on a dock, then
       undocked): Seraphim's processor use in Task Manager's history stays near zero.
+- [ ] Two displays joined with an overlap, Seam Line off: the canvas shows its two dashed lines, the displays
+      themselves none. With an overlap of 0 neither shows any.
+- [ ] Devices, with a mirroring phone and a controlling one: the switch says Enabled; each has a header as a
+      tile's, with the square of the screen it mirrors (or a hand), its name, browser and address. The button after
+      the name changes it: Enter keeps, Esc leaves it and the window stays open. The circle with a slash disconnects.
+      Delete the virtual screen one mirrors, then unmark a display another mirrors: each says to choose another.
 - [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
       Previews → Preview Button in the Toolbar keeps it there.
 - [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it
@@ -426,7 +434,7 @@ Needs a phone or tablet on the PC's network; two are better.
       wrong ones make it wait.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
-- [ ] **Watch**: start a countdown; the phone and the screen change digits together. Choose
+- [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Choose
       another screen's number for it; Flash shows which device it is; FTB blacks both out.
 - [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
       sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
@@ -437,7 +445,7 @@ Needs a phone or tablet on the PC's network; two are better.
       and moved too. A mask and each pattern, your own (07 and up) too. A picture picked on
       the PC with the Show panel closed still shows on the device.
 - [ ] **A video on a device**: on an iPhone, an Android phone, a TV and a PC's browser, a
-      Watch device on a screen playing an MP4 (H.264) plays it silently, by itself, within
+      mirroring device on a screen playing an MP4 (H.264) plays it silently, by itself, within
       about half a second of the screen; the timer, masks and FTB lie over it. The button
       at the bottom right turns its sound on there; the PC's Mute and volume act on it too
       (an iPhone keeps its own volume). Pause, over 30 s too, seek, Loop, another fit, size,
@@ -448,12 +456,12 @@ Needs a phone or tablet on the PC's network; two are better.
       nothing on the PC plays it; Pause and the device's seek bar act on it. Without Loop,
       Play turns to paused at its end, in the tray too, and Play starts it over.
 - [ ] **Audience displays only**: with no display marked, a new device says to mark one, and a
-      Control device's screens are all greyed out. Mark display 2: Watch shows it, Control
+      Control device's screens are all greyed out. Mark display 2: a mirroring one shows it, Control
       can choose it; display 1 stays grey, there and in Devices, whose tooltip says why.
       Unmark 2: it leaves the devices at once. A virtual screen can always be chosen, unless
       it follows a display that isn't marked. Holding FTB on the device leaves display 1 as
       it is; Sync Settings is greyed out there. The panic button silences a device's video.
-- [ ] **The desktop, live**: an audience display with nothing on it: a Watch device shows its
+- [ ] **The desktop, live**: an audience display with nothing on it: a mirroring device shows its
       desktop, pointer included, within a second or two, moving smoothly and less than half
       a second late; no yellow border on the display. Its colors match. Seraphim's own output
       windows aren't in it. Start a timer: the timer alone; clear it: the desktop is back.
@@ -500,7 +508,7 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **Virtual screen**: Devices → Add Virtual Screen. The Inspector opens on A, which is on the canvas right of the displays. Until
       a device shows it, it's dashed and says DISCONNECTED, with the icon for its letter; then
       its border is solid, A is in a square with a cut corner, and the device's browser and address
-      are under its name. Click it: the Show panel sets its timer; a Watch device on A shows
+      are under its name. Click it: the Show panel sets its timer; a mirroring device on A shows
       it and no display does. Its Inspector looks as a display's:
       rename it with the pencil; Join With is greyed out. Duplicate display 2: it shows what 2
       does, stands above or below 2 on the canvas, its Inspector says Duplicate of 2, and the Show panel opens on 2. Restart: it's still there. Close the device's page,

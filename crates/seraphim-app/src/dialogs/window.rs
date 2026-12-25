@@ -1,0 +1,132 @@
+//! What Settings and Devices share: a window of its own without a title bar, whose header
+//! moves it, over Seraphim's or off it to another display.
+
+use egui::{Align, Align2, Color32, Id, Layout, Rect, Stroke, Ui, UiBuilder, pos2, vec2};
+
+use crate::app::SeraphimApp;
+use crate::icons::Icon;
+use crate::theme;
+use crate::widgets::{Btn, Kind};
+
+pub const HEADER_H: f32 = 50.0;
+pub const FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
+
+/// Where window `name` starts, in points, kept until it closes.
+fn place_id(name: &str) -> Id {
+    Id::unique((name, "window at"))
+}
+
+/// Forgets where window `name` was, so it opens centred on Seraphim's next time.
+pub fn forget_place(ctx: &egui::Context, name: &str) {
+    ctx.data_mut(|d| d.remove::<egui::Pos2>(place_id(name)));
+}
+
+/// The window centred on Seraphim's, chosen when it opens and kept so a drag isn't undone.
+/// `None` where Seraphim's place isn't known (the demo): the system picks.
+fn place(
+    ctx: &egui::Context,
+    app: &SeraphimApp,
+    name: &str,
+    size: egui::Vec2,
+) -> Option<egui::Pos2> {
+    if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(place_id(name))) {
+        return Some(at);
+    }
+    let window = app.self_rect.filter(|_| !app.is_demo())?;
+    let ppp = ctx
+        .input(|i| i.viewport().native_pixels_per_point)
+        .unwrap_or(1.0);
+    let centre = pos2(
+        (window.x + window.w / 2) as f32 / ppp,
+        (window.y + window.h / 2) as f32 / ppp,
+    );
+    let at = (centre - size / 2.0).max(egui::Pos2::ZERO);
+    ctx.data_mut(|d| d.insert_temp(place_id(name), at));
+    Some(at)
+}
+
+/// Window `name`, of `size`: it isn't resized by hand.
+pub fn builder(
+    ctx: &egui::Context,
+    app: &SeraphimApp,
+    name: &str,
+    title: &str,
+    size: egui::Vec2,
+) -> egui::ViewportBuilder {
+    let builder = egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_inner_size(size)
+        .with_resizable(false)
+        // No title bar: the header moves it and has Close.
+        .with_decorations(false)
+        .with_window_level(if app.overlays_up() {
+            egui::WindowLevel::AlwaysOnTop
+        } else {
+            egui::WindowLevel::Normal
+        });
+    // The same spot every frame, so a drag isn't undone.
+    match place(ctx, app, name, size) {
+        Some(at) => builder.with_position(at),
+        None => builder,
+    }
+}
+
+/// The header: the icon and the title, then `extra` right to left before Close, all their
+/// middles on one line. Returns whether Close was clicked.
+pub fn header(
+    ui: &mut Ui,
+    app: &SeraphimApp,
+    rect: Rect,
+    icon: Icon,
+    title: &str,
+    extra: impl FnOnce(&mut Ui),
+) -> bool {
+    // In a window of its own the header moves it, anywhere the controls aren't (they're
+    // added after, so they take the pointer first). Dragged past Seraphim's window or off
+    // it to another display, it goes with the pointer.
+    if !ui.ctx().embed_viewports() {
+        let id = Id::unique((title, "moves the window"));
+        let grab = ui.interact(rect, id, egui::Sense::drag());
+        if grab.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+    }
+    let at = Rect::from_min_size(
+        pos2(rect.left() + 18.0, rect.center().y - 9.0),
+        vec2(18.0, 18.0),
+    );
+    icon.paint(ui, at, theme::TEXT);
+    ui.painter().text(
+        pos2(at.right() + 10.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        egui::FontId::new(14.5, theme::semibold()),
+        theme::TEXT,
+    );
+    let controls = rect.with_max_x(rect.right() - 8.0);
+    let row = UiBuilder::new()
+        .max_rect(controls)
+        .layout(Layout::right_to_left(Align::Center));
+    ui.scope_builder(row, |ui| {
+        let close = Btn::icon(Icon::Close)
+            .kind(Kind::Quiet)
+            .tip(&app.i18n.t("close"))
+            .show(ui)
+            .clicked();
+        extra(ui);
+        close
+    })
+    .inner
+}
+
+/// The line round a window of its own, which has no edge without a title bar.
+pub fn edge(ui: &Ui) {
+    if !ui.ctx().embed_viewports() {
+        ui.painter().rect_stroke(
+            ui.ctx().content_rect(),
+            0.0,
+            Stroke::new(1.0, theme::LINE2),
+            egui::StrokeKind::Inside,
+        );
+    }
+}

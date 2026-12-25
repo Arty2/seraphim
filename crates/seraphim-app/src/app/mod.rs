@@ -147,6 +147,8 @@ pub enum Command {
     Open(String),
     CopyText(String),
     OpenSettings(bool),
+    /// The Devices window; open already, it comes to the front.
+    OpenDevices(bool),
     /// Interactive mode: bring a window to the front.
     FocusWindow(isize),
     /// Interactive mode, double-click: the window's app's preferred action (Maximize /
@@ -481,6 +483,7 @@ pub struct SeraphimApp {
     pub i18n: I18n,
     tray: Option<Tray>,
     pub settings_open: bool,
+    pub devices_open: bool,
     /// Last known window placement, written to settings on exit only (not while dragging).
     live_geometry: Option<WindowGeometry>,
     pub maximized: bool,
@@ -1144,6 +1147,7 @@ impl SeraphimApp {
             i18n,
             tray,
             settings_open: false,
+            devices_open: false,
             live_geometry,
             maximized: false,
             min_size: None,
@@ -2394,7 +2398,6 @@ impl eframe::App for SeraphimApp {
         seraphim_win::freeze::doing("drawing or showing a frame");
         let ctx = ui.ctx().clone();
         let mut cmds = Vec::new();
-        crate::views::devices::escape_closes(&ctx);
         self.shortcuts(&ctx, &mut cmds);
         self.escape_twice(&ctx, &mut cmds);
         // The soundboard's keys work in the widget too: Ctrl+1 … Ctrl+9 (a playlist: next),
@@ -2554,7 +2557,12 @@ impl eframe::App for SeraphimApp {
         if self.settings_open {
             dialogs::settings::show(ui, self, &mut cmds);
         } else {
-            dialogs::settings::forget_place(ui.ctx());
+            dialogs::window::forget_place(ui.ctx(), dialogs::settings::WINDOW);
+        }
+        if self.devices_open {
+            views::devices::show(ui, self, &mut cmds);
+        } else {
+            views::devices::closed(ui.ctx());
         }
         if self.profiles_open {
             dialogs::profiles::show(ui, self, &mut cmds);
