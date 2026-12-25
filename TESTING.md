@@ -216,7 +216,7 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### Test now: v0.6.0 (needs two displays)
+### Test now: v0.6.1 (needs two displays)
 - [ ] Put four windows on the second display: one plain, one maximized, one you'll move, one
       minimized. Unplug it. Within the disconnect delay and a few seconds the first three are on the main
       display, wholly on it, the maximized one still maximized; the minimized one stays minimized, and

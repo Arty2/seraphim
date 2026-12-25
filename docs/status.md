@@ -5,9 +5,12 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.6.1, for the pre-release `v0.6.1-beta`: v0.6.0-beta, the devices' page redrawn, Debug on every device, and
+the reviews marked "in v0.6.1" below** (checked as v0.6.0 was; **not run on Windows**). Next: as under v0.6.0.
+
 **v0.6.0, for the pre-release `v0.6.0-beta`: the owner's list and three code reviews** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on
 Linux, clippy for Windows, `--demo` under Wine, by hand and by `--screenshots`, and the devices' page in Chromium with made-up shows; **not run on Windows**). Next: the
-demo script on Windows, then TESTING.md, "Test now: v0.6.0".
+demo script on Windows, then TESTING.md, "Test now: v0.6.1".
 - Windows of a disconnected display (`core/leaving.rs`, `win/leaving.rs`, `app/leaving.rs`): a thread notes
   where the windows are every 2 s, since Windows has moved them by the time the loss is heard of. They go to
   the main display after the disconnect delay, and return 2 s after the display does, so Windows can put its
@@ -70,13 +73,13 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
 - The canvas always shows an overlap's two dashed lines; Seam Line is for a plain seam, and for the displays themselves.
 - The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
 - Devices moved from the Show panel's title bar to the toolbar (`views/devices.rs`); the virtual screens' settings
-  are only in the Inspector. The README's pictures were taken of v0.6.0 under Wine, built for
+  are only in the Inspector. The README's pictures were taken of v0.6.1 under Wine, built for
   `x86_64-pc-windows-gnu`, with Selawik (Microsoft's free font of Segoe UI's widths) for Segoe UI.
 - The detached Show panel's top edge was two lines, Windows' and ours; ours is gone.
 - The detached Show panel that flashed: the cause isn't proven. Its title no longer ticks, and the log
   says when its level among the windows changes. If it still flashes, read that first.
 
-**Seven code reviews and two security audits of the devices' page and its server** (in v0.6.0; tests on Linux and the page
+**Seven code reviews and two security audits of the devices' page and its server** (in v0.6.1; tests on Linux and the page
 in Chromium; **not run on Windows, a phone, a tablet or a TV**). Read: all of `web/`, `seraphim-remote`, core's `remote`, the
 app's `remote.rs`, `live.rs` and `thumbs.rs`, and `seraphim-win`'s TLS handshake. Fixed:
 - Older browsers (a TV's): the page used `AbortSignal.timeout` and never joined without it (`within` in `web/thumbs.js`);
@@ -89,7 +92,7 @@ app's `remote.rs`, `live.rs` and `thumbs.rs`, and `seraphim-win`'s TLS handshake
 - Security: other sites can't load the page's files (`Cross-Origin-Resource-Policy`); a device that's out, or one outside the
   local network, could fill the log by asking again and again (`Shared::says`: once a minute).
 
-**Five code reviews and a security audit of the whole app** (in v0.6.0; core, remote and CLI tests on Linux,
+**Five code reviews and a security audit of the whole app** (in v0.6.1; core, remote and CLI tests on Linux,
 the app's and `seraphim-win`'s under Wine, clippy for Windows; **not run on Windows**). Read: most of `seraphim-win`, the app's
 core, the views and dialogs, the CLI, the server and its page, and core but for `settings`, `patterns`, `composer`, `layout`,
 `voices`, `crash`, `ddc` and `ddc_guard`. Not read this time either: app `demo`, `widget`, `devices`, `soundboard`; win `pattern`, `display`,
