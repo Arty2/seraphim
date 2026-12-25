@@ -8,6 +8,8 @@ use std::io::{Read, Seek, SeekFrom};
 
 /// More boxes than this at one level isn't a file anyone made to be played.
 const BOXES_MOST: usize = 4096;
+/// Tracks looked at for the picture's: each takes some reading.
+const TRACKS_MOST: usize = 64;
 /// The longest video believed, seconds (a week).
 const SECS_MOST: f64 = 7.0 * 24.0 * 3600.0;
 
@@ -93,7 +95,7 @@ pub fn picture_secs(r: &mut (impl Read + Seek)) -> Option<f64> {
             .then(|| long as f64 / f64::from(scale))
             .filter(|s| *s < SECS_MOST)
     };
-    for track in find(r, movie, *b"trak")? {
+    for track in find(r, movie, *b"trak")?.into_iter().take(TRACKS_MOST) {
         let media = first(r, track, *b"mdia")?;
         let handler = first(r, media, *b"hdlr")?;
         r.seek(SeekFrom::Start(handler.start + 8)).ok()?;

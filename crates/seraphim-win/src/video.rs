@@ -14,7 +14,7 @@
 //!   is done here, by starting over when it stops. It shows cameras too (their own size;
 //!   asking for one needs mpv).
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -767,10 +767,11 @@ struct MpvShared {
 }
 
 /// What's known of a video mpv plays, for playing it in sync and for its subtitles.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Told {
     /// Which of the videos played since Seraphim started: opened again, it's another.
     pub playing: u32,
+    pub opened: Instant,
     /// Where it was, seconds, and when that was so.
     pub at: Option<(f64, Instant)>,
     /// Its picture track; `None` until it's known, and for what isn't a file.
@@ -779,24 +780,28 @@ pub struct Told {
     pub subtitles: Vec<InVideo>,
 }
 
-impl Default for MpvShared {
-    fn default() -> Self {
+impl MpvShared {
+    /// Of video number `playing`, opened now, `paused` or not.
+    fn new(playing: u32, paused: bool) -> Self {
         Self {
             at_end: AtomicBool::new(false),
             position: AtomicU64::new((-1.0f64).to_bits()),
             length: AtomicU64::new((-1.0f64).to_bits()),
-            paused: AtomicBool::new(false),
+            paused: AtomicBool::new(paused),
             clock: Mutex::default(),
-            told: Mutex::default(),
+            told: Mutex::new(Told {
+                playing,
+                opened: Instant::now(),
+                at: None,
+                track: None,
+                subtitles: Vec::new(),
+            }),
         }
     }
 }
 
 /// Each mpv's control pipe has its own name.
 static PIPES: AtomicU32 = AtomicU32::new(0);
-
-/// The longest line read from mpv's pipe, bytes.
-const MAX_MPV_LINE: u64 = 64 * 1024;
 
 /// 64 bits no other process can guess (the standard library's hasher keys come from the
 /// system's random source).
@@ -814,7 +819,7 @@ impl Mpv {
             process: None,
             tx: None,
             started: Instant::now(),
-            shared: Arc::default(),
+            shared: Arc::new(MpvShared::new(0, true)),
             told_end: false,
         }
     }
@@ -829,10 +834,11 @@ impl Mpv {
         use std::os::windows::process::CommandExt;
         // Unguessable as well as unique: no other process can make the pipe first and
         // stand in for mpv (talk() also checks who serves it).
+        let number = PIPES.fetch_add(1, Ordering::Relaxed);
         let pipe = format!(
             r"\\.\pipe\seraphim-mpv-{}-{}-{:016x}",
             std::process::id(),
-            PIPES.fetch_add(1, Ordering::Relaxed),
+            number,
             unguessable()
         );
         let args = core_video::mpv_args(
@@ -854,7 +860,11 @@ impl Mpv {
         in_own_folder(&mut command, exe);
         let mut process = command
             .args(args)
-            .arg(subtitles::mpv_arg(&spec.subtitles))
+            .arg(subtitles::mpv_arg(match &spec.subtitles {
+                // A file that's gone: mpv would show a track in the video instead.
+                Subtitles::File(p) if !Path::new(p).is_file() => &Subtitles::Off,
+                s => s,
+            }))
             .arg(format!("--start={start:.3}"))
             .arg("--")
             .arg(&spec.path)
@@ -869,14 +879,7 @@ impl Mpv {
             tracing::warn!(error = %e, "video: mpv not tied to Seraphim's life");
         }
         let (tx, rx) = channel::<String>();
-        let shared = Arc::new(MpvShared {
-            paused: AtomicBool::new(paused),
-            told: Mutex::new(Told {
-                playing: PIPES.load(Ordering::Relaxed),
-                ..Told::default()
-            }),
-            ..MpvShared::default()
-        });
+        let shared = Arc::new(MpvShared::new(number, paused));
         let theirs = Arc::clone(&shared);
         let file = Some(spec.path.clone()).filter(|p| !core_video::is_stream(&p.to_string_lossy()));
         let thread = std::thread::Builder::new()
@@ -1051,16 +1054,7 @@ fn talk(
     // they're turned off). `None`: mpv has gone.
     let mut ask = |line: &str| -> Option<String> {
         writer.write_all(line.as_bytes()).ok()?;
-        let mut answer = String::new();
-        loop {
-            answer.clear();
-            // A line at most MAX_MPV_LINE long: mpv's answers are short.
-            match std::io::Read::take(&mut reader, MAX_MPV_LINE).read_line(&mut answer) {
-                Ok(0) | Err(_) => return None,
-                Ok(_) if core_video::mpv_is_answer(&answer) => return Some(answer),
-                Ok(_) => {}
-            }
-        }
+        core_video::mpv_read_answer(&mut reader)
     };
     let eof = core_video::mpv_command(&["get_property".into(), "eof-reached".into()]);
     let time_pos = core_video::mpv_command(&["get_property".into(), "time-pos".into()]);

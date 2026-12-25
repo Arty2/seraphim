@@ -16,6 +16,11 @@ real mpv on Linux, measured there; **not run on Windows**). Next: TESTING.md, "T
 - A round of questions lasts one picture, and the furthest ahead of its answers counts: mpv tells the time of the picture it shows.
 - Not in it: virtual screens and devices, links, cameras, Windows' player. Devices pause and seek a group through
   one of its displays; they have no button for Play in Sync yet.
+- Reviewed three times and audited twice, by reading and by the tests; found and fixed: a pause of one member undone by the
+  next one in the list; a display put back that took the others to its start; a film's long track list, or a title that isn't
+  text, that ended mpv's control pipe; Stop's other displays brought back for another video; a missing subtitle file showing the
+  film's own track; Sync Settings and a joined pair heard twice; a file on a network folder looked for on the window's thread.
+- A device that pauses a display pauses those in sync with it, also ones not open to devices, as with Sync Settings.
 - mpv no longer picks subtitles by itself (`--sub-auto=no`, `--sid`).
 
 **v0.6.0, for the pre-release `v0.6.0-beta`: the owner's list and three code reviews** ([plan-v0.6.0.md](plan-v0.6.0.md); core, remote and CLI tests on

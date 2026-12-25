@@ -31,6 +31,9 @@ const LEAD_RANGE: (f64, f64) = (0.15, 3.0);
 /// After a jump (or Play at the end) the clock waits this long, seconds, so the players
 /// can be at the place and start on its first picture together.
 const HOLD: f64 = 0.5;
+/// Paused this near its end, seconds, a video that doesn't loop got there by itself: a
+/// group's don't get there at the very same moment.
+const END_NEAR: f64 = 0.25;
 /// A video whose frame rate isn't known: a frame of a 25 fps one, seconds.
 const FRAME: f64 = 0.04;
 /// Lengths are rounded in files (to the millisecond, usually), seconds.
@@ -136,7 +139,7 @@ impl Clock {
     }
 
     /// Paused at the end: a video that doesn't loop got there.
-    pub fn end(&mut self) {
+    fn end(&mut self) {
         self.at = self.length;
         self.since = None;
     }
@@ -156,15 +159,28 @@ impl Clock {
         }
     }
 
-    pub const fn length(&self) -> f64 {
-        self.length
-    }
-
     pub fn set_looping(&mut self, on: bool, now: Instant) {
         if on != self.looping {
             self.at = self.position(now);
             self.since = self.since.map(|s| s.max(now));
             self.looping = on;
+        }
+    }
+
+    /// Takes what someone changed on one of its videos, which is `paused` and `looping`
+    /// now, since they were all told `told`. The other videos still are as told: that's
+    /// no change.
+    pub fn take_change(&mut self, told: &Self, paused: bool, looping: bool, now: Instant) {
+        if looping != told.looping {
+            self.set_looping(looping, now);
+        }
+        if paused == told.paused() {
+            return;
+        }
+        if paused && !self.looping && self.length - self.position(now) < END_NEAR {
+            self.end();
+        } else {
+            self.set_paused(paused, now);
         }
     }
 
@@ -476,6 +492,26 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    #[test]
+    fn what_one_changed_isnt_undone_by_those_not_told_yet() {
+        let start = Instant::now();
+        let told = Clock::new(0.0, 60.0, true, false, start);
+        let now = start + ms(2000);
+        // The first of three is paused, the second stops looping, the third is as told.
+        let mut c = told;
+        c.take_change(&told, true, true, now);
+        c.take_change(&told, false, false, now);
+        c.take_change(&told, false, true, now);
+        assert!(c.paused() && !c.looping());
+        assert!((c.position(now + ms(500)) - 2.0).abs() < 1e-6);
+        // At the end by itself, a picture before the others.
+        let told = Clock::new(0.0, 60.0, false, false, start);
+        let mut c = told;
+        c.take_change(&told, true, false, start + ms(59_950));
+        assert_eq!(c.position(start), 60.0);
+        assert!(c.paused());
     }
 
     fn track(secs: f64, fps: f64) -> Track {

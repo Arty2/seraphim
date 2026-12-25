@@ -667,7 +667,22 @@ fn control(
     request: &seraphim_core::control::Request,
     start: bool,
 ) -> Result<Value, CliError> {
-    use seraphim_core::control::{Envelope, Reply, VERSION as WIRE};
+    use seraphim_core::control::{Envelope, MediaChange, Reply, Request, VERSION as WIRE};
+    use seraphim_core::subtitles::Subtitles;
+    // Looked for here: a network folder that's away would hold Seraphim's window up.
+    let file = match request {
+        Request::MediaOpen { source, .. } if !seraphim_core::video::is_stream(source) => {
+            Some(source)
+        }
+        Request::MediaSet {
+            change: MediaChange::Subtitles(Subtitles::File(f)),
+            ..
+        } => Some(f),
+        _ => None,
+    };
+    if let Some(f) = file.filter(|f| !std::path::Path::new(f).is_file()) {
+        return Err(CliError::NotFound(format!("{f}: no such file")));
+    }
     let line = serde_json::to_string(&Envelope {
         version: WIRE,
         request: request.clone(),

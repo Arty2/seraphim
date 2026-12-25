@@ -358,10 +358,11 @@ impl SeraphimApp {
             MediaChange::Subtitles(ref s) if *s != Subtitles::Off && !self.mpv => {
                 return Err("only mpv shows subtitles");
             }
+            // Whether it's there, seraphim-cli looked: not on this thread.
             MediaChange::Subtitles(Subtitles::File(ref f))
-                if !(seraphim_core::subtitles::is_file(f) && std::path::Path::new(f).is_file()) =>
+                if !seraphim_core::subtitles::is_file(f) =>
             {
-                return Err("that subtitle file isn't there");
+                return Err("not a subtitle file Seraphim knows");
             }
             MediaChange::Subtitles(s) => Command::SetSubtitles(s),
             MediaChange::White(_) | MediaChange::Seek(_) => return Ok(()),
@@ -924,9 +925,7 @@ impl SeraphimApp {
                     if !path.is_absolute() || !super::media::is_media_file(path) {
                         return Reply::failed("not a picture or video Seraphim knows");
                     }
-                    if !path.is_file() {
-                        return Reply::not_found("that file isn't there");
-                    }
+                    // Whether it's there, seraphim-cli looked: not on this thread.
                 }
                 // In an empty place, else the last that isn't playing's, as a file dropped
                 // on the canvas: not over the place picked in the panel.

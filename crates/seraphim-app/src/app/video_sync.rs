@@ -6,7 +6,7 @@
 //! seen here as a member that differs from its group's clock, and goes to the others.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui::Context;
 use seraphim_core::show::Section;
@@ -15,21 +15,28 @@ use seraphim_core::video_sync::{Clock, Track, groups};
 use super::screen_media::Change;
 use super::{Command, ScreenEdit, SeraphimApp};
 
-/// A group made this soon after its video began starts it over, together, seconds.
+/// Videos opened together are started over together, once each is known, when none is
+/// further than this, seconds…
 const JUST_BEGUN: f64 = 2.0;
+/// … and each was opened this short a while ago (a loop starting over isn't one begun).
+const JUST_OPENED: Duration = Duration::from_secs(5);
 
 /// The videos in sync, and what's remembered between frames.
 #[derive(Default)]
 pub(super) struct VideoSync {
     groups: Vec<Group>,
-    /// The display Play in Sync was turned on from: the others go to its place, and its
-    /// sound is the one kept.
+    /// The display Play in Sync was just turned on from: the others go to its place, and
+    /// its sound is the one kept. Afterwards it's the longest playing one's.
     lead: Option<String>,
     /// Whose sound was looked at when they joined, by media owner and name: one unmuted
     /// since stays so. Personal (names): never in logs.
     heard: HashSet<(String, String)>,
-    /// The displays Stop stopped together, for Play to bring back together.
-    stopped: BTreeSet<String>,
+    /// The displays Stop stopped together, with their videos' names, for Play to bring
+    /// back together. Personal (names): never in logs.
+    stopped: BTreeMap<String, String>,
+    /// The displays kept silent as they show the very same media as another in sync (Sync
+    /// Settings, a joined pair): one Mute is all of theirs.
+    silent: BTreeSet<String>,
 }
 
 struct Group {
@@ -37,6 +44,8 @@ struct Group {
     /// ([`seraphim_win::video::Told::playing`]).
     members: BTreeMap<String, u32>,
     clock: Clock,
+    /// The member heard when others show the very same media.
+    voice: String,
 }
 
 /// A display's video that could be in a group.
@@ -44,6 +53,7 @@ struct Playing {
     gdi: String,
     id: String,
     playing: u32,
+    opened: Instant,
     track: Track,
     at: (f64, Instant),
 }
@@ -78,9 +88,12 @@ impl SeraphimApp {
         if self.settings.ui.sync_videos {
             self.play_stopped(ctx);
             self.regroup(ctx);
-        } else if !before.is_empty() {
-            self.video_sync = VideoSync::default();
+        } else if !before.is_empty() || !self.video_sync.stopped.is_empty() {
+            self.video_sync.groups.clear();
+            self.video_sync.heard.clear();
+            self.video_sync.stopped.clear();
         }
+        self.silence_twins(ctx);
         for gdi in before {
             if self.group_of(&gdi).is_none()
                 && let Some(o) = self.outputs.get(&gdi)
@@ -114,12 +127,20 @@ impl SeraphimApp {
                 .filter(|i| stay(&old[*i]) > 0)
                 .map(|i| old.swap_remove(i));
             let group = self.keep_together(ctx, &members, was, now);
+            if self
+                .video_sync
+                .lead
+                .as_ref()
+                .is_some_and(|l| group.members.contains_key(l))
+            {
+                self.video_sync.lead = None;
+            }
             self.video_sync.groups.push(group);
         }
     }
 
-    /// The videos that could be in a group: the one to go by first, then as the displays
-    /// are numbered.
+    /// The videos that could be in a group: the one to go by first, then the one that has
+    /// played the longest.
     fn videos_playing(&self) -> Vec<Playing> {
         let mut here: Vec<Playing> = self
             .monitors()
@@ -130,12 +151,13 @@ impl SeraphimApp {
                     gdi: m.gdi_name.clone(),
                     id: m.key.id(),
                     playing: told.playing,
+                    opened: told.opened,
                     track: told.track?,
                     at: told.at?,
                 })
             })
             .collect();
-        here.sort_by_key(|p| self.video_sync.lead.as_ref() != Some(&p.gdi));
+        here.sort_by_key(|p| (self.video_sync.lead.as_ref() != Some(&p.gdi), p.playing));
         here
     }
 
@@ -162,21 +184,12 @@ impl SeraphimApp {
                 c.set_length(length, now);
                 c
             }
-            None => self.clock_from(members[0], length, now),
+            None => self.clock_from(members, length, now),
         };
         for p in members.iter().filter(|p| stayed(p)) {
-            let set = self.media_set(&p.id);
-            if set.looping != clock.looping() {
-                clock.set_looping(set.looping, now);
-            }
-            if set.paused != clock.paused() {
-                // One got to its end, the others a picture later: they're all there.
-                let left = clock.length() - clock.position(now);
-                if set.paused && !clock.looping() && left < 2.0 * p.track.frame() {
-                    clock.end();
-                } else {
-                    clock.set_paused(set.paused, now);
-                }
+            if let Some(told) = &told {
+                let set = self.media_set(&p.id);
+                clock.take_change(told, set.paused, set.looping, now);
             }
         }
         for p in members {
@@ -203,14 +216,24 @@ impl SeraphimApp {
                 o.win.follow_video(Some(clock));
             }
         }
+        let voice = was
+            .map(|g| g.voice)
+            .filter(|v| members.iter().any(|p| p.gdi == *v))
+            .unwrap_or_else(|| members[0].gdi.clone());
         Group {
+            voice,
             members: members.iter().map(|p| (p.gdi.clone(), p.playing)).collect(),
             clock,
         }
     }
 
-    /// A clock that goes on from where `p` is; from the start if it has only just begun.
-    fn clock_from(&self, p: &Playing, length: f64, now: Instant) -> Clock {
+    /// A clock that goes on from where the first of `members` is; from the start if they
+    /// all have only just begun.
+    fn clock_from(&self, members: &[&Playing], length: f64, now: Instant) -> Clock {
+        let p = members[0];
+        let begun = |p: &&Playing| {
+            p.at.0 < JUST_BEGUN && now.saturating_duration_since(p.opened) < JUST_OPENED
+        };
         let set = self.media_set(&p.id);
         let (at, when) = p.at;
         let on = if set.paused {
@@ -220,7 +243,7 @@ impl SeraphimApp {
         };
         let at = at + on;
         let mut clock = Clock::new(at, length, set.looping, set.paused, now);
-        if !set.paused && at < JUST_BEGUN {
+        if !set.paused && members.iter().all(begun) {
             clock.seek(0.0, now);
         }
         clock
@@ -248,6 +271,38 @@ impl SeraphimApp {
         }
     }
 
+    /// Members showing the very same media as their group's [`Group::voice`] can't be muted
+    /// one by one: they're kept silent here.
+    fn silence_twins(&mut self, ctx: &Context) {
+        let mut silent = BTreeSet::new();
+        for g in &self.video_sync.groups {
+            let owner = |gdi: &str| self.screen_id(gdi).map(|id| self.media_owner(&id));
+            // The voice's owner first, so it's the one heard of its own.
+            let mut heard = HashSet::from([owner(&g.voice)]);
+            for gdi in g.members.keys().filter(|m| **m != g.voice) {
+                if !heard.insert(owner(gdi)) {
+                    silent.insert(gdi.clone());
+                }
+            }
+        }
+        if silent == self.video_sync.silent {
+            return;
+        }
+        let was = std::mem::replace(&mut self.video_sync.silent, silent);
+        let changed: Vec<String> = was
+            .symmetric_difference(&self.video_sync.silent)
+            .cloned()
+            .collect();
+        for gdi in changed {
+            self.refresh_output(ctx, &gdi);
+        }
+    }
+
+    /// Whether display `gdi`'s video is kept silent, another in sync being heard for it.
+    pub(super) fn silenced(&self, gdi: &str) -> bool {
+        self.video_sync.silent.contains(gdi)
+    }
+
     /// The displays whose videos play with those on `gdis`, but for these themselves.
     pub(super) fn in_sync_with(&self, gdis: &[String]) -> Vec<String> {
         self.video_sync
@@ -265,7 +320,7 @@ impl SeraphimApp {
         self.video_sync.stopped = gdis
             .iter()
             .filter(|g| self.group_of(g).is_some())
-            .cloned()
+            .filter_map(|g| Some((g.clone(), self.video_on(g)?)))
             .collect();
     }
 
@@ -274,20 +329,18 @@ impl SeraphimApp {
         if self.video_sync.stopped.is_empty() || self.video_stopping.is_some() {
             return;
         }
-        let shows = |app: &Self, gdi: &str| {
-            app.screen_id(gdi).is_some_and(|id| {
-                let live = app.show.live(&id);
-                live.media.is_some() && app.media_set(&id).video.is_some()
-            })
-        };
-        if !self.video_sync.stopped.iter().any(|g| shows(self, g)) {
+        // Another video picked since isn't one of those stopped.
+        let mut stopped = std::mem::take(&mut self.video_sync.stopped);
+        stopped.retain(|gdi, name| {
+            self.screen_id(gdi)
+                .is_some_and(|id| self.media_set(&id).name == name)
+        });
+        if !stopped.keys().any(|g| self.video_on(g).is_some()) {
+            self.video_sync.stopped = stopped;
             return;
         }
-        for gdi in std::mem::take(&mut self.video_sync.stopped) {
-            let has_video = self
-                .screen_id(&gdi)
-                .is_some_and(|id| self.media_set(&id).video.is_some());
-            if !has_video || shows(self, &gdi) {
+        for gdi in stopped.into_keys() {
+            if self.video_on(&gdi).is_some() {
                 continue;
             }
             self.pause_on(ctx, &gdi, false);
@@ -319,8 +372,19 @@ impl SeraphimApp {
         true
     }
 
-    /// The subtitle tracks in the video display `gdi` plays, once mpv plays it.
+    /// The name of the video display `gdi` shows now, not one waiting in Next.
+    fn video_on(&self, gdi: &str) -> Option<String> {
+        let id = self.screen_id(gdi)?;
+        let live = self.show.live(&id);
+        live.media.as_ref()?;
+        self.media_shown(&id, &live, true).1.map(str::to_owned)
+    }
+
+    /// The subtitle tracks in the Show panel's video, once mpv plays it on display `gdi`.
     pub fn subtitles_in(&self, gdi: &str) -> Vec<seraphim_core::subtitles::InVideo> {
+        if self.pattern_video != self.video_on(gdi) {
+            return Vec::new();
+        }
         self.outputs
             .get(gdi)
             .and_then(|o| o.win.video_told())
@@ -343,12 +407,10 @@ impl SeraphimApp {
             with.sort_unstable();
             return InSync::With(with);
         }
-        let shown = self.screen_id(gdi).and_then(|id| {
-            let live = self.show.live(&id);
-            live.media.as_ref()?;
-            self.media_shown(&id, &live, true).1.map(str::to_owned)
-        });
-        let Some(name) = shown.filter(|_| self.outputs.contains_key(gdi)) else {
+        let Some(name) = self
+            .video_on(gdi)
+            .filter(|_| self.outputs.contains_key(gdi))
+        else {
             return InSync::No;
         };
         InSync::Not(if seraphim_core::video::is_stream(&name) {
