@@ -793,6 +793,40 @@ fn piece(bytes: &str, key: bool, start: Option<&str>) -> Piece {
 }
 
 #[test]
+fn a_small_picture_goes_only_where_the_desktop_shows_and_once() {
+    let s = start();
+    let mut d = show("");
+    d.screens[0].desktop = Some("abc".into());
+    s.publish(d);
+    assert_eq!(get(&s, "/thumb/abc/2", "").status, 401);
+    let cookie = join(&s);
+    for no in ["/thumb/", "/thumb/abc", "/thumb/abc/x", "/thumb/abd/2"] {
+        assert_eq!(get(&s, no, &cookie).status, 404, "{no}");
+    }
+    // Asked for by nobody: not made.
+    assert!(s.watched_thumbs().is_empty());
+    let still = Picture::new(Format::Jpeg, b"small".to_vec());
+    s.thumbs().put("abc", still.clone());
+
+    assert_eq!(get(&s, "/thumb/abc/2", &cookie).status, 204);
+    assert_eq!(s.watched_thumbs(), HashMap::from([("abc".into(), 2)]));
+    s.thumbs().put("abc", still.clone());
+    // No more a second than the PC makes for anyone.
+    let a = get(&s, "/thumb/abc/500", &cookie);
+    assert_eq!((a.status, a.body.as_str()), (200, "small"));
+    assert!(a.head.contains("Content-Type: image/jpeg"));
+    assert_eq!(s.watched_thumbs()["abc"], 10);
+    // The one it has isn't sent again.
+    let has = format!("{cookie}\r\nIf-None-Match: \"{}\"", still.id());
+    let a = get(&s, "/thumb/abc/2", &has);
+    assert_eq!((a.status, a.body.as_str()), (304, ""));
+
+    // A timer covers the desktop.
+    s.publish(show("Welcome"));
+    assert_eq!(get(&s, "/thumb/abc/2", &cookie).status, 404);
+}
+
+#[test]
 fn a_live_picture_goes_only_where_the_desktop_shows_and_only_while_watched() {
     let s = start();
     let desktop = || {

@@ -201,6 +201,8 @@ pub struct Remote {
     counted: HashMap<String, Counted>,
     /// The displays' live pictures being sent.
     lives: super::live::Lives,
+    /// And their small ones, for the layout on devices in control.
+    thumbs: super::thumbs::Thumbs,
     /// When the windows on this PC's displays were last looked at ([`SeraphimApp::hold_back`]).
     windows_seen: Option<Instant>,
 }
@@ -277,6 +279,7 @@ impl Remote {
 
     pub(super) fn displays_changed(&mut self) {
         self.lives.displays_changed();
+        self.thumbs.displays_changed();
     }
 
     /// Takes the virtual screens that are `gone` from the devices that had them, there or
@@ -501,6 +504,7 @@ impl SeraphimApp {
         self.count_videos(ctx);
         let Step::On(r) = &self.remote.step else {
             self.remote.lives = super::live::Lives::default();
+            self.remote.thumbs = super::thumbs::Thumbs::default();
             return;
         };
         for ask in r.server.asks() {
@@ -531,6 +535,9 @@ impl SeraphimApp {
             r.server.publish(state);
             if self.remote.lives.tick(&r.server, &sources) {
                 ctx.request_repaint_after(super::live::LINGER);
+            }
+            if self.remote.thumbs.tick(&r.server, &sources) {
+                ctx.request_repaint_after(seraphim_remote::THUMBS_WANTED_FOR);
             }
             if self
                 .remote
@@ -686,6 +693,7 @@ impl SeraphimApp {
                     &self.show.screen(&id),
                     &Told { app: self, id: &id },
                 );
+                s.at = Some((m.rect.x, m.rect.y));
                 s.audience = self.show.is_audience(&id);
                 s.blackout = self.is_blacked_out(&m.gdi_name);
                 s.open = self.show.is_open_to_devices(&id);

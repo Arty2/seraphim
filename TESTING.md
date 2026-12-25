@@ -436,7 +436,7 @@ each prints, especially the `probe` table: it answers the questions in
 
 Needs a phone or tablet on the PC's network; two are better.
 
-- [ ] **Join**: Devices, left of Settings in the toolbar → on. Windows asks once about the firewall: allow
+- [ ] **Join**: Devices, right of Settings in the toolbar → on. Windows asks once about the firewall: allow
       it. The dot shows on the button. Scan the QR code: the browser warns once, then the
       phone shows a screen. Type the address on another device: it asks for the PIN; three
       wrong ones make it wait.
@@ -444,13 +444,21 @@ Needs a phone or tablet on the PC's network; two are better.
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
 - [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick
       another display under Mirror; FTB blacks both out.
-- [ ] **Reveal** (the flash icon): the device flashes with its letter, name and address, and beeps once. On an
+- [ ] **Reveal** (the flash icon): the device flashes white with, in black, its letter, name and address, and beeps once. On an
       iPhone and an Android phone: without a touch since it joined by the QR code it may stay silent; after one it beeps.
-- [ ] **Disconnect** (the link): the phone says it was disconnected, its letter leaves the canvas, and under Devices only its
+- [ ] **Disconnect** (the link): the phone says it was disconnected by the operator, its letter leaves the canvas, and under Devices only its
       header stays, with the unlink icon on and the trash can. The QR code and the PIN, in another browser on it
       too, don't let it in; another phone joins as before. Still so after Seraphim restarts. The unlink icon: the phone
       comes back by itself in 5 s, mirroring. Disconnect and forget it: it asks for the PIN, and joins with it.
-- [ ] **On a tablet**: under the two pictures, every screen for devices, small; a tap works on that one.
+- [ ] **On a tablet**, sideways: under the two pictures, the displays where they stand, as in the widget, with the
+      virtual screens' names under them; a tap works on that one. A display not for the audience is a dashed
+      outline. The desktops move at the rate picked at the bottom left; Off shows none. In Task Manager,
+      Seraphim's CPU at 2 FPS is about what it is at Off, and falls back a few seconds after the page closes.
+- [ ] **Send Next to Live**, on the PC and a device: dimmed until something waits in Next, then red; it puts all of
+      it Live. A click on the left picture puts everything back in Next.
+- [ ] **Toolbar**: Settings and Devices follow the version. Dock the Show panel: they go to its right side, over its own
+      buttons, and Layout and what follows starts where the canvas does; in Table too, and in a narrow window.
+- [ ] A remote control's card on the canvas stands right of the px button, not over it.
 - [ ] **Control**: give a phone Control. Timer, message, Black, Clear Everything, panic,
       sounds, volume and Sync Settings all act on the PC. Hold a sound for its menu.
 - [ ] **Media, masks and patterns from a device**: the four places show their pictures, a
@@ -794,7 +802,7 @@ screens, Identify side by side) need a second extended screen.
       Esc ends it.
 - [ ] **Settings**: Reset Defaults under the sections asks twice; Check for Updates in
       About; the version in the title bar opens About;
-      Start with Windows starts in the tray (sign out and in); CPU / RAM after the gear.
+      Start with Windows starts in the tray (sign out and in); CPU / RAM after the frame rate.
 - [ ] **Profiles**: save with an audience screen, unmark it, load: marked again.
 - [ ] **Countdown**: digits in Segoe UI Bold, smooth edges; none moves as they change;
       the colon and overtime's + centered on the digits' height; with Heads Up and Time's
@@ -1331,7 +1339,7 @@ request #3, in rough order of risk.
 - [ ] Resize from every edge and corner.
 - [ ] Layout ↔ Table (button and Ctrl+T); Preview (Ctrl+P); Interactive (Ctrl+I, only
       toggles); fps menu; Inspector (Ctrl+J); Show panel (Ctrl+B).
-- [ ] In Table, Interactive and fps are hidden; the gear follows Preview.
+- [ ] In Table, Interactive and fps are hidden; only Preview follows, while it's shown.
 - [ ] Table's Inspector: its button above Mute, or Ctrl+J, opens it for the selected row; Queue,
       Discard and Apply line up with it. Closed at first, and remembered apart from Layout's:
       closing it in Table leaves Layout's open, and the other way round, after a restart too.
@@ -1709,7 +1717,7 @@ request #3, in rough order of risk.
       the panel shows its own picture and settings.
 - [ ] Space on a screen's video pauses that screen's only. Restart: each screen has its own
       media back.
-- [ ] Sync Settings (right of Live) on: the other screens match at once, then follow the
+- [ ] Sync Settings (right of Send Next to Live) on: the other screens match at once, then follow the
       timer, media, masks and patterns, and Live. A blackout stays one screen's. Off: they
       stay as they are, each set on its own again.
 - [ ] Sync Settings on: quit, connect another display, start: it matches the display last
@@ -1742,7 +1750,7 @@ request #3, in rough order of risk.
 ### Problems indicator
 - [ ] On a clean start, no warning sign next to the gear. Cause a warning (e.g. set a global
       shortcut another app owns, or start with a garbage `seraphim.conf.toml`): an amber
-      triangle appears left of the gear (Layout and Table); its tooltip counts errors
+      triangle appears in place of the gear (Layout and Table); its tooltip counts errors
       and warnings; clicking it opens Settings at Debug, which lists them.
 
 ### Robustness

@@ -4,6 +4,7 @@
 
 import { draw } from "./draw.js";
 import { Desktop } from "./live.js";
+import { RATES, Thumbs } from "./thumbs.js";
 import { Player, dressStage } from "./video.js";
 import {
   canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
@@ -428,7 +429,7 @@ function drawDebug() {
     ["remote-debug-desktop", s?.shows_itself ? ["this window is on it"] : desktops.watch.debug()],
     ["remote-debug-video", v.id ? [
       v.failed ? "can't play" : v.shows ? "playing" : "waiting",
-      `${v.video.videoWidth} × ${v.video.videoHeight}, at ${v.video.currentTime.toFixed(2)} s, × ${v.video.playbackRate}`,
+      `${v.video.videoWidth} × ${v.video.videoHeight}, at ${v.video.currentTime.toFixed(2)} s, × ${v.video.playbackRate.toFixed(2)}`,
     ] : ["off"]],
   ];
   $("debug-panel").replaceChildren(...rows.flatMap(([id, lines]) => {
@@ -496,19 +497,87 @@ function drawScreens() {
   const next = show.preview_on ? preview(s) : s.live;
   draw($("next-picture").firstElementChild, s, next, at, show.cues, drawWords, "#181818");
   drawLive("live", s, at, "#181818");
-  drawEvery(at);
+  drawLayout(at);
   drawTime(s, at);
   drawSeek(s.own.media);
 }
 
-/** Every screen, small, where there's room for them: still pictures of what they show. */
-function drawEvery(at) {
-  if (!$("every").offsetParent) return;
-  for (const b of $("every").children) {
+/** The displays where they stand, where there's room for them: what each shows, its
+    desktop as a still now and then (thumbs.js). */
+function drawLayout(at) {
+  if (!$("layout").offsetParent) return;
+  for (const b of $("layout").children) {
     const s = show.screens.find((x) => x.key === b.dataset.key);
-    if (s) draw(b.firstElementChild, s, s.live, at, show.cues, drawWords, "#181818");
+    if (!s?.open) continue;
+    const url = s.desktop && thumbs.url(s.desktop);
+    const img = b.querySelector("img");
+    img.hidden = !url;
+    if (url && img.getAttribute("src") !== url) img.src = url;
+    draw(b.querySelector("svg"), s, s.live, at, show.cues, drawWords, "#181818", !!url);
   }
 }
+
+/** The most the layout grows to, px: a single display would fill the column. */
+const LAYOUT_TALLEST = 300;
+/** Places the displays, in parts of what they take up together; the virtual screens,
+    which stand nowhere, are named under them. */
+function placeLayout() {
+  const key = [chosen, show.screens.map((s) => [s.key, s.name, s.open, s.at, s.width, s.height])];
+  const button = (s) => {
+    const b = document.createElement("button");
+    b.dataset.key = s.key;
+    b.setAttribute("aria-pressed", s.key === chosen);
+    b.disabled = !s.open;
+    b.onclick = () => choose(s.key);
+    return b;
+  };
+  const placed = show.screens.filter((s) => s.at);
+  rebuild("layout", key, () => {
+    const left = Math.min(...placed.map((s) => s.at[0]));
+    const top = Math.min(...placed.map((s) => s.at[1]));
+    const w = Math.max(...placed.map((s) => s.at[0] + s.width)) - left;
+    const h = Math.max(...placed.map((s) => s.at[1] + s.height)) - top;
+    const box = $("layout").style;
+    box.aspectRatio = placed.length ? `${w} / ${h}` : "";
+    box.width = placed.length ? `min(100%, ${LAYOUT_TALLEST * w / h}px)` : "";
+    return placed.map((s) => {
+      const b = button(s);
+      b.setAttribute("aria-label", s.name);
+      b.innerHTML = "<img alt=\"\" hidden><svg class=\"screen\"></svg>";
+      b.append(badge(s.key));
+      const part = (n, of) => `${100 * n / of}%`;
+      Object.assign(b.style, {
+        left: part(s.at[0] - left, w), top: part(s.at[1] - top, h),
+        width: part(s.width, w), height: part(s.height, h),
+      });
+      return b;
+    });
+  });
+  rebuild("virtuals", key, () => show.screens.filter((s) => !s.at).map((s) => {
+    const b = button(s);
+    b.append(badge(s.key), s.name);
+    return b;
+  }));
+}
+
+/** The displays' small pictures: only while they're on the screen. */
+const thumbs = new Thumbs(() => {
+  const seen = me?.role === "control" && !document.hidden && !body.classList.contains("lost")
+    && $("layout").offsetParent;
+  if (!seen) return [];
+  return show.screens.filter((s) => s.at && s.desktop).map((s) => s.desktop);
+}, () => drawLayout(Date.now() + offset));
+
+function drawRates() {
+  $("rate").replaceChildren(...RATES.map((n) => {
+    const text = n ? `${n} ${t("remote-fps")}` : t("remote-rate-off");
+    return new Option(text, n, false, n === thumbs.fps);
+  }));
+}
+$("rate").onchange = () => {
+  thumbs.setRate(Number($("rate").value));
+  drawScreens();
+};
 
 /** Draws again on each of the PC's seconds. */
 let ticking = 0;
@@ -613,36 +682,23 @@ function updateControl() {
     b.onclick = () => choose(s.key);
     return b;
   }));
-  // One alone is in Live's picture already.
-  const open = show.screens.filter((s) => s.open);
-  const others = open.length > 1 ? open : [];
-  rebuild("every", [chosen, others.map((s) => [s.key, s.name])], () => others.map((s) => {
-    const b = document.createElement("button");
-    b.dataset.key = s.key;
-    b.setAttribute("aria-pressed", s.key === chosen);
-    b.innerHTML = "<svg class=\"screen\"></svg><span></span>";
-    b.lastElementChild.append(badge(s.key), s.name);
-    b.onclick = () => choose(s.key);
-    return b;
-  }));
+  placeLayout();
   drawSounds();
   const s = screen();
-  for (const e of all("#pictures button")) e.disabled = !s;
+  for (const e of all("#pictures button:not(#overview *)")) e.disabled = !s;
   // Nothing of the screen it had stays to be seen.
   for (const id of ["pictures", "sections"]) $(id).classList.toggle("none", !s);
   $("sections").inert = !s;
   if (!s) return;
 
-  // The pictures, and Next | Live for the whole screen: with Next off, all is Live.
+  // The pictures: with Next off, all is Live.
   const next = show.preview_on;
   const set = SECTIONS.filter((x) => has(s.own, x) || has(s.live, x));
-  const live = set.some((x) => !s.staged[x]);
   // Off, its place stays, crossed out as on the PC.
   $("next-picture").disabled = !next;
   $("next-picture").classList.toggle("off", !next);
   $("preview").classList.toggle("on", next);
-  for (const b of all("#all-switch button")) b.disabled = !next;
-  light("all-switch", live || !next);
+  $("send-all").disabled = !next || !SECTIONS.some((x) => s.staged[x] && has(s.own, x));
   // A virtual screen is never set with the displays.
   const own = s.key.startsWith("V");
   $("sync").classList.toggle("on", show.sync && !own);
@@ -829,7 +885,13 @@ function press(button, tap, hold) {
 
 const live = (section, on) =>
   ask({ command: "live", target: target(), ...(section && { section }), state: on ? "on" : "off" });
-for (const b of all("#all-switch button")) b.onclick = () => live(null, b.dataset.to === "live");
+$("send-all").onclick = () => live(null, true);
+/** Its short form where the whole one doesn't fit. */
+new ResizeObserver(() => {
+  const b = $("send-all");
+  b.classList.remove("tight");
+  b.classList.toggle("tight", b.scrollWidth > b.clientWidth);
+}).observe($("send-all"));
 $("next-picture").onclick = () => live(null, false);
 $("live-picture").onclick = () => show.preview_on && live(null, true);
 for (const x of SECTIONS) {
@@ -1211,6 +1273,7 @@ async function load() {
   }
   document.title = t("remote-title");
   for (const e of all("[data-t]")) e.textContent = t(e.dataset.t);
+  drawRates();
   for (const e of all("[data-label]")) e.setAttribute("aria-label", t(e.dataset.label));
   for (const e of all("[data-hint]")) e.placeholder = t(e.dataset.hint);
   tab("timer");

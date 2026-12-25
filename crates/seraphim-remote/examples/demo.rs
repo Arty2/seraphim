@@ -42,6 +42,9 @@ fn words() -> HashMap<String, String> {
 /// Which of the screens is a virtual one.
 const VIRTUAL: usize = 3;
 
+/// Where the displays before it stand on the desktop.
+const AT: [(i32, i32); VIRTUAL] = [(0, 0), (1920, 0), (3840, -400)];
+
 /// The stills' size.
 const STILL: (u32, u32) = (480, 270);
 
@@ -290,6 +293,7 @@ impl Demo {
                     };
                     let mut out =
                         ScreenState::new(key.clone(), key, (*name).into(), *size, s, &self.stills);
+                    out.at = AT.get(i).copied();
                     out.audience = i > 0 && i != VIRTUAL;
                     out.open = i > 0 && !self.shut;
                     if i == VIRTUAL {
@@ -592,6 +596,10 @@ fn main() -> std::io::Result<()> {
                 }
                 *n += 1;
             }
+        }
+        // A still for the desktop in the layout: what the page does with it is the same.
+        if server.watched_thumbs().contains_key(DESKTOP_ID) {
+            server.thumbs().put(DESKTOP_ID, demo.stills.film.clone());
         }
         for ask in server.asks() {
             let reply = demo.act(ask.request.clone());

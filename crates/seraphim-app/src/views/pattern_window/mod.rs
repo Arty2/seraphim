@@ -71,7 +71,7 @@ fn mark_of(s: &Screen, section: Section) -> LiveMark {
 type SectionFn = fn(&mut Ui, &SeraphimApp, &Monitor, &Screen, &mut Vec<Command>);
 
 /// Padding around it.
-const PAD: f32 = 14.0;
+pub(crate) const PAD: f32 = 14.0;
 
 /// The monitor it works on, and its title: the number as a keycap and the nickname (or
 /// model), as `2⃣ Left Dell`.

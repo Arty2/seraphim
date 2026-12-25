@@ -59,6 +59,7 @@ pub mod remote;
 mod restack;
 mod screen_media;
 mod show;
+mod thumbs;
 pub mod updater;
 pub mod virtuals;
 mod windows;

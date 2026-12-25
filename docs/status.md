@@ -42,6 +42,12 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   Not decided: a device count in the toolbar and a wireless
   mark ([devices.html](../design/mockups/devices.html)), the joined shape on
   the devices' page.
+- A tablet's layout: each display says where it is (`ScreenState::at`), and `/thumb/` has a still of its desktop
+  (`remote/src/thumbs.rs`, `web/thumbs.js`, `app/thumbs.rs`: a capture of its own, 320 px, only while devices ask, a
+  JPEG only when something changed). Requests, 304s and stopping are tested in Chromium and in `tests/server.rs`;
+  the capture isn't run on Windows, nor its CPU measured.
+- The toolbar: Settings, then Devices, after the version; with the Show panel docked, at its right side, and the
+  rest from the canvas's left edge (`chrome.rs`).
 - A joined pair is one choice under Mirror and Duplicate (`SeraphimApp::followable`), and a device gets the pair's whole
   picture: its live desktop is both displays' in one (`Span::desktop_places`, `remote::live::Whole`, `win/live.rs`), a half
   the audience doesn't see, or that's black, left black. When the half a virtual screen follows is the one unmarked, it
@@ -418,7 +424,7 @@ ChArUco detector on rendered screens; not run on Windows or in `--demo`). See
   returns with its display.
 - Media per screen: what it is, fit, size, offset, turn, and pause, loop, volume, mute.
   The Show panel's fields are its screen's; the others' are in `app/screen_media.rs` and
-  `seraphim.show.toml`. Sync Settings (right of Live, `ui.sync_screens`) sets every
+  `seraphim.show.toml`. Sync Settings (right of Send Next to Live, `ui.sync_screens`) sets every
   screen's sections together, matching at once when switched on, and at start matching
   the last edited one (if it's connected; `Show::last_edited`; when it leaves while
   Seraphim runs, one that matches it stands for it); a display that connects then, or stops

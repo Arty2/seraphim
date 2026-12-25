@@ -12,6 +12,7 @@
 mod http;
 mod live;
 mod serve;
+mod thumbs;
 mod video;
 mod words;
 
@@ -168,6 +169,7 @@ struct Shared {
     wake: Box<dyn Fn() + Send + Sync>,
     asks: Mutex<Sender<Ask>>,
     lives: live::Lives,
+    thumbs: thumbs::Thumbs,
     started: Instant,
 }
 
@@ -258,6 +260,7 @@ impl Server {
             wake: config.wake,
             asks: Mutex::new(tx),
             lives: live::Lives::default(),
+            thumbs: thumbs::Thumbs::default(),
             started: Instant::now(),
         });
         let for_thread = Arc::clone(&shared);
@@ -310,6 +313,19 @@ impl Server {
     /// app makes these, and no others.
     pub fn watched_live(&self) -> Vec<String> {
         self.shared.lives.watched()
+    }
+
+    /// The displays' small pictures devices asked for in the last [`THUMBS_WANTED_FOR`], by
+    /// their live pictures' ids, and how many a second: the app makes these, and no others.
+    pub fn watched_thumbs(&self) -> HashMap<String, u32> {
+        self.shared.thumbs.watched()
+    }
+
+    /// Where the small pictures go, from the thread that makes them.
+    pub fn thumbs(&self) -> ThumbsOut {
+        ThumbsOut {
+            shared: Arc::clone(&self.shared),
+        }
     }
 
     /// `devices` don't get the live pictures `ids`: their windows are on those displays, and
@@ -456,6 +472,27 @@ impl Server {
                 i.unsaved = true;
             }
         });
+    }
+}
+
+/// How long after a device last asked for a small picture it still counts as wanted.
+pub const THUMBS_WANTED_FOR: Duration = thumbs::WANTED_FOR;
+
+/// The displays' small pictures' way to the devices that want them.
+pub struct ThumbsOut {
+    shared: Arc<Shared>,
+}
+
+impl ThumbsOut {
+    /// The newest one of the display whose live picture is `id`.
+    pub fn put(&self, id: &str, picture: Picture) {
+        self.shared.thumbs.put(id, picture);
+    }
+}
+
+impl std::fmt::Debug for ThumbsOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ThumbsOut").finish_non_exhaustive()
     }
 }
 

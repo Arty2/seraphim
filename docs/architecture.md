@@ -143,6 +143,7 @@ crates/
    ├─ dialogs/      settings, profiles, keep (keep-or-revert), exit, confirm (audience)
    ├─ specs.rs      spec sections shared by the inspector and Copy
    ├─ previews.rs   capture rate/size per frame      debug.rs  Settings → Debug report
+   ├─ app/live.rs, app/thumbs.rs  a display's live picture, and its small stills, for devices
    ├─ theme.rs, widgets.rs, icons.rs, fonts.rs, chrome.rs (title bar, toolbar)
    ├─ i18n.rs       Fluent; strings in assets/i18n/en/seraphim.ftl
    ├─ tray.rs, hotkeys.rs, errors.rs

@@ -31,12 +31,13 @@ directly on the local network, so no discovery, signalling or relay is needed.
   needed added (clear, cue, volume, mute, timer add, reset and set); `core/remote/mod.rs`
   lists which a device may send.
 - The page follows today's Show panel: the panic button, FTB and Clear Everything over
-  Next and Live; under them the Preview toggle, Next | Live and Sync Settings
+  Next and Live; under them the Preview toggle, Send Next to Live and Sync Settings
   (`seraphim-cli sync settings`).
 - The server answers only addresses of a local network, whatever PIN they have.
-- The soundbar is a bar across the top, on every size: Mute stays at the
-  left; the buttons, Stop All and the volume scroll sideways. Under the pictures a phone has a tab each for Timer,
-  Media, Masks and Patterns; held sideways, a tablet has every section beside the pictures.
+- The soundbar is a bar across the top, on every size: Mute and Stop All stay at the
+  left; the buttons and the volume scroll sideways. Under the pictures a phone has a tab each for Timer,
+  Media, Masks and Patterns; held sideways, a tablet has every section beside the pictures,
+  and under them the displays where they stand, as in the widget, with stills of their desktops at a rate picked under them.
   Clear Everything is as wide as the Live picture, or as Live and Sync Settings together
   where the pictures stand over each other.
 - Each volume, the PC's and a video's, is a list (0, 5, 15, 25 … 95, 100 %; a level set on

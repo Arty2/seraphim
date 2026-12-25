@@ -189,6 +189,10 @@ pub struct ScreenState {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    /// Where its top left corner is on the PC's desktop, for a display: devices in control
+    /// draw the layout by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<(i32, i32)>,
     /// The size of the display it's a copy of, for a virtual screen that follows one: the
     /// media is moved, and tiled, in that one's pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -388,6 +392,7 @@ impl State {
                 .watched(id)
                 .map(|s| ScreenState {
                     name: String::new(),
+                    at: None,
                     staged: Staged::default(),
                     own: s.live.clone(),
                     ..s.clone()
@@ -437,6 +442,7 @@ impl ScreenState {
             name,
             width,
             height,
+            at: None,
             copy_of: None,
             fit: whole(),
             turned_deg: 0,
@@ -608,6 +614,7 @@ mod tests {
         let mut second = screen("EPS-2-SERIAL", "2", &s);
         second.audience = true;
         second.open = true;
+        second.at = Some((1920, 0));
         State {
             version: VERSION,
             preview_on: true,
@@ -623,7 +630,7 @@ mod tests {
         assert!(s.screens[1].waiting(Section::Timer));
         let json = serde_json::to_string(&s.for_watch(Some("EPS-2-SERIAL"))).unwrap();
         assert!(json.contains("Welcome"));
-        for no in ["Secret", "SERIAL", "Projector", "\"key\":\"1\""] {
+        for no in ["Secret", "SERIAL", "Projector", "\"key\":\"1\"", "\"at\""] {
             assert!(!json.contains(no), "{no} in {json}");
         }
     }

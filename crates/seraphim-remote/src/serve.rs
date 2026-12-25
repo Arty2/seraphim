@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::http::{self, Bad, Method, Request, Response};
 use crate::live::{self, LIVE};
+use crate::thumbs::{self, THUMB};
 use crate::video::{self, VIDEO};
 use crate::{Ask, Connection, REPLY_WAIT, Shared, since_epoch, unix_now};
 
@@ -68,6 +69,11 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/live.js",
         "text/javascript; charset=utf-8",
         include_bytes!("../web/live.js"),
+    ),
+    (
+        "/thumbs.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/thumbs.js"),
     ),
     (
         "/draw.js",
@@ -222,6 +228,7 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
         (Method::Get, path) if path.starts_with(PICTURE) => {
             picture(shared, r, &path[PICTURE.len()..])
         }
+        (Method::Get, path) if path.starts_with(THUMB) => thumbs::answer(shared, r),
         (Method::Get, path) => FILES.iter().find(|(p, _, _)| *p == path).map_or_else(
             || Response::status(404),
             |(_, kind, bytes)| Response::new(200, kind, *bytes),

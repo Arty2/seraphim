@@ -243,7 +243,7 @@ export class Desktop {
     const q = v?.getVideoPlaybackQuality?.();
     return [
       state,
-      v && `${v.videoWidth} × ${v.videoHeight}, ${(this.behind ?? 0).toFixed(2)} s behind, × ${v.playbackRate}`,
+      v && `${v.videoWidth} × ${v.videoHeight}, ${(this.behind ?? 0).toFixed(2)} s behind, × ${v.playbackRate.toFixed(2)}`,
       q && `${q.totalVideoFrames} pictures, ${q.droppedVideoFrames} dropped`,
       kind,
       `began ${began} ×`,

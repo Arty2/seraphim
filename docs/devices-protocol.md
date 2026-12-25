@@ -75,6 +75,8 @@ and beeps. `show` is `remote::state::State`:
   there and nothing else, and can't change it.
 - In a screen, `live` is what it shows; `staged` says which sections wait in Preview, and `own`
   what they hold. `blackout` is black whatever `live` says.
+- A display says `at`, where its top left corner is on the PC's desktop, `[x, y]` in its pixels:
+  with `width` and `height`, the layout. A Watch device isn't told.
 - A virtual screen may say `fit` (`cover` or `stretch`; the whole picture, with bars, when it
   isn't there) for a device of another shape and for the desktop in it, and `turned_deg` (90,
   180 or 270) for how it stands, clockwise. At 90 and 270 its picture is upright, taller than
@@ -86,6 +88,11 @@ and beeps. `show` is `remote::state::State`:
 own is. `GET /picture/<id>`, `/video/<id>` and `/live/<id>` are the stills, video files and live
 desktop that `state` names, for as long as it does. A video answers `Range`, and `If-Range` with its
 `ETag`. A live desktop sends pictures all the time: nothing for a few seconds is a lost link.
+
+`GET /thumb/<id>/<fps>`, with the `<id>` of a live desktop, is a small still of it (a JPEG about 320
+pixels wide) for a layout of the displays. Ask again as often as `<fps>` says, 1 to 10; the PC
+captures it only while devices ask, and stops 3 seconds after the last. Send its `ETag` back as
+`If-None-Match`: 304 is a display that stands still, 204 one whose first picture isn't there yet.
 
 ## Requests
 

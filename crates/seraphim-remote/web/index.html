@@ -47,9 +47,9 @@
 <main id="control">
   <div id="sounds" role="group" data-label="remote-sounds">
     <button class="btn square" id="mute" data-label="remote-mute"><svg><use href="/icons.svg#volume--up"/></svg></button>
+    <button class="btn square" id="stop-sounds" data-label="remote-stop-sounds"><svg><use href="/icons.svg#stop--outline"/></svg></button>
     <div id="strip">
       <div id="buttons"></div>
-      <button class="btn square" id="stop-sounds" data-label="remote-stop-sounds"><svg><use href="/icons.svg#stop--outline"/></svg></button>
       <select class="volume" id="volume" data-label="remote-volume"></select>
     </div>
   </div>
@@ -73,13 +73,17 @@
     </div>
     <div class="row">
       <button class="btn square" id="preview" data-label="remote-preview"><svg><use href="/icons.svg#split-screen"/></svg></button>
-      <div class="switch" id="all-switch">
-        <button data-to="next"><i class="radio"></i><span data-t="show-stage"></span></button>
-        <button data-to="live"><i class="radio"></i><span data-t="show-live"></span></button>
-      </div>
+      <button class="btn" id="send-all" data-label="show-send">
+        <span class="long"><svg><use href="/icons.svg#skip--forward"/></svg><span data-t="show-send"></span></span>
+        <span class="short"><span data-t="show-stage"></span><svg><use href="/icons.svg#skip--forward"/></svg><span data-t="show-live"></span></span>
+      </button>
       <button class="btn square" id="sync" data-label="remote-sync"><svg><use href="/icons.svg#sync-settings"/></svg></button>
     </div>
-    <div id="every" role="group" data-label="remote-screens"></div>
+    <div id="overview">
+      <div id="layout" role="group" data-label="remote-screens"></div>
+      <div id="virtuals" role="group" data-label="remote-screens"></div>
+      <select class="volume" id="rate" data-label="remote-rate"></select>
+    </div>
   </section>
 
   <p id="no-choice" data-t="remote-no-choice" hidden></p>
@@ -196,7 +200,7 @@
 <dialog id="menu">
   <h2 id="my-name"></h2>
   <label class="check"><input type="checkbox" id="remembered"> <span data-t="remote-remember"></span></label>
-  <button class="btn" id="leave"><svg><use href="/icons.svg#close"/></svg><span data-t="remote-leave"></span></button>
+  <button class="btn" id="leave"><svg><use href="/icons.svg#unlink"/></svg><span data-t="remote-leave"></span></button>
 </dialog>
 
 <dialog id="sound-menu"></dialog>

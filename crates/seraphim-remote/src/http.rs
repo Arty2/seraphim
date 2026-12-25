@@ -291,8 +291,10 @@ pub(crate) fn write_events_head(to: &mut impl Write) -> io::Result<()> {
 fn head(status: u16, kind: &str) -> String {
     let reason = match status {
         200 => "OK",
+        204 => "No Content",
         206 => "Partial Content",
         302 => "Found",
+        304 => "Not Modified",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",

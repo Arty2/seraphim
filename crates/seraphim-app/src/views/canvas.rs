@@ -880,7 +880,8 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
     }
     // Duplicate monitors' floating headers, each by its source's labels, in one row: they narrow when there are too
     // many for full width, and move aside (left or right) so none overlaps another.
-    let lo = rect.left() + FLOAT_MARGIN;
+    // Right of the units button, which is as high as a box over the topmost tiles.
+    let lo = rect.left() + CORNER + theme::BUTTON_H + FLOAT_GAP;
     let hi = rect.right() - FLOAT_MARGIN;
     let n = sources().count() as f32;
     // No wider than the narrowest source tile, so a duplicate box matches the tile it
@@ -943,7 +944,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         // Beside the sound's link, when that comes up here.
         let w = (rects[i].width() - views::audio::ARROW_ROOM)
             .clamp(BADGE + 2.0 * MIRROR_PAD.x, FLOAT_W + 2.0 * MIRROR_PAD.x);
-        let left = rects[i].left();
+        let left = rects[i].left().max(lo);
         self::floating(&placed, i, left, w, &floating_area, &in_the_way, true)
     });
 
@@ -1634,7 +1635,7 @@ const FLOAT_DROP: f32 = 6.0;
 
 /// A floating duplicate header's width, when there's room: about a tile header's.
 const FLOAT_W: f32 = 320.0;
-/// Floating boxes keep this far from the canvas's sides.
+/// Floating boxes keep this far from the canvas's right side.
 const FLOAT_MARGIN: f32 = 12.0;
 /// Space between two floating duplicate boxes side by side.
 const FLOAT_GAP: f32 = 8.0;
