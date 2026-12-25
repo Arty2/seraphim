@@ -44,8 +44,8 @@ What the build can and can't change on your PC:
 5. Work through **section 4**, starting with *New in this build*. The release build has no
    console; the log is in `%LOCALAPPDATA%\Seraphim\logs`.
 
-**What to send back:** for anything that's wrong, a screenshot, Settings (gear, or the
-yellow warning sign in its place) → **Debug** → copy button pasted in, and anything odd in
+**What to send back:** for anything that's wrong, a screenshot, Settings (gear, with a
+yellow dot after a problem) → **Debug** → copy button pasted in, and anything odd in
 the log. Settings → Debug leaves out names, serials, ids and paths, so it's safe to share.
 
 ### Demo mode (try this first)
@@ -445,7 +445,7 @@ each prints, especially the `probe` table: it answers the questions in
 Needs a phone or tablet on the PC's network; two are better.
 
 - [ ] **Join**: Devices, right of Settings in the toolbar → on. Windows asks once about the firewall: allow
-      it. The dot shows on the button. Scan the QR code: the browser warns once, then the
+      it. The button turns blue, and gets a dot while a device is connected. Scan the QR code: the browser warns once, then the
       phone shows a screen. Type the address on another device: it asks for the PIN; three
       wrong ones make it wait.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
@@ -1365,7 +1365,7 @@ request #3, in rough order of risk.
       buttons never run under the window buttons); widen it and the labels come back.
 - [ ] Icons look sharp at 100 %, 125 % and 150 % scaling (not soft or blurry).
 - [ ] The version label sits on the SERAPHIM wordmark's baseline.
-- [ ] While the session has logged problems, a yellow warning sign replaces the gear; it
+- [ ] While the session has logged problems, a yellow dot is on the gear, which then
       opens Settings → Debug.
 - [ ] Quit and reopen: size, position, view and toggles are restored
       (on another display too, and with mixed scaling if you have it).
@@ -1756,9 +1756,9 @@ request #3, in rough order of risk.
       bytes 12–15 are 00), no device paths or endpoint ids; warnings and errors listed.
 
 ### Problems indicator
-- [ ] On a clean start, no warning sign next to the gear. Cause a warning (e.g. set a global
-      shortcut another app owns, or start with a garbage `seraphim.conf.toml`): an amber
-      triangle appears in place of the gear (Layout and Table); its tooltip counts errors
+- [ ] On a clean start, no dot on the gear. Cause a warning (e.g. set a global
+      shortcut another app owns, or start with a garbage `seraphim.conf.toml`): a yellow
+      dot appears on the gear's corner (Layout and Table); its tooltip counts errors
       and warnings; clicking it opens Settings at Debug, which lists them.
 
 ### Robustness

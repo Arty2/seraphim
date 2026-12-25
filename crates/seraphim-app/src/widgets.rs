@@ -1510,6 +1510,29 @@ pub fn caps_heading(ui: &mut Ui, text: &str) -> Rect {
     drawn
 }
 
+/// The radius of the dot that says there's something to see: one size everywhere.
+pub const NOTICE: f32 = 3.0;
+
+/// That dot, in the colour of what it says.
+pub fn notice(ui: &Ui, at: egui::Pos2, color: Color32) {
+    ui.painter().circle_filled(at, NOTICE, color);
+}
+
+/// The dot on the top right corner of a bare icon button's icon, cut out of it.
+pub fn notice_on(ui: &Ui, button: &Response, color: Color32) {
+    const CUT: f32 = 1.5;
+    let icon = Rect::from_center_size(button.rect.center(), Vec2::splat(theme::ICON));
+    let at = icon.right_top() + vec2(-1.5, 1.5);
+    // The button's own ground, as its fill is when hovered.
+    let ground = if button.hovered() {
+        theme::BG3
+    } else {
+        theme::BG2
+    };
+    ui.painter().circle_filled(at, NOTICE + CUT, ground);
+    notice(ui, at, color);
+}
+
 /// A yellow warning sign just right of a title drawn at `title`; what's wrong shows when
 /// hovered. Its response is to `sense`, for one that leads somewhere.
 pub fn warning_mark(ui: &mut Ui, title: Rect, tip: &str, sense: Sense) -> Response {

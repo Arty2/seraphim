@@ -106,8 +106,8 @@ h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 }
 .debug-clock { font-size: clamp(32px, 7vmin, 80px); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
 .debug-lines { columns: 300px; column-gap: 32px; }
-/* For a phone to read off this device: as large as there's room for. */
-#debug-qr { flex: 1; min-height: 0; width: 100%; object-fit: contain; image-rendering: pixelated; }
+/* For a phone to read off this device: as large as there's room for, clear of the edges. */
+#debug-qr { --clear: clamp(16px, 5vmin, 64px); flex: 1; min-height: 0; width: calc(100% - 2 * var(--clear)); margin: var(--clear); object-fit: contain; image-rendering: pixelated; }
 #debug-panel .debug-lines { flex: 1; min-height: 0; column-fill: auto; }
 .debug-lines div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 0 12px; break-inside: avoid; margin-bottom: 8px; }
 .debug-lines dt { font-weight: 600; }

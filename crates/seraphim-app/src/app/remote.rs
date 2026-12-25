@@ -339,6 +339,12 @@ impl Remote {
         self.made_up.is_some() || !matches!(self.step, Step::Off)
     }
 
+    /// Whether any device is connected now.
+    pub fn has_connected(&self) -> bool {
+        self.status()
+            .is_some_and(|s| s.devices.iter().any(|d| d.connected && !d.blocked))
+    }
+
     pub fn trouble(&self) -> Option<Trouble> {
         self.trouble
     }

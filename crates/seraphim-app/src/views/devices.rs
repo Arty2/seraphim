@@ -33,8 +33,6 @@ const DIVIDER_ROOM: f32 = 6.0;
 const PIN_SIZE: f32 = 26.0;
 /// In the PIN's place while the server is off.
 const NO_PIN: &str = "••••";
-/// The dot that says the server is on.
-const DOT: f32 = 3.0;
 
 /// The window's name, for its place, and what of it is kept in egui's memory.
 const WINDOW: &str = "devices";
@@ -142,22 +140,20 @@ fn trouble_mark(ui: &mut Ui, app: &SeraphimApp, title: Rect, out: &mut Vec<Comma
     }
 }
 
-/// The Devices button, which opens the window.
+/// The Devices button, which opens the window: in the accent while Devices is on, with a
+/// dot while a device is connected, or an orange one when it couldn't start.
 pub fn button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let on = app.remote.is_on();
     let t = |id: &str| app.i18n.t(id);
     let resp = Btn::icon(Icon::Devices)
         .kind(Kind::Quiet)
+        .on(on)
         .tip(&t(if on { "devices-on-tip" } else { "devices-tip" }))
         .show(ui);
-    if on || app.remote.trouble().is_some() {
-        let color = if on {
-            theme::accent()
-        } else {
-            theme::WARNING_ORANGE
-        };
-        let at = resp.rect.right_top() + vec2(-6.0, 6.0);
-        ui.painter().circle_filled(at, DOT, color);
+    if app.remote.trouble().is_some() {
+        crate::widgets::notice_on(ui, &resp, theme::WARNING_ORANGE);
+    } else if app.remote.has_connected() {
+        crate::widgets::notice_on(ui, &resp, theme::accent());
     }
     if resp.clicked() {
         out.push(Command::OpenDevices(true));

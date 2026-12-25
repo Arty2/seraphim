@@ -997,7 +997,7 @@ outline, and History off with no history. Review fixes: a Pre-release channel sa
 an earlier version counts as picked by hand; Check for Updates is off in a development
 build (its tip says why); a Show square's hold only works when something waits in
 Preview. Bars: the bottom bar as tall as the toolbar (50); Graphical / Tabular one width;
-the gear (and the warning sign in its place) a real button. Bottom bar: Undo · Redo ·
+the gear a real button. Notices there are one dot (`widgets::notice`): after the version, on the gear, on Devices. Bottom bar: Undo · Redo ·
 Queue · Discard · Apply (over the Inspector, Discard an icon between Queue's and Apply's
 halves), History centred under the soundboard; with the Inspector closed only Identify
 and the status. The Inspector's header is laid out as the tile's (title font, mark and

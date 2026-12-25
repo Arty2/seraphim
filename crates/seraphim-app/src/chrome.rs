@@ -247,28 +247,29 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let wordmark_baseline = wr.min.y + crate::widgets::baseline(&galley);
     ui.painter().galley(wr.min, galley, theme::TEXT);
 
-    // "•" after the version, in the accent, when a newer release is out; About
-    // says which. The version itself takes the colour it's painted with (hover).
+    // It takes the colour it's painted with (hover). A dot after it, in the accent, when a
+    // newer release is out; About says which.
     let mut job = LayoutJob::default();
-    let format = |color| TextFormat {
-        font_id: theme::mono_small(),
-        color,
-        ..Default::default()
-    };
     job.append(
         &format!("v{}", seraphim_core::VERSION),
         0.0,
-        format(Color32::PLACEHOLDER),
+        TextFormat {
+            font_id: theme::mono_small(),
+            color: Color32::PLACEHOLDER,
+            ..Default::default()
+        },
     );
-    if app.update.is_some() {
-        job.append(" •", 0.0, format(theme::accent()));
-    }
     let g = ui.painter().layout_job(job);
-    let (vr, resp) = ui.allocate_exact_size(g.size() + vec2(14.0, 6.0), Sense::click());
+    let dot_w = if app.update.is_some() {
+        DOT_GAP + 2.0 * crate::widgets::NOTICE
+    } else {
+        0.0
+    };
+    let (vr, resp) = ui.allocate_exact_size(g.size() + vec2(14.0 + dot_w, 6.0), Sense::click());
     // On the wordmark's baseline, not centred: the two fonts differ in size.
     let text = Rect::from_min_size(
         pos2(
-            vr.center().x - g.size().x / 2.0,
+            vr.center().x - (g.size().x + dot_w) / 2.0,
             wordmark_baseline - crate::widgets::baseline(&g),
         ),
         g.size(),
@@ -279,6 +280,15 @@ fn brand(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     } else {
         theme::TEXT3
     };
+    if app.update.is_some() {
+        // Halfway up the digits.
+        let size = theme::mono_small().size;
+        let at = pos2(
+            text.right() + dot_w - crate::widgets::NOTICE,
+            wordmark_baseline - size * crate::widgets::CAP_HEIGHT / 2.0,
+        );
+        crate::widgets::notice(ui, at, theme::accent());
+    }
     ui.painter().galley(text.min, g, color);
     let tip = match &app.update {
         Some(u) => app
@@ -338,6 +348,9 @@ fn on_air(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         out.push(Command::OpenPatternWindow(Some(first.clone())));
     }
 }
+
+/// Between the version and the dot after it.
+const DOT_GAP: f32 = 6.0;
 
 /// The logo's side: the largest the ꙮ is drawn on a tile's preview.
 const LOGO: f32 = 28.0;
@@ -682,50 +695,35 @@ pub(crate) fn update_said(
     }
 }
 
-/// The gear, a bare icon; while this session has logged problems, the warning sign takes
-/// its place (one button, not two).
+/// The gear, a bare icon; with a yellow dot while this session has logged errors or
+/// warnings. It then opens Settings → Debug, which lists them: the rest of Settings is a
+/// click away there.
 fn settings_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
-    if warning_button(ui, app, out) {
-        return;
-    }
-    if Btn::icon(Icon::Settings)
-        .kind(Kind::Quiet)
-        .tip(&app.i18n.t("settings-tip"))
-        .show(ui)
-        .clicked()
-    {
-        out.push(Command::OpenSettings(true));
-    }
-}
-
-/// The warning sign in the gear's place while this session has logged errors or
-/// warnings: a signifier, and a shortcut to Settings → Debug, which lists them (the rest
-/// of Settings is a click away there). Returns whether it showed.
-fn warning_button(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) -> bool {
     let (errors, warnings) = crate::errors::counts();
-    if errors + warnings == 0 {
-        return false;
+    let trouble = errors + warnings > 0;
+    let tip = if trouble {
+        app.i18n.t_args(
+            "session-problems-tip",
+            &[
+                ("errors", errors.to_string().into()),
+                ("warnings", warnings.to_string().into()),
+            ],
+        )
+    } else {
+        app.i18n.t("settings-tip")
+    };
+    let resp = Btn::icon(Icon::Settings)
+        .kind(Kind::Quiet)
+        .tip(&tip)
+        .show(ui);
+    if trouble {
+        crate::widgets::notice_on(ui, &resp, theme::WARNING);
     }
-    let size = egui::Vec2::splat(theme::BUTTON_H);
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    // Bare, as the gear it stands in for.
-    if resp.hovered() {
-        let radius = egui::CornerRadius::same(theme::BUTTON_RADIUS);
-        ui.painter().rect_filled(rect, radius, theme::BG3);
+    if resp.clicked() {
+        out.push(if trouble {
+            Command::OpenSettingsAt(seraphim_core::settings::SettingsSection::Debug)
+        } else {
+            Command::OpenSettings(true)
+        });
     }
-    let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
-    Icon::SettingsView.paint(ui, icon, theme::WARNING);
-    let tip = app.i18n.t_args(
-        "session-problems-tip",
-        &[
-            ("errors", errors.to_string().into()),
-            ("warnings", warnings.to_string().into()),
-        ],
-    );
-    if resp.on_hover_text(tip).clicked() {
-        out.push(Command::OpenSettingsAt(
-            seraphim_core::settings::SettingsSection::Debug,
-        ));
-    }
-    true
 }
