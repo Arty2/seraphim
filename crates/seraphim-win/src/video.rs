@@ -520,6 +520,8 @@ impl Video {
                     m.ground(spec.white);
                 }
                 if old.subtitles != spec.subtitles {
+                    // Off first: a file that's gone would leave the ones before.
+                    m.send(subtitles::mpv_line(&Subtitles::Off));
                     m.send(subtitles::mpv_line(&spec.subtitles));
                 }
             }

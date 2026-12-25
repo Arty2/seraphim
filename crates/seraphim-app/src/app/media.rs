@@ -163,27 +163,31 @@ impl SeraphimApp {
             return;
         }
         self.keep_others_media();
-        let held: Vec<(String, String)> = self
+        let held: Vec<(String, seraphim_core::show::Media)> = self
             .show
             .screens
             .iter()
             .filter(|(_, s)| s.staged.media)
-            .filter_map(|(id, s)| Some((id.clone(), s.on_air.media.as_ref()?.path.clone())))
+            .filter_map(|(id, s)| Some((id.clone(), s.on_air.media.clone()?)))
             .collect();
         self.on_air_media
             .retain(|id, _| held.iter().any(|(h, _)| h == id));
-        for (id, path) in held {
+        for (id, media) in held {
             if self.on_air_media.contains_key(&id) {
                 continue;
             }
             let set = self.media_set(&id);
-            let current = path.is_empty() || path == set.name;
+            let current = media.path.is_empty() || media.path == set.name;
             let picture = set
                 .picture
                 .filter(|i| current && i.name == set.name)
                 .cloned();
             let look = set.look;
-            let subtitles = set.subtitles.clone();
+            let subtitles = if current {
+                set.subtitles.clone()
+            } else {
+                media.subtitles
+            };
             self.on_air_media.insert(
                 id,
                 OnAirMedia {
@@ -809,11 +813,11 @@ impl SeraphimApp {
         let name = name?;
         let set = self.media_set(id);
         let t = &self.settings.test_pattern;
-        // Another video may be picked for Next, with its own.
-        let subtitles = match self.on_air_media.get(id) {
-            Some(k) if screen.media.as_ref().is_some_and(|m| m.path == name) => &k.subtitles,
-            _ => set.subtitles,
-        };
+        // Those picked for Next, or for another video there, wait with it.
+        let subtitles = self
+            .on_air_media
+            .get(id)
+            .map_or(set.subtitles, |k| &k.subtitles);
         Some(seraphim_win::video::VideoSpec {
             path: self.media_path(name),
             fit: look.fit,

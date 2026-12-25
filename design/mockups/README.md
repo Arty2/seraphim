@@ -18,6 +18,5 @@ what `seraphim.exe --demo --screenshots <dir>` saves. Remove a sketch when its f
 | `projector-power.html` | Projector power over the network: the Inspector's PJLink tab, Standby, Power On on the outline ([docs/proposals/projector-power.md](../../docs/proposals/projector-power.md)). Self-contained. |
 | `power-label.html` | Built (v0.5.7): Standby / Power On (PJLink and DDC/CI) as a label and icon, in the Inspector's header in place of the eye and the Show square, and for projectors on the canvas in place of DISCONNECTED. Self-contained. |
 | `monitor-controls.html` | DDC/CI turned off for a display, in the Inspector (built in v0.5.4; [docs/proposals/monitor-controls.md](../../docs/proposals/monitor-controls.md)). Self-contained. |
-| `video-sync.html` | Built in v0.6.2, to be removed with its release: Play in Sync and subtitles in the Media section, with the displays playing beside it ([docs/proposals/video-sync.md](../../docs/proposals/video-sync.md)). `#s=sync`, `longer`, `next`, `windows` or `picture` shows a state. Self-contained and clickable. |
 | `v030-icons.js` | The app's own icons for `show.html`, built by `node v030-icons.build.js`. |
 | `CARBON-ICONS-LICENSE` | Apache-2.0 licence for the IBM Carbon icons. |

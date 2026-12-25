@@ -183,6 +183,20 @@ fn edid_by_number_or_id() {
 }
 
 #[test]
+fn a_file_that_isnt_there_is_never_asked_for() {
+    for words in [
+        ["media", "2", "open", "no-such-film.mp4"],
+        ["media", "2", "subtitles", "no-such-film.srt"],
+    ] {
+        let failed = run(&args(&words).unwrap().command, &Demo, None).unwrap_err();
+        assert!(
+            matches!(&failed, CliError::NotFound(why) if why.contains("no such file")),
+            "{failed:?}"
+        );
+    }
+}
+
+#[test]
 fn arguments() {
     let a = args(&["--demo", "--pretty", "queue", "Desk"]).unwrap();
     assert!(a.demo && a.pretty);

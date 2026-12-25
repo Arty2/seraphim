@@ -73,7 +73,7 @@ impl SeraphimApp {
     /// Play in Sync on or off, from display `gdi`.
     pub(super) fn set_sync_videos(&mut self, ctx: &Context, gdi: &str, on: bool) {
         self.settings.ui.sync_videos = on;
-        self.video_sync.lead = Some(gdi.to_owned());
+        self.video_sync.lead = on.then(|| gdi.to_owned());
         ctx.request_repaint();
     }
 
@@ -113,6 +113,10 @@ impl SeraphimApp {
     fn regroup(&mut self, ctx: &Context) {
         let now = Instant::now();
         let here = self.videos_playing();
+        // Playing nothing that could be in sync, it has no place for the others to go to:
+        // not later either.
+        let lead = &mut self.video_sync.lead;
+        lead.take_if(|l| !here.iter().any(|p| p.gdi == *l));
         let tracks: Vec<Track> = here.iter().map(|p| p.track).collect();
         let mut old = std::mem::take(&mut self.video_sync.groups);
         for places in groups(&tracks) {
@@ -192,6 +196,14 @@ impl SeraphimApp {
                 clock.take_change(told, set.paused, set.looping, now);
             }
         }
+        // Played beside one that's paused, a video would stop at once: they all play.
+        let led = members
+            .iter()
+            .any(|p| self.video_sync.lead.as_ref() == Some(&p.gdi));
+        let joins_playing = |p: &&Playing| !stayed(p) && !self.media_set(&p.id).paused;
+        if clock.paused() && !led && members.iter().any(joins_playing) {
+            clock.set_paused(false, now);
+        }
         for p in members {
             let set = self.media_set(&p.id);
             let (paused, looping) = (set.paused, set.looping);
@@ -255,10 +267,9 @@ impl SeraphimApp {
     fn one_sound(&mut self, ctx: &Context, members: &[&Playing]) {
         let mut heard: BTreeMap<String, String> = BTreeMap::new();
         for p in members {
-            let (name, muted) = {
-                let set = self.media_set(&p.id);
-                (set.name.to_owned(), set.muted)
-            };
+            let muted = self.media_set(&p.id).muted;
+            // What it shows, not another video picked for Next.
+            let name = self.video_on(&p.gdi).unwrap_or_default();
             let owner = self.media_owner(&p.id);
             let new = self.video_sync.heard.insert((owner.clone(), name.clone()));
             if muted {

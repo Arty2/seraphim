@@ -5,7 +5,7 @@
 | Size | Medium (the clock, the lengths and the subtitles are small; trying it on real displays isn't) |
 | Depends on | mpv, for both |
 | Related | [virtual-screens.md](virtual-screens.md) (devices play a video by themselves) |
-| Mockups | design/mockups/video-sync.html |
+| Mockups | in git history: `design/mockups/video-sync.html` at 7738a57 |
 | Breaks a rule | none |
 
 ## Why

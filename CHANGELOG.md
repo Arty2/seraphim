@@ -2,7 +2,7 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
-## v0.6.2 · unreleased
+## v0.6.2 · 2026-12-25
 
 ### New
 - Show panel → Media → Play in Sync, beside Loop: every display whose video is exactly as long plays it at the same moment. Play, Pause, Stop, Loop and jumps go to all of them; volume, Mute and subtitles stay each display's. The show square above a display's tile has the sync icon while its video is in sync, and says why when it isn't. With the same file on several displays, only the one you turned it on from keeps its sound. It needs mpv
