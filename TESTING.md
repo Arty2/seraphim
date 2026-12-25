@@ -252,8 +252,14 @@ Tick what works; note what doesn't.
 - [ ] A controlling device, narrow, with nine sounds: the bar scrolls, no sound lies over Stop or the volume
       (Safari too). Preview off: Next stays beside Live, crossed out;
       on a wide screen they're side by side too.
-- [ ] Two displays joined side by side: the right one's number square has its bottom left corner cut off, on the
-      canvas, in the Inspector, the table, the Show panel and the widget.
+- [ ] Two displays joined side by side: the right one's number square comes to a point at its left, towards the
+      other, on the canvas, in the Inspector, the table, the Show panel and the widget; nothing covers
+      or cuts the point, and it lies over nothing.
+- [ ] A wireless display (Win+K), best one whose receiver is plugged into a TV by HDMI: Miracast under its
+      name and in Specs → Connection, not HDMI, and `seraphim-cli displays` has `miracast`. Disconnect and
+      connect it again: note whether its name and place in the setup come back.
+- [ ] Every display disconnected or off for a minute with windows open (a laptop's lid closed on a dock, then
+      undocked): Seraphim's processor use in Task Manager's history stays near zero.
 - [ ] The toolbar has no Preview button; Ctrl+K → Previews turns them off, and then it's there. Settings →
       Previews → Preview Button in the Toolbar keeps it there.
 - [ ] Start a timer and detach the Show panel, over PowerShell or another app: it doesn't flash. If it

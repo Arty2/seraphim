@@ -23,6 +23,16 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.0".
   proven; the page's Debug counts the starts and says why the last one ended.
 - A browser on this PC doesn't get the live picture of the display it's on (`hold_back` in `app/remote.rs`),
   known by its window's title, as Windows doesn't say which window a connection is of.
+- The number of a display joined to the one on its left is a square with a point towards it, a quarter of its
+  side (`widgets::JOINED_POINT`); the square keeps its place, but in the widget, where it moves right to make room.
+- Wireless displays: `win/display.rs` asks Windows for the target's base type too, since the path names the output
+  the receiver reports, which may be HDMI. Windows says nothing here of the connection's quality. Not tried with a receiver.
+- `win/leaving.rs` waits `RETRY_EVERY` while an overdue move can't be made; it looped without a pause.
+  Not checked: on Windows 10 with the taskbar at the top or left, whether a maximized window's stored place
+  (`rcNormalPosition`, counted from the work area) returns off by the taskbar's size.
+- Waiting for the owner: Devices' panel, the overlap on the canvas and the wireless mark
+  ([devices.html](../design/mockups/devices.html)). The README's pictures are from before a joined display's
+  number had a mark, and Seam Line is off in the demo.
 - The widget draws see-through frames before Windows takes its frame away (`CLEARED_FRAMES`), not after.
 - Devices moved from the Show panel's title bar to the toolbar (`views/devices.rs`); the virtual screens' settings
   are only in the Inspector. The README's pictures were taken of v0.6.0 under Wine, built for
