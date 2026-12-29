@@ -5,7 +5,11 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.6.4, not released yet, for the next beta: a device's camera turns by quarters, from Devices' Shares row** (`Layout::turns`; the
+**v0.6.5, for the pre-release `v0.6.5-beta`: what was v0.6.4 (never released), a new logo, the UI following Windows' text size, and
+the Devices window reworked (pin, On / Off, New PIN with a new certificate; sharing devices named on the canvas)** (core and remote
+tests on Linux, clippy for Windows; **not run on Windows**). Next: TESTING.md, the lines on Devices.
+
+**v0.6.4, in v0.6.5-beta: a device's camera turns by quarters, from Devices' Shares row** (`Layout::turns`; the
 page shows its own as it is)**, the sharing page shows less, and a day's log has a most** (`logcap.rs`; core's and remote's tests on
 Linux, clippy for Windows, the page in Chromium and its film in mpv; **not run on Windows or a phone**). Next: TESTING.md, "The camera turned".
 
@@ -76,7 +80,7 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.1".
   its address (`Devices::keeps_out`, in the devices' file apart from the others), until the link lets it in or Forget
   removes it. Every device that joins gets in again by itself until then; when 64 are kept, the one gone longest,
   30 minutes at least, makes room (`MAKES_ROOM_AFTER_SECS`).
-  Debug on a mirroring device has a QR code of its text, made on the device (`web/qr.js`), so it's there with the link lost too, alone on black in the middle of the screen, at a button. The text is YAML (`web/debug.js`), the same on the screen, in the code and copied; its times are the PC's, or the device's until it's told them. It's on the PIN, disconnected and no-PC screens too, where it asks `/me` every 5 s whether the PC answers. `web/worker.js` keeps the page for when the PC is gone; tried in Chromium on Linux only, which runs it with a trusted certificate and refuses it with a clicked-through one ("works offline" in Debug says which). The PC's network comes from `seraphim-win/src/network.rs` through `GET /network`, when Debug opens. Reveal is the protocol's `flash`: letter, name, address and a tone, which a browser may refuse until a touch. Tried in the demo only, whose
+  Debug on a mirroring device has a QR code of its text, made on the device (`web/qr.js`), so it's there with the link lost too, alone on black in the middle of the screen, at a button. The text is YAML (`web/debug.js`), the same on the screen, in the code and copied; its times are the PC's, or the device's until it's told them. It's on the PIN, disconnected and no-PC screens too, where it asks `/me` every 5 s whether the PC answers. `web/worker.js` keeps the page for when the PC is gone; tried in Chromium on Linux only, which runs it with a trusted certificate and refuses it with a clicked-through one ("works offline" in Debug says which). The PC's network comes from `seraphim-win/src/network.rs` through `GET /network`, when Debug opens. Reveal is the protocol's `flash`: letter, name and address held still for 3 s with a tone that lasts as long, which a browser may refuse until a touch. The canvas names the devices on a virtual screen, and shows one that shares as Sharing (with no screen, on a card under the main display). The Devices window pins, asks twice before turning devices off, and hides the PIN once a device is in; none of this has run on Windows. Tried in the demo only, whose
   two devices are made up (`remote::MadeUp`), with no server behind them until Devices is switched off and on.
   Not decided: a device count in the toolbar and a wireless
   mark ([devices.html](../design/mockups/devices.html)), the joined shape on
@@ -593,6 +597,13 @@ check; not seen in `--demo` yet). Since v0.4.14:
   back as it fades in (`blackout_level`, `Btn::blend`); a double-click switches at once.
 - FPS labels have two digits at least ("05 FPS"); the toolbar's button is as wide as a
   three-digit one, the widget's as a two-digit one, so the measured rate never moves them.
+- Logo (`assets/icon/`): `seraphim.svg` (light on dark), `seraphim-light.svg` (smaller holes:
+  tray and window icon on a light taskbar), `seraphim-live.svg`; `seraphim-app.svg` is the
+  source of `seraphim-256.png` and `seraphim.ico` (rendered in Chromium).
+- Windows' text size enlarges the whole UI (egui zoom, `placement::ui_zoom`, `follow_text_size`);
+  window geometry is saved unzoomed. Checked by clippy and core tests only, not run on Windows.
+- Settings: About's licence line wraps (it widened the page past the window); the window
+  narrows on a display under its width.
 - About: Application Folder and Configuration Folder above the update rows; the
   changelog box keeps its `CHANGELOG_H` inside the scrolling page (`min_scrolled_height`;
   egui shrank it to what was left of the view).

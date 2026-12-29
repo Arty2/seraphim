@@ -79,8 +79,8 @@ fn generate_icons(assets: &Path) {
         .into_iter()
         .map(|(name, path)| (name, read(&path)))
         .collect();
-    // The ꙮ glyph, and its eyes alone, for while something is live.
-    for name in ["seraphim", "seraphim-live"] {
+    // The ꙮ glyph, its form while something is live, and its form for a light ground.
+    for name in ["seraphim", "seraphim-live", "seraphim-light"] {
         let glyph = assets.join(format!("icon/{name}.svg"));
         println!("cargo:rerun-if-changed={}", glyph.display());
         files.push((name.into(), read(&glyph)));

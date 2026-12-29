@@ -38,31 +38,85 @@ fn relation(app: &SeraphimApp, v: &VirtualScreen) -> Option<String> {
     Some(app.i18n.t_args("mirror-of", &[("n", n.into())]))
 }
 
-/// Where the devices that show it are: none while it duplicates a display the audience
-/// doesn't see, as they don't get it.
-fn watching(app: &SeraphimApp, v: &VirtualScreen) -> Vec<Reached> {
-    let id = v.id();
-    if !app.show.is_open_to_devices(&id) {
-        return Vec::new();
-    }
-    app.remote.status().map_or_else(Vec::new, |s| {
-        s.devices
-            .iter()
-            .filter(|d| d.connected && d.role == Role::Watch && d.screen.as_ref() == Some(&id))
-            .filter_map(|d| d.reached)
-            .collect()
-    })
+/// The connected devices on a virtual screen: those that show it, or with none, those
+/// that had it and now share their camera or screen.
+#[derive(Default)]
+struct On {
+    names: Vec<String>,
+    at: Vec<Reached>,
+    sharing: bool,
 }
 
-/// The connected devices that control the show, by name.
-pub(super) fn controllers(app: &SeraphimApp) -> Vec<(String, Reached)> {
-    app.remote.status().map_or_else(Vec::new, |s| {
-        s.devices
-            .into_iter()
-            .filter(|d| d.connected && !d.blocked && d.role == Role::Control)
-            .filter_map(|d| Some((d.name, d.reached?)))
-            .collect()
-    })
+/// Who is on it: nobody shows it while it duplicates a display the audience doesn't see,
+/// as they don't get it.
+fn on(app: &SeraphimApp, v: &VirtualScreen) -> On {
+    let id = v.id();
+    let Some(status) = app.remote.status() else {
+        return On::default();
+    };
+    let of = |role: Role| {
+        let mut found = On {
+            sharing: role == Role::Share,
+            ..On::default()
+        };
+        let here = status.devices.iter().filter(|d| {
+            d.connected && !d.blocked && d.role == role && d.screen.as_ref() == Some(&id)
+        });
+        for d in here {
+            if let Some(at) = d.reached {
+                found.names.push(d.name.clone());
+                found.at.push(at);
+            }
+        }
+        found
+    };
+    let watch = if app.show.is_open_to_devices(&id) {
+        of(Role::Watch)
+    } else {
+        On::default()
+    };
+    if watch.at.is_empty() {
+        of(Role::Share)
+    } else {
+        watch
+    }
+}
+
+/// A connected device with no screen on the canvas: one that controls the show, or one
+/// that shares.
+pub(super) struct Loose {
+    pub name: String,
+    pub at: Reached,
+    /// Shares its camera or screen; else it controls.
+    pub shares: bool,
+}
+
+/// Those devices, controls first.
+pub(super) fn loose(app: &SeraphimApp) -> Vec<Loose> {
+    let Some(status) = app.remote.status() else {
+        return Vec::new();
+    };
+    let mut all: Vec<Loose> = status
+        .devices
+        .into_iter()
+        .filter(|d| d.connected && !d.blocked)
+        .filter(|d| {
+            let placed = d
+                .screen
+                .as_ref()
+                .is_some_and(|id| app.show.virtual_screen(id).is_some());
+            d.role == Role::Control || (d.role == Role::Share && !placed)
+        })
+        .filter_map(|d| {
+            Some(Loose {
+                shares: d.role == Role::Share,
+                at: d.reached?,
+                name: d.name,
+            })
+        })
+        .collect();
+    all.sort_by_key(|d| d.shares);
+    all
 }
 
 /// "Chrome · 192.168.1.20": in the place of a display's model and connection.
@@ -71,9 +125,11 @@ pub(super) fn reached_line(devices: &[Reached]) -> String {
     joined([browser, address])
 }
 
-/// [`reached_line`] of the devices that show it.
+/// The nicknames and address of the devices on it.
 pub(super) fn shown_by(app: &SeraphimApp, v: &VirtualScreen) -> String {
-    reached_line(&watching(app, v))
+    let on = on(app, v);
+    let (_, address) = reached(&on.at);
+    joined([on.names.join(", "), address])
 }
 
 /// The ones of `parts` that say something, on one line.
@@ -84,7 +140,8 @@ fn joined(parts: impl IntoIterator<Item = String>) -> String {
 
 /// Its size, and how many devices show it.
 fn spec(app: &SeraphimApp, v: &VirtualScreen) -> String {
-    let watching = watching(app, v).len();
+    let on = on(app, v);
+    let watching = if on.sharing { 0 } else { on.at.len() };
     let size = size_label(v.size());
     if watching == 0 {
         return size;
@@ -158,8 +215,10 @@ pub(super) fn tile(
     } else {
         "audience-tip"
     }));
-    let gone = watching(app, v).is_empty();
-    if preview && !gone {
+    let here = on(app, v);
+    let gone = here.at.is_empty();
+    let sharing = here.sharing && !gone;
+    if preview && !gone && !sharing {
         let p = ui.painter().with_clip_rect(ui.clip_rect());
         p.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
         if !app.virtual_black(v) {
@@ -168,8 +227,12 @@ pub(super) fn tile(
         }
     }
     let color = border(app, v, gone);
-    if gone {
-        let word = app.i18n.t("canvas-disconnected");
+    if gone || sharing {
+        let word = app.i18n.t(if gone {
+            "canvas-disconnected"
+        } else {
+            "canvas-sharing"
+        });
         super::canvas::outline_word(ui, r, &word, false, color);
     } else {
         ui.painter().rect_stroke(
@@ -249,7 +312,7 @@ pub(super) fn card(
     out: &mut Vec<Command>,
 ) {
     let m = v.monitor((0, 0), &app.virtual_name(v));
-    let gone = watching(app, v).is_empty();
+    let gone = on(app, v).at.is_empty();
     let id = Id::unique(("virtual duplicate", v.number));
     let resp = ui.interact(r, id, Sense::click());
     if resp.clicked() && !app.read_only() {
@@ -275,7 +338,7 @@ pub(super) fn card(
 /// One under the widget's tiles: its square and name. A click selects it.
 pub(super) fn chip(ui: &Ui, app: &SeraphimApp, v: &VirtualScreen, r: Rect, out: &mut Vec<Command>) {
     let m = v.monitor((0, 0), &app.virtual_name(v));
-    let gone = watching(app, v).is_empty();
+    let gone = on(app, v).at.is_empty();
     let color = border(app, v, gone);
     let badge = super::widget::chip(ui, &m, r, gone, out);
     if gone {
@@ -524,8 +587,8 @@ fn inspector_header(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut
         BADGE_GAP, HEADER_BADGE, HEADER_H, HEADER_INSET, RELATION_GAP, RELATION_H,
     };
     let m = v.monitor((0, 0), &app.virtual_name(v));
-    let devices = watching(app, v);
-    let gone = devices.is_empty();
+    let here = on(app, v);
+    let gone = here.at.is_empty();
     let relation = relation(app, v);
     let height = HEADER_H + relation.as_ref().map_or(0.0, |_| RELATION_H);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -552,7 +615,8 @@ fn inspector_header(ui: &mut Ui, app: &SeraphimApp, v: &VirtualScreen, out: &mut
     if let Some(name) = renamed {
         out.push(Command::Virtual(Edit::Name(v.number, name)));
     }
-    let (browser, address) = reached(&devices);
+    let (browser, address) = reached(&here.at);
+    let browser = joined([here.names.join(", "), browser]);
     let address = if gone {
         app.i18n.t("inspector-disconnected")
     } else {

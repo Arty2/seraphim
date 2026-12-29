@@ -90,6 +90,7 @@ struct MadeUp {
     devices: Devices,
     reached: HashMap<DeviceId, Reached>,
     pin: Pin,
+    fingerprint: String,
 }
 
 impl MadeUp {
@@ -118,6 +119,10 @@ impl MadeUp {
             devices,
             reached,
             pin: Pin::from_random([0; 8]),
+            // Made up, as long as a real one.
+            fingerprint: "87:C0:9F:4A:E4:B3:16:90:79:0F:F7:A9:DE:3F:D3:DE:\
+                          69:FB:CE:67:BF:69:AC:6E:F3:5A:4A:B6:E8:74:A0:1B"
+                .to_owned(),
         }
     }
 
@@ -148,7 +153,7 @@ impl MadeUp {
         };
         Status {
             pin: self.pin,
-            fingerprint: "",
+            fingerprint: &self.fingerprint,
             devices: self.devices.iter().map(view).collect(),
             port: seraphim_core::remote::DEFAULT_PORT,
         }
@@ -174,6 +179,10 @@ impl MadeUp {
                 let mut bytes = [0; 8];
                 if seraphim_win::tls::random(&mut bytes).is_ok() {
                     self.pin = Pin::from_random(bytes);
+                    // As a new certificate would: another one.
+                    let mut pairs: Vec<&str> = self.fingerprint.split(':').collect();
+                    pairs.rotate_left(1);
+                    self.fingerprint = pairs.join(":");
                 }
             }
             Ask::Reveal(_) | Ask::On(_) | Ask::Address(_) | Ask::Show(..) => {}
@@ -183,7 +192,10 @@ impl MadeUp {
 
 struct Running {
     server: Server,
+    tls: Arc<Tls>,
     fingerprint: String,
+    /// While a new certificate is made: its fingerprint, or none if it couldn't be.
+    renewing: Option<Receiver<Option<String>>>,
 }
 
 #[derive(Default)]
@@ -257,21 +269,51 @@ fn local_name() -> Option<String> {
     (!name.is_empty() && name.chars().all(fits)).then(|| format!("{name}.local"))
 }
 
-/// Starts the server: on a thread of its own, as making the certificate takes a moment.
-fn start(mut config: seraphim_remote::Config) -> Result<Running, Trouble> {
+/// The names the certificate is for, besides the PC's addresses.
+fn certificate_names() -> Vec<String> {
     let mut names: Vec<String> = local_name().into_iter().collect();
     names.push("localhost".into());
+    names
+}
+
+/// Makes another certificate, on a thread of its own, as that takes a moment.
+fn renew(tls: Arc<Tls>, ctx: &Context) -> Option<Receiver<Option<String>>> {
+    let (tx, rx) = channel();
+    let wake = ctx.clone();
+    let spawned = std::thread::Builder::new()
+        .name("remote-certificate".into())
+        .spawn(move || {
+            let addresses = seraphim_win::network::local_addresses();
+            let made = tls.0.renew(CERTIFICATE, &certificate_names(), &addresses);
+            let made = made.map_err(|e| {
+                tracing::error!(error = %e, "remote: no new certificate");
+            });
+            let _ = tx.send(made.ok().map(|()| tls.0.fingerprint()));
+            wake.request_repaint();
+        });
+    spawned
+        .map_err(|e| tracing::error!(error = %e, "remote: no thread for a certificate"))
+        .ok()
+        .map(|_| rx)
+}
+
+/// Starts the server: on a thread of its own, as making the certificate takes a moment.
+fn start(mut config: seraphim_remote::Config) -> Result<Running, Trouble> {
     let addresses = seraphim_win::network::local_addresses();
-    let tls = seraphim_win::tls::Acceptor::new(CERTIFICATE, &names, &addresses).map_err(|e| {
-        tracing::error!(error = %e, "remote: no certificate");
-        Trouble::Other
-    })?;
+    let tls = seraphim_win::tls::Acceptor::new(CERTIFICATE, &certificate_names(), &addresses)
+        .map_err(|e| {
+            tracing::error!(error = %e, "remote: no certificate");
+            Trouble::Other
+        })?;
     let fingerprint = tls.fingerprint();
-    config.secure = Some(Arc::new(Tls(tls)));
+    let tls = Arc::new(Tls(tls));
+    config.secure = Some(Arc::<Tls>::clone(&tls));
     match Server::start(config) {
         Ok(server) => Ok(Running {
             server,
+            tls,
             fingerprint,
+            renewing: None,
         }),
         Err(e) => {
             tracing::error!(error = %e, "remote: not started");
@@ -438,11 +480,6 @@ impl Remote {
         };
         (self.devices.iter().count(), connected)
     }
-
-    /// How a device types the PC's address.
-    pub fn local_name(&self) -> Option<String> {
-        local_name()
-    }
 }
 
 impl SeraphimApp {
@@ -535,6 +572,21 @@ impl SeraphimApp {
                     self.remote.step = Step::Off;
                     self.remote.trouble = Some(Trouble::Other);
                 }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if let Step::On(r) = &mut self.remote.step
+            && let Some(rx) = &r.renewing
+        {
+            match rx.try_recv() {
+                Ok(made) => {
+                    r.renewing = None;
+                    if let Some(print) = made {
+                        r.fingerprint = print;
+                        r.server.cut_off();
+                    }
+                }
+                Err(TryRecvError::Disconnected) => r.renewing = None,
                 Err(TryRecvError::Empty) => {}
             }
         }
@@ -1119,16 +1171,17 @@ impl SeraphimApp {
             m.ask(ask);
             return;
         }
-        let Step::On(r) = &self.remote.step else {
+        let Step::On(r) = &mut self.remote.step else {
             return;
         };
         let server = &r.server;
         match ask {
-            Ask::NewPin => {
-                if let Err(e) = server.new_pin() {
-                    tracing::error!(error = %e, "remote: no new PIN");
-                }
-            }
+            // With a new certificate; not again while one is being made.
+            Ask::NewPin if r.renewing.is_none() => match server.new_pin() {
+                Ok(()) => r.renewing = renew(Arc::clone(&r.tls), ctx),
+                Err(e) => tracing::error!(error = %e, "remote: no new PIN"),
+            },
+            Ask::NewPin => {}
             Ask::Role(id, role) => server.set_role(id, role),
             Ask::Layout(id, layout) => server.set_layout(id, layout),
             // Done above.

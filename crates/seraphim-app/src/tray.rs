@@ -24,14 +24,14 @@ mod imp {
     /// the notification area's icon size in pixels.
     fn tray_glyph() -> Option<tray_icon::Icon> {
         let px = seraphim_win::os::tray_icon_px();
-        let colour = if seraphim_win::os::light_taskbar() {
-            "#1c1c1c"
+        use crate::icons::Icon;
+        // Dark on light has its own glyph, with smaller holes.
+        let (glyph, colour) = if seraphim_win::os::light_taskbar() {
+            (Icon::SeraphimLight, "#1c1c1c")
         } else {
-            "#ffffff"
+            (Icon::Seraphim, "#ffffff")
         };
-        let svg = crate::icons::Icon::Seraphim
-            .svg()
-            .replace("#ffffff", colour);
+        let svg = glyph.svg().replace("#ffffff", colour);
         let img = egui_extras::image::load_svg_bytes_with_size(
             svg.as_bytes(),
             egui::SizeHint::Size {

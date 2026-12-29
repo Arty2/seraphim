@@ -56,7 +56,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
   All Other Screens leaves them alone. With Sync Settings on at the PC, every display is
   set as one, so a change from a device reaches them too, as it does for joined displays.
 - The certificate isn't made again when the PC's address changes: a browser remembers it by
-  itself, and a new one would bring its warning back. It's renewed in its last month.
+  itself, and a new one would bring its warning back. It's renewed in its last month, and
+  with New PIN. The new PIN at each start doesn't renew it.
 - The devices that joined are in `seraphim.devices.toml`.
 - Media, masks and patterns are run from a device: the Media section's four places, a
   video's pause, Loop, Mute, volume and place, fit, size and the ground's color; the mask shapes
@@ -84,7 +85,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
    on the Devices button shows it's listening.
 3. **A 4-digit PIN, scanned or typed.** Chosen at random when the server starts and
    shown under Devices, where New PIN (Carbon `renew`) replaces it: the old PIN and QR
-   code stop working, and devices already in stay in. The QR code opens the address
+   code stop working. It also makes a new certificate and ends every connection: devices
+   stay joined, and are back once they reload and accept the warning. The QR code opens the address
    with the PIN after `#`, which lets the device straight in; the address typed by hand
    opens a page that asks for the PIN. See "Joining" below.
 4. **Every device is remembered.** It joins by the QR link, or when the PIN's fourth digit
@@ -126,7 +128,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
 
 | `?s=` | What |
 |---|---|
-| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices (reveal, disconnect, forget) |
+| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices (reveal, disconnect, forget); it can be pinned on top, turning it off takes two clicks, and the PIN hides once a device is in |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
 
 The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)
@@ -217,8 +219,8 @@ the PC.
 ## HTTPS
 
 Under Devices, one line in grey: "Browsers show a security warning the first time they
-connect, because Seraphim uses its own certificate." Its tooltip gives the certificate's
-fingerprint. The README says the same (below).
+connect, because Seraphim uses its own certificate." The certificate's
+fingerprint is under it. The README says the same (below).
 
 **Feasible, with one catch: trust.** The TLS itself is Windows' own Schannel (SSPI:
 `AcquireCredentialsHandle`, `AcceptSecurityContext`, `EncryptMessage` /
@@ -236,7 +238,7 @@ for a public name, and those can't be had for `192.168.1.20`. The ways round it:
 | B. A local authority installed on each phone | Yes | Yes | Installing and trusting a profile in the phone's settings; a key on the PC that could sign any site unless name-constrained |
 | C. A public name per PC with a real certificate (as Plex's `plex.direct`) | Yes | **No**: the PC needs internet to get and renew it, the phone to look the name up | **Ruled out:** a DNS and certificate service the project would have to run and keep up |
 
-**Decided: A.** The certificate is made once per install (`CertCreateSelfSignCertificate`,
+**Decided: A.** The certificate is made once per install, and again with New PIN (`CertCreateSelfSignCertificate`,
 ECDSA P-256, kept in the user's certificate store, not a file), for the PC's
 `<name>.local` and its private addresses then. Devices shows its fingerprint (short, in groups) for anyone who
 wants to compare.

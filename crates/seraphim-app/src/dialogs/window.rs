@@ -9,6 +9,8 @@ use crate::theme;
 use crate::widgets::{Btn, Kind};
 
 pub const HEADER_H: f32 = 50.0;
+/// The header title's size, points.
+pub const TITLE_SIZE: f32 = 14.5;
 pub const FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 
 /// Where window `name` starts, in points, kept until it closes.
@@ -33,9 +35,7 @@ fn place(
         return Some(at);
     }
     let window = app.self_rect.filter(|_| !app.is_demo())?;
-    let ppp = ctx
-        .input(|i| i.viewport().native_pixels_per_point)
-        .unwrap_or(1.0);
+    let ppp = ctx.pixels_per_point();
     let window = Rect::from_min_size(
         pos2(window.x as f32, window.y as f32) / ppp,
         vec2(window.w as f32, window.h as f32) / ppp,
@@ -125,7 +125,7 @@ pub fn header(
         pos2(at.right() + 10.0, rect.center().y),
         Align2::LEFT_CENTER,
         title,
-        egui::FontId::new(14.5, theme::semibold()),
+        egui::FontId::new(TITLE_SIZE, theme::semibold()),
         theme::TEXT,
     );
     beside(ui, drawn);
@@ -148,11 +148,13 @@ pub fn header(
 /// The line round a window of its own, which has no edge without a title bar.
 pub fn edge(ui: &Ui) {
     if !ui.ctx().embed_viewports() {
-        ui.painter().rect_stroke(
-            ui.ctx().content_rect(),
-            0.0,
-            Stroke::new(1.0, theme::LINE2),
-            egui::StrokeKind::Inside,
-        );
+        // Not along the top: a frameless window has Windows's own line there, and a second
+        // one under it reads as a double border.
+        let r = ui.ctx().content_rect().shrink(0.5);
+        let stroke = Stroke::new(1.0, theme::LINE2);
+        let p = ui.painter();
+        p.vline(r.left(), r.y_range(), stroke);
+        p.vline(r.right(), r.y_range(), stroke);
+        p.hline(r.x_range(), r.bottom(), stroke);
     }
 }

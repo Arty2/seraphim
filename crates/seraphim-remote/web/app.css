@@ -326,6 +326,5 @@ dialog .btn { flex: none; justify-content: flex-start; }
 #flash b { font-size: 40vmin; line-height: 1; }
 #flash small { font-size: 9vmin; font-weight: 400; font-variant-numeric: tabular-nums; }
 #flash :empty { display: none; }
-#flash.on { display: grid; animation: flash .5s steps(1) 5; }
-@keyframes flash { 50% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } .screen .black { transition: none; } }
+#flash.on { display: grid; }
+@media (prefers-reduced-motion: reduce) { .screen .black { transition: none; } }

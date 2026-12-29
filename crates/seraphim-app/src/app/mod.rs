@@ -864,6 +864,10 @@ pub struct SeraphimApp {
     last_escape: Option<std::time::Instant>,
     /// The capture exclusion last set on the window (Settings → Application).
     capture_excluded: Option<bool>,
+    /// Windows' text size, percent, as last read.
+    pub(crate) text_scale: u32,
+    /// The UI's zoom last set for it.
+    text_zoom: f32,
     /// The accent the style was last built with.
     accent_applied: Option<(
         seraphim_core::settings::Accent,
@@ -1194,6 +1198,8 @@ impl SeraphimApp {
             last_escape: None,
             capture_excluded: None,
             accent_applied: None,
+            text_scale: 100,
+            text_zoom: 1.0,
             closing_outputs: Vec::new(),
             mute_after: None,
             panic_muted: false,
@@ -1615,6 +1621,30 @@ impl SeraphimApp {
         self.accent_applied = Some(want);
     }
 
+    /// Draws the whole UI larger by Windows' text size, as far as the window's display has
+    /// room ([`seraphim_core::placement::ui_zoom`]). Set only when that changes, so a zoom
+    /// by the keyboard (Ctrl + and −) stays.
+    fn follow_text_size(&mut self, ctx: &Context) {
+        let Some(window) = self.self_rect.filter(|_| !self.is_demo()) else {
+            return;
+        };
+        let (x, y) = (window.x + window.w / 2, window.y + window.h / 2);
+        let Some(display) = self.monitors().iter().find(|m| m.rect.contains(x, y)) else {
+            return;
+        };
+        // From the display's pixels and its scaling alone: the viewport's own monitor size
+        // is in zoomed points, a frame behind a change of zoom.
+        let ppp = ctx
+            .input(|i| i.viewport().native_pixels_per_point)
+            .unwrap_or(1.0);
+        let points = (display.rect.w as f32 / ppp, display.rect.h as f32 / ppp);
+        let zoom = seraphim_core::placement::ui_zoom(self.text_scale, points);
+        if (zoom - self.text_zoom).abs() > 0.001 {
+            self.text_zoom = zoom;
+            ctx.set_zoom_factor(zoom);
+        }
+    }
+
     /// Takes the newest display report and keeps the selection valid.
     fn poll_displays(&mut self, ctx: &Context) {
         // The newest reading; one that failed doesn't hide a good one just before it.
@@ -1629,6 +1659,10 @@ impl SeraphimApp {
         let Some(report) = read.or(demo) else {
             return;
         };
+        // A change of Windows' text size is broadcast too, which brings a report.
+        if !self.is_demo() {
+            self.text_scale = seraphim_win::os::text_scale_percent();
+        }
         match report {
             Ok(mut monitors) => {
                 // Monitors that once shared a serial keep their port in the key.
@@ -1899,6 +1933,8 @@ impl SeraphimApp {
             return;
         }
         if let Some(r) = outer {
+            // Saved as before any zoom: the window is made again before one is set.
+            let r = r * ctx.zoom_factor();
             let keep_size = self.maximized.then_some(self.live_geometry).flatten();
             self.live_geometry = Some(match keep_size {
                 // While maximized, remember the restored size and only flag `maximized`.
@@ -2406,6 +2442,7 @@ impl eframe::App for SeraphimApp {
         } else {
             self.hwnd.and_then(seraphim_win::shell::frame_bounds)
         };
+        self.follow_text_size(ctx);
         let panel = views::pattern_window::window_title(ctx, self)
             .and_then(|title| seraphim_win::shell::own_window(&title));
         self.panel_rect = panel.and_then(seraphim_win::shell::frame_bounds);

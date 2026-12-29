@@ -1,7 +1,7 @@
 # IBM Carbon icons
 
 The 32 px SVGs from [`@carbon/icons`](https://github.com/carbon-design-system/carbon/tree/main/packages/icons)
-v11.92.0 (`compare.svg`, `error--outline.svg`, `global-filters.svg`, `network-time-protocol.svg`, `power.svg`, `rotate--clockwise.svg`, `share.svg`, `sight.svg`,
+v11.92.0 (`certificate--check.svg`, `compare.svg`, `error--outline.svg`, `global-filters.svg`, `network-time-protocol.svg`, `power.svg`, `rotate--clockwise.svg`, `share.svg`, `sight.svg`,
 `sync-settings.svg`, `text-link.svg`, `user--simulation.svg` and `voice-activate.svg` v11.94.0) that Seraphim's UI uses.
 Licensed under Apache-2.0 — see `LICENSE`.
 
