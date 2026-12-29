@@ -13,6 +13,8 @@ use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, Layer};
 
 const KEEP: usize = 50;
+/// The most of a line kept, characters: the report is to be pasted.
+const LONGEST: usize = 1000;
 
 static RECENT: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static START: OnceLock<Instant> = OnceLock::new();
@@ -48,6 +50,7 @@ impl<S: Subscriber> Layer<S> for Recent {
             event.metadata().target(),
             text.0.trim()
         );
+        let line = line.chars().take(LONGEST).collect();
         let mut r = seraphim_core::locks::lock(&RECENT);
         if r.len() == KEEP {
             r.pop_front();

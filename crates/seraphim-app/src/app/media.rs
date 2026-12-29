@@ -956,11 +956,12 @@ impl SeraphimApp {
 
     /// A recent picture's or video's size in pixels, once its preview is made.
     pub fn recent_size(&self, name: &str) -> Option<(u32, u32)> {
+        let made = |name| self.recent_thumbs.get(name)?.as_ref().map(|(_, s)| *s);
         if let Some(key) = seraphim_core::video::device_of(name) {
             let format = self.remote.share(key)?.format;
-            return Some((format.width.into(), format.height.into()));
+            return Some(format.size_now(made(name)));
         }
-        self.recent_thumbs.get(name)?.as_ref().map(|(_, s)| *s)
+        made(name)
     }
 
     pub(super) fn load_recent_thumbs(&mut self, ctx: &Context) {

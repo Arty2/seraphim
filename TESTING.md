@@ -504,7 +504,7 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **Share a camera** (needs mpv): Devices → Share for a phone: its page changes at once to Camera (and Screen on a
       computer). Tap Camera and allow it: the phone shows its picture, and nothing changes on any display. Show panel → Media →
       the cameras' list: the phone by its name. Pick it with Media in Next: the panel shows its picture, about one a second.
-      Live: it's on the display, and the phone has a red frame and "Live". Wave: well under a second late, and still so after 10 minutes. Turn the
+      Live: it's on the display, and the phone has a red frame and "Live". Its Stop Sharing is in the live color from the start, and nothing there speaks of displays before it's Live. Wave: well under a second late, and still so after 10 minutes. Turn the
       phone: the picture turns with it. The turn button: the other camera.
 - [ ] **Share a screen**: a laptop, Chrome: Screen → a tab that plays music, its sound ticked. The picture and the sound come from
       the PC, together, and the tab is silent on the laptop. Go to another tab: it goes on. Pause the music: the picture goes on. On
@@ -513,8 +513,10 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **The camera over the screen**: with a laptop's slides shared, Camera on its page: the camera is in the bottom right corner (or where Devices has it), on
       the page and on the display, and moves while the slide stands still, also with the page behind the slides. Devices says "Screen and Camera" with a screen as
       its badge, and has a row under it: five icons as large as buttons, one for each place, and the Swap button: the display and the page follow at once. After Seraphim restarts, Devices still has them. Camera on the page again: gone, and its light off, and so is the row; a phone never has it.
+- [ ] **Debug out of the way**: on a sharing device it's gone until a tap or the mouse moves, and goes again after 4 seconds. On a mirroring one in
+      Full Screen it's never there, and one that was open closes; out of it, it's there as before.
 - [ ] **The camera turned**: with a phone's camera on a display, the turn button in Devices' Shares row, four times: 90, 180, 270 and back,
-      clockwise, on the phone, in the Show panel and on the display, whole each time, and the size beside it swaps. The same with a laptop's screen and camera, in a corner,
+      clockwise, in the Show panel and on the display, whole each time, and the size beside it swaps. The phone's own picture never turns. The same with a laptop's screen and camera, in a corner,
       side by side and swapped: only the camera turns. After Seraphim restarts it's still turned.
 - [ ] **Two displays, one muted**: the same laptop's tab on two displays with media of their own, Mute on the first: the second is heard.
 - [ ] **Share, ended**: Stop on the phone, or the browser's own: the display goes black at once; the panel says the phone shares nothing. The phone now says

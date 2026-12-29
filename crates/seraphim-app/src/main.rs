@@ -29,6 +29,7 @@ mod widgets;
 use std::path::PathBuf;
 
 use anyhow::Context as _;
+use seraphim_core::logcap::{self, Capped};
 use seraphim_core::paths::DataDirs;
 use seraphim_core::settings::{LoadOutcome, Settings};
 use tracing_subscriber::EnvFilter;
@@ -449,7 +450,23 @@ fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>, bool
     (loaded.settings, summary, fixes, writable)
 }
 
-/// Rolling daily log files (keeps a week), plus stderr in debug builds. Panics are logged.
+/// How much the newest daily log holds: today's, once the appender has opened it.
+fn newest_log_len(dir: &std::path::Path) -> u64 {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let logs = entries.filter(|e| {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        name.starts_with("seraphim.") && name.ends_with(".log")
+    });
+    // Named by date: the last by name is the newest.
+    let newest = logs.max_by_key(std::fs::DirEntry::file_name);
+    newest
+        .and_then(|e| e.metadata().ok())
+        .map_or(0, |m| m.len())
+}
+
+/// Rolling daily log files (keeps a week, each up to [`logcap::DAY_MOST`]), plus stderr in
+/// debug builds. Panics are logged.
 fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,wgpu=warn,naga=warn"));
@@ -464,7 +481,11 @@ fn init_logging(dir: &PathBuf) -> Option<tracing_appender::non_blocking::WorkerG
         .build(dir);
     let (file_layer, guard) = match appender {
         Ok(a) => {
-            let (writer, guard) = tracing_appender::non_blocking(a);
+            let (writer, guard) = tracing_appender::non_blocking(Capped::new(
+                a,
+                newest_log_len(dir),
+                logcap::DAY_MOST,
+            ));
             (
                 Some(
                     tracing_subscriber::fmt::layer()

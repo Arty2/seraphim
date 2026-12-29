@@ -630,7 +630,9 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
         let (socket, from) = match taken {
             Ok(t) => t,
             Err(e) => {
-                tracing::warn!(error = %e, "remote: a connection wasn't taken");
+                if shared.says("not taken") {
+                    tracing::warn!(error = %e, "remote: a connection wasn't taken");
+                }
                 std::thread::sleep(RETRY_AFTER_FAILURE);
                 continue;
             }
@@ -648,7 +650,9 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
         let spawned = std::thread::Builder::new()
             .name("remote-device".into())
             .spawn(move || serve::connection(&slot.shared, socket, from.ip()));
-        if let Err(e) = spawned {
+        if let Err(e) = spawned
+            && shared.says("no thread")
+        {
             tracing::warn!(error = %e, "remote: no thread for a connection");
         }
     }

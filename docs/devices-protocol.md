@@ -68,7 +68,7 @@ device counts as connected while it has one open.
 
 `state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch`, `share` or `control`: the PC
 may change it at any time, and the device goes over to it), `live` (it shares, and a display has its picture), `layout` (how a page that shares its screen and its camera puts them together: `place`,
-`top-left`, `top-right`, `bottom-left`, `bottom-right` or `side`, `swapped`, and `turns`, how many quarters clockwise the camera is turned, also when it's shared by itself), `remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
+`top-left`, `top-right`, `bottom-left`, `bottom-right` or `side`, `swapped`, and `turns`, how many quarters clockwise the camera is turned, also when it's shared by itself: only in what the page sends), `remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
 Reveal on the PC: the device then shows which one it is, by its screen's letter and its address,
 and beeps. `show` is `remote::state::State`:
 

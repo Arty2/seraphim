@@ -370,7 +370,9 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
     };
     let mut bytes = [0u8; 16];
     if let Err(e) = (shared.random)(&mut bytes) {
-        tracing::error!(error = %e, "remote: no randomness, nobody can join");
+        if shared.says("no randomness") {
+            tracing::error!(error = %e, "remote: no randomness, nobody can join");
+        }
         return Response::status(503);
     }
     let token = bytes.iter().fold(String::with_capacity(32), |mut s, b| {
@@ -397,7 +399,9 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
         id
     });
     if joined.is_none() {
-        tracing::warn!("remote: a device can't join, the list is full");
+        if shared.says("full") {
+            tracing::warn!("remote: a device can't join, the list is full");
+        }
         return Response::json(503, &json!({ "full": true }));
     }
     tracing::info!("remote: a device joined");

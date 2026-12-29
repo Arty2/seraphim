@@ -70,11 +70,6 @@ impl Layout {
             ..self
         }
     }
-
-    /// Whether the camera lies on its side.
-    pub fn on_its_side(self) -> bool {
-        self.turns % 2 == 1
-    }
 }
 
 /// A device's name here while Seraphim runs.
@@ -502,10 +497,9 @@ mod tests {
         let mut seen = Vec::new();
         for _ in 0..5 {
             l = l.turned();
-            seen.push((l.turns, l.on_its_side()));
+            seen.push(l.turns);
         }
-        let quarters = [(1, true), (2, false), (3, true), (0, false), (1, true)];
-        assert_eq!(seen, quarters);
+        assert_eq!(seen, [1, 2, 3, 0, 1]);
         // From a file changed by hand.
         l.turns = u8::MAX;
         assert_eq!(l.turned().turns, 0);

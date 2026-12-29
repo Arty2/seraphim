@@ -150,6 +150,18 @@ impl Shares {
         self.changed.notify_all();
     }
 
+    /// Ends run `run` of `id`, and no later one; false when it's over already.
+    fn end_run(&self, id: DeviceId, run: u64) -> bool {
+        let mut s = self.lock();
+        let is_on = s.0.get(&id).is_some_and(|s| s.run == run);
+        if is_on {
+            s.0.remove(&id);
+        }
+        drop(s);
+        self.changed.notify_all();
+        is_on
+    }
+
     pub fn end_all(&self) {
         self.lock().0.clear();
         self.changed.notify_all();
@@ -367,9 +379,8 @@ fn answered(shared: &Shared, r: &Request) -> Result<Response, u16> {
         own("application/json")?;
         let id = may(shared, r)?;
         let stop = serde_json::from_slice::<Stop>(&r.body).map_err(|_bad| 400u16)?;
-        if shared.shares.view(id).is_some_and(|s| s.run == stop.run) {
-            shared.change(|_| shared.shares.end(id));
-        }
+        // Both in one: the page may have started its next run meanwhile.
+        shared.change(|_| shared.shares.end_run(id, stop.run));
         return Ok(Response::json(200, &json!({})));
     }
     if let Some(to) = path.strip_prefix(SEND) {
@@ -420,6 +431,26 @@ mod tests {
             at_ms: 0,
             bytes: vec![1; size],
         }
+    }
+
+    #[test]
+    fn a_late_stop_leaves_the_next_run_alone() {
+        let shares = Shares::default();
+        let mut devices = seraphim_core::remote::devices::Devices::default();
+        let hash = seraphim_core::remote::devices::TokenHash::of("a");
+        let id = devices.join("a", hash, 0, |_| false).unwrap();
+        let format = Format {
+            codec: wire::Codec::Vp8,
+            width: 64,
+            height: 36,
+            sound: false,
+        };
+        let old = shares.start(id, format);
+        let new = shares.start(id, format);
+        assert!(!shares.end_run(id, old));
+        assert_eq!(shares.view(id).map(|s| s.run), Some(new));
+        assert!(shares.end_run(id, new));
+        assert!(shares.view(id).is_none());
     }
 
     #[test]
