@@ -100,6 +100,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
    switches screens itself, with its own picker, and doesn't follow the PC's. **Control** is
    switched on per device under Devices; it gets the Show panel and the soundboard. A
    device keeps its role and screen.
+   Planned: **Share**, a role between them ([device-camera.md](device-camera.md)).
 6. **Sound on a device: a switch per device, off by default.** With it on, the
    soundboard and the waiting music also play on that device (Watch or Control). The
    page needs a tap before a browser lets it play, and the sound trails the PC's by a

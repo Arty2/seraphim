@@ -1,6 +1,6 @@
 # A device as a camera: its camera or its screen on a display
 
-| Status | Decided (2026-12-29), not yet drawn or built; phase 0 comes first |
+| Status | Designed (2026-12-29), not yet drawn or built; phase 0 comes first |
 |---|---|
 | Size | Large: a new route into the server, sending from the page, a new kind of media in the app. No new crate |
 | Depends on | [remote-control.md](remote-control.md) (the server, HTTPS, joining, Devices), built; mpv on the PC, as links do |
