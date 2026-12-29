@@ -302,11 +302,11 @@ Tick what works; note what doesn't.
 - [ ] Two displays joined with an overlap, Seam Line off: the canvas shows its two dashed lines, the displays
       themselves none. With an overlap of 0 neither shows any.
 - [ ] Devices, with a mirroring phone and a controlling one: the switch says Enabled; each has a header as a
-      tile's, with its letter (or a hand), its name, browser and address. The button after
+      tile's, with its letter (or a person), its name, browser and address. The button after
       the name changes it: Enter keeps, Esc leaves it and the window stays open. The link disconnects: see Disconnect, below.
       Mirror is the Inspector's Duplicate menu, and both say the same; it also has the virtual screens, to share one. Pick a display the audience doesn't see:
-      Disconnected stands in the address's place, and its tooltip says why. Control on: Mirror is grayed out, and
-      its letter leaves the canvas unless it was renamed or set up; off: it mirrors again.
+      Disconnected stands in the address's place, and its tooltip says why. Control is red: a click turns it to Confirm, for 3 s; a second gives control (a double-click only asks). Then the phone goes over to Control, and
+      its letter leaves the canvas unless it was renamed or set up; Mirror: it mirrors again.
 - [ ] Two displays joined, both for the audience: Mirror lists them once (2 + 3), and a phone that mirrors them shows
       the desktop across both, then a timer drawn once. Unmark one, then only the other: its half of the desktop turns
       black on the phone, and the other half stays.
@@ -501,7 +501,7 @@ Needs a phone or tablet on the PC's network; two are better.
       A screen where nothing moves for a minute: Devices doesn't say "Connection lost".
 - [ ] **The camera over the screen**: with a laptop's slides shared, Camera on its page: the camera is in the bottom right corner (or where Devices has it), on
       the page and on the display, and moves while the slide stands still, also with the page behind the slides. Devices says "Screen and Camera" with a screen as
-      its badge, and has a row of icons under it: each of the five places, and Swap: the display and the page follow at once. After Seraphim restarts, Devices still has them. Camera on the page again: gone, and its light off, and so is the row; a phone never has it.
+      its badge, and has a row under it: five icons as large as buttons, one for each place, and the Swap button: the display and the page follow at once. After Seraphim restarts, Devices still has them. Camera on the page again: gone, and its light off, and so is the row; a phone never has it.
 - [ ] **Two displays, one muted**: the same laptop's tab on two displays with media of their own, Mute on the first: the second is heard.
 - [ ] **Share, ended**: Stop on the phone, or the browser's own: the display goes black at once; the panel says the phone shares nothing. The phone now says
       "On a display now"; Camera: it's back. Wi-Fi off for 5 s: the last picture stays, Devices says "Connection lost", and it goes on by itself, no later than before.

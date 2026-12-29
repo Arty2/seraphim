@@ -72,7 +72,7 @@ delay from the lens to the display.
 ## How it works for people
 
 1. The device joins as today, and starts as Mirror.
-2. On the PC, its row in Devices has **Mirror | Share | Control** in place of the Control switch.
+2. On the PC, its row in Devices has **Mirror | Share | Control** in place of the Control switch. Control is red, and takes a second click, Confirm.
 3. Set to Share, the page offers Camera (front or back) or Screen. While it shares, it shows its own
    picture, Stop, and whether it's Live on a display.
 4. On the PC the device is in the Show panel's Media section, in the camera list under its name.

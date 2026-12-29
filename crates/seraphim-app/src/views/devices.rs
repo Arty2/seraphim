@@ -30,8 +30,8 @@ const LIST_MAX: f32 = 340.0;
 const DEVICE_GAP: f32 = 10.0;
 /// Above and under a line, besides the room between two rows.
 const DIVIDER_ROOM: f32 = 6.0;
-/// Between the camera's places and Swap, besides the room between two buttons.
-const SWAP_GAP: f32 = 6.0;
+/// How many roles a device's row has: Mirror, Share and Control.
+const ROLES: f32 = 3.0;
 /// The PIN's size: read across a room.
 const PIN_SIZE: f32 = 26.0;
 /// In the PIN's place while the server is off.
@@ -427,22 +427,19 @@ fn layout_row(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Comm
     ];
     let mut now = d.layout;
     ui.horizontal(|ui| {
-        // Swap is one more.
-        let n = places.len() as f32 + 1.0;
-        let gaps = ui.spacing().item_spacing.x * (n - 1.0) + SWAP_GAP;
-        let w = (ui.available_width() - gaps) / n;
-        let button = |ui: &mut Ui, icon, on, tip| {
-            let tip = app.i18n.t(tip);
-            let button = Btn::icon(icon).min_width(w).on(on).tip(&tip);
-            button.show(ui).clicked()
-        };
+        // As far apart as fills the row, with Swap at its end.
+        let n = places.len() as f32;
+        let gap = (ui.available_width() - theme::BUTTON_H * (n + 1.0)) / n;
+        ui.spacing_mut().item_spacing.x = gap;
         for (place, icon, tip) in places {
-            if button(ui, icon, d.layout.place == place, tip) {
+            let on = d.layout.place == place;
+            if crate::widgets::large_icon(ui, icon, on, &app.i18n.t(tip)).clicked() {
                 now.place = place;
             }
         }
-        ui.add_space(SWAP_GAP);
-        if button(ui, Icon::Compare, d.layout.swapped, "devices-swap-tip") {
+        let tip = app.i18n.t("devices-swap-tip");
+        let swap = Btn::icon(Icon::Compare).on(d.layout.swapped).tip(&tip);
+        if swap.show(ui).clicked() {
             now.swapped = !d.layout.swapped;
         }
     });
@@ -451,25 +448,55 @@ fn layout_row(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Comm
     }
 }
 
-/// What the device is for: one of three, side by side.
+/// What the device is for: one of three, side by side. Control is red, and asks first.
 fn role_row(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
-    let roles = [
-        (Role::Watch, "devices-mirror", "devices-mirror-tip"),
-        (Role::Share, "devices-share", "devices-share-role-tip"),
-        (Role::Control, "devices-control", "devices-control-tip"),
-    ];
+    let t = |id: &str| app.i18n.t(id);
+    let sure_key = Id::unique(("device control", d.id));
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         let gap = ui.spacing().item_spacing.x;
-        let n = roles.len() as f32;
-        let w = (ui.available_width() - gap * (n - 1.0)) / n;
-        for (role, label, tip) in roles {
+        let w = (ui.available_width() - gap * (ROLES - 1.0)) / ROLES;
+        for (role, icon, label, tip) in [
+            (
+                Role::Watch,
+                Icon::Sight,
+                "devices-mirror",
+                "devices-mirror-tip",
+            ),
+            (
+                Role::Share,
+                Icon::VoiceActivate,
+                "devices-share",
+                "devices-share-role-tip",
+            ),
+        ] {
             let on = d.role == role;
-            let (label, tip) = (app.i18n.t(label), app.i18n.t(tip));
-            let button = Btn::text(&label).min_width(w).max_width(w).on(on).tip(&tip);
-            if button.show(ui).clicked() && !on {
+            let (label, tip) = (t(label), t(tip));
+            let button = Btn::new(icon, &label).min_width(w).max_width(w);
+            if button.on(on).tip(&tip).show(ui).clicked() && !on {
                 out.push(Command::Remote(Ask::Role(d.id, role)));
             }
+        }
+        let on = d.role == Role::Control;
+        let asks = !on && crate::widgets::asks(ui, sure_key);
+        let label = t(if asks {
+            "devices-control-sure"
+        } else {
+            "devices-control"
+        });
+        let button = Btn::new(Icon::UserSimulation, &label)
+            .min_width(w)
+            .max_width(w);
+        let button = if asks {
+            button.kind(Kind::Danger)
+        } else if on {
+            button.blend(theme::LIVE_RED, 1.0)
+        } else {
+            button.tint(Some(theme::LIVE_RED))
+        };
+        let click = button.show(ui);
+        if !on && crate::widgets::ask_first(ui, sure_key, &click) {
+            out.push(Command::Remote(Ask::Role(d.id, Role::Control)));
         }
     });
 }

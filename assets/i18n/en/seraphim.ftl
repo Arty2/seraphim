@@ -1196,6 +1196,7 @@ devices-shares-not = Nothing yet
 devices-shares-lost = Connection lost
 devices-unknown = Remote Device
 devices-control = Control
+devices-control-sure = Confirm
 devices-control-tip = It controls the timer, the message, the media and blackouts of the audience and virtual screens, and the sounds. It mirrors nothing then.
 devices-reveal-tip = Reveal: this device flashes and beeps, and shows its letter and address
 devices-disconnect-tip = Connected: click to disconnect it. It can't join again until you let it.

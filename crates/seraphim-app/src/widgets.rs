@@ -1065,6 +1065,54 @@ pub fn track_keyboard_nav(ctx: &egui::Context) {
     }
 }
 
+/// How long a button that asks first waits for its second click.
+const SURE_SECS: f64 = 3.0;
+
+/// Whether the button of `key` was clicked once ([`ask_first`]) and waits for its second.
+pub fn asks(ui: &Ui, key: egui::Id) -> bool {
+    let now = ui.input(|i| i.time);
+    ui.data(|d| d.get_temp::<f64>(key))
+        .is_some_and(|at| now - at < SURE_SECS)
+}
+
+/// What a click on the button of `key` comes to: true for the second one, in time. The
+/// first only has it ask, and a double-click counts as one.
+pub fn ask_first(ui: &Ui, key: egui::Id, click: &Response) -> bool {
+    if !click.clicked() {
+        return false;
+    }
+    if !asks(ui, key) {
+        let now = ui.input(|i| i.time);
+        ui.data_mut(|d| d.insert_temp(key, now));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(SURE_SECS));
+        return false;
+    }
+    if click.double_clicked() {
+        return false;
+    }
+    ui.data_mut(|d| d.remove::<f64>(key));
+    true
+}
+
+/// An icon as large as a button, with nothing around it: in the accent while `on`.
+pub fn large_icon(ui: &mut Ui, icon: Icon, on: bool, tip: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(theme::BUTTON_H), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, tip));
+    let color = if on {
+        theme::accent()
+    } else if response.hovered() {
+        theme::TEXT
+    } else {
+        theme::TEXT3
+    };
+    icon.paint(ui, rect, color);
+    focus_ring(ui, &response, rect);
+    response
+        .on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// The accent ring, 2 px outside a control that has the keyboard focus.
 pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect) {
     let nav: bool = ui
@@ -1933,7 +1981,7 @@ pub fn remote_off_badge(ui: &Ui, rect: Rect, stroke: Color32, color: Color32) {
 pub fn controller_badge(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
     paint_remote_square(ui, rect, fill, stroke);
     let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
-    Icon::Touch1Down.paint(ui, icon, theme::TEXT);
+    Icon::UserSimulation.paint(ui, icon, theme::TEXT);
 }
 
 /// The square of a device that shares its camera or its screen.

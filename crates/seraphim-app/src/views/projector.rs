@@ -13,14 +13,12 @@ use crate::icons::Icon;
 use crate::specs::{Section, title, to_markdown};
 use crate::theme;
 use crate::views::inspector::edit_row;
-use crate::widgets::{Btn, Kind, caps_heading, field, kv_row, toggle};
+use crate::widgets::{Btn, Kind, ask_first, asks, caps_heading, field, kv_row, toggle};
 
 /// The most an address field takes: the longest DNS name.
 const ADDRESS_MAX: usize = 253;
 /// PJLink's longest password.
 const PASSWORD_MAX: usize = 32;
-/// How long Forget waits for its second click.
-const FORGET_SECS: f64 = 3.0;
 
 /// What's typed in a display's fields, until it's connected.
 #[derive(Clone, Default)]
@@ -174,10 +172,7 @@ fn connected(
     }
     ui.add_space(12.0);
     let forget_key = key.with("forget");
-    let now = ui.input(|i| i.time);
-    let sure = ui
-        .data(|d| d.get_temp::<f64>(forget_key))
-        .is_some_and(|at| now - at < FORGET_SECS);
+    let sure = asks(ui, forget_key);
     ui.horizontal(|ui| {
         if Btn::text(&t("projector-change")).show(ui).clicked() {
             let typed = Typed {
@@ -195,23 +190,13 @@ fn connected(
         } else {
             ("projector-forget", Kind::Normal)
         };
-        if Btn::text(&t(text))
+        let forget = Btn::text(&t(text))
             .kind(kind)
             .tip(&t("projector-forget-tip"))
-            .show(ui)
-            .clicked()
-        {
-            if sure {
-                out.push(Command::ForgetProjector(m.key.clone()));
-                ui.data_mut(|d| {
-                    d.remove::<f64>(forget_key);
-                    d.remove::<Typed>(key);
-                });
-            } else {
-                ui.data_mut(|d| d.insert_temp(forget_key, now));
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_secs_f64(FORGET_SECS));
-            }
+            .show(ui);
+        if ask_first(ui, forget_key, &forget) {
+            out.push(Command::ForgetProjector(m.key.clone()));
+            ui.data_mut(|d| d.remove::<Typed>(key));
         }
     });
 }
