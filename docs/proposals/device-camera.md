@@ -121,6 +121,10 @@ is there only while the device sends both: each body says what's in it (`Sends`)
 page makes one picture of the two (`compose` in `share.js`), so the PC gets one film as ever, and the page
 shows just what's sent. Only the device can switch its camera on.
 
+**Turned** (by the owner, 2026-12-29): a button in the **Shares** row turns the camera a quarter clockwise at each press, by itself
+or over the screen, never the screen. It's in `Layout` too (`turns`); the page turns the picture, so every display, the still and the page
+itself have it. Media's own rotation is a display's, by any angle.
+
 ## Sound
 
 - **Where there is any:** Chrome and Edge on a computer, when a tab is shared and its sound is left

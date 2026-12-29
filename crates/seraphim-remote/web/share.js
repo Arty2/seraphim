@@ -72,6 +72,16 @@ export function places(w, h, cw, ch, { place = "bottom-right", swapped = false }
   return swapped ? [small, round(fit(cw, ch, 0, 0, w, h))] : [[0, 0, w, h], small];
 }
 
+/** Draws a picture into `box`, turned clockwise by `turns` quarters: the box is as it looks then. */
+function drawTurned(on, picture, [x, y, w, h], turns) {
+  const [across, down] = turns % 2 ? [h, w] : [w, h];
+  on.save();
+  on.translate(x + w / 2, y + h / 2);
+  on.rotate((turns * Math.PI) / 2);
+  on.drawImage(picture, -across / 2, -down / 2, across, down);
+  on.restore();
+}
+
 /** One body of units (core's share.rs, `units`), and those that didn't fit in it. */
 export function pack(units, most = MAX_BODY) {
   let size = 0;
@@ -107,8 +117,8 @@ const endTracks = (stream) => stream?.getTracks().forEach((track) => { track.one
 const within = (ms) => AbortSignal.timeout?.(ms);
 
 export class Sharing {
-  /** `video` shows what's sent, or `both` does while the camera is over the screen; `changed`
-      is called when it starts, stops or changes. */
+  /** `video` shows what's sent, or `both` does while the camera is over the screen or turned;
+      `changed` is called when it starts, stops or changes. */
   constructor(video, both, changed) {
     this.video = video;
     this.both = both;
@@ -187,6 +197,8 @@ export class Sharing {
     this.asking = false;
     endTracks(this.stream);
     this.letCorner();
+    // The last picture of a turned camera doesn't stay in the page either.
+    this.both.width = 0;
     this.reader?.cancel().catch(() => {});
     this.listener?.cancel().catch(() => {});
     for (const encoder of [this.pictures, this.sound]) if (encoder && encoder.state !== "closed") encoder.close();
@@ -400,7 +412,8 @@ export class Sharing {
   /** Encodes `picture`, drawn over where it's too large or turned: a phone's may lie on its
       side, and only say so. */
   take(picture, width, height) {
-    const [w, h] = sizeFor(width, height);
+    const turns = this.what === "camera" ? this.turns : 0;
+    const [w, h] = turns % 2 ? sizeFor(height, width) : sizeFor(width, height);
     if (this.corner) {
       this.lay(picture, w, h);
       this.screenAt = performance.now();
@@ -411,7 +424,12 @@ export class Sharing {
     const plain = !this.redraw && picture instanceof VideoFrame && !picture.rotation && !picture.flip
       && picture.codedWidth === w && picture.codedHeight === h;
     let frame;
-    if (plain) {
+    if (turns) {
+      const { both } = this;
+      if (both.width !== w || both.height !== h) Object.assign(both, { width: w, height: h });
+      drawTurned(both.getContext("2d", { alpha: false }), picture, [0, 0, w, h], turns);
+      frame = new VideoFrame(both, as);
+    } else if (plain) {
       frame = new VideoFrame(picture, as);
     } else {
       this.canvas ??= document.createElement("canvas");
@@ -516,9 +534,19 @@ export class Sharing {
     this.ground.getContext("2d", { alpha: false }).drawImage(picture, 0, 0, w, h);
   }
 
+  /** How far the PC has the camera turned, clockwise, in quarters. */
+  get turns() {
+    return (this.layout.turns ?? 0) % 4;
+  }
+
+  /** Whether `both` shows what's sent. */
+  get redrawn() {
+    return !!this.corner || (this.what === "camera" && this.turns > 0);
+  }
+
   /** The PC's own choice of how the two are put together, seen at once. */
   place(layout) {
-    const same = layout?.place === this.layout.place && layout?.swapped === this.layout.swapped;
+    const same = ["place", "swapped", "turns"].every((k) => layout?.[k] === this.layout[k]);
     this.layout = layout ?? {};
     if (!same && this.corner && this.ground) this.compose();
   }
@@ -530,11 +558,13 @@ export class Sharing {
     if (both.width !== w || both.height !== h) Object.assign(both, { width: w, height: h });
     const on = both.getContext("2d", { alpha: false });
     if (corner?.picture) {
-      const [screen, camera] = places(w, h, ...corner.size, this.layout);
+      const { turns } = this;
+      const [cw, ch] = turns % 2 ? [...corner.size].reverse() : corner.size;
+      const [screen, camera] = places(w, h, cw, ch, this.layout);
       on.fillRect(0, 0, w, h);
       // The small one over the large one.
-      const both = [[ground, screen], [corner.picture, camera]];
-      for (const [what, box] of this.layout.swapped ? both.reverse() : both) on.drawImage(what, ...box);
+      const both = [[ground, screen, 0], [corner.picture, camera, turns]];
+      for (const [what, box, by] of this.layout.swapped ? both.reverse() : both) drawTurned(on, what, box, by);
     } else {
       on.drawImage(ground, 0, 0);
     }
@@ -703,6 +733,7 @@ export class Sharing {
       state: this.what,
       size: this.size?.replace(" ", " x "),
       codec: this.setting?.codec,
+      turned: this.turns > 0 && `${this.turns * 90} deg`,
       camera: this.what === "screen" ? (this.corner ? "over it" : this.cornerTrouble ?? "no") : undefined,
       sound: this.format?.sound ? "yes" : "no",
       "round trip": this.trip && `${Math.round(this.trip)} ms`,

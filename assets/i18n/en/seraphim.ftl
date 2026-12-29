@@ -1195,6 +1195,7 @@ devices-camera-bottom-left = Small picture at the bottom left
 devices-camera-bottom-right = Small picture at the bottom right
 devices-camera-side = Side by side
 devices-swap-tip = Swap the screen and the camera
+devices-turn-tip = Turn the camera 90° clockwise. Now: { $degrees }°
 devices-shares-not = Nothing yet
 devices-shares-lost = Connection lost
 devices-unknown = Remote Device

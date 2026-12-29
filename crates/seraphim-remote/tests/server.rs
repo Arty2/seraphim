@@ -1088,9 +1088,10 @@ fn what_a_device_shares_ends_with_its_role_and_its_place() {
     let layout = Layout {
         place: Place::Side,
         swapped: true,
+        turns: 1,
     };
     s.set_layout(id, layout);
-    events.until(r#""layout":{"place":"side","swapped":true}"#);
+    events.until(r#""layout":{"place":"side","swapped":true,"turns":1}"#);
     assert_eq!(s.devices()[0].layout, layout);
     // A player that waits hears at once that it's over; the page, its new role.
     let mut film = s.film(id).unwrap();

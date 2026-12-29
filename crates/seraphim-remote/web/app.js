@@ -495,7 +495,9 @@ function drawSharing() {
   $("share-screen").hidden = !canScreen();
   for (const id of ["share-camera", "share-screen"]) $(id).disabled = sharing.asking;
   $("share-turn").hidden = !sharing.canTurn;
-  $("share-both").hidden = !sharing.corner;
+  $("share-both").hidden = !sharing.redrawn;
+  // It goes on under it: as it is, a turned one would show beside it.
+  $("share-video").classList.toggle("under", sharing.redrawn);
   $("share-corner").hidden = sharing.what !== "screen" || !canCamera();
   $("share-corner").disabled = sharing.asking;
   $("share-corner").setAttribute("aria-pressed", !!sharing.corner);

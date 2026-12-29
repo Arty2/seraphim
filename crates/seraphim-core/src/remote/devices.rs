@@ -57,6 +57,24 @@ pub struct Layout {
     pub place: Place,
     /// The camera large and the screen in its place; side by side, the camera at the left.
     pub swapped: bool,
+    /// How far the camera is turned clockwise, in quarters, by itself too.
+    pub turns: u8,
+}
+
+impl Layout {
+    /// The camera turned a quarter further, and after the fourth as it was.
+    #[must_use]
+    pub fn turned(self) -> Self {
+        Self {
+            turns: (self.turns % 4 + 1) % 4,
+            ..self
+        }
+    }
+
+    /// Whether the camera lies on its side.
+    pub fn on_its_side(self) -> bool {
+        self.turns % 2 == 1
+    }
 }
 
 /// A device's name here while Seraphim runs.
@@ -479,6 +497,21 @@ mod tests {
     }
 
     #[test]
+    fn a_camera_turns_by_quarters_and_all_the_way_round() {
+        let mut l = Layout::default();
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            l = l.turned();
+            seen.push((l.turns, l.on_its_side()));
+        }
+        let quarters = [(1, true), (2, false), (3, true), (0, false), (1, true)];
+        assert_eq!(seen, quarters);
+        // From a file changed by hand.
+        l.turns = u8::MAX;
+        assert_eq!(l.turned().turns, 0);
+    }
+
+    #[test]
     fn a_device_that_shares_is_the_same_camera_after_a_restart() {
         let mut d = Devices::default();
         let a = d.join("Phone", TokenHash::of("a"), 0, |_| false).unwrap();
@@ -487,6 +520,7 @@ mod tests {
         let layout = Layout {
             place: Place::TopLeft,
             swapped: true,
+            turns: 3,
         };
         d.get_mut(a).unwrap().layout = layout;
         let path = file("shares.toml");
