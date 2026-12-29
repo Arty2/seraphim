@@ -66,7 +66,7 @@ Nothing is installed on it. It must be on the same network as the PC, and nothin
 through the internet.
 
 1. Click **Remote Devices** in the toolbar and switch it on.
-2. On the device, scan the QR code, or type the address and the PIN.
+2. On the device, scan the QR code, or type the address, a nickname if you like, and the PIN.
 3. Choose what the device does: **Mirror** or **Control**.
 
 | Control, on a phone | Control, on a tablet | Mirror |

@@ -154,3 +154,5 @@ Phase 0 decides whether the rest goes on as written. What could change it:
 
 1. The container, once phase 0 has measured mpv's delay with each.
 2. Whether a device set to Share shows anything before it shares, beyond the two buttons (at the mockup).
+3. The word for Watch: people read **Mirror** for it today, so the choice may be Mirror | Share | Control
+   (at the mockup).

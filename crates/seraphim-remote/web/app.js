@@ -294,8 +294,14 @@ function askPin() {
   focusPin();
 }
 
-/** Not under Debug: it would bring a phone's keyboard over it. */
-const focusPin = () => { if ($("debug-panel").hidden) $("digits").focus(); };
+/** The name was passed over, or a PIN tried: the PIN is next. */
+let named = false;
+/** The name first, as the PIN's last digit joins. Not away from a name being typed, nor under
+    Debug: it would bring a phone's keyboard over it. */
+function focusPin() {
+  if (!$("debug-panel").hidden || document.activeElement === $("name")) return;
+  $(named || $("name").value ? "digits" : "name").focus();
+}
 
 function drawPin() {
   const typed = $("digits").value;
@@ -327,8 +333,10 @@ function pinWait(secs) {
 
 async function join(pin) {
   let answer;
+  named = true;
   try {
-    answer = await post("/join", { pin });
+    // Without a name, the PC calls it by its browser.
+    answer = await post("/join", { pin, name: $("name").value });
   } catch {
     askPin();
     $("wait").textContent = t("remote-lost");
@@ -361,6 +369,11 @@ $("digits").addEventListener("input", () => {
   $("digits").value = $("digits").value.replace(/\D/g, "");
   drawPin();
   if ($("digits").value.length === 4) join($("digits").value);
+});
+$("name").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  named = true;
+  $("digits").focus();
 });
 document.querySelector(".digits").addEventListener("click", () => $("digits").focus());
 

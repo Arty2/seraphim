@@ -130,7 +130,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
 
 The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)
 replace the top of `devices` and `phone-pin`: Devices as the QR code with the address and
-PIN beside it, and the PIN page as the logo, and four digit fields,
+PIN beside it, and the PIN page as the logo, a field for a nickname, and four digit fields,
 with no other text.
 | `phone` | Phone: Timer, and Media with a video Live |
 | `phone-more` | Phone: masks, patterns and the soundboard |
@@ -253,7 +253,9 @@ wants to compare.
 ## Joining
 
 The QR code, and the link Devices copies, read `https://192.168.1.20:7420/#4817`: the
-address, then the PIN after `#`. The address alone, typed, opens the PIN page.
+address, then the PIN after `#`. The address alone, typed, opens the PIN page. There a device may
+get a nickname, which Devices lists it by; without one it's called by its browser, as by the link,
+which asks for nothing. The PC can rename it either way, and that name stays.
 
 - **Assumed: a fairly private network** (the venue's or the team's own Wi-Fi, not a
   public hotspot), whatever Windows calls it: venues' networks are usually marked

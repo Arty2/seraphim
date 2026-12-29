@@ -1091,6 +1091,7 @@ diff-join = { $a } and { $b }: joined differently
 
 # The remote's page, on a phone, tablet or TV (crates/seraphim-remote/web)
 remote-title = Seraphim
+remote-name = Nickname (optional)
 remote-pin = PIN
 remote-wait = Try again in
 remote-lost = Connection lost. Trying again…

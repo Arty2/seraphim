@@ -3,6 +3,7 @@
 /// Their ids; the app hands over each one's text ([`crate::Config::words`]).
 pub const WORDS: &[&str] = &[
     "remote-title",
+    "remote-name",
     "remote-pin",
     "remote-wait",
     "remote-lost",
