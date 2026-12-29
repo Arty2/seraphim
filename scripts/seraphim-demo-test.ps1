@@ -177,6 +177,14 @@ function Get-State {
     return $r.Json.data
 }
 
+# The temporary folder(s) of the demo app with process id $Id, made by it as
+# seraphim-demo-<when it started>-<id>.
+function Get-DemoDir {
+    param([int]$Id)
+    @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter "seraphim-demo-*-$Id" -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.FullName })
+}
+
 function Get-Screen {
     param($State, [int]$Number)
     return $State.screens | Where-Object { $_.number -eq $Number } | Select-Object -First 1
@@ -541,7 +549,7 @@ try {
     $testSetup = 'Seraphim Test'
     $setupData = @()
     if ($Demo) {
-        $setupData = @('--data', (Join-Path $env:TEMP "seraphim-demo-$($Started.Id)"))
+        $setupData = @('--data', (Get-DemoDir $Started.Id | Select-Object -Last 1))
         Check 'profile save keeps the displays as they are; again only with --replace (exit 4)' {
             $r = Invoke-Cli @('profile', 'save', 'Seraphim Test')
             if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
@@ -1100,7 +1108,7 @@ try {
     # temporary folder; a folder that can't be written to: in the data folder).
     # The shipped assets\sounds and assets\patterns: beside the exe, or the demo's copy.
     $roots = @()
-    if ($Demo -and $Started) { $roots += (Join-Path $env:TEMP "seraphim-demo-$($Started.Id)") }
+    if ($Demo -and $Started) { $roots += @(Get-DemoDir $Started.Id) }
     if ($BinDir) { $roots += $BinDir }
     $root = $roots | Where-Object { Test-Path (Join-Path $_ 'assets\sounds') } | Select-Object -First 1
     Check 'the sounds folder has the shipped sounds' {
@@ -1388,8 +1396,9 @@ try {
                     if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Error)" }
                     Start-Sleep -Milliseconds 500
                     $st = Get-State
-                    if ($st.media.camera -ne $cam) { return "state media.camera is '$($st.media.camera)'" }
-                    if (-not (Get-Screen $st $A).media) { return "screen $A shows no media" }
+                    $screen = Get-Screen $st $A
+                    if (-not $screen.media) { return "screen $A shows no media" }
+                    if ($screen.media_info.camera -ne $cam) { return "screen $A media_info.camera is '$($screen.media_info.camera)'" }
                     $listed = @((Invoke-Cli @('cameras')).Json.data.cameras | Where-Object { $_.in_use })
                     if ($listed.Count -ne 1 -or $listed[0].name -ne $cam) { return 'cameras does not mark it in use' }
                 } finally {
@@ -1484,7 +1493,7 @@ if (-not $Demo -and $Started) {
 # Demo: each demo app's temporary folder. Real: the data folder (portable or %APPDATA%).
 $dataDirs = @()
 if ($Demo) {
-    foreach ($id in $DemoPids) { $dataDirs += Join-Path $env:TEMP "seraphim-demo-$id" }
+    foreach ($id in $DemoPids) { $dataDirs += @(Get-DemoDir $id) }
 } elseif ($BinDir -and (Test-Path (Join-Path $BinDir 'portable'))) {
     $dataDirs += Join-Path $BinDir 'data'
 } else {
@@ -1512,7 +1521,9 @@ New-Item -ItemType Directory -Force -Path $AppLogs | Out-Null
 $logSources = @()
 if ($Demo) {
     foreach ($id in $DemoPids) {
-        $logSources += [pscustomobject]@{ Name = "demo-$id"; Dir = (Join-Path $env:TEMP "seraphim-demo-$id\logs"); All = $true }
+        foreach ($dir in Get-DemoDir $id) {
+            $logSources += [pscustomobject]@{ Name = "demo-$id"; Dir = (Join-Path $dir 'logs'); All = $true }
+        }
     }
 } else {
     $dir = if ($BinDir -and (Test-Path (Join-Path $BinDir 'portable'))) { Join-Path $BinDir 'data\logs' } else { Join-Path $env:LOCALAPPDATA 'Seraphim\logs' }
@@ -1659,7 +1670,7 @@ try {
 # given with -Out may hold other things: it stays.
 if ($Zip -and $OwnOut) { Remove-Item -Path $Out -Recurse -Force -ErrorAction SilentlyContinue }
 foreach ($id in $DemoPids) {
-    Remove-Item -Path (Join-Path $env:TEMP "seraphim-demo-$id") -Recurse -Force -ErrorAction SilentlyContinue
+    Get-DemoDir $id | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ''
