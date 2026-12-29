@@ -356,6 +356,22 @@ fn another_site_cant_join_or_ask() {
 }
 
 #[test]
+fn ophanim_only_mirrors() {
+    let s = start();
+    let agent = "Content-Type: application/json\r\nUser-Agent: Ophanim/0.4.5\r\n";
+    let pin = format!(r#"{{"pin":"{}"}}"#, s.pin());
+    let text = post_text("https://pc", "/join", "", &pin);
+    let text = text.replace("Content-Type: application/json\r\n", agent);
+    assert_eq!(send(&s, &text).status, 200);
+    let d = &s.devices()[0];
+    assert!(d.mirrors_only);
+    for role in [Role::Share, Role::Control] {
+        s.set_role(d.id, role);
+        assert_eq!(s.devices()[0].role, Role::Watch);
+    }
+}
+
+#[test]
 fn only_control_asks_and_only_for_the_show() {
     let s = start();
     let cookie = join(&s);
@@ -875,12 +891,6 @@ fn a_live_picture_goes_only_where_the_desktop_shows_and_only_while_watched() {
     let mut later = Events(c, String::new());
     let got = later.until("<three>");
     assert!(got.contains("<head><three>"), "{got}");
-
-    // Its window goes to the display it shows: told so, it gets no more of it.
-    let id = s.devices()[0].id;
-    s.hold_back([id].into(), ["abc".to_owned()].into());
-    assert_eq!(get(&s, "/live/abc", &cookie).status, 404);
-    s.hold_back(Default::default(), Default::default());
 
     // A timer covers the desktop: no more of it goes out.
     s.publish(show("Welcome"));

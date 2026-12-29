@@ -13,6 +13,12 @@ tests on Linux, clippy for Windows; **not run on Windows**). Next: TESTING.md, t
 page shows its own as it is)**, the sharing page shows less, and a day's log has a most** (`logcap.rs`; core's and remote's tests on
 Linux, clippy for Windows, the page in Chromium and its film in mpv; **not run on Windows or a phone**). Next: TESTING.md, "The camera turned".
 
+**Ophanim is a device that only mirrors** (`Device::mirrors_only`, by its `User-Agent`): Share and Control are off for it, and with no
+display for the audience it gets a virtual screen of its own instead of showing as disconnected, which duplicates
+the first display marked for it (`Remote::waiting`, not kept over a restart). A device given Share or Control now
+drops its screen. Core's tests on Linux, clippy for Windows, Ophanim drawing from the `demo` server on Linux; **the Devices window not
+seen, not run on Windows**. Next: join Ophanim to it on a real PC, over TLS.
+
 **v0.6.3, for the pre-release `v0.6.3-beta`: devices that share their camera or their screen, a nickname on the devices' PIN page,
 a security audit's two fixes, and three reviews of the whole app** ([device-camera.md](proposals/device-camera.md); core, remote and
 CLI tests on Linux, clippy for Windows, the page in Chromium against the demo, and its film in mpv on Linux; **not run on Windows, a phone,
@@ -62,8 +68,8 @@ demo script on Windows, then TESTING.md, "Test now: v0.6.1".
   encoder's own description for the first picture and the picture's for later ones, so where they differ
   every film ended at its second key picture, 2 s in). That this is what flashed on the owner's device isn't
   proven; the page's Debug counts the starts and says why the last one ended.
-- A browser on this PC doesn't get the live picture of the display it's on (`hold_back` in `app/remote.rs`),
-  known by its window's title, as Windows doesn't say which window a connection is of.
+- A browser on this PC may show the display it's on, itself within itself: the owner's choice. The capture's own
+  limits hold there too; not tried on Windows.
 - The number of a display joined to the one on its left is a square with a point towards it, a quarter of its
   side (`widgets::JOINED_POINT`); the square keeps its place, but in the widget, where it moves right to make room.
 - Wireless displays: `win/display.rs` asks Windows for the target's base type too, since the path names the output

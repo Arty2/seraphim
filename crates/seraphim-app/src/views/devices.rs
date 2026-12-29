@@ -605,11 +605,15 @@ fn role_row(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Comman
         ] {
             let on = d.role == role;
             let (label, tip) = (t(label), t(tip));
+            let can = role == Role::Watch || !d.mirrors_only;
+            let tip = if can { tip } else { t("devices-mirrors-only") };
             let button = Btn::new(icon, &label).min_width(w).max_width(w);
-            if button.on(on).tip(&tip).show(ui).clicked() && !on {
+            let click = ui.add_enabled_ui(can, |ui| button.on(on).tip(&tip).show(ui));
+            if click.inner.clicked() && !on {
                 out.push(Command::Remote(Ask::Role(d.id, role)));
             }
         }
+        let mirrors_only = t("devices-mirrors-only");
         let on = d.role == Role::Control;
         let asks = !on && crate::widgets::asks(ui, sure_key);
         let label = t(if asks {
@@ -627,7 +631,14 @@ fn role_row(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Comman
         } else {
             button.tint(Some(theme::LIVE_RED))
         };
-        let click = button.show(ui);
+        let button = if d.mirrors_only {
+            button.tip(&mirrors_only)
+        } else {
+            button
+        };
+        let click = ui
+            .add_enabled_ui(!d.mirrors_only, |ui| button.show(ui))
+            .inner;
         if !on && crate::widgets::ask_first(ui, sure_key, &click) {
             out.push(Command::Remote(Ask::Role(d.id, Role::Control)));
         }
@@ -781,7 +792,9 @@ fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
     if let Some(name) = typed.filter(|n| !n.trim().is_empty()) {
         out.push(Command::Remote(Ask::Rename(d.id, name)));
     }
-    let (under, color) = if gone {
+    let (under, color) = if d.connected && !d.blocked && shut {
+        (t("devices-shut"), theme::GONE)
+    } else if gone {
         (t("inspector-disconnected"), theme::GONE)
     } else {
         let at = super::virtual_screens::reached_line(d.reached.as_slice());

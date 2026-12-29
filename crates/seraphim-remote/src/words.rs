@@ -34,7 +34,6 @@ pub const WORDS: &[&str] = &[
     "remote-share-denied",
     "remote-share-none",
     "remote-share-cant",
-    "remote-shows-itself",
     "remote-full-screen",
     "remote-full-screen-exit",
     "remote-screens",

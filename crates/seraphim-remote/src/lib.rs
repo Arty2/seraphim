@@ -131,6 +131,8 @@ pub struct DeviceView {
     pub name: String,
     pub role: Role,
     pub screen: Option<String>,
+    /// It can't be given Share or Control.
+    pub mirrors_only: bool,
     /// Disconnected on the PC: kept out until it's let in again.
     pub blocked: bool,
     pub connected: bool,
@@ -163,9 +165,6 @@ struct Inner {
     streams: HashMap<DeviceId, usize>,
     /// Where the connected ones are.
     reached: HashMap<DeviceId, Reached>,
-    /// Devices whose windows are on this PC's own displays, and the live pictures of those
-    /// displays: they don't get them.
-    held_back: (HashSet<DeviceId>, HashSet<String>),
     /// The devices whose picture is on a display now.
     live_shares: HashSet<DeviceId>,
     /// How often each device was asked to flash.
@@ -281,7 +280,6 @@ impl Server {
                 attempts: Attempts::default(),
                 streams: HashMap::new(),
                 reached: HashMap::new(),
-                held_back: Default::default(),
                 live_shares: HashSet::new(),
                 flashes: HashMap::new(),
                 sockets: HashMap::new(),
@@ -366,20 +364,6 @@ impl Server {
         }
     }
 
-    /// `devices` don't get the live pictures `ids`: their windows are on those displays, and
-    /// would show themselves.
-    pub fn hold_back(&self, devices: HashSet<DeviceId>, ids: HashSet<String>) {
-        let mut i = self.shared.lock();
-        let held = (devices, ids);
-        if i.held_back == held {
-            return;
-        }
-        i.held_back = held;
-        i.revision += 1;
-        drop(i);
-        self.shared.changed.notify_all();
-    }
-
     /// Where the pieces of live picture `id` go, from the thread that makes them: in place
     /// of any before.
     pub fn live(&self, id: &str) -> LiveOut {
@@ -446,6 +430,7 @@ impl Server {
                 name: d.name.clone(),
                 role: d.role,
                 screen: d.screen.clone(),
+                mirrors_only: d.mirrors_only,
                 blocked: d.is_blocked(),
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,
@@ -460,10 +445,13 @@ impl Server {
     /// What the device may do from now on. What it shared ends with the role; its page goes
     /// over to the new one by itself.
     pub fn set_role(&self, id: DeviceId, role: Role) {
-        self.edit(id, |d| {
-            if std::mem::replace(&mut d.role, role) != role {
+        self.shared.change(|i| {
+            let before = i.devices.get(id).map(|d| d.role);
+            i.devices.set_role(id, role);
+            if i.devices.get(id).map(|d| d.role) != before {
                 self.shared.shares.end(id);
             }
+            i.unsaved = true;
         });
     }
 

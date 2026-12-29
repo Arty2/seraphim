@@ -653,7 +653,7 @@ function debugSections({ where, s }) {
       ...debug.network(),
     }],
     ["sharing", me?.role === "share" && sharing.debug()],
-    ["desktop", show && me.role !== "share" && (s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug())],
+    ["desktop", show && me.role !== "share" && desktops[where].debug()],
     ["video", show && me.role !== "share" && players[where].debug()],
     ["audio", show && players[where].debugSound(audio)],
     ["errors", Object.fromEntries(debug.errors.map((e, i) => [i + 1, e]))],
@@ -813,7 +813,6 @@ function drawScreens() {
   if (me.role === "watch") {
     const s = show.screens[0];
     $("no-screen").hidden = Boolean(s);
-    $("shows-itself").hidden = !s?.shows_itself;
     $("watch-screen").style.display = s ? "" : "none";
     rest("live");
     dressStage($("watch-stage"), $("watch"), s);

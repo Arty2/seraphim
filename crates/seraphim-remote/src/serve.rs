@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use seraphim_core::control::{Envelope, Reply, VERSION};
 use seraphim_core::remote::Refused;
 use seraphim_core::remote::devices::{
-    DeviceId, Reached, Role, TokenHash, browser_from_agent, name_from_agent, says_something,
+    DeviceId, Reached, Role, TokenHash, browser_from_agent, name_from_agent, only_mirrors,
+    says_something,
 };
 use seraphim_core::remote::state::State;
 use serde::Deserialize;
@@ -396,6 +397,11 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
         let id = (i.devices).join(name, hash, unix_now(), connected);
         // Known from now on, should it be disconnected before its events open.
         i.devices.seen_at(&token, from);
+        if let Some(id) = id
+            && only_mirrors(r.header("user-agent").unwrap_or_default())
+        {
+            i.devices.set_mirrors_only(id);
+        }
         id
     });
     if joined.is_none() {
@@ -496,7 +502,7 @@ impl Drop for Stream<'_> {
 pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
     use std::borrow::Cow;
     let d = i.devices.get(id).filter(|d| !d.is_blocked())?;
-    let mut state = match d.role {
+    Some(match d.role {
         Role::Control => Cow::Borrowed(&*i.state),
         Role::Watch => Cow::Owned(i.state.for_watch(d.screen.as_deref())),
         // The page's colors, and nothing of the show.
@@ -506,12 +512,7 @@ pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'
             colors: i.state.colors.clone(),
             ..State::default()
         }),
-    };
-    let (devices, desktops) = &i.held_back;
-    if devices.contains(&id) && !desktops.is_empty() {
-        state.to_mut().hold_back(desktops);
-    }
-    Some(state)
+    })
 }
 
 /// What one device sees now: itself, and the show.
@@ -548,6 +549,10 @@ fn events(shared: &Shared, to: &mut dyn Connection, r: &Request, from: IpAddr) -
         address: from,
     };
     let token = r.cookie(COOKIE).unwrap_or_default();
+    // One that joined before it was known for what it is.
+    if only_mirrors(r.header("user-agent").unwrap_or_default()) {
+        shared.change(|i| i.unsaved |= i.devices.set_mirrors_only(id));
+    }
     let _open = Stream::open(shared, id, reached, token);
     http::write_events_head(&mut to)?;
     let mut sent = None;

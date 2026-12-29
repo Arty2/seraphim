@@ -68,10 +68,6 @@ const PORT_TRIES: u32 = 20;
 const PORT_TRY_EVERY: Duration = Duration::from_millis(250);
 /// How often the PC's addresses are read again while Devices is open.
 const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
-/// How often it's looked at which displays this PC's own browsers are on.
-const WINDOWS_EVERY: Duration = Duration::from_secs(1);
-/// File Explorer's program, as [`seraphim_win::winlist::TopWindow`] names it.
-const FILE_EXPLORER: &str = "explorer.exe";
 /// How long after the devices' file couldn't be saved it's tried again.
 const SAVE_RETRY: Duration = Duration::from_secs(5);
 
@@ -132,6 +128,7 @@ impl MadeUp {
             name: d.name.clone(),
             role: d.role,
             screen: d.screen.clone(),
+            mirrors_only: d.mirrors_only,
             blocked: d.is_blocked(),
             connected: !d.is_blocked(),
             last_seen: d.last_seen,
@@ -161,11 +158,7 @@ impl MadeUp {
 
     fn ask(&mut self, ask: Ask) {
         match ask {
-            Ask::Role(id, role) => {
-                if let Some(d) = self.devices.get_mut(id) {
-                    d.role = role;
-                }
-            }
+            Ask::Role(id, role) => self.devices.set_role(id, role),
             Ask::Layout(id, layout) => {
                 if let Some(d) = self.devices.get_mut(id) {
                     d.layout = layout;
@@ -241,8 +234,9 @@ pub struct Remote {
     pub(super) shares: super::shares::Shares,
     /// And their small ones, for the layout on devices in control.
     thumbs: super::thumbs::Thumbs,
-    /// When the windows on this PC's displays were last looked at ([`SeraphimApp::hold_back`]).
-    windows_seen: Option<Instant>,
+    /// Those given an empty screen for want of a display for the audience: it duplicates the
+    /// first there is.
+    waiting: HashSet<DeviceId>,
 }
 
 /// What Devices shows of a server that's on.
@@ -648,16 +642,6 @@ impl SeraphimApp {
             if self.remote.thumbs.tick(&r.server, &sources) {
                 ctx.request_repaint_after(seraphim_remote::THUMBS_WANTED_FOR);
             }
-            if self
-                .remote
-                .windows_seen
-                .is_none_or(|t| t.elapsed() >= WINDOWS_EVERY)
-            {
-                self.remote.windows_seen = Some(Instant::now());
-                if hold_back(&r.server, &sources) {
-                    ctx.request_repaint_after(WINDOWS_EVERY);
-                }
-            }
         }
     }
 
@@ -729,15 +713,33 @@ impl SeraphimApp {
         let display = displays
             .map(|m| m.key.id())
             .find(|id| self.show.is_audience(id));
+        if let Some(display) = &display {
+            let waiting = std::mem::take(&mut self.remote.waiting);
+            let waiting: Vec<u32> = devices
+                .iter()
+                .filter(|d| waiting.contains(&d.id))
+                .filter_map(|d| self.show.virtual_screen(d.screen.as_deref()?))
+                .filter(|v| v.follows.is_none() && self.show.is_untouched(v))
+                .map(|v| v.number)
+                .collect();
+            for n in waiting {
+                self.edit_virtual(super::virtuals::Edit::Follow(n, Some(display.clone())));
+            }
+        }
         // By device: the screens change as they're given.
         let mut has: Vec<(DeviceId, Option<String>)> =
             devices.iter().map(|d| (d.id, d.screen.clone())).collect();
         for (i, d) in devices.iter().enumerate().filter(|(_, d)| mirrors(d)) {
             let others = has.iter().filter(|(id, _)| *id != d.id);
             let kept: Vec<String> = others.filter_map(|(_, s)| s.clone()).collect();
-            let screen =
+            let mut screen =
                 self.show
                     .screen_for_device(d.screen.as_deref(), &kept, display.as_deref());
+            if screen.is_none() && d.mirrors_only {
+                // Not left without a screen: an empty one until there's a display.
+                screen = self.show.add_virtual_of(None);
+                self.remote.waiting.insert(d.id);
+            }
             if screen != d.screen {
                 self.demo_redraw = true;
                 self.remote.set_screen(d.id, screen.clone());
@@ -758,6 +760,7 @@ impl SeraphimApp {
             }
         };
         if screen.is_some() {
+            self.remote.waiting.remove(&id);
             self.leave_screen(id);
             self.remote.set_screen(id, screen);
         }
@@ -1194,37 +1197,6 @@ impl SeraphimApp {
             Ask::On(_) | Ask::Address(_) => {}
         }
     }
-}
-
-/// Keeps the live picture of a display from a browser that's on that display, on this PC:
-/// it would show itself, over and over. By the page's title, as Windows doesn't say which
-/// window a connection is of. Whether there's such a device, to look again.
-fn hold_back(server: &Server, sources: &HashMap<String, Source>) -> bool {
-    let here = server
-        .devices()
-        .into_iter()
-        .filter(|d| d.reached.is_some_and(|r| r.is_this_pc()));
-    let here: HashSet<DeviceId> = here.map(|d| d.id).collect();
-    let mut shown = HashSet::new();
-    if !here.is_empty() {
-        let windows = seraphim_win::winlist::top_windows();
-        let pages: Vec<_> = windows
-            .iter()
-            // A folder called Seraphim has the page's title in File Explorer.
-            .filter(|w| w.exe != FILE_EXPLORER)
-            .filter(|w| seraphim_core::remote::is_page_title(&w.title))
-            .map(|w| (w.rect.x + w.rect.w / 2, w.rect.y + w.rect.h / 2))
-            .collect();
-        let on = |s: &Source| {
-            let mut on = s.parts.iter().map(|d| d.rect);
-            on.any(|r| pages.iter().any(|p| r.contains(p.0, p.1)))
-        };
-        let on = sources.iter().filter(|(_, s)| on(s));
-        shown.extend(on.map(|(id, _)| id.clone()));
-    }
-    let any = !here.is_empty();
-    server.hold_back(here, shown);
-    any
 }
 
 fn rgb_text(c: egui::Color32) -> String {

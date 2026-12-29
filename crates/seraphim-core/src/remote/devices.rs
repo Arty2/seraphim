@@ -112,6 +112,9 @@ pub struct Device {
     /// For when it shares its screen and its camera together.
     #[serde(default)]
     pub layout: Layout,
+    /// A program that can only mirror a screen ([`only_mirrors`]): never Share or Control.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mirrors_only: bool,
     token: TokenHash,
     /// Unix seconds.
     pub first_seen: i64,
@@ -194,6 +197,7 @@ impl Devices {
             role: Role::default(),
             screen: None,
             layout: Layout::default(),
+            mirrors_only: false,
             token,
             first_seen: now,
             last_seen: now,
@@ -252,6 +256,28 @@ impl Devices {
     /// To change a device; its name goes through [`Devices::rename`].
     pub fn get_mut(&mut self, id: DeviceId) -> Option<&mut Device> {
         self.list.iter_mut().find(|(i, _)| *i == id).map(|(_, d)| d)
+    }
+
+    /// What the device may do from now on. Only one that mirrors keeps a screen, and one
+    /// that [`Device::mirrors_only`] stays as it is.
+    pub fn set_role(&mut self, id: DeviceId, role: Role) {
+        if let Some(d) = self.get_mut(id) {
+            if d.mirrors_only && role != Role::Watch {
+                return;
+            }
+            d.role = role;
+            if role != Role::Watch {
+                d.screen = None;
+            }
+        }
+    }
+
+    /// The device only mirrors from now on. Whether that's news.
+    pub fn set_mirrors_only(&mut self, id: DeviceId) -> bool {
+        self.get_mut(id).is_some_and(|d| {
+            d.role = Role::Watch;
+            !std::mem::replace(&mut d.mirrors_only, true)
+        })
     }
 
     pub fn rename(&mut self, id: DeviceId, name: &str) {
@@ -377,6 +403,12 @@ pub fn says_something(name: &str) -> bool {
         .any(|c| !c.is_control() && !c.is_whitespace() && !is_joiner(c))
 }
 
+/// Whether a `User-Agent` is of a program that only mirrors: Ophanim, which draws a screen
+/// on a wall and has no camera to share and no buttons to run the show with.
+pub fn only_mirrors(agent: &str) -> bool {
+    agent.starts_with("Ophanim/")
+}
+
 /// What to call a device at first, from its browser's `User-Agent`.
 ///
 /// An iPad says it's a Mac unless asked for mobile pages, so it can come out as one.
@@ -437,14 +469,6 @@ pub struct Reached {
     pub address: IpAddr,
 }
 
-impl Reached {
-    /// Whether it's a browser on the PC Seraphim runs on.
-    pub fn is_this_pc(&self) -> bool {
-        // Only a PC's own addresses can be taken on it; nothing is sent.
-        self.address.is_loopback() || std::net::UdpSocket::bind((self.address, 0)).is_ok()
-    }
-}
-
 /// The browser and the address of `devices`, as one line each: the first's, and how many
 /// more there are ("Chrome", "192.168.1.20 +2"). Empty when not known.
 pub fn reached(devices: &[Reached]) -> (String, String) {
@@ -461,6 +485,36 @@ pub fn reached(devices: &[Reached]) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_that_only_mirrors_stays_so_and_only_a_mirror_keeps_a_screen() {
+        let mut devices = Devices::default();
+        let mut join = |name: &str| {
+            let id = devices
+                .join(name, TokenHash::of(name), 0, |_| false)
+                .unwrap();
+            devices.get_mut(id).unwrap().screen = Some("V1".into());
+            id
+        };
+        let (phone, wall) = (join("Phone"), join("Ophanim"));
+        assert!(only_mirrors("Ophanim/0.4.4") && !only_mirrors("Mozilla/5.0 Ophanim"));
+        assert!(devices.set_mirrors_only(wall) && !devices.set_mirrors_only(wall));
+        for role in [Role::Share, Role::Control] {
+            devices.set_role(wall, role);
+            devices.set_role(phone, role);
+            assert_eq!(devices.get(wall).unwrap().role, Role::Watch);
+            assert_eq!(devices.get(phone).unwrap().screen, None);
+        }
+        assert_eq!(devices.get(wall).unwrap().screen.as_deref(), Some("V1"));
+        let dir = std::env::temp_dir().join(format!("seraphim-mirrors-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("seraphim.devices.toml");
+        std::fs::write(&file, devices.to_toml().unwrap()).unwrap();
+        let read = Devices::load(&file).devices;
+        let flags: Vec<bool> = read.iter().map(|(_, d)| d.mirrors_only).collect();
+        assert_eq!(flags, [false, true]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn file(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("seraphim-devices-{}", std::process::id()));
@@ -680,17 +734,6 @@ last_seen = 0"#;
             browser_from_agent("Gecko/20100101 Firefox/140.0"),
             Some("Firefox")
         );
-    }
-
-    #[test]
-    fn a_browser_on_this_pc_is_told_from_another_device() {
-        let at = |address: [u8; 4]| Reached {
-            browser: None,
-            address: address.into(),
-        };
-        assert!(at([127, 0, 0, 1]).is_this_pc());
-        // One for examples: no PC has it.
-        assert!(!at([192, 0, 2, 1]).is_this_pc());
     }
 
     #[test]

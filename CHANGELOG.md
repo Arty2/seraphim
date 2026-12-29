@@ -2,6 +2,14 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
+## v0.6.6 · 2026-12-29
+
+### New
+- A browser on this PC may show the display it's on, as pictures within pictures, instead of a note to move it
+
+### Fixed
+- Ophanim is listed as a device that only mirrors. It gets a screen even when no display is marked for the audience, instead of showing as disconnected
+
 ## v0.6.5 · 2026-12-29
 
 ### New
