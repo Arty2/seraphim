@@ -216,7 +216,7 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### Test now: planted libraries, and Debug's report
+### Test now: v0.6.3, planted libraries and Debug's report
 - [ ] In a copy of Seraphim's folder, put a text file under each of these names beside `seraphim.exe`: `d3d12.dll`,
       `dxgi.dll`, `dcomp.dll`, `dwmapi.dll`, `d3dcompiler_47.dll`, `dxcompiler.dll`, `uxtheme.dll`. Seraphim starts and
       draws as before, with no "Bad Image" message and no line in the log on a library of Windows'. So does `seraphim-cli displays`.

@@ -5,9 +5,9 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**A security audit's two fixes, after v0.6.2-beta** (clippy for Windows; the report's scrubbing tested on Linux; **not built,
-not run on Windows**). Next: a version bump with a line in the changelog, a build, whose new step checks both
-exes' load flag, then TESTING.md, "Test now: planted libraries".
+**v0.6.3, not released yet: a security audit's two fixes** (clippy for Windows; the report's scrubbing tested on Linux; **not built,
+not run on Windows**). Next: goes into the next beta, with what else comes; its build checks both
+exes' load flag, then TESTING.md, "Test now: v0.6.3".
 - A DLL planted beside the exe could run. Three ways in, each closed (architecture.md, "Libraries come from
   System32"): linked libraries, those dependencies load by name, and `dxcompiler.dll`, which wgpu looked for at every start.
 - Debug's report hides the name of the user's folder too, where it isn't the user name.
