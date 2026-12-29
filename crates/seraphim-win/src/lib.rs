@@ -14,6 +14,7 @@ pub mod crash;
 pub mod credentials;
 pub mod ddc;
 pub mod display;
+pub mod dll;
 pub mod edges;
 pub mod findmouse;
 pub mod freeze;

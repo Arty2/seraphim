@@ -108,6 +108,7 @@ crates/
 │  ├─ sound.rs      soundboard player thread (MFPlay, one sound at a time, crossfades;
 │  │                a silent stream keeps the output awake, a sound's end plays out)
 │  ├─ control.rs    the control pipe (Seraphim.<session>), server and client
+│  ├─ dll.rs        Windows' libraries loaded from System32 before one beside the exe could be
 │  ├─ job.rs        programs that end with Seraphim (mpv)
 │  ├─ maximize.rs   apps' own maximize taken across a joined pair (window events)
 │  ├─ leaving.rs    the thread that notes where windows are and moves them for core's leaving.rs
@@ -322,6 +323,10 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
   canvas draws their layers itself, `views::layers`), except while a video plays in one:
   Seraphim can't draw the video, so the window is captured and the tile's preview shows
   it.
+- **Libraries come from System32:** a DLL planted beside the exe must not run. The build scripts
+  link both exes with `/DEPENDENTLOADFLAG:0x800` (CI: `scripts/check-load-flag.py`); what
+  dependencies load by name while running is loaded first by `win::dll`; and wgpu is told to use Windows' shader
+  compiler, or it would look for `dxcompiler.dll` (`gpu_options`). Look again when updating wgpu, winit or muda.
 - **Patched dependency:** `vendor/winit` is winit 0.30.13 with stale monitor handles
   read as empty instead of panicking (`[patch.crates-io]` in the workspace `Cargo.toml`;
   `vendor/winit/SERAPHIM.md` says what and when to drop it). It's excluded from the

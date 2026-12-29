@@ -5,6 +5,13 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**A security audit's two fixes, after v0.6.2-beta** (clippy for Windows; the report's scrubbing tested on Linux; **not built,
+not run on Windows**). Next: a version bump with a line in the changelog, a build, whose new step checks both
+exes' load flag, then TESTING.md, "Test now: planted libraries".
+- A DLL planted beside the exe could run. Three ways in, each closed (architecture.md, "Libraries come from
+  System32"): linked libraries, those dependencies load by name, and `dxcompiler.dll`, which wgpu looked for at every start.
+- Debug's report hides the name of the user's folder too, where it isn't the user name.
+
 **v0.6.1, for the pre-release `v0.6.1-beta`: v0.6.0-beta, the devices' page redrawn, Debug on every device, and
 the reviews marked "in v0.6.1" below** (checked as v0.6.0 was; **not run on Windows**). Next: as under v0.6.0.
 

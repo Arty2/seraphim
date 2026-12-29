@@ -5,6 +5,7 @@
 //! 3. Copies the shipped sounds and patterns (`assets/sounds`, `assets/patterns`) beside
 //!    the built exe, where missing, so a local build plays and draws them as a release
 //!    does.
+//! 4. Links the exe so that its libraries come only from System32.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,18 @@ fn main() {
     generate_icons(&assets);
     embed_windows_resources(&manifest_dir, &assets);
     copy_shipped_assets(&assets);
+    link_to_system_libraries_only();
+}
+
+/// Has Windows look for the libraries the exe is linked to only in System32, not beside
+/// the exe first, where a planted one would run (a download's folder holds anything).
+///
+/// `0x800` is `LOAD_LIBRARY_SEARCH_SYSTEM32`. CI checks that the built exe has it
+/// (`scripts/check-load-flag.py`), as a linker may ignore an option in silence.
+fn link_to_system_libraries_only() {
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    }
 }
 
 /// How far the exe's folder is above OUT_DIR (`<profile>/build/<crate>-<hash>/out`).
