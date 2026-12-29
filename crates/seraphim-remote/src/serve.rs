@@ -15,8 +15,9 @@ use seraphim_core::remote::state::State;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::http::{self, Bad, Method, Request, Response};
+use crate::http::{self, Bad, MAX_BODY, Method, Request, Response};
 use crate::live::{self, LIVE};
+use crate::share::{self, SHARE};
 use crate::thumbs::{self, THUMB};
 use crate::video::{self, VIDEO};
 use crate::{Ask, Connection, REPLY_WAIT, Shared, since_epoch, unix_now};
@@ -69,6 +70,11 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/live.js",
         "text/javascript; charset=utf-8",
         include_bytes!("../web/live.js"),
+    ),
+    (
+        "/share.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../web/share.js"),
     ),
     (
         "/thumbs.js",
@@ -148,7 +154,9 @@ pub(crate) fn connection(shared: &Shared, socket: TcpStream, from: IpAddr) {
     };
     let mut rest = Vec::new();
     while !shared.stopping() {
-        match Request::read(&mut stream, &mut rest, Instant::now() + REQUEST_WAIT) {
+        match Request::read(&mut stream, &mut rest, Instant::now() + REQUEST_WAIT, |r| {
+            share::most(shared, r)
+        }) {
             Ok(r) if r.method == Method::Get && r.path == "/events" => {
                 // It ends when the device goes; an error only says so.
                 let _ = events(shared, &mut *stream, &r, from);
@@ -201,7 +209,12 @@ fn network(shared: &Shared, r: &Request, at: Option<IpAddr>) -> Response {
 /// An address typed without `https://`: sent on to it, and told nothing else.
 fn to_https(mut socket: TcpStream) {
     let own = socket.local_addr().map(|a| a.to_string());
-    let asked = Request::read(&mut socket, &mut Vec::new(), Instant::now() + SOCKET_WAIT);
+    let asked = Request::read(
+        &mut socket,
+        &mut Vec::new(),
+        Instant::now() + SOCKET_WAIT,
+        |_| MAX_BODY,
+    );
     let host = asked
         .ok()
         .and_then(|r| r.header("host").map(str::to_owned))
@@ -266,6 +279,7 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
             || Response::status(404),
             |(_, kind, bytes)| Response::new(200, kind, *bytes),
         ),
+        (Method::Post, path) if path.starts_with(SHARE) => share::answer(shared, r),
         (Method::Post, _) if !r.is_from_page() => Response::status(403),
         (Method::Post, "/join") => join(shared, r, from),
         (Method::Post, path) => {
@@ -276,6 +290,7 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
                 "/leave" => {
                     shared.change(|i| {
                         i.devices.forget(id);
+                        shared.shares.end(id);
                         i.unsaved = true;
                     });
                     Response::json(200, &json!({})).with("Set-Cookie", cookie("", 0))
@@ -480,6 +495,13 @@ pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'
     let mut state = match d.role {
         Role::Control => Cow::Borrowed(&*i.state),
         Role::Watch => Cow::Owned(i.state.for_watch(d.screen.as_deref())),
+        // The page's colors, and nothing of the show.
+        Role::Share => Cow::Owned(State {
+            version: i.state.version,
+            utc_offset_secs: i.state.utc_offset_secs,
+            colors: i.state.colors.clone(),
+            ..State::default()
+        }),
     };
     let (devices, desktops) = &i.held_back;
     if devices.contains(&id) && !desktops.is_empty() {
@@ -499,6 +521,8 @@ fn view(i: &crate::Inner, id: DeviceId) -> Option<Value> {
             // Every device is; for the programs that look at it.
             "remembered": true,
             "flash": i.flashes.get(&id).copied().unwrap_or(0),
+            // What it shares is on a display now.
+            "live": i.live_shares.contains(&id),
             "address": i.reached.get(&id).map(|r| r.address),
             "server": env!("CARGO_PKG_VERSION"),
         },

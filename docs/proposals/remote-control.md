@@ -100,7 +100,8 @@ directly on the local network, so no discovery, signalling or relay is needed.
    switches screens itself, with its own picker, and doesn't follow the PC's. **Control** is
    switched on per device under Devices; it gets the Show panel and the soundboard. A
    device keeps its role and screen.
-   Planned: **Share**, a role between them ([device-camera.md](device-camera.md)).
+   Since then the choice is **Mirror | Share | Control**: Mirror is Watch, and a device that shares
+   sends its camera or its screen ([device-camera.md](device-camera.md)).
 6. **Sound on a device: a switch per device, off by default.** With it on, the
    soundboard and the waiting music also play on that device (Watch or Control). The
    page needs a tap before a browser lets it play, and the sound trails the PC's by a
@@ -112,7 +113,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
    work from another device, it says so).
 8. **Files: Seraphim's own folders, links and cameras.** A device can choose from the
    recent media and browse Seraphim's media, sounds and patterns folders, play a video
-   link and pick a camera. No uploads from the device, and no access to the rest of the
+   link and pick a camera. No uploads from the device (but for what one that shares sends, live), and no access to the rest of the
    PC's disk.
 9. **The soundboard stays at the main window's right edge**, as today (see
    plan-show-panel.md, git history at 41ef908). On the remote its buttons carry no labels, as on the PC.

@@ -1936,6 +1936,13 @@ pub fn controller_badge(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
     Icon::Touch1Down.paint(ui, icon, theme::TEXT);
 }
 
+/// The square of a device that shares its camera or its screen.
+pub fn sharer_badge(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
+    paint_remote_square(ui, rect, fill, stroke);
+    let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
+    Icon::Video.paint(ui, icon, theme::TEXT);
+}
+
 /// A virtual screen's letter, in the place of a display's number.
 pub fn letter_badge(ui: &Ui, rect: Rect, text: &str, font: FontId, fill: Color32, stroke: Color32) {
     paint_remote_square(ui, rect, fill, stroke);

@@ -12,6 +12,7 @@
 mod http;
 mod live;
 mod serve;
+mod share;
 mod thumbs;
 mod video;
 mod words;
@@ -32,6 +33,7 @@ use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::{Attempts, Pin};
 use seraphim_core::remote::state::State;
 
+pub use share::{Film, ShareView};
 pub use words::WORDS;
 
 /// Connections at once: a page keeps one open for events and one or two for requests.
@@ -136,6 +138,10 @@ pub struct DeviceView {
     pub last_seen: i64,
     /// While it's connected.
     pub reached: Option<Reached>,
+    /// What media that's this device goes by ([`seraphim_core::remote::devices::Device::key`]).
+    pub key: String,
+    /// While it shares its camera or its screen.
+    pub share: Option<ShareView>,
 }
 
 struct Inner {
@@ -158,6 +164,8 @@ struct Inner {
     /// Devices whose windows are on this PC's own displays, and the live pictures of those
     /// displays: they don't get them.
     held_back: (HashSet<DeviceId>, HashSet<String>),
+    /// The devices whose picture is on a display now.
+    live_shares: HashSet<DeviceId>,
     /// How often each device was asked to flash.
     flashes: HashMap<DeviceId, u32>,
     /// Every open socket, to close them all when the server stops.
@@ -178,6 +186,7 @@ struct Shared {
     asks: Mutex<Sender<Ask>>,
     lives: live::Lives,
     thumbs: thumbs::Thumbs,
+    shares: Arc<share::Shares>,
     started: Instant,
     /// What the log was told, and when ([`Shared::says`]).
     said: Mutex<HashMap<&'static str, Instant>>,
@@ -271,6 +280,7 @@ impl Server {
                 streams: HashMap::new(),
                 reached: HashMap::new(),
                 held_back: Default::default(),
+                live_shares: HashSet::new(),
                 flashes: HashMap::new(),
                 sockets: HashMap::new(),
                 next_socket: 0,
@@ -285,6 +295,7 @@ impl Server {
             asks: Mutex::new(tx),
             lives: live::Lives::default(),
             thumbs: thumbs::Thumbs::default(),
+            shares: Arc::default(),
             started: Instant::now(),
             said: Mutex::default(),
         });
@@ -429,12 +440,38 @@ impl Server {
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,
                 reached: i.reached.get(&id).copied(),
+                key: d.key().to_owned(),
+                share: self.shared.shares.view(id),
             })
             .collect()
     }
 
+    /// What the device may do from now on. What it shared ends with the role; its page goes
+    /// over to the new one by itself.
     pub fn set_role(&self, id: DeviceId, role: Role) {
-        self.edit(id, |d| d.role = role);
+        self.edit(id, |d| {
+            if std::mem::replace(&mut d.role, role) != role {
+                self.shared.shares.end(id);
+            }
+        });
+    }
+
+    /// What device `id` shares, as a film for one player, from its newest picture on. None
+    /// when it shares nothing.
+    pub fn film(&self, id: DeviceId) -> Option<Film> {
+        share::Shares::film(&self.shared.shares, id)
+    }
+
+    /// The devices whose picture is on a display: they're told so.
+    pub fn set_live_shares(&self, live: HashSet<DeviceId>) {
+        let mut i = self.shared.lock();
+        if i.live_shares == live {
+            return;
+        }
+        i.live_shares = live;
+        i.revision += 1;
+        drop(i);
+        self.shared.changed.notify_all();
     }
 
     /// The screen a Watch device shows, by its id in `seraphim.show.toml`.
@@ -453,6 +490,7 @@ impl Server {
     pub fn disconnect(&self, id: DeviceId) {
         self.shared.change(|i| {
             i.devices.disconnect(id);
+            self.shared.shares.end(id);
             i.flashes.remove(&id);
             i.unsaved = true;
         });
@@ -470,6 +508,7 @@ impl Server {
     pub fn forget(&self, id: DeviceId) {
         self.shared.change(|i| {
             i.devices.forget(id);
+            self.shared.shares.end(id);
             i.flashes.remove(&id);
             i.unsaved = true;
         });
@@ -555,6 +594,7 @@ impl Drop for Server {
         };
         self.shared.changed.notify_all();
         self.shared.lives.wake();
+        self.shared.shares.end_all();
         for (_, socket) in self.shared.lock().sockets.values() {
             let _ = socket.shutdown(std::net::Shutdown::Both);
         }

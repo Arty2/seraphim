@@ -11,6 +11,7 @@ pub mod live;
 pub mod picture;
 pub mod pin;
 pub mod qr;
+pub mod share;
 pub mod state;
 pub mod videos;
 

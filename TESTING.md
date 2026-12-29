@@ -52,7 +52,7 @@ the log. Settings → Debug leaves out names, serials, ids and paths, so it's sa
 
 `seraphim.exe --demo` opens Seraphim with four made-up displays (two
 projectors for the audience joined into one screen; the operator's and the speaker's under them), a duplicate of the speaker's
-that isn't connected, two virtual screens (the foyer's, and a tablet with no device on it) and a remote control, drawn desktops instead of live previews,
+that isn't connected, two virtual screens (the foyer's, and a tablet with no device on it), a phone that shares its camera (no picture comes) and a remote control, drawn desktops instead of live previews,
 fake audio and DDC/CI values. It doesn't read or change your displays, audio or
 shortcuts, and keeps its settings in a fresh folder under `%TEMP%`. Use it to look
 through every view before trying the real thing. `--screenshots <folder>` saves a PNG of
@@ -489,7 +489,24 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
 - [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick
-      another display under Mirror; FTB blacks both out.
+      another display under Shows; FTB blacks both out.
+- [ ] **Share a camera** (needs mpv): Devices → Share for a phone: its page changes at once to Camera (and Screen on a
+      computer). Tap Camera and allow it: the phone shows its picture, and nothing changes on any display. Show panel → Media →
+      the cameras' list: the phone by its name. Pick it with Media in Next: the panel shows its picture, about one a second.
+      Live: it's on the display, and the phone has a red frame and "Live". Wave: well under a second late, and still so after 10 minutes. Turn the
+      phone: the picture turns with it. The turn button: the other camera.
+- [ ] **Share a screen**: a laptop, Chrome: Screen → a tab that plays music, its sound ticked. The picture and the sound come from
+      the PC, together, and the tab is silent on the laptop. Go to another tab: it goes on. Pause the music: the picture goes on. On
+      two displays: heard once. Media's Mute, its volume, the PC's Mute and the panic button work on it.
+      A screen where nothing moves for a minute: Devices doesn't say "Connection lost".
+- [ ] **Share, ended**: Stop on the phone, or the browser's own: the display goes black at once; the panel says the phone shares nothing. The phone now says
+      "On a display now"; Camera: it's back. Wi-Fi off for 5 s: the last picture stays, Devices says "Connection lost", and it goes on by itself, no later than before.
+      Restart Seraphim while it shares: it comes back without a tap.
+- [ ] **Roles while the page is open**: with the phone sharing Live, Devices → Mirror: the camera's light goes off, the display goes black,
+      and the phone shows its screen. Then Control, Share, Mirror and so on, in every order, also with the phone in full screen
+      or playing a video with sound: each time the page is the new one within a second, with nothing left of the last.
+- [ ] **Share without mpv** (Settings → Show → Video Player: Windows): the device is grey in the list, and its tooltip says why.
+- [ ] `seraphim-cli cameras` lists the phone while it may share; `seraphim-cli media 1 camera <its name>` puts it Live on 1.
 - [ ] **Reveal** (the flash icon): the device flashes white with, in black, its letter, name and address, and beeps once. On an
       iPhone and an Android phone: without a touch since it joined by the QR code it may stay silent; after one it beeps.
 - [ ] **Disconnect** (the link): the phone says it was disconnected by the operator, its letter leaves the canvas, and under Devices only its

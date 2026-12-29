@@ -182,7 +182,8 @@ impl SeraphimApp {
         let video = self.video_spec(&id, &screen).map(|mut v| {
             // Media White shows round a video as round a picture.
             v.white = state.screen.media_white;
-            v.muted |= self.silenced(gdi_name);
+            v.muted |= self.silenced(gdi_name)
+                || self.heard_elsewhere(gdi_name, &v.path.to_string_lossy());
             v
         });
         let as_media = screen.media.is_some();

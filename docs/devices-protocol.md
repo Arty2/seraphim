@@ -66,8 +66,8 @@ device counts as connected while it has one open.
 | `ping` | `{}`, after 5 seconds with nothing else. Take three missed ones for a lost connection |
 | `gone` | `{"blocked": true}`: disconnected on the PC, and kept out until it's let in there. `false`: forgotten, so the token no longer works |
 
-`state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch` or `control`),
-`remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
+`state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch`, `share` or `control`: the PC
+may change it at any time, and the device goes over to it), `live` (it shares, and a display has its picture), `remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
 Reveal on the PC: the device then shows which one it is, by its screen's letter and its address,
 and beeps. `show` is `remote::state::State`:
 

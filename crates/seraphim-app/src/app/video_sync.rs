@@ -384,7 +384,7 @@ impl SeraphimApp {
     }
 
     /// The name of the video display `gdi` shows now, not one waiting in Next.
-    fn video_on(&self, gdi: &str) -> Option<String> {
+    pub(super) fn video_on(&self, gdi: &str) -> Option<String> {
         let id = self.screen_id(gdi)?;
         let live = self.show.live(&id);
         live.media.as_ref()?;

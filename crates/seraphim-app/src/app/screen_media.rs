@@ -83,7 +83,8 @@ impl MediaSet<'_> {
     }
 
     /// For `seraphim-cli state`.
-    pub(super) fn info(&self) -> serde_json::Value {
+    /// `camera`: the name of the camera, or of the device that shares, that it is.
+    pub(super) fn info(&self, camera: Option<String>) -> serde_json::Value {
         let kind = match (self.video, self.picture) {
             (Some(_), _) => "video",
             (None, Some(i)) if i.animation.is_some() => "animation",
@@ -110,7 +111,7 @@ impl MediaSet<'_> {
             },
             "video_paused": self.paused,
             // The camera the media is, by name; null for anything else.
-            "camera": seraphim_core::video::camera_of(self.name),
+            "camera": camera,
         })
     }
 }
@@ -303,7 +304,8 @@ impl SeraphimApp {
         }
     }
 
-    /// The cameras that are some screen's media, or the Show panel's.
+    /// The cameras, and the devices that share, that are some screen's media, or the Show
+    /// panel's: their sources.
     pub(super) fn cameras_used(&self) -> Vec<&str> {
         std::iter::once(self.settings.test_pattern.image.as_str())
             .chain(
@@ -313,7 +315,7 @@ impl SeraphimApp {
                     .filter(|(_, s)| s.media.is_some() || s.on_air.media.is_some())
                     .map(|(id, _)| self.media_set(id).name),
             )
-            .filter_map(seraphim_core::video::camera_of)
+            .filter(|s| seraphim_core::video::is_live(s))
             .collect()
     }
 

@@ -811,6 +811,11 @@ impl SeraphimApp {
     ) -> Option<seraphim_win::video::VideoSpec> {
         let (_, name, look) = self.media_shown(id, screen, true);
         let name = name?;
+        // One that shares nothing now: black, until it does.
+        let feed = match seraphim_core::video::device_of(name) {
+            Some(key) => Some(self.remote.feed(key)?),
+            None => None,
+        };
         let set = self.media_set(id);
         let t = &self.settings.test_pattern;
         // Those picked for Next, or for another video there, wait with it.
@@ -820,6 +825,7 @@ impl SeraphimApp {
             .map_or(set.subtitles, |k| &k.subtitles);
         Some(seraphim_win::video::VideoSpec {
             path: self.media_path(name),
+            feed,
             fit: look.fit,
             scale: f64::from(look.scale_pct) / 100.0,
             looping: set.looping,
@@ -931,6 +937,10 @@ impl SeraphimApp {
 
     /// A recent picture's or video's size in pixels, once its preview is made.
     pub fn recent_size(&self, name: &str) -> Option<(u32, u32)> {
+        if let Some(key) = seraphim_core::video::device_of(name) {
+            let format = self.remote.share(key)?.format;
+            return Some((format.width.into(), format.height.into()));
+        }
         self.recent_thumbs.get(name)?.as_ref().map(|(_, s)| *s)
     }
 

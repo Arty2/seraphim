@@ -248,6 +248,15 @@ pub const CONTROLLER: &str = "REMOTE";
 /// The device that shows the foyer's screen.
 pub const WATCHER: &str = "Foyer TV";
 
+/// The device that shares its camera.
+pub const SHARER: &str = "Stage Phone";
+
+/// Where that is.
+pub const SHARING: Reached = Reached {
+    browser: Some("Chrome"),
+    address: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 43)),
+};
+
 /// Where the device that controls the show is.
 pub const CONTROLLING: Reached = Reached {
     browser: Some("Safari"),

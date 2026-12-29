@@ -8,6 +8,11 @@ lives in Git and `CHANGELOG.md`.
 **After v0.6.2-beta, not in a build yet: a nickname on the devices' PIN page** (remote's tests, and the page in
 Chromium against the demo). Not asked for by the QR code's link. It needs its line in `CHANGELOG.md` with the next version.
 
+**Nor in a build yet: devices that share their camera or their screen** ([device-camera.md](proposals/device-camera.md); core, remote and
+CLI tests on Linux, clippy for Windows, the page in Chromium against the demo, and its film in mpv on Linux; **not run on Windows, a phone,
+Safari, Firefox or Wi-Fi**). Each device is Mirror, Share or Control, and its open page goes over to another role at once. Next: TESTING.md,
+"Devices", from "Share a camera" on; and its line in `CHANGELOG.md` with the next version.
+
 **v0.6.1, for the pre-release `v0.6.1-beta`: v0.6.0-beta, the devices' page redrawn, Debug on every device, and
 the reviews marked "in v0.6.1" below** (checked as v0.6.0 was; **not run on Windows**). Next: as under v0.6.0.
 

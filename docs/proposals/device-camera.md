@@ -1,12 +1,12 @@
 # A device as a camera: its camera or its screen on a display
 
-| Status | Designed (2026-12-29), not yet drawn or built; phase 0 comes first |
+| Status | **Built** (2026-12-29, after v0.6.2-beta, in no build yet), without a mockup first, as the owner asked. Tried with Chromium and mpv on Linux; **not run on Windows, a phone, Safari, Firefox or real Wi-Fi** |
 |---|---|
 | Size | Large: a new route into the server, sending from the page, a new kind of media in the app. No new crate |
 | Depends on | [remote-control.md](remote-control.md) (the server, HTTPS, joining, Devices), built; mpv on the PC, as links do |
 | Related | [virtual-screens.md](virtual-screens.md): the opposite direction. Its live picture (`core/remote/live.rs`) is the model for this one |
-| Mockups | `design/mockups/device-camera.html`, to be drawn (phase 1) |
-| Breaks a rule | None in AGENTS.md. It changes two decisions in remote-control.md: "No uploads from the device" (8), as live video now comes in, and Watch or Control (5), as Share comes between them. SECURITY.md, "Devices", needs a line |
+| Mockups | None drawn |
+| Breaks a rule | None in AGENTS.md. It changes two decisions in remote-control.md: "No uploads from the device" (8), as live video now comes in, and Watch or Control (5), as Share comes between them |
 
 ## Why
 
@@ -40,7 +40,18 @@ Content-Security-Policy the remote sends today:
 - Encoded video (VP8 in this try) sent as one `POST` after another arrived whole, with a median of
   3 ms each inside one machine.
 
-**Not tried:** Safari, Firefox, any phone, real Wi-Fi, H.264 encoding itself, mpv. Phase 0 does.
+Then, with what's built, the same browser and mpv 0.37 on Linux:
+
+- A made-up camera and a shared tab with a tone, both 1920 × 1080 as H.264, the tab's sound as Opus:
+  the film read back whole. A static page, and a page behind another tab, go on being sent.
+- mpv, fed film at the speed it's made, stays 0.2 s behind it, 0.35 s with sound. A picture that
+  turns from wide to tall in the middle plays on. After a second with nothing, mpv plays a little
+  faster until it has caught up. A shared tab that says nothing would hold the pictures up for good:
+  silence is written in its place.
+- Another role, both ways between all three: the page changes at once and lets go of the camera.
+
+**Not tried:** Windows, Safari, Firefox, any phone, real Wi-Fi, a graphics chip's encoder, and the
+delay from the lens to the display.
 
 ## Options weighed
 
@@ -58,8 +69,8 @@ Content-Security-Policy the remote sends today:
 
 ## How it works for people
 
-1. The device joins as today, and starts as Watch.
-2. On the PC, its row in Devices has **Watch | Share | Control** in place of the Control switch.
+1. The device joins as today, and starts as Mirror.
+2. On the PC, its row in Devices has **Mirror | Share | Control** in place of the Control switch.
 3. Set to Share, the page offers Camera (front or back) or Screen. While it shares, it shows its own
    picture, Stop, and whether it's Live on a display.
 4. On the PC the device is in the Show panel's Media section, in the camera list under its name.
@@ -67,19 +78,24 @@ Content-Security-Policy the remote sends today:
    anything in front of the audience.**
 5. Stop, on either side, takes it off at once. If only the link drops, the last picture stays
    while the page tries again, and the PC says the link is lost.
+6. **Another role while the page is open:** the page goes over to it at once, by itself, as if the
+   device had just joined with it. What it shared stops and the camera is let go; a video, a desktop
+   or full screen it had ends; nothing of the last role stays in the page.
+7. After Stop, the display it was on goes black, not back to the desktop, and has the device's picture
+   again as soon as it shares. The page says so before anyone taps Camera or Screen: "On a display now".
 
 ## Decided
 
 By the owner (2026-12-29):
 
 1. **A camera and a screen come together,** in the first release.
-2. **Share is a role, one of three:** Watch, Share or Control, set on the PC for each device. A new
-   device starts as Watch. So a device shares or controls, not both, and one that shares isn't
+2. **Share is a role, one of three:** Mirror, Share or Control, set on the PC for each device. A new
+   device starts as Mirror (`watch` in the code and in what's sent). So a device shares or controls, not both, and one that shares isn't
    shown a screen meanwhile.
 3. **A shared tab's sound is in the first release.** Not a microphone.
 4. **It needs mpv,** as links do. Without it the camera list says so.
 
-Following from those, and open to change at the mockup:
+Following from those:
 
 5. **It's a camera to the rest of Seraphim**, a new source beside `av://dshow`, so what works on a
    camera works on it, on any number of displays and joined pairs.
@@ -96,12 +112,12 @@ Following from those, and open to change at the mockup:
 ## Sound
 
 - **Where there is any:** Chrome and Edge on a computer, when a tab is shared and its sound is left
-  ticked in the browser's dialog. Firefox and Safari give none; the picture goes without, and the
-  page says so. Whole-screen sound, where Chrome offers it, comes along by the same way.
+  ticked in the browser's dialog. Firefox and Safari give none; the picture goes without (Debug on the
+  device says so). The whole screen's sound isn't asked for.
 - **One stream.** Raw H.264 has no room for sound or for times, so the pictures and the sound go to
-  mpv in one container with both (fragmented MP4, which `core/remote/live.rs` already writes for
-  pictures, or Matroska), and mpv keeps them together. That costs a little delay over a picture alone.
-- **The page encodes it** with `AudioEncoder`: Opus, or AAC where the browser has it.
+  mpv in one container with both, Matroska, and mpv keeps them together. That costs a little delay
+  over a picture alone.
+- **The page encodes it** with `AudioEncoder`, as Opus.
 - **Heard once.** On several displays, one of them plays it. Media's Mute and volume, the PC's Mute
   and the panic button act on it as on a video's. It's silent while it waits in Next.
 - **Not twice in the room:** the page asks the browser to silence the tab on the laptop
@@ -109,50 +125,32 @@ Following from those, and open to change at the mockup:
 
 ## How it fits the code
 
-- `seraphim-core`: `video.rs` gets a source for a device (as `camera_source`, `camera_of`), and mpv's
-  arguments for it (from standard input, low delay); the container's writer, with sound. `DeviceId` is only this run's, so the
-  source needs an id saved with the device. `remote/devices.rs`: `Role::Share` and that id, with
-  writer, reader and round-trip test. `control.rs`: `cameras` and `media <n> camera <name>` list
-  and take devices too.
-- `seraphim-remote`: a route for the video, one for the still. Only from a device whose
-  role is Share, with an `Origin` check of its own (`is_from_page` wants JSON) and a body limit of its own
-  (`MAX_BODY` is for a line of JSON). What's kept is from the last whole picture on, as `live.rs`
-  does the other way, for each player to start from. One sender a device. `me` in the events has
-  the role `share` and whether it's Live. Another role, Disconnect and Forget end it.
-- `web/`: `share.js`: capture, encode, one `POST` at a time with what's ready, a whole picture
-  every second or two and whenever the server asks. `worker.js` lists the file.
-- `seraphim-win/video.rs`: mpv started with its standard input open, and a thread that feeds it from
-  a short queue, so a stuck mpv holds up nobody. Without mpv the list says it's needed.
-- `seraphim-app`: the three-way choice in `views/devices.rs`, devices in `camera_row`, the source handed to
-  the output windows, a mark when the link is lost. Its picture is never in Debug or the logs, nor
-  the device's name.
+- `seraphim-core`: `remote/share.rs` reads what the page sends (`units`), writes the Matroska film for one
+  player (`Film`) and says how fast a late one plays (`speed`). `video.rs`: the source `device:<key>`
+  (`device_source`, `is_live`) and mpv's arguments for it. `remote/devices.rs`: `Role::Share`, and
+  `Device::key`, the start of the token's hash, which is saved already and gets nobody in.
+- `seraphim-remote`: `src/share.rs`: `POST /share/start`, `/share/send/<run>`, `/share/still/<run>` and
+  `/share/stop`, only from a device whose role is Share, each with an `Origin` check, and a longer body only
+  for it. What's kept is from the whole picture before the last on, 24 MB at most. `Server::film` is it for one player,
+  which starts at the last whole picture and skips to it when it falls behind.
+- `web/share.js`: captures, encodes, and sends one body at a time with all that waits. It's its own worker
+  too, as a timer in a hidden page hardly runs. Its tests are in `share.test.mjs`.
+- `seraphim-win/video.rs`: `Feed`; the thread `mpv-feed` writes it to mpv's standard input.
+- `seraphim-app`: `app/shares.rs`; `role_row` in `views/devices.rs`; the devices in `camera_row`. The
+  Show panel's picture is the small still.
+- `seraphim-cli`: `cameras` and `media <n> camera <name>` list and take devices too.
 
-## Phases
+## Later
 
-| | What | Checked by |
-|---|---|---|
-| 0 | **Try the risky parts,** thrown away after: a bare page and server on real devices; mpv playing pictures and sound from standard input, in each container | A person: an iPhone, an Android phone, a Mac and a Windows laptop; mpv on the show PC; the delay filmed with a clock in shot |
-| 1 | Mockup: Devices' Watch \| Share \| Control, the page's Share, the Media section's list | The owner |
-| 2 | Core and server: source, role, container, routes, limits, who may send | Linux tests over sockets: not allowed, too large, a slow reader, disconnected midway |
-| 3 | The page: Share with a camera, a screen, and a tab's sound | Playwright with Chromium's made-up camera and screen, against the `demo` example |
-| 4 | The PC: mpv fed, the list, sound from one display, Next and Live, a lost link, `seraphim-cli` | Clippy here; a person on Windows |
-| 5 | SECURITY.md, devices-protocol.md, README, CHANGELOG, TESTING.md; first release | The owner |
-| Later | A microphone; a shared picture on other devices; playing without mpv; choosing a device's camera from a Control device | |
+A microphone; a shared picture on other devices; playing without mpv; choosing a device's camera from
+a Control device; the small picture smoother than one a second.
 
-Phase 0 decides whether the rest goes on as written. What could change it:
+## To find out on real devices
 
-- **A hidden page.** Someone who shares slides leaves the page for them, and browsers slow down
-  pages out of sight. In Chrome the frames can be read without the page being drawn
-  (`MediaStreamTrackProcessor`); Safari and Firefox may need a worker or another way.
+- **A hidden page** in Safari and Firefox, which have no `MediaStreamTrackProcessor` in a page: they
+  send only while the page is in front.
 - **Safari's trust** in the certificate for the camera, and whether the browser asks again on
   each visit.
 - **A phone** that's turned while it films, gets hot, or locks. The page has to stay open and in
   front.
 - **A loop:** a device sharing the page, or the display, that shows its own picture.
-
-## Still open
-
-1. The container, once phase 0 has measured mpv's delay with each.
-2. Whether a device set to Share shows anything before it shares, beyond the two buttons (at the mockup).
-3. The word for Watch: people read **Mirror** for it today, so the choice may be Mirror | Share | Control
-   (at the mockup).

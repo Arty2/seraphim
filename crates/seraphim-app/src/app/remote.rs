@@ -15,13 +15,14 @@ use seraphim_core::remote::Refused;
 use seraphim_core::remote::devices::{Device, DeviceId, Devices, Reached, Role, TokenHash};
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
+use seraphim_core::remote::share::{Codec, Format};
 use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
     VERSION,
 };
 use seraphim_core::remote::videos::{self, Counted, Playing};
 use seraphim_core::settings::ScreenResolution;
-use seraphim_remote::{DeviceView, Server};
+use seraphim_remote::{DeviceView, Server, ShareView};
 use seraphim_win::live::{Part, Source};
 
 use super::SeraphimApp;
@@ -91,12 +92,15 @@ struct MadeUp {
 
 impl MadeUp {
     fn new() -> Self {
-        use seraphim_core::demo::{CONTROLLER, CONTROLLING, FOYER, WATCHER, WATCHING};
+        use seraphim_core::demo::{
+            CONTROLLER, CONTROLLING, FOYER, SHARER, SHARING, WATCHER, WATCHING,
+        };
         let foyer = seraphim_core::virtuals::id(FOYER);
         let mut devices = Devices::default();
         let mut reached = HashMap::new();
         for (name, role, screen, at) in [
             (WATCHER, Role::Watch, Some(foyer), WATCHING),
+            (SHARER, Role::Share, None, SHARING),
             (CONTROLLER, Role::Control, None, CONTROLLING),
         ] {
             let Some(id) = devices.join(name, TokenHash::of(name), 0, |_| true) else {
@@ -125,6 +129,18 @@ impl MadeUp {
             connected: !d.is_blocked(),
             last_seen: d.last_seen,
             reached: self.reached.get(&id).copied().filter(|_| !d.is_blocked()),
+            key: d.key().to_owned(),
+            share: (d.role == Role::Share && !d.is_blocked()).then_some(ShareView {
+                run: 1,
+                format: Format {
+                    codec: Codec::H264,
+                    width: 1920,
+                    height: 1080,
+                    sound: false,
+                },
+                lost: false,
+                still: None,
+            }),
         };
         Status {
             pin: self.pin,
@@ -200,6 +216,8 @@ pub struct Remote {
     counted: HashMap<String, Counted>,
     /// The displays' live pictures being sent.
     lives: super::live::Lives,
+    /// What the devices that share are at ([`super::shares`]).
+    pub(super) shares: super::shares::Shares,
     /// And their small ones, for the layout on devices in control.
     thumbs: super::thumbs::Thumbs,
     /// When the windows on this PC's displays were last looked at ([`SeraphimApp::hold_back`]).
@@ -316,6 +334,21 @@ impl Remote {
             }
         } else if let Step::On(r) = &self.step {
             r.server.set_screen(id, screen);
+        }
+    }
+
+    /// What device `id` shares, for one player.
+    pub(super) fn film(&self, id: DeviceId) -> Option<seraphim_remote::Film> {
+        match &self.step {
+            Step::On(r) => r.server.film(id),
+            _ => None,
+        }
+    }
+
+    /// The devices whose picture a display has.
+    pub(super) fn tell_live(&self, live: HashSet<DeviceId>) {
+        if let Step::On(r) = &self.step {
+            r.server.set_live_shares(live);
         }
     }
 
@@ -798,9 +831,7 @@ impl SeraphimApp {
                 name: match kind {
                     // Its address could hold a key.
                     MediaKind::Link => String::new(),
-                    MediaKind::Camera => seraphim_core::video::camera_of(name)
-                        .unwrap_or_default()
-                        .to_owned(),
+                    MediaKind::Camera => self.live_name(name).unwrap_or_default(),
                     MediaKind::Picture | MediaKind::Video => std::path::Path::new(name)
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -1071,7 +1102,9 @@ impl SeraphimApp {
             }
             _ => {}
         }
-        if let Ask::Role(id, Role::Control) | Ask::Disconnect(id) | Ask::Forget(id) = &ask {
+        if let Ask::Role(id, Role::Control | Role::Share) | Ask::Disconnect(id) | Ask::Forget(id) =
+            &ask
+        {
             self.leave_screen(*id);
         }
         if let Some(m) = &mut self.remote.made_up {
@@ -1145,7 +1178,7 @@ pub(super) fn now_ms() -> u64 {
 
 /// What kind of media the recent list's `name` is.
 fn media_kind(name: &str) -> MediaKind {
-    if seraphim_core::video::camera_of(name).is_some() {
+    if seraphim_core::video::is_live(name) {
         MediaKind::Camera
     } else if seraphim_core::video::is_stream(name) {
         MediaKind::Link

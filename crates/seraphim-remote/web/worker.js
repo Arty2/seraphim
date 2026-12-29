@@ -5,7 +5,7 @@
 
 /** serve.rs, FILES, without this one, and the words; a test there compares them. */
 const FILES = [
-  "/", "/app.css", "/app.js", "/face.js", "/video.js", "/live.js", "/thumbs.js", "/debug.js",
+  "/", "/app.css", "/app.js", "/face.js", "/video.js", "/live.js", "/thumbs.js", "/share.js", "/debug.js",
   "/qr.js", "/draw.js", "/icons.svg", "/seraphim.svg", "/manifest.webmanifest", "/words.json",
 ];
 const KEPT = "page";

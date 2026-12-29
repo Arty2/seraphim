@@ -7,6 +7,7 @@ import { draw } from "./draw.js";
 import { Desktop } from "./live.js";
 import { RATES, Thumbs, within } from "./thumbs.js";
 import { drawCode, qr } from "./qr.js";
+import { Sharing, canCamera, canScreen } from "./share.js";
 import { Player, dressStage } from "./video.js";
 import {
   canTakeOff, countsDown, cuts, face, has, length, parseAspect, parseTyped, playedAt, preview,
@@ -117,6 +118,7 @@ function lose() {
   events = null;
   clearTimeout(quiet);
   clearTimeout(retry);
+  sharing.lost();
   body.dataset.view ||= "away";
   // That one says so itself.
   if (body.dataset.view !== "away") {
@@ -176,7 +178,7 @@ async function start() {
     // Counted from 0 again when Seraphim restarts: fewer isn't a flash.
     const asked = me && next.me.flash > me.flash;
     const first = !show;
-    if (me?.role === "control" && next.me.role !== "control") forgetControl();
+    if (me && me.role !== next.me.role) leaveRole();
     me = next.me;
     show = next.show;
     tellClock();
@@ -230,6 +232,21 @@ document.addEventListener("visibilitychange", () => {
 
 let waiting = 0;
 
+/** The PC gave this device another role: its page starts afresh, as if it had just joined
+    with that one, with nothing left running or drawn of the last. */
+function leaveRole() {
+  sharing.stop(false);
+  for (const where of Object.keys(players)) rest(where);
+  for (const svg of all("#watch svg")) {
+    svg.still = null;
+    svg.replaceChildren();
+  }
+  forgetControl();
+  // Only a mirrored picture has the button to leave it again.
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  body.classList.remove("touched");
+}
+
 /** A device that no longer controls keeps nothing of what only that is told, in hidden parts
     of the page either: names, tiles, pictures, and what was typed. */
 function forgetControl() {
@@ -257,6 +274,7 @@ function forgetShow() {
   if (show) debug.errors.length = 0;
   me = null;
   show = null;
+  sharing.stop(false);
   network = null;
   letSleep();
   tellClock();
@@ -456,6 +474,35 @@ function keepPictures(named) {
   }
 }
 
+/** This device's camera or screen, on its way to the PC. */
+const sharing = new Sharing($("share-video"), () => drawSharing());
+$("share-camera").onclick = () => sharing.camera();
+$("share-screen").onclick = () => sharing.screen();
+$("share-turn").onclick = () => sharing.turnCamera();
+$("share-stop").onclick = () => sharing.stop();
+// Closed, or another page in its place: the PC needn't wait to find out.
+addEventListener("pagehide", () => sharing.stop());
+function drawSharing() {
+  const on = !!sharing.what;
+  const live = on && !!me?.live;
+  $("share-video").hidden = !on;
+  $("share-on").hidden = !on;
+  $("share-choose").hidden = on;
+  $("share").classList.toggle("live", live);
+  $("share-camera").hidden = !canCamera();
+  $("share-screen").hidden = !canScreen();
+  for (const id of ["share-camera", "share-screen"]) $(id).disabled = sharing.asking;
+  $("share-turn").hidden = !sharing.canTurn;
+  // Still picked on the PC from before: whoever shares is to know first.
+  $("share-what").textContent = t(me?.live ? "remote-share-shown" : "remote-share");
+  const state = document.createElement("span");
+  state.textContent = t(live ? "show-live" : "remote-share-ready");
+  $("share-state").replaceChildren(state);
+  const can = canCamera() || canScreen();
+  const trouble = sharing.trouble === "failed" ? "remote-failed" : sharing.trouble && `remote-share-${sharing.trouble}`;
+  $("share-trouble").textContent = can ? (trouble ? t(trouble) : "") : t("remote-share-cant");
+}
+
 /** What a screen is called by: a display's number, a virtual screen's letter (V1 is A). */
 function sign(key) {
   const remote = /^V(\d+)$/.exec(key);
@@ -576,7 +623,7 @@ function debugSections({ where, s }) {
     } : show && { name: "none" }],
     ["this device", {
       name: me?.name,
-      role: me && (me.role === "watch" ? "mirrors" : "controls"),
+      role: me && ({ watch: "mirrors", share: "shares", control: "controls" })[me.role],
       ...debug.device(me?.address),
       "stays awake": debug.yes(lock && !lock.released),
     }],
@@ -598,8 +645,9 @@ function debugSections({ where, s }) {
       "works offline": kept,
       ...debug.network(),
     }],
-    ["desktop", show && (s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug())],
-    ["video", show && players[where].debug()],
+    ["sharing", me?.role === "share" && sharing.debug()],
+    ["desktop", show && me.role !== "share" && (s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug())],
+    ["video", show && me.role !== "share" && players[where].debug()],
     ["audio", show && players[where].debugSound(audio)],
     ["errors", Object.fromEntries(debug.errors.map((e, i) => [i + 1, e]))],
   ].filter(([, section]) => section);
@@ -749,6 +797,11 @@ function drawWatched(media) {
 
 function drawScreens() {
   if (!show) return;
+  if (me.role === "share") {
+    rest("watch");
+    rest("live");
+    return;
+  }
   const at = now();
   if (me.role === "watch") {
     const s = show.screens[0];
@@ -912,6 +965,7 @@ function drawTime(s, at) {
 
 function update() {
   if (me.role === "control") updateControl();
+  drawSharing();
   keepAwake();
   tick();
 }

@@ -200,6 +200,25 @@ impl Workers {
         }
     }
 
+    /// Decodes the small `picture` that the device `name` shares, as its preview.
+    pub fn shared(&self, ctx: &egui::Context, name: String, picture: Picture) {
+        let tx = self.tx.clone();
+        let wake = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("media-shared".into())
+            .spawn(move || {
+                let image = std::panic::catch_unwind(|| shared(&picture)).unwrap_or(None);
+                // One that can't be read leaves the one before.
+                if image.is_some() {
+                    let _ = tx.send(Done::Thumb { name, image });
+                    wake.request_repaint();
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::error!(error = %e, "a device's picture not decoded");
+        }
+    }
+
     /// What has finished since the last call.
     pub fn done(&self) -> Vec<Done> {
         self.rx.try_iter().collect()
@@ -412,6 +431,27 @@ fn flatten(mut rgba: Vec<u8>) -> Vec<u8> {
         }
     }
     rgba
+}
+
+/// A device's own picture: no larger than it should be, whatever it says it is.
+fn shared(picture: &Picture) -> Option<Thumb> {
+    const MAX_SIDE: u32 = 1024;
+    let bytes = std::io::Cursor::new(&*picture.bytes);
+    let mut reader = image::ImageReader::with_format(bytes, image::ImageFormat::Jpeg);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    reader.limits(limits);
+    let img = reader.decode().ok()?.into_rgba8();
+    let size = img.dimensions();
+    Some(Thumb {
+        image: egui::ColorImage::from_rgba_unmultiplied(
+            [size.0 as usize, size.1 as usize],
+            img.as_raw(),
+        ),
+        size,
+        still: None,
+    })
 }
 
 /// A preview of a picture or a video (a frame a tenth of the way in) within `w`×`h`,

@@ -13,10 +13,13 @@
 //!   which is sized and placed for the fit (`seraphim_core::video::video_rect`); looping
 //!   is done here, by starting over when it stops. It shows cameras too (their own size;
 //!   asking for one needs mpv).
+//!
+//! What a device shares ([`Feed`]) only mpv plays: it's written to its standard input as it
+//! comes, on a thread of its own.
 
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -63,11 +66,49 @@ const MF_VOLUME_MAX: u32 = 100;
 /// No console window for mpv (`CREATE_NO_WINDOW`).
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// How long the feeding thread waits for more at a time.
+const FEED_WAIT: Duration = Duration::from_secs(1);
+
+/// A film made as it plays, for mpv's standard input.
+pub trait Film: Send + Sync {
+    /// What comes next, waiting for it up to `wait`: empty when nothing came. None once it's
+    /// over.
+    fn read(&mut self, wait: Duration) -> Option<Vec<u8>>;
+    /// Up to where it has gone, seconds: a player that's not late is there.
+    fn end_secs(&self) -> f64;
+    /// The same one for another player, from its newest picture on.
+    fn afresh(&self) -> Box<dyn Film>;
+}
+
+/// What's fed to mpv, in the place of a file it opens.
+#[derive(Clone)]
+pub struct Feed {
+    /// Another one is another film: the player starts again.
+    pub run: u64,
+    pub film: Arc<dyn Film>,
+}
+
+impl std::fmt::Debug for Feed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Feed")
+            .field("run", &self.run)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for Feed {
+    fn eq(&self, other: &Self) -> bool {
+        self.run == other.run
+    }
+}
+
 /// What to play and how.
 #[derive(Clone, PartialEq)]
 pub struct VideoSpec {
     /// Full path. Personal: never in Debug or logs.
     pub path: PathBuf,
+    /// What's fed to mpv instead of `path`, which then only names it.
+    pub feed: Option<Feed>,
     /// Fitted, covering or stretched (Tile fits).
     pub fit: ImageFit,
     /// 1.0 as fitted.
@@ -441,7 +482,12 @@ impl Video {
             Player::Mpv(m) => Some(f64::from_bits(m.shared.length.load(Ordering::Relaxed))),
             Player::Windows(m) => m.duration(),
         }
-        .filter(|l| *l > 0.0 && core_video::camera_of(&self.spec.path.to_string_lossy()).is_none())
+        .filter(|l| *l > 0.0 && !core_video::is_live(&self.spec.path.to_string_lossy()))
+    }
+
+    /// Which film it's fed ([`Feed::run`]).
+    pub fn run(&self) -> Option<u64> {
+        self.spec.feed.as_ref().map(|f| f.run)
     }
 
     /// Paused, or ended without looping.
@@ -635,7 +681,8 @@ impl Video {
             Player::Mpv(m) => {
                 let Some(status) = m.exited() else {
                     // mpv keeps its last frame at the end (`--keep-open`): told once.
-                    let ended = m.shared.at_end.load(Ordering::Relaxed);
+                    // (A film that's fed ends as its device stops: there's nothing to play again.)
+                    let ended = self.spec.feed.is_none() && m.shared.at_end.load(Ordering::Relaxed);
                     let told = std::mem::replace(&mut m.told_end, ended);
                     return if ended && !told && !self.paused {
                         Tick::Ended
@@ -646,6 +693,12 @@ impl Video {
                 if m.started.elapsed() > START_LIMIT {
                     // It played, then quit (closed from outside, or crashed): leave black.
                     return Tick::Fine;
+                }
+                if self.spec.feed.is_some() {
+                    if std::mem::replace(&mut m.told_end, true) {
+                        return Tick::Fine;
+                    }
+                    return Tick::Failed(VideoError::MpvStart(status.to_string()));
                 }
                 tracing::warn!(%status, "video: mpv couldn't play it; trying Windows");
                 match Mf::start(self.host, &self.spec, self.paused, self.start) {
@@ -765,6 +818,8 @@ struct MpvShared {
     paused: AtomicBool,
     /// What it follows ([`Video::follow`]).
     clock: Mutex<Option<Clock>>,
+    /// Up to where the film it's fed has gone, seconds, as `f64` bits (negative: it's a file).
+    fed: AtomicU64,
     told: Mutex<Told>,
 }
 
@@ -791,6 +846,7 @@ impl MpvShared {
             length: AtomicU64::new((-1.0f64).to_bits()),
             paused: AtomicBool::new(paused),
             clock: Mutex::default(),
+            fed: AtomicU64::new((-1.0f64).to_bits()),
             told: Mutex::new(Told {
                 playing,
                 opened: Instant::now(),
@@ -860,17 +916,25 @@ impl Mpv {
         );
         let mut command = Command::new(exe);
         in_own_folder(&mut command, exe);
+        command.args(args);
+        if spec.feed.is_none() {
+            command.arg(format!("--start={start:.3}"));
+        }
         let mut process = command
-            .args(args)
             .arg(subtitles::mpv_arg(match &spec.subtitles {
                 // A file that's gone: mpv would show a track in the video instead.
                 Subtitles::File(p) if !Path::new(p).is_file() => &Subtitles::Off,
                 s => s,
             }))
-            .arg(format!("--start={start:.3}"))
-            .arg("--")
-            .arg(&spec.path)
-            .stdin(Stdio::null())
+            .args(match &spec.feed {
+                Some(_) => core_video::mpv_fed_args().map(Into::into).to_vec(),
+                None => vec!["--".into(), spec.path.clone().into_os_string()],
+            })
+            .stdin(if spec.feed.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
@@ -887,6 +951,17 @@ impl Mpv {
         let thread = std::thread::Builder::new()
             .name("mpv-pipe".into())
             .spawn(move || talk(&pipe, &rx, &theirs, file.as_deref()));
+        let fed = spec.feed.as_ref().zip(process.stdin.take());
+        let thread = thread.and_then(|_| match fed {
+            Some((feed, to)) => {
+                let (film, shared) = (feed.film.afresh(), Arc::clone(&shared));
+                std::thread::Builder::new()
+                    .name("mpv-feed".into())
+                    .spawn(move || keep_fed(film, to, &shared))
+                    .map(drop)
+            }
+            None => Ok(()),
+        });
         if let Err(e) = thread {
             // Not left playing into the window the Windows player is about to use.
             let _ = process.kill();
@@ -993,6 +1068,22 @@ impl Drop for Mpv {
     }
 }
 
+/// Writes `film` to mpv until it's over, or mpv is gone. While mpv is paused it takes no
+/// more, and this waits: then the film goes on from its newest picture.
+fn keep_fed(mut film: Box<dyn Film>, mut to: ChildStdin, shared: &MpvShared) {
+    while let Some(more) = film.read(FEED_WAIT) {
+        if more.is_empty() {
+            continue;
+        }
+        if to.write_all(&more).and_then(|()| to.flush()).is_err() {
+            return;
+        }
+        shared
+            .fed
+            .store(film.end_secs().to_bits(), Ordering::Relaxed);
+    }
+}
+
 /// Not a line for mpv: the pipe thread plays, from the start if it has ended.
 const PLAY: &str = "play";
 
@@ -1073,6 +1164,7 @@ fn talk(
     let mut follow_at = Instant::now();
     // What the file says, once: before mpv has opened it, nothing else is known of it.
     let mut secs = None;
+    let mut speed = 1.0;
     loop {
         let wait = END_POLL
             .saturating_sub(polled.elapsed())
@@ -1113,6 +1205,16 @@ fn talk(
             if let Some(p) = core_video::mpv_answer_number(&a) {
                 shared.position.store(p.to_bits(), Ordering::Relaxed);
                 lock(&shared.told).at = Some((p, Instant::now()));
+                let fed = f64::from_bits(shared.fed.load(Ordering::Relaxed));
+                if fed >= 0.0 && !shared.paused.load(Ordering::Relaxed) {
+                    let now = seraphim_core::remote::share::speed(fed - p, speed);
+                    if now != speed {
+                        speed = now;
+                        if ask(&core_video::mpv_set("speed", now.into())).is_none() {
+                            return;
+                        }
+                    }
+                }
             }
             let Some(a) = ask(&duration) else { return };
             let length = told.next(core_video::mpv_answer_number(&a)).unwrap_or(-1.0);

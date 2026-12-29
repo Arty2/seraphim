@@ -80,7 +80,8 @@ crates/
 │  ├─ remote/       the remote: PIN and attempts, devices file, state sent to a device,
 │  │                which requests one may send (mod.rs), its stills
 │  │                (picture.rs), the videos devices play (videos.rs), the live
-│  │                picture's colors and MP4 (live.rs), QR code
+│  │                picture's colors and MP4 (live.rs), what a device shares, as a film for mpv
+│  │                (share.rs), QR code
 │  ├─ patterns.rs   test-pattern definitions  pixels.rs  BGRA conversion, changed regions
 │  ├─ charuco.rs    the ChArUco board: OpenCV's DICT_4X4_1000 (charuco/dict.rs), a block of ids per screen
 │  ├─ pointer.rs    the user's pointer's fill and edge colours, read from its picture
@@ -124,10 +125,12 @@ crates/
 │  └─ instance.rs   single instance: named mutex + message-only window
 ├─ seraphim-remote/
 │  ├─ src/          lib (listener, connections, devices), http, serve (routes), video (files, in
-│  │                parts), live (a display's picture, handed on), words
+│  │                parts), live (a display's picture, handed on), share (a device's camera or
+│  │                screen, kept for the players), words
 │  ├─ web/          the page: app.js, face.js (the timer's face, as core's), draw.js,
 │  │                video.js (a video behind the drawing, in step with the PC's),
-│  │                live.js (the desktop behind it, through Media Source Extensions)
+│  │                live.js (the desktop behind it, through Media Source Extensions),
+│  │                share.js (this device's camera or screen, encoded and sent)
 │  └─ examples/demo.rs  a made-up show, to try the page without Windows
 │     (docs/devices-protocol.md: what a device sends and gets)
 └─ seraphim-app/src/
@@ -137,7 +140,8 @@ crates/
    │                masks, restack, media, video_sync (the groups), screen_media (each screen's own
    │                media, Sync Settings), downloads, audio, joins, profile, apply,
    │                windows, keys, mouse, show, control (seraphim-cli and
-   │                devices), remote (starts and feeds the server), virtuals, marks, ddc
+   │                devices), remote (starts and feeds the server), shares (what devices share,
+   │                as media), virtuals, marks, ddc
    │                (what the DDC/CI worker reads and is kept from)
    ├─ views/        canvas, table, inspector, bottom_bar, edit, audio, patterns, widget,
    │                pattern_window/ (the Show panel: header, timer, media, masks,
@@ -180,6 +184,7 @@ UI thread (egui) ── owns AppState: monitors, Staging, History, profiles, Set
    │              and waits up to 2 s for its answer
    ├─ remote      while Devices is on: a listener and a thread per connection; a request
    │              waits for the UI thread's answer, as the control pipe's
+   ├─ mpv-feed    while a display has what a device shares: writes it to mpv, one per display
    ├─ live-display  while a device watches an audience display whose desktop shows: one
    │              per display, 30 pictures a second, with a capture thread of its own
    └─ single-instance  message-only window; a second launch posts "come forward"
@@ -341,5 +346,5 @@ Settings → Debug's copy. The newest 10 are kept. Release builds keep line tabl
 | A background worker | `seraphim-win` module with `start(on_change)` | own it in `AppState`; read its slot in `update` | — |
 | A view or panel | `app/views/` (draw from `AppState`, return intents) | wire in `app/mod.rs`; tokens from `theme.rs`, controls from `widgets.rs` | check visually: `--demo`, CI screenshots |
 | A global input gesture | `core/findmouse.rs` (`Detector`, pure, tested) | `win/findmouse.rs` hook procs stay trivial | `findmouse.rs` tests |
-| Something a device may do | `core/control.rs` (the request, for `seraphim-cli` too), allowed in `core/remote/mod.rs` | `remote/web/app.js`; try it with `cargo run -p seraphim-remote --example demo` | `remote/tests/server.rs`; an example in `tests/vectors.rs` and a line in `docs/devices-protocol.md`; `node --test crates/seraphim-remote/web/face.test.mjs` |
+| Something a device may do | `core/control.rs` (the request, for `seraphim-cli` too), allowed in `core/remote/mod.rs` | `remote/web/app.js`; try it with `cargo run -p seraphim-remote --example demo` | `remote/tests/server.rs`; an example in `tests/vectors.rs` and a line in `docs/devices-protocol.md`; `node --test crates/seraphim-remote/web/face.test.mjs crates/seraphim-remote/web/share.test.mjs` |
 | A string | `assets/i18n/en/seraphim.ftl` | `i18n.t("id")` | `i18n.rs` test checks the file parses |

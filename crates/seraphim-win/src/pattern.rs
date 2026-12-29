@@ -1329,6 +1329,7 @@ fn sync_video(hwnd: HWND) {
         // The same file (a camera at the same size) and player: changed where it plays.
         (Some(spec), Some(mut v))
             if v.path() == spec.path
+                && v.run() == spec.feed.as_ref().map(|f| f.run)
                 && v.camera_size() == spec.camera_size
                 && v.mpv() == spec.mpv.as_deref() =>
         {
@@ -1415,8 +1416,11 @@ fn video_messages(hwnd: HWND) {
             VideoMsg::Spec(spec, as_media) => {
                 STATE.with(|s| {
                     if let Some(st) = s.borrow_mut().as_mut() {
-                        if spec.as_ref().map(|v| &v.path) != st.video_spec.as_ref().map(|v| &v.path)
-                        {
+                        let which = |v: &Option<VideoSpec>| {
+                            v.as_ref()
+                                .map(|v| (v.path.clone(), v.feed.as_ref().map(|f| f.run)))
+                        };
+                        if which(&spec) != which(&st.video_spec) {
                             st.video_failed = None;
                         }
                         st.video_spec = spec;

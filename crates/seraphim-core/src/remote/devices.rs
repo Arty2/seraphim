@@ -31,6 +31,8 @@ pub enum Role {
     /// Shows one screen, full size.
     #[default]
     Watch,
+    /// Sends its camera or its screen, for the PC to show as a camera.
+    Share,
     /// Runs the show.
     Control,
 }
@@ -88,6 +90,14 @@ pub struct Device {
 impl Device {
     pub fn is_blocked(&self) -> bool {
         self.blocked
+    }
+
+    /// What the media that's this device goes by ([`crate::video::device_source`]): its own
+    /// for as long as it's known, and nothing it gets in by.
+    pub fn key(&self) -> &str {
+        /// Enough that no two of the devices kept have the same.
+        const CHARS: usize = 12;
+        self.token.0.get(..CHARS).unwrap_or(&self.token.0)
     }
 }
 
@@ -440,6 +450,23 @@ mod tests {
         assert_eq!(back.devices.get(id), d.get(a));
         assert_eq!(back.devices.get(id).map(|d| d.role), Some(Role::Control));
         assert!(back.devices.find("token-b").is_some());
+    }
+
+    #[test]
+    fn a_device_that_shares_is_the_same_camera_after_a_restart() {
+        let mut d = Devices::default();
+        let a = d.join("Phone", TokenHash::of("a"), 0, |_| false).unwrap();
+        let b = d.join("Laptop", TokenHash::of("b"), 0, |_| false).unwrap();
+        d.get_mut(a).unwrap().role = Role::Share;
+        let path = file("shares.toml");
+        crate::settings::write_atomic(&path, d.to_toml().unwrap().as_bytes()).unwrap();
+        let back = Devices::load(&path).devices;
+        let again = back.get(back.find("a").unwrap()).unwrap();
+        assert_eq!(again.role, Role::Share);
+        assert_eq!(again.key(), d.get(a).unwrap().key());
+        assert_ne!(again.key(), d.get(b).unwrap().key());
+        // It doesn't get anyone in.
+        assert!(back.find(again.key()).is_none());
     }
 
     #[test]

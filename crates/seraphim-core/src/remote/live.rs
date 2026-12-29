@@ -195,7 +195,7 @@ pub fn scaled(r: IRect, from: (u32, u32), to: (u32, u32)) -> IRect {
 }
 
 /// The parts (NAL units) of an encoder's output, without the start codes between them.
-fn units(stream: &[u8]) -> Vec<&[u8]> {
+pub(super) fn units(stream: &[u8]) -> Vec<&[u8]> {
     let mut starts: Vec<Range<usize>> = Vec::new();
     let mut i = 0;
     while i + 3 <= stream.len() {

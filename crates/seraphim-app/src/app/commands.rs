@@ -735,19 +735,19 @@ impl SeraphimApp {
                 }
             }
             Command::SyncScreens(gdi, on) => self.set_sync_screens(ctx, &gdi, on),
-            Command::UseCamera(Some(device)) => {
+            Command::UseCamera(Some(source)) => {
                 if self.mpv_found.is_none() {
                     self.look_for_mpv(ctx);
                 }
                 // Kept as the media's source (it comes back after a restart), not in the
                 // recent list.
-                self.settings.test_pattern.image = seraphim_core::video::camera_source(&device);
+                self.settings.test_pattern.image = source;
                 self.settings.test_pattern.subtitles = Default::default();
                 self.load_pattern_image(ctx);
                 self.reopen_patterns(ctx);
             }
             Command::UseCamera(None) => {
-                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                if seraphim_core::video::is_live(&self.settings.test_pattern.image) {
                     self.settings.test_pattern.image.clear();
                     self.load_pattern_image(ctx);
                     self.reopen_patterns(ctx);

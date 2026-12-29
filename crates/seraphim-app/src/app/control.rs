@@ -951,15 +951,21 @@ impl SeraphimApp {
                     Ok(g) => g,
                     Err(r) => return r,
                 };
-                let names = seraphim_win::media::camera_names();
-                let device = match seraphim_core::video::find_camera(&names, name.as_deref()) {
-                    Ok(d) => d.to_owned(),
+                let cameras = self.cameras_there();
+                let names: Vec<String> = cameras.iter().map(|(name, _)| name.clone()).collect();
+                let source = match seraphim_core::video::find_camera(&names, name.as_deref()) {
+                    Ok(d) => cameras.iter().find(|(name, _)| name == d).map(|(_, s)| s),
                     Err(why) => return Reply::not_found(why),
                 };
+                let source = source.cloned();
+                let device = source.as_deref().and_then(seraphim_core::video::device_of);
+                if device.is_some() && !self.mpv {
+                    return Reply::failed("a device's camera or screen needs mpv");
+                }
                 // Live, as `media <monitor> <n>` puts a recent one.
                 for g in gdis {
                     self.media_target(ctx, &g);
-                    self.dispatch(ctx, Command::UseCamera(Some(device.clone())));
+                    self.dispatch(ctx, Command::UseCamera(source.clone()));
                     self.dispatch(ctx, Command::Screen(g.clone(), ScreenEdit::Media(true)));
                     self.dispatch(
                         ctx,
@@ -974,11 +980,13 @@ impl SeraphimApp {
             Request::Cameras => {
                 use serde_json::json;
                 let in_use = self.cameras_used();
-                let cameras: Vec<_> = seraphim_win::media::camera_names()
+                let cameras: Vec<_> = self
+                    .cameras_there()
                     .into_iter()
-                    .map(|name| {
-                        let used = in_use.contains(&name.as_str());
-                        json!({ "name": name, "in_use": used })
+                    .map(|(name, source)| {
+                        let used = in_use.contains(&source.as_str());
+                        let device = seraphim_core::video::device_of(&source).is_some();
+                        json!({ "name": name, "in_use": used, "device": device })
                     })
                     .collect();
                 Reply::with(json!({ "cameras": cameras }))
@@ -1274,7 +1282,10 @@ impl SeraphimApp {
                 "pattern": s.pattern.map(seraphim_core::patterns::Pattern::name),
                 "media": s.media.is_some(),
                 // What it is and how it lies; null with no media on the screen.
-                "media_info": s.media.is_some().then(|| self.shown_set(id, &s).info()),
+                "media_info": s.media.is_some().then(|| {
+                    let set = self.shown_set(id, &s);
+                    set.info(self.live_name(set.name))
+                }),
                 "mask": s.mask.is_some(),
                 "clock": s.clock.as_ref().map(|c| {
                     let face = c.face(now);
@@ -1399,7 +1410,7 @@ impl SeraphimApp {
             // Display changes waiting in the Queue (0: nothing to Apply).
             "queued": self.staging.changes(self.monitors()).len(),
             // The Show panel's (each screen's own: `media_info`).
-            "media": self.panel_set().info(),
+            "media": self.panel_set().info(self.live_name(self.panel_set().name)),
         })
     }
 
