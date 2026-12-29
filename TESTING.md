@@ -497,6 +497,8 @@ Needs a phone or tablet on the PC's network; two are better.
       it. The button turns blue, and gets a dot while a device is connected. Scan the QR code: the browser warns once, then the
       phone shows a screen. Type the address on another device: it asks for a nickname and the PIN; three
       wrong PINs make it wait. Devices lists it by the nickname, or by its browser when that was left empty.
+- [ ] Devices: tips stay inside the window; Copy (over Share) copies `https://address:port`,
+      without the PIN.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
 - [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick

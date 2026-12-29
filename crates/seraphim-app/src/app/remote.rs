@@ -148,7 +148,9 @@ impl MadeUp {
         };
         Status {
             pin: self.pin,
-            fingerprint: "",
+            // Made up, as long as a real one.
+            fingerprint: "87:C0:9F:4A:E4:B3:16:90:79:0F:F7:A9:DE:3F:D3:DE:\
+                          69:FB:CE:67:BF:69:AC:6E:F3:5A:4A:B6:E8:74:A0:1B",
             devices: self.devices.iter().map(view).collect(),
             port: seraphim_core::remote::DEFAULT_PORT,
         }
@@ -437,11 +439,6 @@ impl Remote {
             _ => 0,
         };
         (self.devices.iter().count(), connected)
-    }
-
-    /// How a device types the PC's address.
-    pub fn local_name(&self) -> Option<String> {
-        local_name()
     }
 }
 

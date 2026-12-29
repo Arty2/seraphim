@@ -32,6 +32,8 @@ const DEVICE_GAP: f32 = 10.0;
 const DIVIDER_ROOM: f32 = 6.0;
 /// How many roles a device's row has: Mirror, Share and Control.
 const ROLES: f32 = 3.0;
+/// The fingerprint's bytes on one line: half of SHA-256's, which fit [`WIDTH`].
+const PRINT_BYTES: usize = 16;
 /// The PIN's size: read across a room.
 const PIN_SIZE: f32 = 26.0;
 /// In the PIN's place while the server is off.
@@ -63,6 +65,9 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let title = app.i18n.t("devices");
     let size = vec2(WIDTH + 2.0 * PAD, height);
     let builder = window::builder(&ctx, app, WINDOW, &title, size);
+    // Tips are drawn in this window and cut off at its edge: none wider than what's in it.
+    let tooltip_width = ctx.global_style().spacing.tooltip_width;
+    ctx.global_style_mut(|s| s.spacing.tooltip_width = WIDTH - PAD);
     window::show(&ctx, window_id(), builder, |ui| {
         // An open menu closes by the same Esc.
         let menu = egui::Popup::is_any_open(ui.ctx());
@@ -121,6 +126,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             out.push(Command::OpenDevices(false));
         }
     });
+    ctx.global_style_mut(|s| s.spacing.tooltip_width = tooltip_width);
 }
 
 /// The warning sign right of the title when Devices couldn't start: its tip says why, and a
@@ -191,14 +197,28 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         let note = RichText::new(t("devices-certificate"))
             .font(theme::small())
             .color(theme::TEXT3);
-        let note = ui.add(egui::Label::new(note).truncate());
-        if let Some(s) = &status {
-            note.on_hover_text(app.i18n.t_args(
-                "devices-certificate-tip",
-                &[("print", s.fingerprint.into())],
-            ));
+        ui.add(egui::Label::new(note).wrap())
+            .on_hover_text(t("devices-certificate-tip"));
+        // What a browser or an app that asks shows, to compare.
+        if let Some(print) = status
+            .as_ref()
+            .map(|s| s.fingerprint)
+            .filter(|p| !p.is_empty())
+        {
+            ui.add_space(4.0);
+            let print = RichText::new(fingerprint_lines(print))
+                .font(theme::mono_small())
+                .color(theme::TEXT2);
+            ui.add(egui::Label::new(print).selectable(true));
         }
     });
+}
+
+/// A certificate's fingerprint (`87:C0:…`) on lines of [`PRINT_BYTES`] bytes.
+fn fingerprint_lines(print: &str) -> String {
+    let bytes: Vec<&str> = print.split(':').collect();
+    let lines: Vec<String> = bytes.chunks(PRINT_BYTES).map(|c| c.join(":")).collect();
+    lines.join(":\n")
 }
 
 /// A line across the window between its parts, with room above and under it.
@@ -246,21 +266,29 @@ fn join(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mut V
                 let text = RichText::new(format!("{a}:{port}"))
                     .font(theme::mono_small())
                     .color(if used { theme::TEXT } else { theme::TEXT3 });
-                let resp = ui.add(egui::Label::new(text).sense(Sense::click()));
-                if !used
-                    && resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(t("devices-address-tip"))
-                        .clicked()
+                if used {
+                    // Copy at the right edge, over Share under it.
+                    ui.horizontal(|ui| {
+                        ui.label(text);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if Btn::icon(Icon::Copy)
+                                .kind(Kind::Quiet)
+                                .tip(&t("devices-copy-address-tip"))
+                                .show(ui)
+                                .clicked()
+                            {
+                                out.push(Command::CopyText(format!("https://{a}:{port}")));
+                            }
+                        });
+                    });
+                } else if ui
+                    .add(egui::Label::new(text).sense(Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(t("devices-address-tip"))
+                    .clicked()
                 {
                     out.push(Command::Remote(Ask::Address(*a)));
                 }
-            }
-            if let Some(name) = app.remote.local_name() {
-                let text = RichText::new(format!("{name}:{port}"))
-                    .font(theme::mono_small())
-                    .color(theme::TEXT3);
-                ui.add(egui::Label::new(text).truncate());
             }
             ui.add_space(6.0);
             small_heading(ui, &t("devices-pin"));

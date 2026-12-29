@@ -6,6 +6,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - A new ꙮ logo: seven holes in the shape round them, white, or dark on a light taskbar. While something is Live it turns to an outline with seven dots
+- Remote Devices: the certificate's fingerprint is in the window, to compare with what an app shows, and a button copies the address
 - Remote Devices: a button turns a sharing device's camera, 90° clockwise at each press. A shared screen under it stays as it is, and so does the picture on the device
 - A sharing device shows less: Stop Sharing has the live color, nothing speaks of displays, and Debug comes only with a tap. In full screen, a mirroring device has no Debug button
 - Seraphim follows Windows → Accessibility → Text size: the whole UI grows with it, as far as the display has room. Test patterns and screen output don't change

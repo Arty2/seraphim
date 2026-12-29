@@ -217,8 +217,8 @@ the PC.
 ## HTTPS
 
 Under Devices, one line in grey: "Browsers show a security warning the first time they
-connect, because Seraphim uses its own certificate." Its tooltip gives the certificate's
-fingerprint. The README says the same (below).
+connect, because Seraphim uses its own certificate." The certificate's
+fingerprint is under it. The README says the same (below).
 
 **Feasible, with one catch: trust.** The TLS itself is Windows' own Schannel (SSPI:
 `AcquireCredentialsHandle`, `AcceptSecurityContext`, `EncryptMessage` /
