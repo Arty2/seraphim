@@ -2,6 +2,12 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
+## v0.6.3 · unreleased
+
+### Fixed
+- Security: Seraphim and `seraphim-cli` could load a harmful library (a `.dll` file) placed beside them, in Downloads for example. Windows' own libraries now come only from Windows' folder
+- Settings → Debug: the report also hides the name of your user folder, where it isn't your user name
+
 ## v0.6.2 · 2026-12-25
 
 ### New

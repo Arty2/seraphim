@@ -43,6 +43,8 @@ const DEFAULT_SIZE: [f32; 2] = [1176.0, 716.0];
 pub const MIN_SIZE: [f32; 2] = [640.0, 420.0];
 
 fn main() {
+    // Before anything can load a library by its name.
+    let libraries = seraphim_win::dll::load_from_system32();
     // `--demo`: made-up monitors in a throwaway settings folder; `--screenshots <dir>`
     // (implies --demo) saves a PNG of each main view there and quits; with `--scene
     // <name>`, only that one.
@@ -70,6 +72,9 @@ fn main() {
     };
     let _log_guard = dirs.as_ref().and_then(|d| init_logging(&d.logs));
     tracing::info!("Seraphim {} starting", seraphim_core::VERSION);
+    if let Err(e) = libraries {
+        tracing::warn!(error = %e, "a library of Windows' wasn't loaded from System32");
+    }
     // Before any screen draws a timer.
     fonts::install_timer();
     if let Some(d) = &dirs {
@@ -315,14 +320,19 @@ fn run(
 /// swapchain made straight from the window has no alpha on DirectX 12, so the background
 /// would stay opaque (and egui warns for each window). `WGPU_DX12_PRESENTATION_SYSTEM`
 /// still overrides it.
+///
+/// Shaders are compiled with Windows' own compiler: left to itself, wgpu first looks for
+/// `dxcompiler.dll`, which Windows doesn't have, so one planted beside the exe would run.
+/// `WGPU_DX12_COMPILER` still overrides it.
 fn gpu_options(transparent: bool) -> eframe::egui_wgpu::WgpuConfiguration {
     use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12);
     setup.power_preference =
         wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
+    let dx12 = &mut setup.instance_descriptor.backend_options.dx12;
+    dx12.shader_compiler = wgpu::Dx12Compiler::from_env().unwrap_or(wgpu::Dx12Compiler::Fxc);
     if transparent {
-        let dx12 = &mut setup.instance_descriptor.backend_options.dx12;
         dx12.presentation_system =
             wgpu::Dx12SwapchainKind::from_env().unwrap_or(wgpu::Dx12SwapchainKind::DxgiFromVisual);
     }

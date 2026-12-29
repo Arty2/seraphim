@@ -5,7 +5,7 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**After v0.6.2-beta, not in a build yet: a nickname on the devices' PIN page** (remote's tests, and the page in
+**After v0.6.3, not in a build yet: a nickname on the devices' PIN page** (remote's tests, and the page in
 Chromium against the demo). Not asked for by the QR code's link. It needs its line in `CHANGELOG.md` with the next version.
 
 **Nor in a build yet: devices that share their camera or their screen** ([device-camera.md](proposals/device-camera.md); core, remote and
@@ -13,6 +13,13 @@ CLI tests on Linux, clippy for Windows, the page in Chromium against the demo, a
 Safari, Firefox or Wi-Fi**). Each device is Mirror, Share or Control, and its open page goes over to another role at once. A computer's camera
 can be with its shared screen: in a corner, side by side, or large, as chosen on the PC. Reviewed, with a security audit: ten fixes, in the commit after the feature's. Next: TESTING.md,
 "Devices", from "Share a camera" on; and its line in `CHANGELOG.md` with the next version.
+
+**v0.6.3, not released yet: a security audit's two fixes** (clippy for Windows; the report's scrubbing tested on Linux; **not built,
+not run on Windows**). Next: goes into the next beta, with what else comes; its build checks both
+exes' load flag, then TESTING.md, "Test now: v0.6.3".
+- A DLL planted beside the exe could run. Three ways in, each closed (architecture.md, "Libraries come from
+  System32"): linked libraries, those dependencies load by name, and `dxcompiler.dll`, which wgpu looked for at every start.
+- Debug's report hides the name of the user's folder too, where it isn't the user name.
 
 **v0.6.1, for the pre-release `v0.6.1-beta`: v0.6.0-beta, the devices' page redrawn, Debug on every device, and
 the reviews marked "in v0.6.1" below** (checked as v0.6.0 was; **not run on Windows**). Next: as under v0.6.0.
