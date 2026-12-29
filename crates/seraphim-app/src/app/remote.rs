@@ -228,6 +228,9 @@ pub struct Remote {
     thumbs: super::thumbs::Thumbs,
     /// When the windows on this PC's displays were last looked at ([`SeraphimApp::hold_back`]).
     windows_seen: Option<Instant>,
+    /// Those given an empty screen for want of a display for the audience: it duplicates the
+    /// first there is.
+    waiting: HashSet<DeviceId>,
 }
 
 /// What Devices shows of a server that's on.
@@ -674,22 +677,33 @@ impl SeraphimApp {
         let display = displays
             .map(|m| m.key.id())
             .find(|id| self.show.is_audience(id));
+        if let Some(display) = &display {
+            let waiting = std::mem::take(&mut self.remote.waiting);
+            let waiting: Vec<u32> = devices
+                .iter()
+                .filter(|d| waiting.contains(&d.id))
+                .filter_map(|d| self.show.virtual_screen(d.screen.as_deref()?))
+                .filter(|v| v.follows.is_none() && self.show.is_untouched(v))
+                .map(|v| v.number)
+                .collect();
+            for n in waiting {
+                self.edit_virtual(super::virtuals::Edit::Follow(n, Some(display.clone())));
+            }
+        }
         // By device: the screens change as they're given.
         let mut has: Vec<(DeviceId, Option<String>)> =
             devices.iter().map(|d| (d.id, d.screen.clone())).collect();
         for (i, d) in devices.iter().enumerate().filter(|(_, d)| mirrors(d)) {
             let others = has.iter().filter(|(id, _)| *id != d.id);
             let kept: Vec<String> = others.filter_map(|(_, s)| s.clone()).collect();
-            let screen = self
-                .show
-                .screen_for_device(d.screen.as_deref(), &kept, display.as_deref())
-                // With no display for the audience, a program that only mirrors still gets
-                // a screen: one of its own, to be pointed at a display later.
-                .or_else(|| {
-                    d.mirrors_only
-                        .then(|| self.show.add_virtual_of(None))
-                        .flatten()
-                });
+            let mut screen =
+                self.show
+                    .screen_for_device(d.screen.as_deref(), &kept, display.as_deref());
+            if screen.is_none() && d.mirrors_only {
+                // Not left without a screen: an empty one until there's a display.
+                screen = self.show.add_virtual_of(None);
+                self.remote.waiting.insert(d.id);
+            }
             if screen != d.screen {
                 self.demo_redraw = true;
                 self.remote.set_screen(d.id, screen.clone());
@@ -710,6 +724,7 @@ impl SeraphimApp {
             }
         };
         if screen.is_some() {
+            self.remote.waiting.remove(&id);
             self.leave_screen(id);
             self.remote.set_screen(id, screen);
         }

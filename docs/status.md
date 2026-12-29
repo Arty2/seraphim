@@ -10,7 +10,8 @@ page shows its own as it is)**, the sharing page shows less, and a day's log has
 Linux, clippy for Windows, the page in Chromium and its film in mpv; **not run on Windows or a phone**). Next: TESTING.md, "The camera turned".
 
 **Ophanim is a device that only mirrors** (`Device::mirrors_only`, by its `User-Agent`): Share and Control are off for it, and with no
-display for the audience it gets a virtual screen of its own instead of showing as disconnected. A device given Share or Control now
+display for the audience it gets a virtual screen of its own instead of showing as disconnected, which duplicates
+the first display marked for it (`Remote::waiting`, not kept over a restart). A device given Share or Control now
 drops its screen. Core's tests on Linux, clippy for Windows, Ophanim drawing from the `demo` server on Linux; **the Devices window not
 seen, not run on Windows**. Next: join Ophanim to it on a real PC, over TLS.
 
