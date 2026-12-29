@@ -593,6 +593,10 @@ check; not seen in `--demo` yet). Since v0.4.14:
   back as it fades in (`blackout_level`, `Btn::blend`); a double-click switches at once.
 - FPS labels have two digits at least ("05 FPS"); the toolbar's button is as wide as a
   three-digit one, the widget's as a two-digit one, so the measured rate never moves them.
+- Windows' text size enlarges the whole UI (egui zoom, `placement::ui_zoom`, `follow_text_size`);
+  window geometry is saved unzoomed. Checked by clippy and core tests only, not run on Windows.
+- Settings: About's licence line wraps (it widened the page past the window); the window
+  narrows on a display under its width.
 - About: Application Folder and Configuration Folder above the update rows; the
   changelog box keeps its `CHANGELOG_H` inside the scrolling page (`min_scrolled_height`;
   egui shrank it to what was left of the view).

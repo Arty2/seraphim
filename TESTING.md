@@ -1831,6 +1831,15 @@ request #3, in rough order of risk.
       computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no display serial (EDID
       bytes 12–15 are 00), no device paths or endpoint ids; warnings and errors listed.
 
+- [ ] Windows → Accessibility → Text size at 150% and 225%: the whole UI grows (as far as the
+      display has room), live and after a restart; test patterns and screen output don't change.
+      Back at 100% it's as before. The window keeps its size across restarts.
+- [ ] With Text size raised: Settings, Devices, the floating Show panel, the widget and
+      right-click menus open in their places, whole; About's buttons are inside Settings.
+- [ ] Display scaling 175% on a 1366×768 display: Settings fits it.
+- [ ] With Settings open, minimize Seraphim, hide it to the tray, switch to the widget: Settings
+      keeps its height.
+
 ### Problems indicator
 - [ ] On a clean start, no dot on the gear. Cause a warning (e.g. set a global
       shortcut another app owns, or start with a garbage `seraphim.conf.toml`): a yellow

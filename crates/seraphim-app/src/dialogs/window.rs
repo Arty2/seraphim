@@ -33,9 +33,7 @@ fn place(
         return Some(at);
     }
     let window = app.self_rect.filter(|_| !app.is_demo())?;
-    let ppp = ctx
-        .input(|i| i.viewport().native_pixels_per_point)
-        .unwrap_or(1.0);
+    let ppp = ctx.pixels_per_point();
     let window = Rect::from_min_size(
         pos2(window.x as f32, window.y as f32) / ppp,
         vec2(window.w as f32, window.h as f32) / ppp,

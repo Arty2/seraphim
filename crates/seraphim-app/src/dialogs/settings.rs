@@ -70,6 +70,8 @@ struct PageState {
     last_frame: u64,
     /// Jumps made again after one landed short of its heading.
     settle: u8,
+    /// The window's height while Seraphim's last had its full size; 0 before that.
+    height: f32,
 }
 
 /// The window's name, for its place ([`window::forget_place`]).
@@ -80,12 +82,25 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let state_id = Id::unique("settings_page");
     let mut state: PageState = ctx.data(|d| d.get_temp(state_id)).unwrap_or_default();
     let mut s = app.settings.clone();
-    let height = MAX_HEIGHT
-        .min(ctx.content_rect().height() - 40.0)
-        .max(300.0);
+    let monitor = ctx.input(|i| i.viewport().monitor_size);
+    // As tall as Seraphim's window allows. Minimized, hidden or as the widget it says
+    // nothing about that: the height stays, or goes by the display.
+    let own = ctx.content_rect().height();
+    let full = app.widget.is_none()
+        && ctx.input(|i| i.viewport().minimized) != Some(true)
+        && own >= crate::MIN_SIZE[1];
+    let fit = |room: f32| MAX_HEIGHT.min(room - 40.0).max(300.0);
+    let height = match (full, state.height) {
+        (true, _) => fit(own),
+        (false, h) if h > 0.0 => h,
+        // A display's height less the taskbar, about.
+        (false, _) => fit(monitor.map_or(MAX_HEIGHT, |m| m.y) - 40.0),
+    };
+    if full {
+        state.height = height;
+    }
     // Narrower on a display with fewer points across than the window (a small one at high
     // scaling): the page wraps to it.
-    let monitor = ctx.input(|i| i.viewport().monitor_size);
     let width = monitor.map_or(WIDTH, |m| WIDTH.min(m.x - SCREEN_GAP).max(MIN_WIDTH));
 
     let recording_before = recording(&ctx).is_some();

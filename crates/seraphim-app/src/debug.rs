@@ -211,6 +211,7 @@ fn write_report(s: &mut String, app: &SeraphimApp, ctx: &Context) -> std::fmt::R
         writeln!(s, "Size: {:.0}×{:.0} (points)", r.width(), r.height())?;
     }
     writeln!(s, "Pixels per point: {ppp} (native {native_ppp:?})")?;
+    writeln!(s, "Windows text size: {} %", app.text_scale)?;
     writeln!(
         s,
         "Maximized: {} | widget mode: {}",
