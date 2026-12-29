@@ -127,6 +127,7 @@ impl MadeUp {
             name: d.name.clone(),
             role: d.role,
             screen: d.screen.clone(),
+            mirrors_only: d.mirrors_only,
             blocked: d.is_blocked(),
             connected: !d.is_blocked(),
             last_seen: d.last_seen,
@@ -156,11 +157,7 @@ impl MadeUp {
 
     fn ask(&mut self, ask: Ask) {
         match ask {
-            Ask::Role(id, role) => {
-                if let Some(d) = self.devices.get_mut(id) {
-                    d.role = role;
-                }
-            }
+            Ask::Role(id, role) => self.devices.set_role(id, role),
             Ask::Layout(id, layout) => {
                 if let Some(d) = self.devices.get_mut(id) {
                     d.layout = layout;
@@ -683,9 +680,16 @@ impl SeraphimApp {
         for (i, d) in devices.iter().enumerate().filter(|(_, d)| mirrors(d)) {
             let others = has.iter().filter(|(id, _)| *id != d.id);
             let kept: Vec<String> = others.filter_map(|(_, s)| s.clone()).collect();
-            let screen =
-                self.show
-                    .screen_for_device(d.screen.as_deref(), &kept, display.as_deref());
+            let screen = self
+                .show
+                .screen_for_device(d.screen.as_deref(), &kept, display.as_deref())
+                // With no display for the audience, a program that only mirrors still gets
+                // a screen: one of its own, to be pointed at a display later.
+                .or_else(|| {
+                    d.mirrors_only
+                        .then(|| self.show.add_virtual_of(None))
+                        .flatten()
+                });
             if screen != d.screen {
                 self.demo_redraw = true;
                 self.remote.set_screen(d.id, screen.clone());

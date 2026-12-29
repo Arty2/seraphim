@@ -43,6 +43,9 @@ server's own address. Otherwise the answer is 403.
 A device joins as **Watch**: it's told of one screen, and can ask for nothing. Someone at the PC
 makes it **Control**.
 
+One whose `User-Agent` starts with `Ophanim/` only mirrors: it stays Watch, and gets a screen of its
+own when no display is marked for the audience.
+
 `GET /network` tells a device that joined which network the PC has on the address the device came to:
 `name` (Windows' name for it, or null), `wifi`, and `speed` in bits a second, or null; `{}` when it's not
 known. A browser never tells a page its own network.

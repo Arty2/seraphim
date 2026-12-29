@@ -131,6 +131,8 @@ pub struct DeviceView {
     pub name: String,
     pub role: Role,
     pub screen: Option<String>,
+    /// It can't be given Share or Control.
+    pub mirrors_only: bool,
     /// Disconnected on the PC: kept out until it's let in again.
     pub blocked: bool,
     pub connected: bool,
@@ -438,6 +440,7 @@ impl Server {
                 name: d.name.clone(),
                 role: d.role,
                 screen: d.screen.clone(),
+                mirrors_only: d.mirrors_only,
                 blocked: d.is_blocked(),
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,
@@ -452,10 +455,13 @@ impl Server {
     /// What the device may do from now on. What it shared ends with the role; its page goes
     /// over to the new one by itself.
     pub fn set_role(&self, id: DeviceId, role: Role) {
-        self.edit(id, |d| {
-            if std::mem::replace(&mut d.role, role) != role {
+        self.shared.change(|i| {
+            let before = i.devices.get(id).map(|d| d.role);
+            i.devices.set_role(id, role);
+            if i.devices.get(id).map(|d| d.role) != before {
                 self.shared.shares.end(id);
             }
+            i.unsaved = true;
         });
     }
 

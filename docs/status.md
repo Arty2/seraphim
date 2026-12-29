@@ -9,6 +9,11 @@ lives in Git and `CHANGELOG.md`.
 page shows its own as it is)**, the sharing page shows less, and a day's log has a most** (`logcap.rs`; core's and remote's tests on
 Linux, clippy for Windows, the page in Chromium and its film in mpv; **not run on Windows or a phone**). Next: TESTING.md, "The camera turned".
 
+**Ophanim is a device that only mirrors** (`Device::mirrors_only`, by its `User-Agent`): Share and Control are off for it, and with no
+display for the audience it gets a virtual screen of its own instead of showing as disconnected. A device given Share or Control now
+drops its screen. Core's tests on Linux, clippy for Windows, Ophanim drawing from the `demo` server on Linux; **the Devices window not
+seen, not run on Windows**. Next: join Ophanim to it on a real PC, over TLS.
+
 **v0.6.3, for the pre-release `v0.6.3-beta`: devices that share their camera or their screen, a nickname on the devices' PIN page,
 a security audit's two fixes, and three reviews of the whole app** ([device-camera.md](proposals/device-camera.md); core, remote and
 CLI tests on Linux, clippy for Windows, the page in Chromium against the demo, and its film in mpv on Linux; **not run on Windows, a phone,

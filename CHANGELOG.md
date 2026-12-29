@@ -9,6 +9,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 - A sharing device shows less: Stop Sharing has the live color, nothing speaks of displays, and Debug comes only with a tap. In full screen, a mirroring device has no Debug button
 
 ### Fixed
+- Ophanim is listed as a device that only mirrors. It gets a screen even when no display is marked for the audience, instead of showing as disconnected
 - A day's log stops at 10 MB, whatever repeats in it
 - The size shown for a sharing device follows a camera that was turned
 - Sharing again right after a bad connection works at once
