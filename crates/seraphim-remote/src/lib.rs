@@ -427,6 +427,14 @@ impl Server {
         Ok(())
     }
 
+    /// Ends every connection, so each device makes a new one: after the certificate changed,
+    /// which it then has to accept again. They stay joined.
+    pub fn cut_off(&self) {
+        for (_, socket) in self.shared.lock().sockets.values() {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
     /// Every device, connected or not, in the order they joined.
     pub fn devices(&self) -> Vec<DeviceView> {
         let i = self.shared.lock();
