@@ -1124,7 +1124,6 @@ remote-share-camera = Camera
 remote-share-screen = Screen
 remote-share-turn = Turn to the Other Camera
 remote-share-stop = Stop Sharing
-remote-share-ready = Ready: it shows once it's put on a display in Seraphim.
 remote-share-shown = On a display now: what you share shows at once.
 remote-share-denied = The browser didn't allow it. Allow the camera in this page's settings, then try again.
 remote-share-none = No camera found

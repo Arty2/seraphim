@@ -527,11 +527,8 @@ fn share_state(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView) {
         None => (app.i18n.t("devices-shares-not"), theme::TEXT3),
         Some(s) if s.lost => (app.i18n.t("devices-shares-lost"), theme::WARNING_ORANGE),
         Some(s) => {
-            let (mut w, mut h) = (s.format.width, s.format.height);
-            // It's as the camera gives it.
-            if s.sends == Some(Sends::Camera) && d.layout.on_its_side() {
-                (w, h) = (h, w);
-            }
+            let now = app.recent_size(&seraphim_core::video::device_source(&d.key));
+            let (w, h) = now.unwrap_or_else(|| s.format.size_now(None));
             let size = format!("{w} × {h}");
             let what = s.sends.map(|sends| match sends {
                 Sends::Camera => "devices-sends-camera",

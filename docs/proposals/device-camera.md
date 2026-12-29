@@ -122,8 +122,8 @@ page makes one picture of the two (`compose` in `share.js`), so the PC gets one 
 shows just what's sent. Only the device can switch its camera on.
 
 **Turned** (by the owner, 2026-12-29): a button in the **Shares** row turns the camera a quarter clockwise at each press, by itself
-or over the screen, never the screen. It's in `Layout` too (`turns`); the page turns the picture, so every display, the still and the page
-itself have it. Media's own rotation is a display's, by any angle.
+or over the screen, never the screen. It's in `Layout` too (`turns`); the page turns what it sends, so every display and the still
+have it. The device itself shows its camera as it is: the turn is the operator's. Media's own rotation is a display's, by any angle.
 
 ## Sound
 

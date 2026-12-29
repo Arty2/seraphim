@@ -65,7 +65,9 @@ pub(crate) fn send(
         Ok(_) => return refuse(to, 404),
         Err(e) => {
             // The kind only: the message could name the file.
-            tracing::warn!(error = ?e.kind(), "remote: a video can't be read");
+            if shared.says("video unread") {
+                tracing::warn!(error = ?e.kind(), "remote: a video can't be read");
+            }
             return refuse(to, 404);
         }
     };

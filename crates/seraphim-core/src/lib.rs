@@ -32,6 +32,7 @@ pub mod layout;
 pub mod leaving;
 pub mod links;
 pub mod locks;
+pub mod logcap;
 pub mod model;
 pub mod mp4;
 pub mod music;

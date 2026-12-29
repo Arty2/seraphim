@@ -117,8 +117,8 @@ const endTracks = (stream) => stream?.getTracks().forEach((track) => { track.one
 const within = (ms) => AbortSignal.timeout?.(ms);
 
 export class Sharing {
-  /** `video` shows what's sent, or `both` does while the camera is over the screen or turned;
-      `changed` is called when it starts, stops or changes. */
+  /** `video` shows what's shared, or `both` does while the camera is over the screen, never
+      turned: that's for the PC alone. `changed` is called when it starts, stops or changes. */
   constructor(video, both, changed) {
     this.video = video;
     this.both = both;
@@ -197,8 +197,6 @@ export class Sharing {
     this.asking = false;
     endTracks(this.stream);
     this.letCorner();
-    // The last picture of a turned camera doesn't stay in the page either.
-    this.both.width = 0;
     this.reader?.cancel().catch(() => {});
     this.listener?.cancel().catch(() => {});
     for (const encoder of [this.pictures, this.sound]) if (encoder && encoder.state !== "closed") encoder.close();
@@ -208,7 +206,9 @@ export class Sharing {
     Object.assign(this, {
       what: null, stream: null, reader: null, listener: null, pictures: null, sound: null, last: null, worker: null,
       run: null, format: null, waiting: [], canTurn: false, facing: undefined, slow: false, redraw: false,
-      ground: null, cornerTrouble: null,
+      ground: null, canvas: null, cornerTrouble: null,
+      // A body still on its way isn't the next one's to wait for.
+      sending: undefined,
     });
     if (tell && run) this.end(run);
     this.changed();
@@ -421,25 +421,26 @@ export class Sharing {
       return;
     }
     const as = { timestamp: Math.round(performance.now() * 1000) };
-    const plain = !this.redraw && picture instanceof VideoFrame && !picture.rotation && !picture.flip
+    const plain = !turns && !this.redraw && picture instanceof VideoFrame && !picture.rotation && !picture.flip
       && picture.codedWidth === w && picture.codedHeight === h;
     let frame;
-    if (turns) {
-      const { both } = this;
-      if (both.width !== w || both.height !== h) Object.assign(both, { width: w, height: h });
-      drawTurned(both.getContext("2d", { alpha: false }), picture, [0, 0, w, h], turns);
-      frame = new VideoFrame(both, as);
-    } else if (plain) {
+    if (plain) {
       frame = new VideoFrame(picture, as);
     } else {
-      this.canvas ??= document.createElement("canvas");
-      if (this.canvas.width !== w || this.canvas.height !== h) Object.assign(this.canvas, { width: w, height: h });
-      this.canvas.getContext("2d", { alpha: false }).drawImage(picture, 0, 0, w, h);
-      frame = new VideoFrame(this.canvas, as);
+      const canvas = this.sheet(w, h);
+      drawTurned(canvas.getContext("2d", { alpha: false }), picture, [0, 0, w, h], turns);
+      frame = new VideoFrame(canvas, as);
     }
     this.last?.close();
     this.last = frame;
     this.put(frame, w, h);
+  }
+
+  /** A canvas out of sight, for what's sent where that isn't what's shown. */
+  sheet(w, h) {
+    this.canvas ??= document.createElement("canvas");
+    if (this.canvas.width !== w || this.canvas.height !== h) Object.assign(this.canvas, { width: w, height: h });
+    return this.canvas;
   }
 
   // --- The camera over the screen ---
@@ -539,11 +540,6 @@ export class Sharing {
     return (this.layout.turns ?? 0) % 4;
   }
 
-  /** Whether `both` shows what's sent. */
-  get redrawn() {
-    return !!this.corner || (this.what === "camera" && this.turns > 0);
-  }
-
   /** The PC's own choice of how the two are put together, seen at once. */
   place(layout) {
     const same = ["place", "swapped", "turns"].every((k) => layout?.[k] === this.layout[k]);
@@ -551,14 +547,28 @@ export class Sharing {
     if (!same && this.corner && this.ground) this.compose();
   }
 
-  /** The screen, and the camera with it if there is one, as one picture. */
+  /** The screen, and the camera with it if there is one, as one picture: as the PC has it turned
+      to be sent, and as it is to be shown here. */
   compose() {
-    const { ground, corner, both } = this;
+    const { ground, corner, both, turns } = this;
     const [w, h] = [ground.width, ground.height];
     if (both.width !== w || both.height !== h) Object.assign(both, { width: w, height: h });
-    const on = both.getContext("2d", { alpha: false });
+    this.arrange(both, 0);
+    let sent = both;
+    if (corner?.picture && turns) this.arrange(sent = this.sheet(w, h), turns);
+    const frame = new VideoFrame(sent, { timestamp: Math.round(performance.now() * 1000) });
+    this.last?.close();
+    this.last = frame;
+    this.put(frame, w, h);
+    if (!corner) both.width = 0;
+  }
+
+  /** Draws the two on `canvas`, the camera turned by `turns` quarters. */
+  arrange(canvas, turns) {
+    const { ground, corner } = this;
+    const [w, h] = [canvas.width, canvas.height];
+    const on = canvas.getContext("2d", { alpha: false });
     if (corner?.picture) {
-      const { turns } = this;
       const [cw, ch] = turns % 2 ? [...corner.size].reverse() : corner.size;
       const [screen, camera] = places(w, h, cw, ch, this.layout);
       on.fillRect(0, 0, w, h);
@@ -568,11 +578,6 @@ export class Sharing {
     } else {
       on.drawImage(ground, 0, 0);
     }
-    const frame = new VideoFrame(both, { timestamp: Math.round(performance.now() * 1000) });
-    this.last?.close();
-    this.last = frame;
-    this.put(frame, w, h);
-    if (!corner) both.width = 0;
   }
 
   put(frame, w, h) {
@@ -733,7 +738,7 @@ export class Sharing {
       state: this.what,
       size: this.size?.replace(" ", " x "),
       codec: this.setting?.codec,
-      turned: this.turns > 0 && `${this.turns * 90} deg`,
+      "turned on the PC": this.turns > 0 && `${this.turns * 90} deg`,
       camera: this.what === "screen" ? (this.corner ? "over it" : this.cornerTrouble ?? "no") : undefined,
       sound: this.format?.sound ? "yes" : "no",
       "round trip": this.trip && `${Math.round(this.trip)} ms`,

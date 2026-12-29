@@ -495,9 +495,7 @@ function drawSharing() {
   $("share-screen").hidden = !canScreen();
   for (const id of ["share-camera", "share-screen"]) $(id).disabled = sharing.asking;
   $("share-turn").hidden = !sharing.canTurn;
-  $("share-both").hidden = !sharing.redrawn;
-  // It goes on under it: as it is, a turned one would show beside it.
-  $("share-video").classList.toggle("under", sharing.redrawn);
+  $("share-both").hidden = !sharing.corner;
   $("share-corner").hidden = sharing.what !== "screen" || !canCamera();
   $("share-corner").disabled = sharing.asking;
   $("share-corner").setAttribute("aria-pressed", !!sharing.corner);
@@ -505,9 +503,7 @@ function drawSharing() {
   // Still picked on the PC from before: whoever shares is to know first.
   $("share-what").textContent = me?.live ? t("remote-share-shown") : "";
   $("share-what").hidden = !me?.live;
-  const state = document.createElement("span");
-  state.textContent = t(live ? "show-live" : "remote-share-ready");
-  $("share-state").replaceChildren(state);
+  $("share-state").firstElementChild.hidden = !live;
   const can = canCamera() || canScreen();
   const says = (trouble) => (trouble ? t(trouble === "failed" ? "remote-failed" : `remote-share-${trouble}`) : "");
   $("share-trouble").textContent = can ? says(sharing.trouble) : t("remote-share-cant");
@@ -1556,6 +1552,9 @@ $("full").onclick = () => (document.fullscreenElement
   : document.documentElement.requestFullscreen());
 document.addEventListener("fullscreenchange", () => {
   const on = !!document.fullscreenElement;
+  // Nothing but the picture there: Debug is a step out of it away.
+  body.classList.toggle("full", on);
+  if (on && !$("debug-panel").hidden) $("debug").click();
   dress($("full"), on ? "minimize" : "maximize");
   $("full").setAttribute("aria-label", t(on ? "remote-full-screen-exit" : "remote-full-screen"));
 });

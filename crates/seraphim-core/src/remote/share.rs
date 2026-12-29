@@ -63,6 +63,28 @@ impl Format {
     pub fn is_fine(&self) -> bool {
         (1..=MAX_SIDE).contains(&self.width) && (1..=MAX_SIDE).contains(&self.height)
     }
+
+    /// How large the pictures are now, going by the shape of the latest small one: they
+    /// change it when the device or its camera is turned.
+    pub fn size_now(&self, still: Option<(u32, u32)>) -> (u32, u32) {
+        let first = (u32::from(self.width), u32::from(self.height));
+        let Some((w, h)) = still.filter(|(w, h)| *w > 0 && *h > 0) else {
+            return first;
+        };
+        // `n` of `of`, scaled to `to`: rounded, and never nothing.
+        let scaled = |n: u32, of: u32, to: u32| {
+            let n = (u64::from(n) * u64::from(to) + u64::from(of) / 2) / u64::from(of);
+            u32::try_from(n.max(1)).unwrap_or(to)
+        };
+        let (long, most) = (first.0.max(first.1), w.max(h));
+        // The small one's sides are rounded: the same shape is the very same size.
+        for (fw, fh) in [first, (first.1, first.0)] {
+            if scaled(fw, long, most).abs_diff(w) <= 1 && scaled(fh, long, most).abs_diff(h) <= 1 {
+                return (fw, fh);
+            }
+        }
+        (scaled(w, most, long), scaled(h, most, long))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -410,6 +432,27 @@ mod tests {
             at_ms,
             bytes: vec![7; 5],
         }
+    }
+
+    #[test]
+    fn the_size_follows_a_picture_that_turned() {
+        let f = Format {
+            width: 1920,
+            height: 1080,
+            ..SHARED
+        };
+        assert_eq!(f.size_now(None), (1920, 1080));
+        assert_eq!(f.size_now(Some((0, 5))), (1920, 1080));
+        assert_eq!(f.size_now(Some((480, 270))), (1920, 1080));
+        assert_eq!(f.size_now(Some((270, 480))), (1080, 1920));
+        assert_eq!(f.size_now(Some((480, 1))), (1920, 4));
+        let phone = Format {
+            width: 828,
+            height: 1792,
+            ..f
+        };
+        assert_eq!(phone.size_now(Some((222, 480))), (828, 1792));
+        assert_eq!(phone.size_now(Some((480, 222))), (1792, 828));
     }
 
     #[test]

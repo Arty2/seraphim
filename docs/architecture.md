@@ -216,6 +216,12 @@ aside never replace earlier ones (`settings::aside_path`: `.bad`, `.bad.2`, …)
 loading name monitors with `settings::redacted_id`, since they appear in Settings → Debug. There is no
 backwards compatibility for older formats before v0.1.0 ships.
 
+### Logs
+
+`logs\seraphim.<UTC date>.log`, one a day, a week kept. A day's stops at 10 MB with a line that says so (`core/logcap.rs`), so all
+of them stay under 70 MB whatever repeats. Settings → Debug has the last 50 warnings and errors, each cut at 1,000 characters; a device's
+Debug, its page's last 3 errors, in its memory only. mpv writes none.
+
 ### Crash reports
 
 `logs\crash-<UTC date>-<time>.txt`, one per crash, formatted by `core/crash.rs`:

@@ -93,7 +93,8 @@ body:not([data-view="control"]) {
 #blocked svg { width: 48px; height: 48px; fill: currentColor; }
 :is(#blocked, #away) p { max-width: 420px; }
 
-/* Watch: the screen and nothing else; a tap brings its buttons for a while. */
+/* Watch: the screen and nothing else; a tap brings its buttons for a while, as it does Debug's
+   on Share. */
 body {
   --edge: clamp(24px, 5vmin, 56px);
   --left: calc(var(--edge) + env(safe-area-inset-left)); --right: calc(var(--edge) + env(safe-area-inset-right));
@@ -108,8 +109,9 @@ body[data-view="control"] :is(#over, #debug-panel), body[data-view=""] #over { d
 #over .btn.on { background: #fff; border-color: #fff; color: #000; }
 #over .btn:not(.on):active { background: #000; }
 #over .btn:active { opacity: .7; }
-body:is(.touched, :not([data-view="watch"])) #over { opacity: 1; }
-body:is(.touched, :not([data-view="watch"])) #over .btn { pointer-events: auto; }
+body:is(.touched, :not([data-view="watch"]):not([data-view="share"])) #over { opacity: 1; }
+body:is(.touched, :not([data-view="watch"]):not([data-view="share"])) #over .btn { pointer-events: auto; }
+body.full #over .btn:is(#debug, #debug-code) { display: none; }
 body:not(.touched) #watch { cursor: none; }
 /* Those of a picture. */
 body:not([data-view="watch"]) #over .btn:not(#debug):not(#debug-code) { display: none; }
@@ -118,17 +120,16 @@ body:not([data-view="watch"]) #over .btn:not(#debug):not(#debug-code) { display:
 #share { position: fixed; inset: 0; background: #000; flex-direction: column; align-items: center; justify-content: center; }
 #share.live::after { content: ""; position: absolute; inset: 0; border: 6px solid var(--live); pointer-events: none; }
 #share-video, #share-both { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-#share-video.under { opacity: 0; }
 #share-choose { display: flex; flex-direction: column; gap: 20px; padding: 24px; text-align: center; max-width: 420px; }
 #share-choose .row { justify-content: center; }
 #share .btn { flex: 0 1 auto; min-width: 120px; background: #000; }
 #share .btn.on { background: #fff; border-color: #fff; color: #000; }
+#share #share-stop { background: var(--live); border-color: var(--live); color: var(--live-ink); }
 #share-turn.btn { min-width: var(--tall); }
 #share-on { position: absolute; z-index: 1; left: var(--left); right: var(--right); bottom: var(--bottom); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 #share-state, #share-corner-trouble { flex: 1 0 100%; text-align: center; }
 #share-corner-trouble:empty { display: none; }
-#share-state span { display: inline-block; padding: 4px 10px; background: rgb(0 0 0 / .6); border-radius: 4px; }
-#share.live #share-state span { background: var(--live); color: var(--live-ink); font-weight: 600; }
+#share-state span { display: inline-block; padding: 4px 10px; border-radius: 4px; background: var(--live); color: var(--live-ink); font-weight: 600; }
 #no-choice { padding: 24px; color: var(--text2); }
 #watch-stage { flex: none; width: 100%; height: 100%; overflow: hidden; }
 #cant-play { position: absolute; left: var(--left); bottom: var(--bottom); padding: 4px 8px; font-size: 13px; color: var(--text2); background: rgb(0 0 0 / .6); border-radius: 4px; }
