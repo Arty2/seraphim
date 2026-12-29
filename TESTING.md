@@ -499,6 +499,10 @@ Needs a phone or tablet on the PC's network; two are better.
       wrong PINs make it wait. Devices lists it by the nickname, or by its browser when that was left empty.
 - [ ] Devices: tips stay inside the window; Copy (over Share) copies `https://address:port`,
       without the PIN.
+- [ ] Devices: the first device's buttons are whole; one border at the top; Pin keeps it above
+      other apps; Disable asks for a second click; with a device in, the PIN is dots until the eye.
+- [ ] A sharing device shows on the canvas by nickname as Sharing, not Disconnected. Reveal holds
+      for 3 s with its tone, without flashing.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
 - [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick

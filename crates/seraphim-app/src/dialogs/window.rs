@@ -146,11 +146,13 @@ pub fn header(
 /// The line round a window of its own, which has no edge without a title bar.
 pub fn edge(ui: &Ui) {
     if !ui.ctx().embed_viewports() {
-        ui.painter().rect_stroke(
-            ui.ctx().content_rect(),
-            0.0,
-            Stroke::new(1.0, theme::LINE2),
-            egui::StrokeKind::Inside,
-        );
+        // Not along the top: a frameless window has Windows's own line there, and a second
+        // one under it reads as a double border.
+        let r = ui.ctx().content_rect().shrink(0.5);
+        let stroke = Stroke::new(1.0, theme::LINE2);
+        let p = ui.painter();
+        p.vline(r.left(), r.y_range(), stroke);
+        p.vline(r.right(), r.y_range(), stroke);
+        p.hline(r.x_range(), r.bottom(), stroke);
     }
 }

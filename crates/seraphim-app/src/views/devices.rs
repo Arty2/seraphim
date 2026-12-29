@@ -34,6 +34,8 @@ const DIVIDER_ROOM: f32 = 6.0;
 const ROLES: f32 = 3.0;
 /// The fingerprint's bytes on one line: half of SHA-256's, which fit [`WIDTH`].
 const PRINT_BYTES: usize = 16;
+/// Above the first device: how far its header's buttons reach over its square.
+const HEADROOM: f32 = theme::BUTTON_H / 2.0 - super::canvas::MARKER_DROP - theme::ICON_SMALL / 2.0;
 /// The PIN's size: read across a room.
 const PIN_SIZE: f32 = 26.0;
 /// In the PIN's place while the server is off.
@@ -55,6 +57,11 @@ pub fn closed(ctx: &egui::Context) {
     window::forget_place(ctx, WINDOW);
 }
 
+/// Whether the window is pinned above others, kept while Seraphim runs.
+fn pinned_id() -> Id {
+    Id::unique("devices window pinned")
+}
+
 /// The window: moved by its header, as Settings is, and as tall as what's in it.
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let ctx = ui.ctx().clone();
@@ -64,7 +71,14 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .unwrap_or(FIRST_H);
     let title = app.i18n.t("devices");
     let size = vec2(WIDTH + 2.0 * PAD, height);
-    let builder = window::builder(&ctx, app, WINDOW, &title, size);
+    let pinned = ctx
+        .data(|d| d.get_temp::<bool>(pinned_id()))
+        .unwrap_or(false);
+    let mut builder = window::builder(&ctx, app, WINDOW, &title, size);
+    // Pinned, it stays above other windows.
+    if pinned {
+        builder = builder.with_window_level(egui::WindowLevel::AlwaysOnTop);
+    }
     // Tips are drawn in this window and cut off at its edge: none wider than what's in it.
     let tooltip_width = ctx.global_style().spacing.tooltip_width;
     ctx.global_style_mut(|s| s.spacing.tooltip_width = WIDTH - PAD);
@@ -78,18 +92,39 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let mut switched = false;
             let on = app.remote.is_on();
             let trouble = |ui: &mut Ui, title| trouble_mark(ui, app, title, out);
+            let mut pin = pinned;
             if window::header(ui, app, header, Icon::Devices, &title, trouble, |ui| {
-                switched = crate::widgets::toggle_saying(
-                    ui,
-                    on,
-                    true,
-                    &app.i18n.t("devices-enabled"),
-                    &app.i18n.t("devices-disabled"),
-                )
-                .on_hover_text(app.i18n.t("devices-switch-tip"))
-                .clicked();
+                let (icon, tip) = if pinned {
+                    (Icon::PinFilled, "devices-unpin-tip")
+                } else {
+                    (Icon::Pin, "devices-pin-tip")
+                };
+                let button = Btn::icon(icon).kind(Kind::Quiet).on(pinned);
+                if button.tip(&app.i18n.t(tip)).show(ui).clicked() {
+                    pin = !pinned;
+                }
+                // Off takes a second click: it drops every device.
+                let sure = Id::unique("devices off");
+                let asks = on && crate::widgets::asks(ui, sure);
+                let word = app.i18n.t(if asks {
+                    "devices-off-sure"
+                } else {
+                    "devices-enabled"
+                });
+                let off = app.i18n.t("devices-disabled");
+                let click = crate::widgets::toggle_saying(ui, on, true, &word, &off)
+                    .on_hover_text(app.i18n.t("devices-switch-tip"));
+                switched = if on {
+                    crate::widgets::ask_first(ui, sure, &click)
+                } else {
+                    click.clicked()
+                };
             }) {
                 out.push(Command::OpenDevices(false));
+            }
+            if pin != pinned {
+                ui.data_mut(|d| d.insert_temp(pinned_id(), pin));
+                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
             }
             if switched {
                 out.push(Command::Remote(Ask::On(!on)));
@@ -185,6 +220,9 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::ScrollArea::vertical()
                 .max_height(LIST_MAX)
                 .show(ui, |ui| {
+                    // A header's buttons stand higher than its square: the list's top
+                    // would cut them off.
+                    ui.add_space(HEADROOM);
                     for (i, d) in devices.iter().enumerate() {
                         if i > 0 {
                             ui.add_space(DEVICE_GAP);
@@ -324,7 +362,16 @@ fn pin_row(
 ) {
     let t = |id: &str| app.i18n.t(id);
     ui.horizontal(|ui| {
-        let pin = status.map_or_else(|| NO_PIN.to_owned(), |s| s.pin.to_string());
+        let real = status.map(|s| s.pin.to_string());
+        // With a device in, the PIN is shown only when asked for; a new one hides again.
+        let taken = status.is_some_and(|s| s.devices.iter().any(|d| d.connected));
+        let shown_id = Id::unique("devices pin shown");
+        let shown = ui.data(|d| d.get_temp::<String>(shown_id));
+        let hidden = taken && (shown.is_none() || shown != real);
+        let pin = real
+            .clone()
+            .filter(|_| !hidden)
+            .unwrap_or_else(|| NO_PIN.to_owned());
         let font = egui::FontId::monospace(PIN_SIZE);
         let g = ui.painter().layout_no_wrap(pin, font, theme::TEXT);
         let size = vec2(g.size().x, theme::BUTTON_H);
@@ -341,6 +388,28 @@ fn pin_row(
                 .clicked()
             {
                 out.push(Command::CopyText(link.to_owned()));
+            }
+            if taken {
+                let (icon, tip) = if hidden {
+                    (Icon::View, "devices-show-pin-tip")
+                } else {
+                    (Icon::ViewOff, "devices-hide-pin-tip")
+                };
+                if Btn::icon(icon)
+                    .kind(Kind::Quiet)
+                    .tip(&t(tip))
+                    .show(ui)
+                    .clicked()
+                {
+                    // The PIN shown, not just that it is: a new one starts hidden.
+                    let show = real.clone().filter(|_| hidden);
+                    ui.data_mut(|d| {
+                        d.remove::<String>(shown_id);
+                        if let Some(pin) = show {
+                            d.insert_temp(shown_id, pin);
+                        }
+                    });
+                }
             }
             if Btn::icon(Icon::Renew)
                 .kind(Kind::Quiet)

@@ -126,7 +126,7 @@ directly on the local network, so no discovery, signalling or relay is needed.
 
 | `?s=` | What |
 |---|---|
-| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices (reveal, disconnect, forget) |
+| `devices` | Devices (first in the toolbar): on/off, the address, a QR code, the PIN, the devices (reveal, disconnect, forget); it can be pinned on top, turning it off takes two clicks, and the PIN hides once a device is in |
 | `phone-pin` | The page before the PIN, and after three wrong ones |
 
 The newer sketches in [`remote-control-join.html`](../../design/mockups/remote-control-join.html)

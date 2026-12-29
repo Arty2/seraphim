@@ -504,9 +504,10 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
             .chain(gone)
             .chain(virtuals)
     };
-    // The devices that control the show have a card like those, under the main display.
-    let controllers = views::virtual_screens::controllers(app);
-    let main = (monitors.iter().position(|m| m.primary)).filter(|_| !controllers.is_empty());
+    // The devices that control the show, or share with no screen of their own, have a
+    // card like those, under the main display.
+    let loose = views::virtual_screens::loose(app);
+    let main = (monitors.iter().position(|m| m.primary)).filter(|_| !loose.is_empty());
     let is_under = |si: usize| {
         let r = &world[si];
         world.iter().enumerate().any(|(j, o)| {
@@ -1102,7 +1103,7 @@ fn tiles(ui: &mut Ui, app: &SeraphimApp, rect: Rect, out: &mut Vec<Command>) {
         floating_header(ui, app, m, f, out);
     }
     if let Some(f) = &controller_card {
-        controller_header(ui, app, &controllers, f);
+        controller_header(ui, app, &loose, f);
     }
     for (d, f) in &gone_floating {
         gone_floating_header(ui, app, d, f, out);
@@ -1681,8 +1682,13 @@ fn floating_header(
     header(ui, app, m, f.header, selected, None, out);
 }
 
-/// The connected devices that control the show: their names, and where they are.
-fn controller_header(ui: &Ui, app: &SeraphimApp, devices: &[(String, Reached)], f: &Floating) {
+/// The connected devices with no screen: their names, and where they are.
+fn controller_header(
+    ui: &Ui,
+    app: &SeraphimApp,
+    devices: &[views::virtual_screens::Loose],
+    f: &Floating,
+) {
     let p = ui.painter();
     p.rect_filled(f.tile, CornerRadius::ZERO, BOX_FILL);
     p.rect_stroke(
@@ -1691,18 +1697,30 @@ fn controller_header(ui: &Ui, app: &SeraphimApp, devices: &[(String, Reached)], 
         Stroke::new(TILE_BORDER, theme::LINE2),
         StrokeKind::Inside,
     );
-    let names: Vec<&str> = devices.iter().map(|(name, _)| name.as_str()).collect();
+    let names: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
     let names = names.join(", ");
-    let at: Vec<Reached> = devices.iter().map(|(_, r)| *r).collect();
-    let what = views::virtual_screens::reached_line(&at);
-    let tip = format!("{names}\n{}", app.i18n.t("devices-control-tip"));
+    let at: Vec<Reached> = devices.iter().map(|d| d.at).collect();
+    let mut what = views::virtual_screens::reached_line(&at);
+    // Controls come first: the first one shares only when all do.
+    let sharing = devices.first().is_some_and(|d| d.shares);
+    let tip = if sharing {
+        what = format!("{} · {what}", app.i18n.t("canvas-sharing"));
+        "devices-share-role-tip"
+    } else {
+        "devices-control-tip"
+    };
+    let tip = format!("{names}\n{}", app.i18n.t(tip));
     ui.interact(f.tile, Id::unique("controllers"), Sense::hover())
         .on_hover_text(tip);
     let badge = Rect::from_min_size(
         pos2(f.header.left(), f.header.center().y - 15.0),
         vec2(30.0, 30.0),
     );
-    crate::widgets::controller_badge(ui, badge, theme::BG3, theme::LINE2);
+    if sharing {
+        crate::widgets::sharer_badge(ui, badge, Icon::Video, theme::BG3, theme::LINE2);
+    } else {
+        crate::widgets::controller_badge(ui, badge, theme::BG3, theme::LINE2);
+    }
     let left = badge.right() + 9.0;
     let w = f.header.right() - left;
     if w < 20.0 {
