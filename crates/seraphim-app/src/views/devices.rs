@@ -387,7 +387,8 @@ fn device(
             }
             Role::Share => {
                 edit_row(ui, &t("devices-shares"), false, |ui| {
-                    share_state(ui, app, d)
+                    turn_button(ui, app, d, out);
+                    share_state(ui, app, d);
                 });
             }
             Role::Control => {}
@@ -397,6 +398,20 @@ fn device(
             layout_row(ui, app, d, out);
         }
     });
+}
+
+/// Turns the camera a quarter clockwise, while the device sends it, by itself or with its
+/// screen.
+fn turn_button(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
+    if !matches!(sends(d), Some(Sends::Camera | Sends::Both)) {
+        return;
+    }
+    let degrees = u32::from(d.layout.turns % 4) * 90;
+    let tip = (app.i18n).t_args("devices-turn-tip", &[("degrees", degrees.into())]);
+    let button = Btn::icon(Icon::RotateClockwise).on(degrees != 0).tip(&tip);
+    if button.show(ui).clicked() {
+        out.push(Command::Remote(Ask::Layout(d.id, d.layout.turned())));
+    }
 }
 
 /// Where the camera is while the device sends its screen too, and which of them is large:
@@ -512,7 +527,12 @@ fn share_state(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView) {
         None => (app.i18n.t("devices-shares-not"), theme::TEXT3),
         Some(s) if s.lost => (app.i18n.t("devices-shares-lost"), theme::WARNING_ORANGE),
         Some(s) => {
-            let size = format!("{} × {}", s.format.width, s.format.height);
+            let (mut w, mut h) = (s.format.width, s.format.height);
+            // It's as the camera gives it.
+            if s.sends == Some(Sends::Camera) && d.layout.on_its_side() {
+                (w, h) = (h, w);
+            }
+            let size = format!("{w} × {h}");
             let what = s.sends.map(|sends| match sends {
                 Sends::Camera => "devices-sends-camera",
                 Sends::Screen => "devices-sends-screen",

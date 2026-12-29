@@ -513,6 +513,9 @@ Needs a phone or tablet on the PC's network; two are better.
 - [ ] **The camera over the screen**: with a laptop's slides shared, Camera on its page: the camera is in the bottom right corner (or where Devices has it), on
       the page and on the display, and moves while the slide stands still, also with the page behind the slides. Devices says "Screen and Camera" with a screen as
       its badge, and has a row under it: five icons as large as buttons, one for each place, and the Swap button: the display and the page follow at once. After Seraphim restarts, Devices still has them. Camera on the page again: gone, and its light off, and so is the row; a phone never has it.
+- [ ] **The camera turned**: with a phone's camera on a display, the turn button in Devices' Shares row, four times: 90, 180, 270 and back,
+      clockwise, on the phone, in the Show panel and on the display, whole each time, and the size beside it swaps. The same with a laptop's screen and camera, in a corner,
+      side by side and swapped: only the camera turns. After Seraphim restarts it's still turned.
 - [ ] **Two displays, one muted**: the same laptop's tab on two displays with media of their own, Mute on the first: the second is heard.
 - [ ] **Share, ended**: Stop on the phone, or the browser's own: the display goes black at once; the panel says the phone shares nothing. The phone now says
       "On a display now"; Camera: it's back. Wi-Fi off for 5 s: the last picture stays, Devices says "Connection lost", and it goes on by itself, no later than before.
