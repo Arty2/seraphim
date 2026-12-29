@@ -42,12 +42,14 @@ Content-Security-Policy the remote sends today:
 
 Then, with what's built, the same browser and mpv 0.37 on Linux:
 
-- A made-up camera and a shared tab with a tone, both 1920 × 1080 as H.264, the tab's sound as Opus:
+- A made-up camera at 1920 × 1080 and a real shared tab with a tone, as H.264, the tab's sound as Opus:
   the film read back whole. A static page, and a page behind another tab, go on being sent.
 - mpv, fed film at the speed it's made, stays 0.2 s behind it, 0.35 s with sound. A picture that
   turns from wide to tall in the middle plays on. After a second with nothing, mpv plays a little
   faster until it has caught up. A shared tab that says nothing would hold the pictures up for good:
   silence is written in its place.
+- The camera over a real tab: about 20 pictures a second with a slide that stands still, 30 with a page
+  that moves, also from a page behind the shared tab.
 - Another role, both ways between all three: the page changes at once and lets go of the camera.
 
 **Not tried:** Windows, Safari, Firefox, any phone, real Wi-Fi, a graphics chip's encoder, and the
@@ -108,6 +110,15 @@ Following from those:
    show the camera mark, as for any camera.
 10. **Aim: under half a second** from the device to the display on good Wi-Fi. Fine for slides and a
     wide shot; not for a speaker's face beside their own voice.
+
+## The camera over the screen
+
+By the owner (2026-12-29). While a computer shares its screen, **Camera** beside Stop puts its camera in the
+a corner, and takes it off again. Where is chosen on the PC, for each device, under Remote Devices, and is saved
+with the device (`Layout` in core's `remote/devices.rs`): **Camera**, one of the four corners (bottom right at
+first; a quarter of the width at most) or Side by Side, and **Swap**, the camera large and the screen small. The
+page makes one picture of the two (`compose` in `share.js`), so the PC gets one film as ever, and the page
+shows just what's sent. Only the device can switch its camera on.
 
 ## Sound
 

@@ -181,6 +181,7 @@ async function start() {
     if (me && me.role !== next.me.role) leaveRole();
     me = next.me;
     show = next.show;
+    sharing.place(me.layout);
     tellClock();
     if (asked) reveal();
     body.dataset.view = me.role;
@@ -475,10 +476,11 @@ function keepPictures(named) {
 }
 
 /** This device's camera or screen, on its way to the PC. */
-const sharing = new Sharing($("share-video"), () => drawSharing());
+const sharing = new Sharing($("share-video"), $("share-both"), () => drawSharing());
 $("share-camera").onclick = () => sharing.camera();
 $("share-screen").onclick = () => sharing.screen();
 $("share-turn").onclick = () => sharing.turnCamera();
+$("share-corner").onclick = () => sharing.toggleCorner();
 $("share-stop").onclick = () => sharing.stop();
 // Closed, or another page in its place: the PC needn't wait to find out.
 addEventListener("pagehide", () => sharing.stop());
@@ -493,14 +495,21 @@ function drawSharing() {
   $("share-screen").hidden = !canScreen();
   for (const id of ["share-camera", "share-screen"]) $(id).disabled = sharing.asking;
   $("share-turn").hidden = !sharing.canTurn;
+  $("share-both").hidden = !sharing.corner;
+  $("share-corner").hidden = sharing.what !== "screen" || !canCamera();
+  $("share-corner").disabled = sharing.asking;
+  $("share-corner").setAttribute("aria-pressed", !!sharing.corner);
+  $("share-corner").classList.toggle("on", !!sharing.corner);
   // Still picked on the PC from before: whoever shares is to know first.
-  $("share-what").textContent = t(me?.live ? "remote-share-shown" : "remote-share");
+  $("share-what").textContent = me?.live ? t("remote-share-shown") : "";
+  $("share-what").hidden = !me?.live;
   const state = document.createElement("span");
   state.textContent = t(live ? "show-live" : "remote-share-ready");
   $("share-state").replaceChildren(state);
   const can = canCamera() || canScreen();
-  const trouble = sharing.trouble === "failed" ? "remote-failed" : sharing.trouble && `remote-share-${sharing.trouble}`;
-  $("share-trouble").textContent = can ? (trouble ? t(trouble) : "") : t("remote-share-cant");
+  const says = (trouble) => (trouble ? t(trouble === "failed" ? "remote-failed" : `remote-share-${trouble}`) : "");
+  $("share-trouble").textContent = can ? says(sharing.trouble) : t("remote-share-cant");
+  $("share-corner-trouble").textContent = says(sharing.cornerTrouble);
 }
 
 /** What a screen is called by: a display's number, a virtual screen's letter (V1 is A). */

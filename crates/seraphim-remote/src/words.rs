@@ -26,7 +26,6 @@ pub const WORDS: &[&str] = &[
     "remote-debug-audio",
     "remote-debug-errors",
     "remote-debug-sharing",
-    "remote-share",
     "remote-share-camera",
     "remote-share-screen",
     "remote-share-turn",

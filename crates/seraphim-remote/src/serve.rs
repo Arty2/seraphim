@@ -523,6 +523,8 @@ fn view(i: &crate::Inner, id: DeviceId) -> Option<Value> {
             "flash": i.flashes.get(&id).copied().unwrap_or(0),
             // What it shares is on a display now.
             "live": i.live_shares.contains(&id),
+            // How it puts its screen and its camera together.
+            "layout": d.layout,
             "address": i.reached.get(&id).map(|r| r.address),
             "server": env!("CARGO_PKG_VERSION"),
         },

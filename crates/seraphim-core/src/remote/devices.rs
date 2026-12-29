@@ -37,6 +37,28 @@ pub enum Role {
     Control,
 }
 
+/// Where the camera of a device that shares its screen is, with both on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Place {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    #[default]
+    BottomRight,
+    /// Beside the screen, as large as it.
+    Side,
+}
+
+/// How a device puts its screen and its camera together. Its page does it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    pub place: Place,
+    /// The camera large and the screen in its place; side by side, the camera at the left.
+    pub swapped: bool,
+}
+
 /// A device's name here while Seraphim runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DeviceId(u32);
@@ -74,6 +96,9 @@ pub struct Device {
     /// [`super::state::State::watched`].
     #[serde(default)]
     pub screen: Option<String>,
+    /// For when it shares its screen and its camera together.
+    #[serde(default)]
+    pub layout: Layout,
     token: TokenHash,
     /// Unix seconds.
     pub first_seen: i64,
@@ -155,6 +180,7 @@ impl Devices {
             name: clean_name(name),
             role: Role::default(),
             screen: None,
+            layout: Layout::default(),
             token,
             first_seen: now,
             last_seen: now,
@@ -458,11 +484,23 @@ mod tests {
         let a = d.join("Phone", TokenHash::of("a"), 0, |_| false).unwrap();
         let b = d.join("Laptop", TokenHash::of("b"), 0, |_| false).unwrap();
         d.get_mut(a).unwrap().role = Role::Share;
+        let layout = Layout {
+            place: Place::TopLeft,
+            swapped: true,
+        };
+        d.get_mut(a).unwrap().layout = layout;
         let path = file("shares.toml");
         crate::settings::write_atomic(&path, d.to_toml().unwrap().as_bytes()).unwrap();
         let back = Devices::load(&path).devices;
         let again = back.get(back.find("a").unwrap()).unwrap();
-        assert_eq!(again.role, Role::Share);
+        assert_eq!((again.role, again.layout), (Role::Share, layout));
+        // The file of a version without it.
+        let old = r#"name = "a"
+token = "t"
+first_seen = 0
+last_seen = 0"#;
+        let old: Device = toml::from_str(old).unwrap();
+        assert_eq!(old.layout, Layout::default());
         assert_eq!(again.key(), d.get(a).unwrap().key());
         assert_ne!(again.key(), d.get(b).unwrap().key());
         // It doesn't get anyone in.

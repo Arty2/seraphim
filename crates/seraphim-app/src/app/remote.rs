@@ -12,7 +12,7 @@ use egui::Context;
 use seraphim_core::control::Reply;
 use seraphim_core::model::{IRect, MonitorKey};
 use seraphim_core::remote::Refused;
-use seraphim_core::remote::devices::{Device, DeviceId, Devices, Reached, Role, TokenHash};
+use seraphim_core::remote::devices::{Device, DeviceId, Devices, Layout, Reached, Role, TokenHash};
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
 use seraphim_core::remote::share::{Codec, Format};
@@ -47,6 +47,8 @@ pub enum Ask {
     /// Which of the PC's addresses the link and the QR code hold.
     Address(Ipv4Addr),
     Role(DeviceId, Role),
+    /// How it puts its screen and its camera together.
+    Layout(DeviceId, Layout),
     /// What a device that only mirrors shows.
     Show(DeviceId, Shows),
     Rename(DeviceId, String),
@@ -130,6 +132,7 @@ impl MadeUp {
             last_seen: d.last_seen,
             reached: self.reached.get(&id).copied().filter(|_| !d.is_blocked()),
             key: d.key().to_owned(),
+            layout: d.layout,
             share: (d.role == Role::Share && !d.is_blocked()).then_some(ShareView {
                 run: 1,
                 format: Format {
@@ -155,6 +158,11 @@ impl MadeUp {
             Ask::Role(id, role) => {
                 if let Some(d) = self.devices.get_mut(id) {
                     d.role = role;
+                }
+            }
+            Ask::Layout(id, layout) => {
+                if let Some(d) = self.devices.get_mut(id) {
+                    d.layout = layout;
                 }
             }
             Ask::Rename(id, name) => self.devices.rename(id, &name),
@@ -1122,6 +1130,7 @@ impl SeraphimApp {
                 }
             }
             Ask::Role(id, role) => server.set_role(id, role),
+            Ask::Layout(id, layout) => server.set_layout(id, layout),
             // Done above.
             Ask::Show(..) => {}
             Ask::Rename(id, name) => server.rename(id, &name),

@@ -820,6 +820,8 @@ struct MpvShared {
     clock: Mutex<Option<Clock>>,
     /// Up to where the film it's fed has gone, seconds, as `f64` bits (negative: it's a file).
     fed: AtomicU64,
+    /// The player was let go of: the thread that feeds it ends.
+    gone: AtomicBool,
     told: Mutex<Told>,
 }
 
@@ -847,6 +849,7 @@ impl MpvShared {
             paused: AtomicBool::new(paused),
             clock: Mutex::default(),
             fed: AtomicU64::new((-1.0f64).to_bits()),
+            gone: AtomicBool::new(false),
             told: Mutex::new(Told {
                 playing,
                 opened: Instant::now(),
@@ -1041,6 +1044,7 @@ impl Mpv {
 impl Drop for Mpv {
     fn drop(&mut self) {
         self.send(core_video::mpv_command(&["quit".into()]));
+        self.shared.gone.store(true, Ordering::Relaxed);
         // Closing the channel ends the pipe thread.
         self.tx = None;
         let Some(mut p) = self.process.take() else {
@@ -1072,6 +1076,10 @@ impl Drop for Mpv {
 /// more, and this waits: then the film goes on from its newest picture.
 fn keep_fed(mut film: Box<dyn Film>, mut to: ChildStdin, shared: &MpvShared) {
     while let Some(more) = film.read(FEED_WAIT) {
+        // A device that's lost sends nothing for the write to fail at.
+        if shared.gone.load(Ordering::Relaxed) {
+            return;
+        }
         if more.is_empty() {
             continue;
         }

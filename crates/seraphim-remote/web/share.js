@@ -27,6 +27,12 @@ const MAX_BODY = 1_900_000;
 const TRY_AGAIN_MS = 700;
 /** An encoder that failed sooner than this won't do at all. */
 const ENCODER_LASTS_MS = 3000;
+/** The small one of a shared screen and the camera: how much of the picture's width and its height it takes at the most,
+    and how far it is from the edges, of the shorter side. */
+const CORNER = [0.25, 0.35];
+const CORNER_GAP = 0.025;
+/** A screen that gave no picture for this long stands still: the camera's own set the pace. */
+const STANDS_MS = 60;
 const ANSWER_MS = 8000;
 /** Best first: high, main and baseline at a level that has 1080p30, then what's free. */
 const CODECS = [["avc1.640028", "h264"], ["avc1.4d0028", "h264"], ["avc1.42e028", "h264"], ["vp8", "vp8"]];
@@ -40,6 +46,30 @@ export function sizeFor(w, h) {
   const by = Math.min(1, LONG / Math.max(w, h), SHORT / Math.min(w, h));
   const even = (n) => Math.max(2, Math.round((n * by) / 2) * 2);
   return [even(w), even(h)];
+}
+
+/** As large as it gets within a box, its shape kept, in the middle of it. */
+function fit(cw, ch, x, y, w, h) {
+  const by = Math.min(w / cw, h / ch);
+  return [x + (w - cw * by) / 2, y + (h - ch * by) / 2, cw * by, ch * by];
+}
+
+/** Where the screen and the camera (`cw` by `ch`) are in a picture as large as the screen, `w` by
+    `h`: x, y, width and height of each. `layout` is the PC's (core's devices.rs). */
+export function places(w, h, cw, ch, { place = "bottom-right", swapped = false } = {}) {
+  const round = (box) => box.map(Math.round);
+  if (place === "side") {
+    const [left, right] = [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]];
+    return [round(fit(w, h, ...(swapped ? right : left))), round(fit(cw, ch, ...(swapped ? left : right)))];
+  }
+  const [sw, sh] = swapped ? [w, h] : [cw, ch];
+  const by = Math.min((w * CORNER[0]) / sw, (h * CORNER[1]) / sh);
+  const gap = Math.min(w, h) * CORNER_GAP;
+  const [width, height] = [sw * by, sh * by];
+  const small = round([
+    place.endsWith("left") ? gap : w - gap - width, place.startsWith("top") ? gap : h - gap - height, width, height,
+  ]);
+  return swapped ? [small, round(fit(cw, ch, 0, 0, w, h))] : [[0, 0, w, h], small];
 }
 
 /** One body of units (core's share.rs, `units`), and those that didn't fit in it. */
@@ -71,12 +101,22 @@ export const canCamera = () => typeof VideoEncoder !== "undefined" && !!navigato
 /** No phone or tablet has it. */
 export const canScreen = () => typeof VideoEncoder !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
 
+const KNOWN = { NotAllowedError: "denied", NotFoundError: "none" };
+const endTracks = (stream) => stream?.getTracks().forEach((track) => { track.onended = null; track.stop(); });
+
 const within = (ms) => AbortSignal.timeout?.(ms);
 
 export class Sharing {
-  /** `video` shows what's sent; `changed` is called when it starts, stops or changes. */
-  constructor(video, changed) {
+  /** `video` shows what's sent, or `both` does while the camera is over the screen; `changed`
+      is called when it starts, stops or changes. */
+  constructor(video, both, changed) {
     this.video = video;
+    this.both = both;
+    /** The camera over the screen: its stream and its last picture. */
+    this.corner = null;
+    this.cornerTrouble = null;
+    /** How the two are put together: the PC says. */
+    this.layout = {};
     this.changed = changed;
     /** "camera", "screen", or none. */
     this.what = null;
@@ -131,9 +171,8 @@ export class Sharing {
       stream?.getTracks().forEach((track) => track.stop());
       if (turn === this.turn) {
         this.stop();
-        const known = { NotAllowedError: "denied", NotFoundError: "none" };
         // Its list of screens closed again without choosing isn't trouble.
-        this.trouble = what === "screen" && e.name === "NotAllowedError" ? null : known[e.name] ?? "failed";
+        this.trouble = what === "screen" && e.name === "NotAllowedError" ? null : KNOWN[e.name] ?? "failed";
         this.why = e.message;
       }
     }
@@ -146,7 +185,8 @@ export class Sharing {
     const run = this.run;
     this.turn += 1;
     this.asking = false;
-    this.stream?.getTracks().forEach((track) => { track.onended = null; track.stop(); });
+    endTracks(this.stream);
+    this.letCorner();
     this.reader?.cancel().catch(() => {});
     this.listener?.cancel().catch(() => {});
     for (const encoder of [this.pictures, this.sound]) if (encoder && encoder.state !== "closed") encoder.close();
@@ -156,13 +196,24 @@ export class Sharing {
     Object.assign(this, {
       what: null, stream: null, reader: null, listener: null, pictures: null, sound: null, last: null, worker: null,
       run: null, format: null, waiting: [], canTurn: false, facing: undefined, slow: false, redraw: false,
+      ground: null, cornerTrouble: null,
     });
-    if (tell && run) {
-      fetch("/share/stop", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run }), keepalive: true,
-      }).catch(() => {});
-    }
+    if (tell && run) this.end(run);
     this.changed();
+  }
+
+  end(run) {
+    fetch("/share/stop", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run }), keepalive: true,
+    }).catch(() => {});
+  }
+
+  /** Nothing that waits is sent, nor any picture before the next whole one: it would need
+      those left out. */
+  drop() {
+    this.waiting = [];
+    this.whole = true;
+    this.broken = true;
   }
 
   /** The link was lost: when it's back, the PC may be another Seraphim, that knows no run. */
@@ -298,11 +349,14 @@ export class Sharing {
     });
     if (!got.ok) throw Object.assign(new Error(`start answered ${got.status}`), { status: got.status });
     const { run } = await got.json();
-    if (turn !== this.turn) throw new Error("stopped meanwhile");
+    if (turn !== this.turn) {
+      // Nobody else knows of this run.
+      this.end(run);
+      throw new Error("stopped meanwhile");
+    }
     this.run = run;
     this.opened = this.link;
-    this.waiting = [];
-    this.whole = true;
+    this.drop();
   }
 
   broke(turn, e) {
@@ -347,6 +401,12 @@ export class Sharing {
       side, and only say so. */
   take(picture, width, height) {
     const [w, h] = sizeFor(width, height);
+    if (this.corner) {
+      this.lay(picture, w, h);
+      this.screenAt = performance.now();
+      this.compose();
+      return;
+    }
     const as = { timestamp: Math.round(performance.now() * 1000) };
     const plain = !this.redraw && picture instanceof VideoFrame && !picture.rotation && !picture.flip
       && picture.codedWidth === w && picture.codedHeight === h;
@@ -362,6 +422,127 @@ export class Sharing {
     this.last?.close();
     this.last = frame;
     this.put(frame, w, h);
+  }
+
+  // --- The camera over the screen ---
+
+  /** Puts the camera in a corner of the shared screen, or takes it off again. */
+  async toggleCorner() {
+    if (this.what !== "screen" || this.asking) return;
+    if (this.corner) {
+      this.letCorner();
+      // As it was, also where nothing on the screen moves.
+      if (this.ground) this.compose();
+      this.ground = null;
+      this.changed();
+      return;
+    }
+    const turn = this.turn;
+    this.asking = true;
+    this.cornerTrouble = null;
+    this.changed();
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: FPS }, facingMode: { ideal: "user" } },
+      });
+    } catch (e) {
+      if (turn !== this.turn) return;
+      this.asking = false;
+      this.cornerTrouble = KNOWN[e.name] ?? "failed";
+      this.why = e.message;
+      this.changed();
+      return;
+    }
+    if (turn !== this.turn) return endTracks(stream);
+    this.asking = false;
+    const corner = { stream, picture: null, size: null, reader: null };
+    this.corner = corner;
+    // Pulled out, or stopped in the browser.
+    stream.getVideoTracks()[0].onended = () => { if (this.corner === corner) this.toggleCorner(); };
+    if (this.last) this.lay(this.last, this.last.displayWidth, this.last.displayHeight);
+    this.readCorner(corner);
+    this.changed();
+  }
+
+  /** The camera is let go. */
+  letCorner() {
+    const { corner } = this;
+    if (!corner) return;
+    this.corner = null;
+    endTracks(corner.stream);
+    corner.reader?.cancel().catch(() => {});
+    corner.picture?.close?.();
+    // Its picture doesn't stay in the page either.
+    this.both.width = 0;
+  }
+
+  async readCorner(corner) {
+    const [track] = corner.stream.getVideoTracks();
+    const came = (picture, ...size) => {
+      Object.assign(corner, { picture, size });
+      if (this.ground && !(performance.now() - this.screenAt < STANDS_MS)) this.compose();
+    };
+    if (typeof MediaStreamTrackProcessor === "undefined") {
+      const video = document.createElement("video");
+      Object.assign(video, { muted: true, playsInline: true, srcObject: corner.stream });
+      const next = () => {
+        if (this.corner !== corner) return;
+        if (video.videoWidth) came(video, video.videoWidth, video.videoHeight);
+        video.requestVideoFrameCallback(next);
+      };
+      video.requestVideoFrameCallback(next);
+      video.play().catch(() => {});
+      return;
+    }
+    corner.reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader();
+    try {
+      for (;;) {
+        const { value: frame, done } = await corner.reader.read();
+        if (done) return;
+        if (this.corner !== corner) return frame.close();
+        corner.picture?.close();
+        came(frame, frame.displayWidth, frame.displayHeight);
+      }
+    } catch {
+      // It ended with its track.
+    }
+  }
+
+  /** Keeps the screen by itself, for the camera's next pictures to go over. */
+  lay(picture, w, h) {
+    this.ground ??= document.createElement("canvas");
+    if (this.ground.width !== w || this.ground.height !== h) Object.assign(this.ground, { width: w, height: h });
+    this.ground.getContext("2d", { alpha: false }).drawImage(picture, 0, 0, w, h);
+  }
+
+  /** The PC's own choice of how the two are put together, seen at once. */
+  place(layout) {
+    const same = layout?.place === this.layout.place && layout?.swapped === this.layout.swapped;
+    this.layout = layout ?? {};
+    if (!same && this.corner && this.ground) this.compose();
+  }
+
+  /** The screen, and the camera with it if there is one, as one picture. */
+  compose() {
+    const { ground, corner, both } = this;
+    const [w, h] = [ground.width, ground.height];
+    if (both.width !== w || both.height !== h) Object.assign(both, { width: w, height: h });
+    const on = both.getContext("2d", { alpha: false });
+    if (corner?.picture) {
+      const [screen, camera] = places(w, h, ...corner.size, this.layout);
+      on.fillRect(0, 0, w, h);
+      // The small one over the large one.
+      const both = [[ground, screen], [corner.picture, camera]];
+      for (const [what, box] of this.layout.swapped ? both.reverse() : both) on.drawImage(what, ...box);
+    } else {
+      on.drawImage(ground, 0, 0);
+    }
+    const frame = new VideoFrame(both, { timestamp: Math.round(performance.now() * 1000) });
+    this.last?.close();
+    this.last = frame;
+    this.put(frame, w, h);
+    if (!corner) both.width = 0;
   }
 
   put(frame, w, h) {
@@ -387,7 +568,10 @@ export class Sharing {
   }
 
   beat(turn) {
-    if (turn !== this.turn || !this.last || !this.run) return;
+    if (turn !== this.turn || !this.run) return;
+    // A screen that stands still gave its only picture before anyone read it.
+    if (!this.last && this.video.videoWidth) this.take(this.video, this.video.videoWidth, this.video.videoHeight);
+    if (turn !== this.turn || !this.last) return;
     const now = performance.now();
     if (now - this.took >= AGAIN_AFTER_MS) {
       const again = new VideoFrame(this.last, { timestamp: Math.round(now * 1000) });
@@ -451,6 +635,8 @@ export class Sharing {
 
   add(turn, kind, chunk, ahead = 0) {
     if (turn !== this.turn || !this.run) return;
+    if (kind === WHOLE) this.broken = false;
+    if (kind === PICTURE && this.broken) return;
     const bytes = new Uint8Array(chunk.byteLength);
     chunk.copyTo(bytes);
     this.waiting.push({ kind, at: Math.max(0, Math.round(chunk.timestamp / 1000 + ahead)), bytes, since: performance.now() });
@@ -465,8 +651,7 @@ export class Sharing {
         continue;
       }
       if (performance.now() - this.waiting[0].since > STUCK_MS) {
-        this.waiting = [];
-        this.whole = true;
+        this.drop();
         continue;
       }
       const [body, rest] = pack(this.waiting);
@@ -486,7 +671,11 @@ export class Sharing {
       }
       this.sending = undefined;
       if (turn !== this.turn) return;
-      if (status === 200) continue;
+      if (status === 200) {
+        // It knows the run, whatever became of the link.
+        this.opened = this.link;
+        continue;
+      }
       if (status === 409 && this.link !== this.opened) {
         // Seraphim started again meanwhile.
         try {
@@ -497,14 +686,13 @@ export class Sharing {
           if (e.status) return this.stop(false);
         }
       } else if (status) {
-        // This device shares from another page now, or may not any more.
-        return this.stop(false);
+        // This device shares from another page now, or may not any more; or it was at fault.
+        return this.stop(status !== 409);
       }
       this.lost();
-      this.waiting = [];
-      this.whole = true;
+      this.drop();
       await new Promise((go) => { setTimeout(go, TRY_AGAIN_MS); });
-      this.waiting = [];
+      this.drop();
     }
   }
 
@@ -515,6 +703,7 @@ export class Sharing {
       state: this.what,
       size: this.size?.replace(" ", " x "),
       codec: this.setting?.codec,
+      camera: this.what === "screen" ? (this.corner ? "over it" : this.cornerTrouble ?? "no") : undefined,
       sound: this.format?.sound ? "yes" : "no",
       "round trip": this.trip && `${Math.round(this.trip)} ms`,
       sent: this.sent && `${(this.sent / 1e6).toFixed(1)} MB`,

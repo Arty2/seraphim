@@ -3,7 +3,7 @@
 //! (docs/proposals/remote-control.md).
 
 use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
-use seraphim_core::remote::devices::{MAX_NAME_CHARS, Role};
+use seraphim_core::remote::devices::{MAX_NAME_CHARS, Place, Role};
 use seraphim_core::remote::qr::{QUIET, Qr};
 use seraphim_core::settings::SettingsSection;
 use seraphim_core::virtuals::VirtualScreen;
@@ -16,7 +16,7 @@ use crate::app::{Command, SeraphimApp};
 use crate::dialogs::window;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, Kind};
+use crate::widgets::{Btn, Kind, VALUE_W, dropdown};
 
 /// How wide what's in the window is, points.
 const WIDTH: f32 = 328.0;
@@ -389,7 +389,38 @@ fn device(
             }
             Role::Control => {}
         }
+        if d.role == Role::Share {
+            layout_rows(ui, app, d, out);
+        }
     });
+}
+
+/// Where the camera is while the device shares its screen too, and which of them is large.
+fn layout_rows(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
+    let t = |id: &str| app.i18n.t(id);
+    let places = [
+        (Place::TopLeft, t("devices-camera-top-left")),
+        (Place::TopRight, t("devices-camera-top-right")),
+        (Place::BottomLeft, t("devices-camera-bottom-left")),
+        (Place::BottomRight, t("devices-camera-bottom-right")),
+        (Place::Side, t("devices-camera-side")),
+    ];
+    let (place, swapped) = (d.layout.place, d.layout.swapped);
+    let mut now = d.layout;
+    edit_row(ui, &t("devices-camera"), false, |ui| {
+        let menu = ui.scope(|ui| dropdown(ui, place, &places, VALUE_W));
+        now.place = menu.inner.unwrap_or(place);
+        menu.response.on_hover_text(t("devices-camera-tip"));
+    });
+    edit_row(ui, &t("devices-swap"), false, |ui| {
+        let toggle = crate::widgets::toggle(ui, swapped, true);
+        if toggle.on_hover_text(t("devices-swap-tip")).clicked() {
+            now.swapped = !swapped;
+        }
+    });
+    if now != d.layout {
+        out.push(Command::Remote(Ask::Layout(d.id, now)));
+    }
 }
 
 /// What the device is for: one of three, side by side.

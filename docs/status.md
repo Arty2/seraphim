@@ -10,7 +10,8 @@ Chromium against the demo). Not asked for by the QR code's link. It needs its li
 
 **Nor in a build yet: devices that share their camera or their screen** ([device-camera.md](proposals/device-camera.md); core, remote and
 CLI tests on Linux, clippy for Windows, the page in Chromium against the demo, and its film in mpv on Linux; **not run on Windows, a phone,
-Safari, Firefox or Wi-Fi**). Each device is Mirror, Share or Control, and its open page goes over to another role at once. Next: TESTING.md,
+Safari, Firefox or Wi-Fi**). Each device is Mirror, Share or Control, and its open page goes over to another role at once. A computer's camera
+can be with its shared screen: in a corner, side by side, or large, as chosen on the PC. Reviewed, with a security audit: ten fixes, in the commit after the feature's. Next: TESTING.md,
 "Devices", from "Share a camera" on; and its line in `CHANGELOG.md` with the next version.
 
 **v0.6.1, for the pre-release `v0.6.1-beta`: v0.6.0-beta, the devices' page redrawn, Debug on every device, and

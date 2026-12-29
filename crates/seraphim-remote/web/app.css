@@ -117,13 +117,15 @@ body:not([data-view="watch"]) #over .btn:not(#debug):not(#debug-code) { display:
 /* Share: what's sent, whole, and its buttons in the middle under it, clear of Debug's. */
 #share { position: fixed; inset: 0; background: #000; flex-direction: column; align-items: center; justify-content: center; }
 #share.live::after { content: ""; position: absolute; inset: 0; border: 6px solid var(--live); pointer-events: none; }
-#share-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#share-video, #share-both { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #share-choose { display: flex; flex-direction: column; gap: 20px; padding: 24px; text-align: center; max-width: 420px; }
 #share-choose .row { justify-content: center; }
 #share .btn { flex: 0 1 auto; min-width: 120px; background: #000; }
+#share .btn.on { background: #fff; border-color: #fff; color: #000; }
 #share-turn.btn { min-width: var(--tall); }
 #share-on { position: absolute; z-index: 1; left: var(--left); right: var(--right); bottom: var(--bottom); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-#share-state { flex: 1 0 100%; text-align: center; }
+#share-state, #share-corner-trouble { flex: 1 0 100%; text-align: center; }
+#share-corner-trouble:empty { display: none; }
 #share-state span { display: inline-block; padding: 4px 10px; background: rgb(0 0 0 / .6); border-radius: 4px; }
 #share.live #share-state span { background: var(--live); color: var(--live-ink); font-weight: 600; }
 #no-choice { padding: 24px; color: var(--text2); }

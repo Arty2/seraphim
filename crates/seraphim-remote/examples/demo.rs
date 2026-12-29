@@ -621,6 +621,12 @@ fn main() -> std::io::Result<()> {
         }
         for line in typed.try_iter() {
             for d in server.devices() {
+                if let Some(how) = line.trim().strip_prefix("layout ") {
+                    match serde_json::from_str(how) {
+                        Ok(layout) => server.set_layout(d.id, layout),
+                        Err(e) => eprintln!("{e}"),
+                    }
+                }
                 match line.trim() {
                     "watch" => server.set_role(d.id, Role::Watch),
                     "share" => server.set_role(d.id, Role::Share),

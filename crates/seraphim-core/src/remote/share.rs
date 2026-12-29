@@ -139,7 +139,7 @@ pub struct Film {
     last: u64,
     /// Up to where there's sound, ms.
     heard: u64,
-    /// The device's time that's `last` in the film, set anew after a skip.
+    /// The newest unit's time, the device's and the film's; none after a skip.
     from: Option<(u32, u64)>,
 }
 
@@ -176,7 +176,9 @@ impl Film {
             None => self.last + 1,
         };
         let out = self.write(unit, at)?;
-        if self.from.is_none() {
+        // From the newest each time: from the first, it would be too far after 25 days. Not
+        // from an older one, whose time may have been cut off at the film's start.
+        if self.from.is_none_or(|(_, ours)| at > ours) {
             self.from = Some((unit.at_ms, at));
         }
         Some(out)
@@ -386,6 +388,16 @@ mod tests {
             at_ms,
             bytes: vec![7; 5],
         }
+    }
+
+    #[test]
+    fn a_share_goes_on_for_weeks() {
+        let mut film = Film::new(SHARED);
+        let day = 24 * 60 * 60 * 1000_u32;
+        for n in 0..60u32 {
+            assert!(film.add(&unit(Kind::Whole, day.wrapping_mul(n))).is_some());
+        }
+        assert_eq!(film.end_ms(), 59 * u64::from(day) + 1);
     }
 
     /// The times of the blocks in `film`, by its clusters' and their own.

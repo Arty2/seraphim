@@ -81,7 +81,9 @@ displays marked for the audience, and virtual screens.
 **Share** sends the device's camera, or a computer's screen, to Seraphim: a speaker's slides
 without a cable, or a phone as a camera. Pick the device in the Show panel's Media, where the
 cameras are; nothing shows before that. A tab shared from Chrome or Edge brings its sound. It
-needs [mpv](https://mpv.io) on the PC. Phones and tablets can share their camera only.
+needs [mpv](https://mpv.io) on the PC. While a computer
+shares its screen, **Camera** puts its camera in a corner of it; which one, side
+by side, or the camera large, you choose under Remote Devices. Phones and tablets can share their camera only.
 
 A **virtual screen** has no display behind it. It can be a timer that only the speaker sees,
 or a copy of a display for another room.

@@ -138,13 +138,21 @@ impl SeraphimApp {
         let runs: HashMap<String, u64> = (sharing.iter())
             .map(|(d, s)| (d.key.clone(), s.run))
             .collect();
+        // Of the displays that have the same one, the first that isn't muted.
         let mut heard: HashMap<String, String> = HashMap::new();
+        let mut muted: HashMap<String, String> = HashMap::new();
         for m in self.monitors().iter().filter(|m| m.mirror_of.is_none()) {
             if let Some(on) = self.video_on(&m.gdi_name)
                 && device_of(&on).is_some()
             {
-                heard.entry(on).or_insert_with(|| m.gdi_name.clone());
+                let id = self.screen_id(&m.gdi_name);
+                let silent = id.is_some_and(|id| self.media_set(&id).muted);
+                let list = if silent { &mut muted } else { &mut heard };
+                list.entry(on).or_insert_with(|| m.gdi_name.clone());
             }
+        }
+        for (on, gdi) in muted {
+            heard.entry(on).or_insert(gdi);
         }
         let live: HashSet<_> = devices
             .iter()

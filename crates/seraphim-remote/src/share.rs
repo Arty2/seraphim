@@ -28,6 +28,8 @@ const MAX_KEPT: usize = 24 * 1024 * 1024;
 const LOST_AFTER: Duration = Duration::from_secs(3);
 /// How far behind the newest a player may be, ms, before it skips to the last whole picture.
 const LATE_MS: u32 = 700;
+/// What keeping a unit takes besides its bytes, about: many tiny ones count too.
+const UNIT_COST: usize = 128;
 
 /// What a device shares now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +57,10 @@ struct Share {
 }
 
 impl Share {
+    fn cost(unit: &Unit) -> usize {
+        unit.bytes.len() + UNIT_COST
+    }
+
     fn next(&self) -> u64 {
         self.first + self.kept.len() as u64
     }
@@ -71,11 +77,11 @@ impl Share {
                 && let Some(u) = self.kept.pop_front()
             {
                 self.first += 1;
-                self.bytes -= u.bytes.len();
+                self.bytes -= Self::cost(&u);
             }
             self.whole = Some(self.next());
         }
-        self.bytes += unit.bytes.len();
+        self.bytes += Self::cost(&unit);
         self.kept.push_back(Arc::new(unit));
         if self.bytes > MAX_KEPT {
             self.first = self.next();
@@ -219,10 +225,10 @@ impl Film {
             let end = share.next();
             let from = self.next.or(share.whole).filter(|n| *n < end);
             if let Some(from) = from {
-                let mut out = Vec::new();
-                self.take(share, from, end, &mut out);
-                self.next = Some(end);
-                return Some(out);
+                let units = self.take(share, from, end);
+                // Written without the lock: the app looks at the shares each frame.
+                drop(s);
+                return Some(self.write(&units));
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -236,9 +242,9 @@ impl Film {
         }
     }
 
-    /// Writes units `from` to `end`; those past already in a hurry, and none that a later whole
+    /// Units `from` to `end`, each with whether it's past already; none that a later whole
     /// picture makes needless.
-    fn take(&mut self, share: &Share, from: u64, end: u64, out: &mut Vec<u8>) {
+    fn take(&mut self, share: &Share, from: u64, end: u64) -> Vec<(Arc<Unit>, bool)> {
         let at = |n| share.at(n).map(|u| u.at_ms);
         let newest = at(end - 1);
         let late = |n| {
@@ -249,11 +255,16 @@ impl Film {
         let first = self.next.is_none();
         let behind = first || late(from) || from < share.first;
         let mut n = from;
+        self.next = Some(end);
         if behind {
             // On from the last whole picture, unless it's in the middle of that one already.
             match share.whole {
                 Some(w) => n = from.max(w),
-                None if from < share.first => n = end,
+                // Those it had to have are gone: nothing until there's a whole one.
+                None if from < share.first => {
+                    n = end;
+                    self.next = None;
+                }
                 None => {}
             }
             self.film.skipped();
@@ -262,16 +273,25 @@ impl Film {
         let last = (n..end)
             .rev()
             .find(|n| share.at(*n).is_some_and(|u| u.kind != Kind::Sound));
-        for n in n..end {
-            let Some(unit) = share.at(n) else { continue };
-            let past = behind && last.is_some_and(|last| n < last);
-            let written = if past {
+        (n..end)
+            .filter_map(|n| {
+                let past = behind && last.is_some_and(|last| n < last);
+                Some((Arc::clone(share.at(n)?), past))
+            })
+            .collect()
+    }
+
+    fn write(&mut self, units: &[(Arc<Unit>, bool)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (unit, past) in units {
+            let written = if *past {
                 self.film.hurry(unit)
             } else {
                 self.film.add(unit)
             };
             out.extend(written.unwrap_or_default());
         }
+        out
     }
 }
 
@@ -375,4 +395,49 @@ fn answered(shared: &Shared, r: &Request) -> Result<Response, u16> {
         return Ok(Response::json(200, &json!({})));
     }
     Err(404)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit(kind: Kind, size: usize) -> Unit {
+        Unit {
+            kind,
+            at_ms: 0,
+            bytes: vec![1; size],
+        }
+    }
+
+    #[test]
+    fn whats_kept_has_an_end_and_a_player_waits_for_a_whole_picture_after() {
+        let shares = Arc::new(Shares::default());
+        let mut devices = seraphim_core::remote::devices::Devices::default();
+        let hash = seraphim_core::remote::devices::TokenHash::of("a");
+        let id = devices.join("a", hash, 0, |_| false).unwrap();
+        let format = Format {
+            codec: wire::Codec::Vp8,
+            width: 64,
+            height: 36,
+            sound: false,
+        };
+        let run = shares.start(id, format);
+        let add = |u| shares.with(id, run, |s| s.add(u)).unwrap();
+        let mut film = Shares::film(&shares, id).unwrap();
+        add(unit(Kind::Whole, 1));
+        assert!(!film.read(Duration::ZERO).unwrap().is_empty());
+        // Tiny ones, that count for little by their bytes alone.
+        let most = MAX_KEPT / UNIT_COST;
+        for _ in 0..most {
+            add(unit(Kind::Picture, 1));
+        }
+        let kept = shares.with(id, run, |s| (s.kept.len(), s.whole)).unwrap();
+        assert!(kept.0 < most && kept.1.is_none(), "{kept:?}");
+        add(unit(Kind::Picture, 1));
+        assert_eq!(film.read(Duration::ZERO), Some(vec![]));
+        add(unit(Kind::Picture, 1));
+        assert_eq!(film.read(Duration::ZERO), Some(vec![]));
+        add(unit(Kind::Whole, 1));
+        assert!(!film.read(Duration::ZERO).unwrap().is_empty());
+    }
 }

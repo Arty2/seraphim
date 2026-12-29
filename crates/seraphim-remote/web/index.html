@@ -44,8 +44,9 @@
 
 <main id="share">
   <video id="share-video" muted playsinline autoplay></video>
+  <canvas id="share-both" hidden></canvas>
   <div id="share-choose">
-    <p id="share-what"></p>
+    <p id="share-what" hidden></p>
     <div class="row">
       <button class="btn" id="share-camera"><svg><use href="/icons.svg#video"/></svg><span data-t="remote-share-camera"></span></button>
       <button class="btn" id="share-screen"><svg><use href="/icons.svg#screen"/></svg><span data-t="remote-share-screen"></span></button>
@@ -54,6 +55,8 @@
   </div>
   <div id="share-on">
     <p id="share-state" role="status"></p>
+    <p id="share-corner-trouble" role="alert"></p>
+    <button class="btn" id="share-corner" aria-pressed="false"><svg><use href="/icons.svg#video"/></svg><span data-t="remote-share-camera"></span></button>
     <button class="btn" id="share-turn" data-label="remote-share-turn"><svg><use href="/icons.svg#renew"/></svg></button>
     <button class="btn" id="share-stop"><svg><use href="/icons.svg#stop--outline"/></svg><span data-t="remote-share-stop"></span></button>
   </div>

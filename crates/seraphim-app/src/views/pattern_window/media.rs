@@ -489,8 +489,8 @@ fn share_note(ui: &mut Ui, app: &SeraphimApp) {
 }
 
 /// A camera as the media (No Camera first), or what a device shares, with mpv or, without
-/// it, a camera with Windows' own player (at the camera's own size). A camera picked while Media is in Preview waits there at
-/// once, so it shows without Play.
+/// it, a camera with Windows' own player (at the camera's own size). One picked while Media
+/// is in Preview waits there at once, so it shows without Play.
 fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let in_preview = app.settings.ui.show_preview && s.staged.media;

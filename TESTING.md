@@ -499,6 +499,10 @@ Needs a phone or tablet on the PC's network; two are better.
       the PC, together, and the tab is silent on the laptop. Go to another tab: it goes on. Pause the music: the picture goes on. On
       two displays: heard once. Media's Mute, its volume, the PC's Mute and the panic button work on it.
       A screen where nothing moves for a minute: Devices doesn't say "Connection lost".
+- [ ] **The camera over the screen**: with a laptop's slides shared, Camera on its page: the camera is in the bottom right corner (or where Devices has it), on
+      the page and on the display, and moves while the slide stands still, also with the page behind the slides. Devices → Camera, each of
+      the five, and Swap: the display and the page follow at once. After Seraphim restarts, Devices still has them. Camera on the page again: gone, and its light off.
+- [ ] **Two displays, one muted**: the same laptop's tab on two displays with media of their own, Mute on the first: the second is heard.
 - [ ] **Share, ended**: Stop on the phone, or the browser's own: the display goes black at once; the panel says the phone shares nothing. The phone now says
       "On a display now"; Camera: it's back. Wi-Fi off for 5 s: the last picture stays, Devices says "Connection lost", and it goes on by itself, no later than before.
       Restart Seraphim while it shares: it comes back without a tap.

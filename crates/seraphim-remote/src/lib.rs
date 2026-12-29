@@ -27,7 +27,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use seraphim_core::control::{Reply, Request};
-use seraphim_core::remote::devices::{DeviceId, Devices, Reached, Role};
+use seraphim_core::remote::devices::{DeviceId, Devices, Layout, Reached, Role};
 use seraphim_core::remote::live::Piece;
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::{Attempts, Pin};
@@ -140,6 +140,8 @@ pub struct DeviceView {
     pub reached: Option<Reached>,
     /// What media that's this device goes by ([`seraphim_core::remote::devices::Device::key`]).
     pub key: String,
+    /// How it puts its screen and its camera together.
+    pub layout: Layout,
     /// While it shares its camera or its screen.
     pub share: Option<ShareView>,
 }
@@ -441,6 +443,7 @@ impl Server {
                 last_seen: d.last_seen,
                 reached: i.reached.get(&id).copied(),
                 key: d.key().to_owned(),
+                layout: d.layout,
                 share: self.shared.shares.view(id),
             })
             .collect()
@@ -454,6 +457,11 @@ impl Server {
                 self.shared.shares.end(id);
             }
         });
+    }
+
+    /// How the device puts its screen and its camera together: its page does so at once.
+    pub fn set_layout(&self, id: DeviceId, layout: Layout) {
+        self.edit(id, |d| d.layout = layout);
     }
 
     /// What device `id` shares, as a film for one player, from its newest picture on. None

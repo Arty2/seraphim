@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Reply, Request, Switch};
 use seraphim_core::remote::devices::{Devices, MAX_DEVICES, Role};
+use seraphim_core::remote::devices::{Layout, Place};
 use seraphim_core::remote::live::{Piece, Start};
 use seraphim_core::remote::picture::{Format, Picture};
 use seraphim_core::remote::state::{
@@ -1075,6 +1076,14 @@ fn what_a_device_shares_ends_with_its_role_and_its_place() {
     events.until(r#""live":false"#);
     s.set_live_shares([id].into());
     events.until(r#""live":true"#);
+    // How it's to put its screen and its camera together.
+    let layout = Layout {
+        place: Place::Side,
+        swapped: true,
+    };
+    s.set_layout(id, layout);
+    events.until(r#""layout":{"place":"side","swapped":true}"#);
+    assert_eq!(s.devices()[0].layout, layout);
     // A player that waits hears at once that it's over; the page, its new role.
     let mut film = s.film(id).unwrap();
     assert!(film.read(Duration::ZERO).is_some());
