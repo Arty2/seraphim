@@ -9,6 +9,8 @@ use crate::theme;
 use crate::widgets::{Btn, Kind};
 
 pub const HEADER_H: f32 = 50.0;
+/// The header title's size, points.
+pub const TITLE_SIZE: f32 = 14.5;
 pub const FILL: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 
 /// Where window `name` starts, in points, kept until it closes.
@@ -123,7 +125,7 @@ pub fn header(
         pos2(at.right() + 10.0, rect.center().y),
         Align2::LEFT_CENTER,
         title,
-        egui::FontId::new(14.5, theme::semibold()),
+        egui::FontId::new(TITLE_SIZE, theme::semibold()),
         theme::TEXT,
     );
     beside(ui, drawn);

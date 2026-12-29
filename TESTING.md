@@ -503,6 +503,8 @@ Needs a phone or tablet on the PC's network; two are better.
       other apps; Disable asks for a second click; with a device in, the PIN is dots until the eye.
 - [ ] A sharing device shows on the canvas by nickname as Sharing, not Disconnected. Reveal holds
       for 3 s with its tone, without flashing.
+- [ ] Devices: On / Off sits on the title's line; the QR code is as tall as the address and PIN
+      and still scans; the warning tip is one line; Copy gives the address, then the PIN.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
 - [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick
