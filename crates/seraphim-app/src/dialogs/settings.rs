@@ -27,6 +27,10 @@ use crate::{debug, theme};
 use seraphim_core::settings::SettingsSection as Section;
 
 const WIDTH: f32 = 820.0;
+/// The narrowest it goes: the section list and a row with its control still fit.
+const MIN_WIDTH: f32 = 560.0;
+/// Room left beside it on a display narrower than [`WIDTH`].
+const SCREEN_GAP: f32 = 16.0;
 const MAX_HEIGHT: f32 = 760.0;
 const FOOTER_H: f32 = 56.0;
 const NAV_W: f32 = 200.0;
@@ -79,12 +83,16 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let height = MAX_HEIGHT
         .min(ctx.content_rect().height() - 40.0)
         .max(300.0);
+    // Narrower on a display with fewer points across than the window (a small one at high
+    // scaling): the page wraps to it.
+    let monitor = ctx.input(|i| i.viewport().monitor_size);
+    let width = monitor.map_or(WIDTH, |m| WIDTH.min(m.x - SCREEN_GAP).max(MIN_WIDTH));
 
     let recording_before = recording(&ctx).is_some();
     let searching_before = !search_text(&ctx).is_empty();
     // The page is its own height.
     let title = app.i18n.t("settings-title");
-    let builder = window::builder(&ctx, app, WINDOW, &title, vec2(WIDTH, height));
+    let builder = window::builder(&ctx, app, WINDOW, &title, vec2(width, height));
     window::show(
         &ctx,
         egui::ViewportId::from_hash_of("settings_window"),
@@ -101,8 +109,8 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::CentralPanel::default()
                 .frame(Frame::new().fill(DIALOG_FILL))
                 .show(ui, |ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, height), Sense::hover());
-                    let header = Rect::from_min_size(rect.min, vec2(WIDTH, HEADER_H));
+                    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+                    let header = Rect::from_min_size(rect.min, vec2(width, HEADER_H));
                     let footer =
                         Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER_H), rect.max);
                     let body = Rect::from_min_max(
@@ -2059,7 +2067,10 @@ fn about(
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
             icon.paint(ui, r, color);
-            ui.add(egui::Label::new(RichText::new(text).color(color)).sense(Sense::click()))
+            // Wrapped: a row doesn't wrap by itself, and one long line would widen the whole
+            // page, pushing every row's control past the window's edge.
+            let label = egui::Label::new(RichText::new(text).color(color));
+            ui.add(label.wrap().sense(Sense::click()))
         })
         .inner
     };
