@@ -541,11 +541,10 @@ impl SeraphimApp {
         }
         if video_failed && !self.video_fail_told {
             self.video_fail_told = true;
-            let _ = rfd::MessageDialog::new()
-                .set_level(rfd::MessageLevel::Warning)
-                .set_title(self.i18n.t("video-failed"))
-                .set_description(self.i18n.t("video-failed-detail"))
-                .show();
+            seraphim_win::shell::tell(
+                self.i18n.t("video-failed"),
+                self.i18n.t("video-failed-detail"),
+            );
         }
     }
 

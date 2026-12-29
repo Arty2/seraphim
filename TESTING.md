@@ -216,11 +216,16 @@ into the chat, plus anything odd in the log and a screenshot of what looks wrong
 
 Tick what works; note what doesn't.
 
-### Test now: v0.6.3, planted libraries and Debug's report
+### Test now: v0.6.3, planted libraries, Debug's report and message boxes
 - [ ] In a copy of Seraphim's folder, put a text file under each of these names beside `seraphim.exe`: `d3d12.dll`,
       `dxgi.dll`, `dcomp.dll`, `dwmapi.dll`, `d3dcompiler_47.dll`, `dxcompiler.dll`, `uxtheme.dll`. Seraphim starts and
       draws as before, with no "Bad Image" message and no line in the log on a library of Windows'. So does `seraphim-cli displays`.
 - [ ] On a PC whose folder in `C:\Users` isn't named as the user: Settings → Debug's copy has neither name in it.
+- [ ] Rename a text file to `broken.mp4` or cut a video short, and show it so that it can't play: the message is in front, also
+      with Seraphim pinned, and Seraphim, bells and devices go on while it's open.
+- [ ] Setups → Import and Export All: Seraphim goes on while the file dialog is open, and the setups arrive. Export to a folder
+      you can't write to (`C:\Windows`): a message says it failed.
+- [ ] Set Windows to a time zone west of UTC (New York): a device's Debug has the PC's own date and `-05:00` (`-04:00` in summer).
 
 ### Test now: v0.6.2 (needs two displays and mpv)
 - [ ] The same video, over a minute long, on two displays, started a few seconds apart, with sound on both. Media → Play in Sync (beside

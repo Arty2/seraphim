@@ -279,7 +279,7 @@ impl Default for Colors {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct State {
     pub version: u32,
-    /// Local time less UTC on the PC, seconds, for the clock.
+    /// Local time less UTC on the PC, seconds, for the clock and Debug's dates.
     pub utc_offset_secs: i32,
     /// The Show panel's Preview is on; off, everything is Live.
     pub preview_on: bool,

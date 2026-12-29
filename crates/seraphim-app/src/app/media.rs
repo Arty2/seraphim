@@ -18,6 +18,10 @@ pub enum Picked {
     Media(PathBuf, Option<String>),
     /// Subtitles for this video (its name in the recent list), if it's still the media.
     Subtitles(PathBuf, String),
+    /// Setups to import.
+    Profiles(PathBuf),
+    /// The setups were exported there, or why not.
+    Exported(PathBuf, std::io::Result<()>),
     /// The dialog closed (after what it chose, if anything).
     Closed,
 }
@@ -394,15 +398,28 @@ impl SeraphimApp {
         }
     }
 
-    /// Shows a file dialog on a worker, with no owner window, so the main window and the
-    /// Show panel stay usable while it's open (an owned dialog would block both). It's
-    /// kept above every window, a pinned Seraphim's too, and asking again brings it
-    /// forward. What's chosen arrives in [`Self::take_picked`]. One at a time.
+    /// [`Self::ask_file`] for a file that's there.
     pub(super) fn pick_file(
         &mut self,
         ctx: &Context,
         dialog: rfd::FileDialog,
         title: String,
+        then: impl FnOnce(PathBuf) -> Picked + Send + 'static,
+    ) {
+        self.ask_file(ctx, dialog, title, rfd::FileDialog::pick_file, then);
+    }
+
+    /// Shows a file dialog on a worker, with no owner window, so the main window and the
+    /// Show panel stay usable while it's open (an owned dialog would block both). It's
+    /// kept above every window, a pinned Seraphim's too, and asking again brings it
+    /// forward. What's chosen arrives in [`Self::take_picked`], by `then`, which runs on the
+    /// worker too. One at a time.
+    pub(super) fn ask_file(
+        &mut self,
+        ctx: &Context,
+        dialog: rfd::FileDialog,
+        title: String,
+        ask: fn(rfd::FileDialog) -> Option<PathBuf>,
         then: impl FnOnce(PathBuf) -> Picked + Send + 'static,
     ) {
         if let Some((open, _)) = &self.picking {
@@ -425,7 +442,7 @@ impl SeraphimApp {
         let spawned = std::thread::Builder::new()
             .name("file-dialog".into())
             .spawn(move || {
-                if let Some(path) = dialog.pick_file() {
+                if let Some(path) = ask(dialog) {
                     let _ = closed.0.send(then(path));
                 }
                 drop(closed);
@@ -464,6 +481,8 @@ impl SeraphimApp {
                         self.dispatch(ctx, super::Command::SetSubtitles(s));
                     }
                 }
+                Picked::Profiles(path) => self.read_profiles(ctx, path),
+                Picked::Exported(path, written) => self.profiles_exported(&path, &written),
                 Picked::Closed => self.picking = None,
             }
         }

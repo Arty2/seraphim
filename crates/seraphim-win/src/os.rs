@@ -89,6 +89,30 @@ pub fn local_time(unix_secs: u64) -> Option<LocalTime> {
     })
 }
 
+impl LocalTime {
+    /// This time as if it were UTC, seconds since the Unix epoch.
+    fn as_unix(self) -> i64 {
+        const DAY: i64 = 86_400;
+        // Days from the civil date, years counted from March so a leap day ends one.
+        let month = i64::from(self.month);
+        let year = i64::from(self.year) - i64::from(month <= 2);
+        let of_year = (153 * ((month + 9) % 12) + 2) / 5 + i64::from(self.day) - 1;
+        /// From 0000-03-01 to 1970-01-01.
+        const TO_EPOCH: i64 = 719_468;
+        let days = year * 365 + year / 4 - year / 100 + year / 400 + of_year - TO_EPOCH;
+        days * DAY
+            + i64::from(self.hour) * 3600
+            + i64::from(self.minute) * 60
+            + i64::from(self.second)
+    }
+}
+
+/// Local time less UTC, seconds: negative west of Greenwich.
+pub fn utc_offset(unix_secs: u64) -> i32 {
+    let ahead = local_time(unix_secs).map(|t| t.as_unix() - unix_secs.cast_signed());
+    ahead.and_then(|s| i32::try_from(s).ok()).unwrap_or(0)
+}
+
 /// Asks Windows not to turn the displays off or sleep by itself, or to do as it likes
 /// again. From the UI thread: Windows forgets it when the thread that asked ends.
 ///
@@ -256,4 +280,33 @@ pub fn console_of_its_own() -> bool {
     // SAFETY: the buffer outlives the call; it writes at most its length.
     let n = unsafe { windows::Win32::System::Console::GetConsoleProcessList(&mut list) };
     n == 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LocalTime;
+
+    #[test]
+    fn a_local_time_counts_its_days() {
+        let at = |year, month, day, hour, minute, second| {
+            LocalTime {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+            }
+            .as_unix()
+        };
+        assert_eq!(at(1970, 1, 1, 0, 0, 0), 0);
+        assert_eq!(at(2000, 2, 29, 0, 0, 0), 951_782_400);
+        assert_eq!(at(2000, 3, 1, 0, 0, 0), 951_868_800);
+        assert_eq!(at(2023, 11, 14, 22, 13, 20), 1_700_000_000);
+        // Over New Year, five hours behind: the offset stays five hours.
+        assert_eq!(
+            at(2026, 12, 31, 21, 0, 0) - at(2027, 1, 1, 2, 0, 0),
+            -5 * 3600
+        );
+    }
 }

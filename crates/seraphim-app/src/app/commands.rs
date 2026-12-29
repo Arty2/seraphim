@@ -588,6 +588,9 @@ impl SeraphimApp {
                     if self.settings.ui.profile == from {
                         self.settings.ui.profile.clone_from(&to);
                     }
+                    if self.staged_profile.as_ref() == Some(&from) {
+                        self.staged_profile = Some(to.clone());
+                    }
                     self.staging.rename_picked(&from, &to);
                     self.sort_profiles();
                 }
@@ -612,7 +615,7 @@ impl SeraphimApp {
             Command::DropMedia(screen, path) => {
                 self.import_media(ctx, path, Some(Some(screen)), None);
             }
-            Command::ExportProfiles => self.export_profiles(),
+            Command::ExportProfiles => self.export_profiles(ctx),
             Command::SetNickname(key, name) => {
                 let name: String = name
                     .trim()

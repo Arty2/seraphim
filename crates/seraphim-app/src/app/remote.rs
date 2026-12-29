@@ -735,7 +735,6 @@ impl SeraphimApp {
     /// The show as devices are told of it.
     fn remote_state(&self) -> State {
         use seraphim_core::sounds::{ANNOUNCEMENT, BELLS, DING, slots};
-        let now = seraphim_win::os::now();
         let mut screens: Vec<ScreenState> = self
             .monitors()
             .iter()
@@ -808,7 +807,7 @@ impl SeraphimApp {
         let cues = &self.settings.sounds;
         State {
             version: VERSION,
-            utc_offset_secs: utc_offset(now),
+            utc_offset_secs: seraphim_win::os::utc_offset(now_ms() / 1000),
             preview_on: self.settings.ui.show_preview,
             sync: self.settings.ui.sync_screens,
             panic: self.panic_on(),
@@ -1243,41 +1242,5 @@ impl Tell for Told<'_> {
 
     fn pattern(&self, p: seraphim_core::patterns::Pattern) -> Option<String> {
         self.app.pattern_still(p)
-    }
-}
-
-/// Local time less UTC, seconds, from one reading of both; whole minutes, as every time
-/// zone's is. Good for the time of day only: UTC-12 comes out as UTC+12.
-fn utc_offset(now: seraphim_core::show::Now) -> i32 {
-    const DAY: i64 = 86_400;
-    let ahead = (i64::from(now.local_secs) - now.unix.rem_euclid(DAY)).rem_euclid(DAY);
-    ((ahead + 30).div_euclid(60) * 60) as i32
-}
-
-#[cfg(test)]
-mod tests {
-    use super::utc_offset;
-    use seraphim_core::show::Now;
-
-    #[test]
-    fn the_offset_comes_from_both_times() {
-        for offset in [
-            -12 * 3600,
-            -3 * 3600 - 1800,
-            0,
-            3600,
-            5 * 3600 + 2700,
-            14 * 3600,
-        ] {
-            for unix in [1_700_000_000i64, 1_700_040_000, 1_700_086_399] {
-                let local = (unix + offset).rem_euclid(86_400);
-                let now = Now {
-                    unix,
-                    local_secs: local as u32,
-                };
-                let same = (i64::from(utc_offset(now)) - offset).rem_euclid(86_400);
-                assert_eq!(same, 0, "{offset} at {unix}");
-            }
-        }
     }
 }

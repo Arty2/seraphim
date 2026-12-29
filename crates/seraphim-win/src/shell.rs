@@ -11,10 +11,11 @@ use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR, MB_OK,
-    MessageBoxW, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_CAPTION, WS_POPUP, WS_THICKFRAME, WindowFromPoint,
+    GWL_STYLE, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, MB_ICONERROR,
+    MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW, SW_SHOWNORMAL,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    WS_CAPTION, WS_POPUP, WS_THICKFRAME, WindowFromPoint,
 };
 use windows::core::{HSTRING, w};
 
@@ -266,6 +267,29 @@ pub fn error_box(title: &str, text: &str) {
             MB_OK | MB_ICONERROR,
         )
     };
+}
+
+/// A message box that waits for nobody: on a thread of its own, above every window (a pinned
+/// Seraphim's too), one at a time in the order they came.
+pub fn tell(title: String, text: String) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let spawned = std::thread::Builder::new()
+        .name("message".into())
+        .spawn(move || {
+            let _one = seraphim_core::locks::lock(&ONE);
+            // SAFETY: both strings are valid, NUL-terminated HSTRINGs for the call's duration.
+            unsafe {
+                MessageBoxW(
+                    None,
+                    &HSTRING::from(text),
+                    &HSTRING::from(title),
+                    MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND,
+                )
+            };
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "a message not shown");
+    }
 }
 
 /// Opens a URL or file in its default app (`ShellExecuteW`): links go to the user's

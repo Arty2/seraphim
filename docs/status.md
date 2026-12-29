@@ -5,18 +5,16 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**After v0.6.3, not in a build yet: a nickname on the devices' PIN page** (remote's tests, and the page in
-Chromium against the demo). Not asked for by the QR code's link. It needs its line in `CHANGELOG.md` with the next version.
-
-**Nor in a build yet: devices that share their camera or their screen** ([device-camera.md](proposals/device-camera.md); core, remote and
+**v0.6.3, for the pre-release `v0.6.3-beta`: devices that share their camera or their screen, a nickname on the devices' PIN page,
+a security audit's two fixes, and three reviews of the whole app** ([device-camera.md](proposals/device-camera.md); core, remote and
 CLI tests on Linux, clippy for Windows, the page in Chromium against the demo, and its film in mpv on Linux; **not run on Windows, a phone,
-Safari, Firefox or Wi-Fi**). Each device is Mirror, Share or Control, and its open page goes over to another role at once. A computer's camera
-can be with its shared screen: in a corner, side by side, or large, as chosen on the PC. Reviewed, with a security audit: ten fixes, in the commit after the feature's. Next: TESTING.md,
-"Devices", from "Share a camera" on; and its line in `CHANGELOG.md` with the next version.
-
-**v0.6.3, not released yet: a security audit's two fixes** (clippy for Windows; the report's scrubbing tested on Linux; **not built,
-not run on Windows**). Next: goes into the next beta, with what else comes; its build checks both
-exes' load flag, then TESTING.md, "Test now: v0.6.3".
+Safari, Firefox or Wi-Fi**). Next: TESTING.md, "Test now: v0.6.3", and "Devices", from "Share a camera" on.
+- Each device is Mirror, Share or Control, and its open page goes over to another role at once. A computer's camera
+  can be with its shared screen: in a corner, side by side, or large, as chosen on the PC. The nickname isn't asked for by the QR code's link.
+- The reviews: message boxes are shown by `shell::tell`, on a thread of their own and topmost, never on the UI thread; Setups' Import and
+  Export All use the other file dialogs' worker (`ask_file`), and an export that fails says so; `utc_offset_secs` is negative west of
+  UTC (`os::utc_offset`), so Debug on a device has the right date; a setup renamed between Load and Apply has its new name in
+  History; a synced video paused in the middle of a nudge no longer plays on at the nudged speed.
 - A DLL planted beside the exe could run. Three ways in, each closed (architecture.md, "Libraries come from
   System32"): linked libraries, those dependencies load by name, and `dxcompiler.dll`, which wgpu looked for at every start.
 - Debug's report hides the name of the user's folder too, where it isn't the user name.
@@ -1081,7 +1079,7 @@ its folder, or how to get it; mpv is looked for again on a worker a moment after
 Settings opens and when Video Player is opened, and (only while it isn't found) when a
 video, link or camera is chosen or the Show panel's Media section comes into view, and
 when Seraphim comes back to the front with Settings open, and a playing video moves to the player
-that applies (`VideoSpec::mpv`). The sound and media file dialogs run on a worker with
+that applies (`VideoSpec::mpv`). The file dialogs run on a worker with
 no owner window, so the main window and the Show panel stay usable while they're open;
 the dialog is kept on top, and Choose again brings it forward.
 
