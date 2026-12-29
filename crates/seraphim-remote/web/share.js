@@ -659,7 +659,7 @@ export class Sharing {
       this.sending = performance.now();
       let status = 0;
       try {
-        const got = await fetch(`/share/send/${this.run}`, {
+        const got = await fetch(`/share/send/${this.run}/${this.corner ? "both" : this.what}`, {
           method: "POST", headers: { "Content-Type": "application/octet-stream" }, body, signal: within(ANSWER_MS),
         });
         status = got.status;

@@ -5,6 +5,7 @@
 use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use seraphim_core::remote::devices::{MAX_NAME_CHARS, Place, Role};
 use seraphim_core::remote::qr::{QUIET, Qr};
+use seraphim_core::remote::share::Sends;
 use seraphim_core::settings::SettingsSection;
 use seraphim_core::virtuals::VirtualScreen;
 use seraphim_remote::DeviceView;
@@ -16,7 +17,7 @@ use crate::app::{Command, SeraphimApp};
 use crate::dialogs::window;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{Btn, Kind, VALUE_W, dropdown};
+use crate::widgets::{Btn, Kind};
 
 /// How wide what's in the window is, points.
 const WIDTH: f32 = 328.0;
@@ -29,6 +30,8 @@ const LIST_MAX: f32 = 340.0;
 const DEVICE_GAP: f32 = 10.0;
 /// Above and under a line, besides the room between two rows.
 const DIVIDER_ROOM: f32 = 6.0;
+/// Between the camera's places and Swap, besides the room between two buttons.
+const SWAP_GAP: f32 = 6.0;
 /// The PIN's size: read across a room.
 const PIN_SIZE: f32 = 26.0;
 /// In the PIN's place while the server is off.
@@ -389,33 +392,58 @@ fn device(
             }
             Role::Control => {}
         }
-        if d.role == Role::Share {
-            layout_rows(ui, app, d, out);
+        // Kept while the link is lost: it's likely back.
+        if sends(d) == Some(Sends::Both) {
+            layout_row(ui, app, d, out);
         }
     });
 }
 
-/// Where the camera is while the device shares its screen too, and which of them is large.
-fn layout_rows(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
-    let t = |id: &str| app.i18n.t(id);
+/// Where the camera is while the device sends its screen too, and which of them is large:
+/// a picture of each, the camera's place filled.
+fn layout_row(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
     let places = [
-        (Place::TopLeft, t("devices-camera-top-left")),
-        (Place::TopRight, t("devices-camera-top-right")),
-        (Place::BottomLeft, t("devices-camera-bottom-left")),
-        (Place::BottomRight, t("devices-camera-bottom-right")),
-        (Place::Side, t("devices-camera-side")),
+        (
+            Place::TopLeft,
+            Icon::InsetTopLeft,
+            "devices-camera-top-left",
+        ),
+        (
+            Place::TopRight,
+            Icon::InsetTopRight,
+            "devices-camera-top-right",
+        ),
+        (
+            Place::BottomLeft,
+            Icon::InsetBottomLeft,
+            "devices-camera-bottom-left",
+        ),
+        (
+            Place::BottomRight,
+            Icon::InsetBottomRight,
+            "devices-camera-bottom-right",
+        ),
+        (Place::Side, Icon::InsetSide, "devices-camera-side"),
     ];
-    let (place, swapped) = (d.layout.place, d.layout.swapped);
     let mut now = d.layout;
-    edit_row(ui, &t("devices-camera"), false, |ui| {
-        let menu = ui.scope(|ui| dropdown(ui, place, &places, VALUE_W));
-        now.place = menu.inner.unwrap_or(place);
-        menu.response.on_hover_text(t("devices-camera-tip"));
-    });
-    edit_row(ui, &t("devices-swap"), false, |ui| {
-        let toggle = crate::widgets::toggle(ui, swapped, true);
-        if toggle.on_hover_text(t("devices-swap-tip")).clicked() {
-            now.swapped = !swapped;
+    ui.horizontal(|ui| {
+        // Swap is one more.
+        let n = places.len() as f32 + 1.0;
+        let gaps = ui.spacing().item_spacing.x * (n - 1.0) + SWAP_GAP;
+        let w = (ui.available_width() - gaps) / n;
+        let button = |ui: &mut Ui, icon, on, tip| {
+            let tip = app.i18n.t(tip);
+            let button = Btn::icon(icon).min_width(w).on(on).tip(&tip);
+            button.show(ui).clicked()
+        };
+        for (place, icon, tip) in places {
+            if button(ui, icon, d.layout.place == place, tip) {
+                now.place = place;
+            }
+        }
+        ui.add_space(SWAP_GAP);
+        if button(ui, Icon::Compare, d.layout.swapped, "devices-swap-tip") {
+            now.swapped = !d.layout.swapped;
         }
     });
     if now != d.layout {
@@ -446,14 +474,28 @@ fn role_row(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Comman
     });
 }
 
-/// What comes from a device that may share: how large, or why nothing does.
+/// What device `d` sends now: none while it shares nothing.
+fn sends(d: &DeviceView) -> Option<Sends> {
+    d.share.as_ref()?.sends
+}
+
+/// What comes from a device that may share, and how large, or why nothing does.
 fn share_state(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView) {
     let (text, color) = match &d.share {
         None => (app.i18n.t("devices-shares-not"), theme::TEXT3),
         Some(s) if s.lost => (app.i18n.t("devices-shares-lost"), theme::WARNING_ORANGE),
         Some(s) => {
             let size = format!("{} × {}", s.format.width, s.format.height);
-            (size, theme::TEXT)
+            let what = s.sends.map(|sends| match sends {
+                Sends::Camera => "devices-sends-camera",
+                Sends::Screen => "devices-sends-screen",
+                Sends::Both => "devices-sends-both",
+            });
+            let text = what.map_or_else(
+                || size.clone(),
+                |what| format!("{} · {size}", app.i18n.t(what)),
+            );
+            (text, theme::TEXT)
         }
     };
     ui.label(RichText::new(text).font(theme::body()).color(color))
@@ -497,7 +539,7 @@ fn mirror_menu(
 }
 
 /// A device's header, as a tile's: the letter of its virtual screen, or a remote control's
-/// square or a camera's, its name, and its browser and address. At the right Reveal, and the link that
+/// square, or what it shares, its name, and its browser and address. At the right Reveal, and the link that
 /// says it may connect; while it's away Forget instead, and once disconnected the link broken.
 fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>) {
     use super::inspector::{BADGE_GAP, HEADER_BADGE, Name, header_badge_font, sub_font};
@@ -517,7 +559,11 @@ fn header(ui: &mut Ui, app: &SeraphimApp, d: &DeviceView, out: &mut Vec<Command>
     } else if controls {
         crate::widgets::controller_badge(ui, badge, fill, stroke);
     } else if shares {
-        crate::widgets::sharer_badge(ui, badge, fill, stroke);
+        let icon = match sends(d) {
+            Some(Sends::Screen | Sends::Both) => Icon::Screen,
+            Some(Sends::Camera) | None => Icon::Video,
+        };
+        crate::widgets::sharer_badge(ui, badge, icon, fill, stroke);
     } else {
         let id = screen.unwrap_or_default();
         // A display's number, when there was no room for a virtual screen.

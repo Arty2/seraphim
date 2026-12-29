@@ -1937,10 +1937,10 @@ pub fn controller_badge(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
 }
 
 /// The square of a device that shares its camera or its screen.
-pub fn sharer_badge(ui: &Ui, rect: Rect, fill: Color32, stroke: Color32) {
+pub fn sharer_badge(ui: &Ui, rect: Rect, icon: Icon, fill: Color32, stroke: Color32) {
     paint_remote_square(ui, rect, fill, stroke);
-    let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
-    Icon::Video.paint(ui, icon, theme::TEXT);
+    let at = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON));
+    icon.paint(ui, at, theme::TEXT);
 }
 
 /// A virtual screen's letter, in the place of a display's number.

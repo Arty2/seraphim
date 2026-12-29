@@ -113,10 +113,11 @@ Following from those:
 
 ## The camera over the screen
 
-By the owner (2026-12-29). While a computer shares its screen, **Camera** beside Stop puts its camera in the
+By the owner (2026-12-29). While a computer shares its screen, **Camera** beside Stop puts its camera in
 a corner, and takes it off again. Where is chosen on the PC, for each device, under Remote Devices, and is saved
-with the device (`Layout` in core's `remote/devices.rs`): **Camera**, one of the four corners (bottom right at
-first; a quarter of the width at most) or Side by Side, and **Swap**, the camera large and the screen small. The
+with the device (`Layout` in core's `remote/devices.rs`): a row of icons, one for each of the four corners (bottom right at
+first; a quarter of the width at most) and side by side, and **Swap**, the camera large and the screen small. The row
+is there only while the device sends both: each body says what's in it (`Sends`), which **Shares** and the badge show too. The
 page makes one picture of the two (`compose` in `share.js`), so the PC gets one film as ever, and the page
 shows just what's sent. Only the device can switch its camera on.
 
@@ -140,7 +141,7 @@ shows just what's sent. Only the device can switch its camera on.
   player (`Film`) and says how fast a late one plays (`speed`). `video.rs`: the source `device:<key>`
   (`device_source`, `is_live`) and mpv's arguments for it. `remote/devices.rs`: `Role::Share`, and
   `Device::key`, the start of the token's hash, which is saved already and gets nobody in.
-- `seraphim-remote`: `src/share.rs`: `POST /share/start`, `/share/send/<run>`, `/share/still/<run>` and
+- `seraphim-remote`: `src/share.rs`: `POST /share/start`, `/share/send/<run>/<camera, screen or both>`, `/share/still/<run>` and
   `/share/stop`, only from a device whose role is Share, each with an `Origin` check, and a longer body only
   for it. What's kept is from the whole picture before the last on, 24 MB at most. `Server::film` is it for one player,
   which starts at the last whole picture and skips to it when it falls behind.

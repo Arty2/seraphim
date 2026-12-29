@@ -12,6 +12,7 @@ use seraphim_core::remote::devices::{Devices, MAX_DEVICES, Role};
 use seraphim_core::remote::devices::{Layout, Place};
 use seraphim_core::remote::live::{Piece, Start};
 use seraphim_core::remote::picture::{Format, Picture};
+use seraphim_core::remote::share::Sends;
 use seraphim_core::remote::state::{
     MediaKind, MediaState, PatternChoice, ScreenState, State, Tell,
 };
@@ -973,7 +974,7 @@ fn share(s: &Server, cookie: &str) -> String {
     let a = post(s, "/share/start", cookie, FORMAT);
     assert_eq!(a.status, 200);
     let run: serde_json::Value = serde_json::from_str(&a.body).unwrap();
-    format!("/share/send/{}", run["run"])
+    format!("/share/send/{}/camera", run["run"])
 }
 
 fn has(film: &[u8], part: &[u8]) -> bool {
@@ -992,7 +993,7 @@ fn only_a_device_that_may_share_shares() {
         assert_eq!(post(&s, "/share/start", &cookie, FORMAT).status, 403);
         // Nor does it get to send a long body.
         let long = vec![0; 100_000];
-        let sent = post_bytes(&s, "/share/send/1", &cookie, UNITS, &long);
+        let sent = post_bytes(&s, "/share/send/1/camera", &cookie, UNITS, &long);
         assert_eq!(sent, 413);
     }
     s.set_role(id, Role::Share);
@@ -1066,11 +1067,18 @@ fn what_a_device_shares_ends_with_its_role_and_its_place() {
     let send = |to: &str| post_bytes(&s, to, &cookie, UNITS, &whole);
     assert_eq!(send(&to), 200);
     // A small picture, a real one's start only.
-    let still = to.replace("send", "still");
+    let still = to.replace("send", "still").replace("/camera", "");
     let jpeg = |body: &[u8]| post_bytes(&s, &still, &cookie, "image/jpeg", body);
     assert_eq!(jpeg(b"GIF89a"), 400);
     assert_eq!(jpeg(&[0xFF, 0xD8, 0xFF, 1]), 200);
     assert!(s.devices()[0].share.as_ref().unwrap().still.is_some());
+    // What it sends: its camera, and since, its screen with the camera over it.
+    let sends = || s.devices()[0].share.as_ref().unwrap().sends;
+    assert_eq!(sends(), Some(Sends::Camera));
+    assert_eq!(send(&to.replace("camera", "both")), 200);
+    assert_eq!(sends(), Some(Sends::Both));
+    assert_eq!(send(&to.replace("camera", "x")), 404);
+    assert_eq!(sends(), Some(Sends::Both));
     // Told while it's on a display.
     let mut events = Events::open(&s, &cookie);
     events.until(r#""live":false"#);
@@ -1098,7 +1106,7 @@ fn what_a_device_shares_ends_with_its_role_and_its_place() {
     assert_eq!(send(&to), 409);
     let again = share(&s, &cookie);
     assert_eq!((send(&to), send(&again)), (409, 200));
-    let run = again.rsplit('/').next().unwrap();
+    let run = again.split('/').nth(3).unwrap();
     let old = post(&s, "/share/stop", &cookie, r#"{"run":1}"#);
     assert!(old.status == 200 && s.film(id).is_some());
     let stop = format!(r#"{{"run":{run}}}"#);

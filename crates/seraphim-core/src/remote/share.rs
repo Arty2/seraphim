@@ -36,6 +36,28 @@ pub struct Format {
     pub sound: bool,
 }
 
+/// What a device's picture is made of: told with each body, as the camera comes and goes
+/// over a shared screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sends {
+    Camera,
+    Screen,
+    /// Both, put together as the device's `Layout` says.
+    Both,
+}
+
+impl Sends {
+    /// By its word in the path a body is sent to.
+    pub fn from_word(word: &str) -> Option<Self> {
+        match word {
+            "camera" => Some(Self::Camera),
+            "screen" => Some(Self::Screen),
+            "both" => Some(Self::Both),
+            _ => None,
+        }
+    }
+}
+
 impl Format {
     /// Whether a player can be given it.
     pub fn is_fine(&self) -> bool {

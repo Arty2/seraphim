@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::remote::devices::{DeviceId, Role};
 use seraphim_core::remote::picture::{self, Picture};
-use seraphim_core::remote::share::{self as wire, Format, Kind, Unit, units};
+use seraphim_core::remote::share::{self as wire, Format, Kind, Sends, Unit, units};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -17,7 +17,8 @@ use crate::Shared;
 use crate::http::{MAX_BODY, Request, Response};
 use crate::serve::device;
 
-/// Where the page sends it: `start`, `stop`, and `send/<run>` and `still/<run>`.
+/// Where the page sends it: `start`, `stop`, and `send/<run>/<what>`
+/// ([`Sends`]) and `still/<run>`.
 pub(crate) const SHARE: &str = "/share/";
 const SEND: &str = "/share/send/";
 const STILL: &str = "/share/still/";
@@ -37,6 +38,8 @@ pub struct ShareView {
     /// Another one each time it starts.
     pub run: u64,
     pub format: Format,
+    /// Its camera, its screen or both; none before its first body.
+    pub sends: Option<Sends>,
     /// Nothing has come for a while: the last picture stands still.
     pub lost: bool,
     /// A small picture of it, a second or so old.
@@ -46,6 +49,7 @@ pub struct ShareView {
 struct Share {
     run: u64,
     format: Format,
+    sends: Option<Sends>,
     kept: VecDeque<Arc<Unit>>,
     /// The number of the first one kept, …
     first: u64,
@@ -114,6 +118,7 @@ impl Shares {
         let share = Share {
             run,
             format,
+            sends: None,
             kept: VecDeque::new(),
             first: 0,
             whole: None,
@@ -155,6 +160,7 @@ impl Shares {
         s.0.get(&id).map(|s| ShareView {
             run: s.run,
             format: s.format,
+            sends: s.sends,
             lost: s.heard.elapsed() >= LOST_AFTER,
             still: s.still.clone(),
         })
@@ -366,18 +372,25 @@ fn answered(shared: &Shared, r: &Request) -> Result<Response, u16> {
         }
         return Ok(Response::json(200, &json!({})));
     }
-    if let Some(run) = run(SEND) {
+    if let Some(to) = path.strip_prefix(SEND) {
         own("application/octet-stream")?;
         let id = may(shared, r)?;
+        let (run, what) = to.split_once('/').ok_or(404u16)?;
+        let run = run.parse::<u64>().map_err(|_bad| 404u16)?;
+        let sends = Sends::from_word(what).ok_or(404u16)?;
         let units = units(&r.body).ok_or(400u16)?;
-        let whole = shared.shares.with(id, run, |s| {
+        let took = shared.shares.with(id, run, |s| {
             for u in units {
                 s.add(u);
             }
-            s.whole.is_none()
+            let other = s.sends.replace(sends) != Some(sends);
+            (s.whole.is_none(), other)
         });
         // Another page of this device's shares since, or it was stopped.
-        let whole = whole.ok_or(409u16)?;
+        let (whole, other) = took.ok_or(409u16)?;
+        if other {
+            (shared.wake)();
+        }
         return Ok(Response::json(200, &json!({ "whole": whole })));
     }
     if let Some(run) = run(STILL) {

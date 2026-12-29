@@ -248,8 +248,8 @@ pub const CONTROLLER: &str = "REMOTE";
 /// The device that shows the foyer's screen.
 pub const WATCHER: &str = "Foyer TV";
 
-/// The device that shares its camera.
-pub const SHARER: &str = "Stage Phone";
+/// The device that shares its screen, with its camera over it.
+pub const SHARER: &str = "Stage Laptop";
 
 /// Where that is.
 pub const SHARING: Reached = Reached {

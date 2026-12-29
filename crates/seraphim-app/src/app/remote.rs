@@ -15,7 +15,7 @@ use seraphim_core::remote::Refused;
 use seraphim_core::remote::devices::{Device, DeviceId, Devices, Layout, Reached, Role, TokenHash};
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
-use seraphim_core::remote::share::{Codec, Format};
+use seraphim_core::remote::share::{Codec, Format, Sends};
 use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
     VERSION,
@@ -141,6 +141,7 @@ impl MadeUp {
                     height: 1080,
                     sound: false,
                 },
+                sends: Some(Sends::Both),
                 lost: false,
                 still: None,
             }),
