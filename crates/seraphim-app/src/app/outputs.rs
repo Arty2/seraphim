@@ -182,7 +182,8 @@ impl SeraphimApp {
         let video = self.video_spec(&id, &screen).map(|mut v| {
             // Media White shows round a video as round a picture.
             v.white = state.screen.media_white;
-            v.muted |= self.silenced(gdi_name);
+            v.muted |= self.silenced(gdi_name)
+                || self.heard_elsewhere(gdi_name, &v.path.to_string_lossy());
             v
         });
         let as_media = screen.media.is_some();
@@ -540,11 +541,10 @@ impl SeraphimApp {
         }
         if video_failed && !self.video_fail_told {
             self.video_fail_told = true;
-            let _ = rfd::MessageDialog::new()
-                .set_level(rfd::MessageLevel::Warning)
-                .set_title(self.i18n.t("video-failed"))
-                .set_description(self.i18n.t("video-failed-detail"))
-                .show();
+            seraphim_win::shell::tell(
+                self.i18n.t("video-failed"),
+                self.i18n.t("video-failed-detail"),
+            );
         }
     }
 

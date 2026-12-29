@@ -17,6 +17,7 @@
 
 <main id="pin">
   <img src="/seraphim.svg" alt="Seraphim" width="72" height="72">
+  <input class="field" id="name" autocomplete="off" maxlength="40" enterkeyhint="next" data-hint="remote-name" data-label="remote-name">
   <div class="digits">
     <span></span><span></span><span></span><span></span>
     <input id="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="4" data-label="remote-pin">
@@ -39,6 +40,26 @@
   <p id="cant-play" data-t="remote-cant-play" hidden></p>
   <p id="no-screen" class="middle" data-t="remote-no-screen"></p>
   <p id="shows-itself" class="middle" data-t="remote-shows-itself" hidden></p>
+</main>
+
+<main id="share">
+  <video id="share-video" muted playsinline autoplay></video>
+  <canvas id="share-both" hidden></canvas>
+  <div id="share-choose">
+    <p id="share-what" hidden></p>
+    <div class="row">
+      <button class="btn" id="share-camera"><svg><use href="/icons.svg#video"/></svg><span data-t="remote-share-camera"></span></button>
+      <button class="btn" id="share-screen"><svg><use href="/icons.svg#screen"/></svg><span data-t="remote-share-screen"></span></button>
+    </div>
+    <p id="share-trouble" role="alert"></p>
+  </div>
+  <div id="share-on">
+    <p id="share-state" role="status"></p>
+    <p id="share-corner-trouble" role="alert"></p>
+    <button class="btn" id="share-corner" aria-pressed="false"><svg><use href="/icons.svg#video"/></svg><span data-t="remote-share-camera"></span></button>
+    <button class="btn" id="share-turn" data-label="remote-share-turn"><svg><use href="/icons.svg#renew"/></svg></button>
+    <button class="btn" id="share-stop"><svg><use href="/icons.svg#stop--outline"/></svg><span data-t="remote-share-stop"></span></button>
+  </div>
 </main>
 
 <main id="control">

@@ -115,7 +115,7 @@ jobs:
       - run: cargo check --workspace --locked --no-default-features
       - run: cargo test --workspace --locked
       # The remote page's timer face against the app's own (Node is on the runner).
-      - run: node --test crates/seraphim-remote/web/face.test.mjs
+      - run: node --test crates/seraphim-remote/web/face.test.mjs crates/seraphim-remote/web/share.test.mjs
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-deny

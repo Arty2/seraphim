@@ -112,11 +112,35 @@ pub fn is_video(name: &str) -> bool {
 /// Where a camera's picture comes from, for mpv: `av://dshow:video=<its name>`.
 const CAMERA_PREFIX: &str = "av://dshow:video=";
 
+/// What a device shares, as a media's source: `device:<its key>`
+/// ([`crate::remote::devices::Device::key`]).
+const DEVICE_PREFIX: &str = "device:";
+
 /// Whether `name` is a stream rather than a file: a web link (played by mpv through
-/// yt-dlp, as YouTube's) or a camera ([`camera_source`]). Only mpv plays them.
+/// yt-dlp, as YouTube's), a camera ([`camera_source`]) or a device that shares
+/// ([`device_source`]). Only mpv plays them.
 pub fn is_stream(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("av://")
+    lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("av://")
+        || lower.starts_with(DEVICE_PREFIX)
+}
+
+/// The source of what the device with `key` shares.
+pub fn device_source(key: &str) -> String {
+    format!("{DEVICE_PREFIX}{key}")
+}
+
+/// The key of the device whose camera or screen a source is; `None` for anything else.
+pub fn device_of(source: &str) -> Option<&str> {
+    source.strip_prefix(DEVICE_PREFIX)
+}
+
+/// Whether a source is live pictures: a camera, or what a device shares. There's nothing to
+/// pause, loop or seek in it; it can only freeze.
+pub fn is_live(source: &str) -> bool {
+    camera_of(source).is_some() || device_of(source).is_some()
 }
 
 /// The source mpv opens for the camera named `device`.
@@ -360,6 +384,20 @@ pub fn mpv_args(wid: isize, pipe: &str, start: &MpvStart) -> Vec<String> {
         args.push(format!("--{name}={v}"));
     }
     args
+}
+
+/// What mpv plays, and how, when it's fed a film as it's made ([`crate::remote::share`]):
+/// its standard input, with nothing kept that would make it late. After [`mpv_args`].
+pub fn mpv_fed_args() -> [&'static str; 6] {
+    [
+        "--cache=no",
+        // Out of pictures, the last one stays, and nothing waits for more than the next.
+        "--cache-pause=no",
+        "--demuxer-readahead-secs=0",
+        "--ytdl=no",
+        "--",
+        "-",
+    ]
 }
 
 /// What yt-dlp is started with to download into the folder `dir`; `--` and the link follow.
@@ -828,6 +866,10 @@ mod tests {
         assert!(is_stream(&cam) && is_video(&cam));
         assert_eq!(camera_of(&cam), Some("USB Camera"));
         assert_eq!(camera_of("clip.mp4"), None);
+        let device = device_source("0a1b");
+        assert!(is_stream(&device) && is_live(&device) && is_live(&cam));
+        assert_eq!((device_of(&device), device_of(&cam)), (Some("0a1b"), None));
+        assert!(camera_of(&device).is_none() && !is_live("https://a.b/c"));
         assert!(!is_stream("C:\\clips\\a.mp4") && is_video("a.MP4"));
         assert_eq!(
             parse_link("  https://youtu.be/abc  ").as_deref(),

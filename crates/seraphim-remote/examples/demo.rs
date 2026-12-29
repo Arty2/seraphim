@@ -11,7 +11,7 @@
 //! `stop` ends it.
 
 use std::collections::HashMap;
-use std::io::{BufRead, Read};
+use std::io::{BufRead, Read, Write};
 use std::time::{Duration, Instant};
 
 use seraphim_core::control::{
@@ -621,8 +621,18 @@ fn main() -> std::io::Result<()> {
         }
         for line in typed.try_iter() {
             for d in server.devices() {
+                if let Some(how) = line.trim().strip_prefix("layout ") {
+                    match serde_json::from_str(how) {
+                        Ok(layout) => server.set_layout(d.id, layout),
+                        Err(e) => eprintln!("{e}"),
+                    }
+                }
                 match line.trim() {
                     "watch" => server.set_role(d.id, Role::Watch),
+                    "share" => server.set_role(d.id, Role::Share),
+                    "film" => film_of(&server, d.id),
+                    "live" => server.set_live_shares([d.id].into()),
+                    "idle" => server.set_live_shares([].into()),
                     "control" => server.set_role(d.id, Role::Control),
                     "flash" => server.flash(d.id),
                     "off" => server.disconnect(d.id),
@@ -646,4 +656,30 @@ fn main() -> std::io::Result<()> {
         server.publish(demo.state());
         std::thread::sleep(Duration::from_millis(15));
     }
+}
+
+/// A few seconds of what the device shares, for mpv: `shared.mkv` among the temporary files.
+fn film_of(server: &Server, id: seraphim_core::remote::devices::DeviceId) {
+    const SECS: u64 = 6;
+    let Some(mut film) = server.film(id) else {
+        println!("shares nothing");
+        return;
+    };
+    std::thread::spawn(move || {
+        let from = Instant::now();
+        let Ok(mut file) = std::fs::File::create(std::env::temp_dir().join("shared.mkv")) else {
+            return;
+        };
+        let mut length = 0;
+        while from.elapsed() < Duration::from_secs(SECS) {
+            let Some(more) = film.read(Duration::from_millis(100)) else {
+                break;
+            };
+            length += more.len();
+            if file.write_all(&more).is_err() {
+                return;
+            }
+        }
+        println!("film {length}");
+    });
 }

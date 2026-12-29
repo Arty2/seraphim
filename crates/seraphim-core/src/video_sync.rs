@@ -279,11 +279,12 @@ impl Steer {
             self.round = None;
             self.rest_until = None;
             if clock.paused() {
-                self.speed = 1.0;
                 let off = (place - clock.position(now)).abs() > frame / 2.0;
                 return if jumped || off {
+                    self.speed = 1.0;
                     Step::Show(clock.position(now))
                 } else {
+                    // Its speed stays as it was told, for the next nudge to go by.
                     Step::Nothing
                 };
             }
@@ -682,6 +683,28 @@ mod tests {
         // The nearest picture is all there is: not asked for again.
         assert_eq!(s.answer(&c, 2.96, 0.04, t + ms(300)), Step::Nothing);
         assert!(s.ask_in(t + ms(300)) > Duration::ZERO);
+    }
+
+    #[test]
+    fn a_nudge_that_was_paused_ends_after_play() {
+        let t = Instant::now();
+        let mut playing = Clock::new(1.0, 60.0, true, false, t);
+        playing.set_heard(false);
+        let mut s = Steer::default();
+        s.answer(&playing, 0.95, 0.04, t);
+        let now = t + ms(50);
+        assert!(matches!(s.answer(&playing, 1.0, 0.04, now), Step::Speed(_)));
+        // Paused on the clock's own picture: nothing to show, so no speed is told.
+        let at = playing.position(now);
+        let paused = Clock::new(at, 60.0, true, true, now);
+        assert_eq!(s.answer(&paused, at, 0.04, now), Step::Nothing);
+        let mut again = Clock::new(at, 60.0, true, false, now);
+        again.set_heard(false);
+        s.answer(&again, at, 0.04, now);
+        assert_eq!(
+            s.answer(&again, at + 0.05, 0.04, now + ms(50)),
+            Step::Speed(1.0)
+        );
     }
 
     #[test]

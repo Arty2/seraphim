@@ -2,11 +2,18 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
-## v0.6.3 · unreleased
+## v0.6.3 · 2026-12-29
+
+### New
+- Remote Devices: a phone, tablet or computer can share its camera, and a computer its screen, with a shared tab's sound. Each device is now Mirror, Share or Control, and its page changes over at once. What it shares is in the Show panel's Media, beside your cameras. It needs mpv
+- A computer that shares its screen can show its camera with it: small in a corner, side by side or large. You choose where on the PC, and Swap trades the two
+- The PIN page asks for a nickname too, if you like, so you know which device is which
+- `seraphim-cli cameras` lists the devices that share, with `"device"` in its JSON, and `seraphim-cli media … camera` shows one
 
 ### Fixed
 - Security: Seraphim and `seraphim-cli` could load a harmful library (a `.dll` file) placed beside them, in Downloads for example. Windows' own libraries now come only from Windows' folder
 - Settings → Debug: the report also hides the name of your user folder, where it isn't your user name
+- Seraphim no longer stops responding while a message is open, such as the one that says a video can't play, or while you choose a file in Setups → Import or Export All. An export that fails now says so
 
 ## v0.6.2 · 2026-12-25
 

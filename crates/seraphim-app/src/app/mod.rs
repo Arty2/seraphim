@@ -58,6 +58,7 @@ mod projectors;
 pub mod remote;
 mod restack;
 mod screen_media;
+pub mod shares;
 mod show;
 mod thumbs;
 pub mod updater;
@@ -292,7 +293,7 @@ pub enum Command {
     UseRecentOn(String, String),
     /// Sync Settings: every screen set together, matching this one (by display name) now.
     SyncScreens(String, bool),
-    /// Shows a camera as the media (by its name), or none.
+    /// Shows a camera, or what a device shares, as the media (by its source), or none.
     UseCamera(Option<String>),
     /// Shows a web video (a YouTube link, say) as the media.
     UseLink(String),
@@ -2223,6 +2224,7 @@ impl eframe::App for SeraphimApp {
             }
         }
         self.remote_tick(ctx);
+        self.follow_shares(ctx);
         self.keep_awake_tick();
         // Blackouts that faded out close now.
         let now = std::time::Instant::now();

@@ -10,7 +10,7 @@ const MAX_HEAD: usize = 8 * 1024;
 const MAX_HEADERS: usize = 64;
 /// The longest body, bytes: a request is a line of JSON, its message at most
 /// [`seraphim_core::remote::MAX_MESSAGE_CHARS`] characters.
-const MAX_BODY: usize = 8 * 1024;
+pub(crate) const MAX_BODY: usize = 8 * 1024;
 
 /// What a browser may ask with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,20 +66,31 @@ impl Request {
     /// Whether it comes from the page itself: JSON, and from this very address when the
     /// browser says where from. Another site can't send that without asking first.
     pub fn is_from_page(&self) -> bool {
-        let json = self
+        self.is_own("application/json")
+    }
+
+    /// [`Self::is_from_page`], for a body of `kind`: one no form can send.
+    pub fn is_own(&self, kind: &str) -> bool {
+        let same = self
             .header("content-type")
-            .is_some_and(|t| t.split(';').next().map(str::trim) == Some("application/json"));
+            .is_some_and(|t| t.split(';').next().map(str::trim) == Some(kind));
         let own = match (self.header("origin"), self.header("host")) {
             (None, _) => true,
             (Some(o), Some(h)) => o.split_once("://").is_some_and(|(_, from)| from == h),
             (Some(_), None) => false,
         };
-        json && own
+        same && own
     }
 
-    /// Reads one request, all of it by `until`.
-    pub fn read(from: &mut impl Read, rest: &mut Vec<u8>, until: Instant) -> Result<Self, Bad> {
-        let mut chunk = [0u8; 2048];
+    /// Reads one request, all of it by `until`; `most` says how long a body may be, from what
+    /// comes before it.
+    pub fn read(
+        from: &mut impl Read,
+        rest: &mut Vec<u8>,
+        until: Instant,
+        most: impl FnOnce(&Self) -> usize,
+    ) -> Result<Self, Bad> {
+        let mut chunk = [0u8; 16 * 1024];
         let mut more = |buf: &mut Vec<u8>| -> Result<(), Bad> {
             // One byte at a time would otherwise keep a connection for ever.
             if Instant::now() >= until {
@@ -113,6 +124,9 @@ impl Request {
             more(rest)?;
         };
         let (mut request, length) = parse_head(&rest[..head])?;
+        if length > MAX_BODY && length > most(&request) {
+            return Err(Bad::Refused(413));
+        }
         let end = head + 4 + length;
         while rest.len() < end {
             more(rest)?;
@@ -180,9 +194,6 @@ fn parse_head(head: &[u8]) -> Result<(Request, usize), Bad> {
         }
         _ => return Err(bad()),
     };
-    if length > MAX_BODY {
-        return Err(Bad::Refused(413));
-    }
     let close = request
         .header("connection")
         .is_some_and(|c| c.to_ascii_lowercase().contains("close"));
@@ -300,6 +311,7 @@ fn head(status: u16, kind: &str) -> String {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         411 => "Length Required",
         413 => "Content Too Large",
         416 => "Range Not Satisfiable",
@@ -340,6 +352,7 @@ mod tests {
             &mut Drip(text.as_bytes(), 3),
             &mut Vec::new(),
             Instant::now() + Duration::from_secs(5),
+            |_| MAX_BODY,
         )
     }
 
@@ -357,16 +370,16 @@ mod tests {
         let mut from = Drip(two.as_bytes(), 1000);
         let mut rest = Vec::new();
         let until = Instant::now() + Duration::from_secs(5);
-        let a = Request::read(&mut from, &mut rest, until).unwrap();
+        let a = Request::read(&mut from, &mut rest, until, |_| MAX_BODY).unwrap();
         assert_eq!((a.method, a.path.as_str()), (Method::Post, "/do"));
         assert_eq!(a.body, b"{}");
         assert_eq!(a.cookie("seraphim"), Some("abc"));
         assert_eq!(a.cookie("sera"), None);
         assert!(a.keep);
-        let b = Request::read(&mut from, &mut rest, until).unwrap();
+        let b = Request::read(&mut from, &mut rest, until, |_| MAX_BODY).unwrap();
         assert_eq!((b.method, b.keep), (Method::Get, false));
         assert!(matches!(
-            Request::read(&mut from, &mut rest, until),
+            Request::read(&mut from, &mut rest, until, |_| MAX_BODY),
             Err(Bad::Closed)
         ));
     }
@@ -398,11 +411,35 @@ mod tests {
     }
 
     #[test]
+    fn a_long_body_is_read_only_where_its_let() {
+        let text = format!(
+            "POST /long HTTP/1.1\r\nContent-Length: {0}\r\n\r\n{1}",
+            MAX_BODY + 1,
+            "a".repeat(MAX_BODY + 1)
+        );
+        let read = |most: usize| {
+            let until = Instant::now() + Duration::from_secs(5);
+            Request::read(
+                &mut Drip(text.as_bytes(), 1000),
+                &mut Vec::new(),
+                until,
+                |r| {
+                    assert_eq!(r.path, "/long");
+                    most
+                },
+            )
+        };
+        assert_eq!(read(MAX_BODY + 1).unwrap().body.len(), MAX_BODY + 1);
+        assert!(matches!(read(MAX_BODY), Err(Bad::Refused(413))));
+    }
+
+    #[test]
     fn a_slow_request_is_given_up() {
         let r = Request::read(
             &mut Drip(b"GET / HTTP/1.1\r\n\r\n", 1),
             &mut Vec::new(),
             Instant::now(),
+            |_| MAX_BODY,
         );
         assert!(matches!(r, Err(Bad::Closed)));
     }

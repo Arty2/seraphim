@@ -103,7 +103,7 @@ Control (the running Seraphim acts; <display> is a number, a virtual screen's le
   mask <display> <shape|off>          Black bars round a shape (16:9, 2.39:1), Live
   mask <display> white [on|off|toggle]
                                       The bars white, or black
-  cameras                             The cameras Windows has, and the one in use
+  cameras                             The cameras, devices that share theirs too, and the one in use
   audience <display> [on|off|toggle]
   timer <display> 15 | 7m30 | 18:30 | 0 | start 15m | to 18:30 | stopwatch | lap | clock
                   | set 15 | add 5m | sub 1m | pause | reset | message <text>

@@ -1613,7 +1613,7 @@ const SCENES: &[Scene] = &[
             }
         }
     }),
-    // The Devices panel, with the demo's two devices.
+    // The Devices panel, with the demo's three devices.
     ("33-devices", |app, ctx, frame| {
         if frame == 0 {
             app.set_projector_status(PROJECTOR_OFF_AT, projector(Power::On));

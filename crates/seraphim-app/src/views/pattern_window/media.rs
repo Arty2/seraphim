@@ -1,6 +1,7 @@
 //! The Media section: a picture, video, camera or link, how it fits, where it sits and
 //! how it's turned, and the recent list.
 
+use crate::app::shares::Sharing;
 use crate::app::{Command, ScreenEdit, SeraphimApp};
 use crate::icons::Icon;
 use crate::theme;
@@ -76,7 +77,7 @@ pub(super) fn media_section(
         // mark over it.
         None if chosen => {
             let current = &app.settings.test_pattern.image;
-            let camera = seraphim_core::video::camera_of(current).is_some();
+            let camera = seraphim_core::video::is_live(current);
             let shown = on && !s.staged.media;
             // In view, its copy plays (Settings → Show); asked for on the next frame.
             if ui.is_rect_visible(big) {
@@ -105,7 +106,9 @@ pub(super) fn media_section(
                     (camera && shown)
                         .then(|| app.previews.texture(&m.gdi_name))
                         .flatten()
-                });
+                })
+                // What a device shares: the small picture it sends beside.
+                .or_else(|| app.sharing(current).and_then(|_| app.recent_thumb(current)));
             if let Some(tex) = live.or_else(|| app.recent_thumb(current)) {
                 ui.painter()
                     .rect_filled(big, egui::CornerRadius::ZERO, media_ground(s));
@@ -177,6 +180,7 @@ pub(super) fn media_section(
                 .color(theme::WARNING_ORANGE),
         );
     }
+    share_note(ui, app);
     ui.add_space(4.0);
 
     // The camera, the four places, Choose… · Show in Folder for the place picked, and a
@@ -199,7 +203,7 @@ pub(super) fn media_section(
         // Pause only while a video plays on a screen; Play otherwise (disabled too).
         let playing = is_video && on && !app.video_paused;
         // A camera has nothing to pause: it freezes on the frame it shows.
-        let camera = seraphim_core::video::camera_of(&tp.image).is_some();
+        let camera = seraphim_core::video::is_live(&tp.image);
         let (icon, label, tip) = match (playing, camera) {
             (true, true) => (Icon::Pause, "pw-freeze", "pw-freeze-tip"),
             (true, false) => (Icon::Pause, "pw-pause", "pw-pause-tip"),
@@ -467,31 +471,51 @@ pub(super) fn play_pause(app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut V
     }
 }
 
-/// A camera as the media (No Camera first), with mpv or, without it, Windows' own player
-/// (at the camera's own size). A camera picked while Media is in Preview waits there at
-/// once, so it shows without Play.
+/// Why the device whose camera or screen the media is shows nothing new, if so.
+fn share_note(ui: &mut Ui, app: &SeraphimApp) {
+    let source = &app.settings.test_pattern.image;
+    let note = match app.sharing(source) {
+        Some(_) if !app.mpv => "pw-share-mpv",
+        Some(Sharing::Not) => "pw-share-not",
+        Some(Sharing::Lost) => "pw-share-lost",
+        Some(Sharing::Comes) | None => return,
+    };
+    let name = app.live_name(source).unwrap_or_default();
+    ui.label(
+        RichText::new(app.i18n.t_args(note, &[("name", name.into())]))
+            .font(theme::small())
+            .color(theme::WARNING_ORANGE),
+    );
+}
+
+/// A camera as the media (No Camera first), or what a device shares, with mpv or, without
+/// it, a camera with Windows' own player (at the camera's own size). One picked while Media
+/// is in Preview waits there at once, so it shows without Play.
 fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let in_preview = app.settings.ui.show_preview && s.staged.media;
-    let use_camera = |out: &mut Vec<Command>, device: Option<String>| {
-        let picked = device.is_some();
-        out.push(Command::UseCamera(device));
+    let use_camera = |out: &mut Vec<Command>, source: Option<String>| {
+        let picked = source.is_some();
+        out.push(Command::UseCamera(source));
         if picked && in_preview {
             edit(out, m, ScreenEdit::Media(true));
         }
     };
     let current = seraphim_core::video::camera_of(&app.settings.test_pattern.image);
-    let label = current.map_or_else(|| t("pw-no-camera"), str::to_owned);
-    let icon = if current.is_some() {
+    let source = app.settings.test_pattern.image.as_str();
+    let live = app.live_name(source);
+    let label = live.clone().unwrap_or_else(|| t("pw-no-camera"));
+    let icon = if live.is_some() {
         Icon::Video
     } else {
         Icon::VideoOff
     };
     // With only one camera (once they're listed), a click turns it on or off: no list.
     let listed = seraphim_core::locks::lock(&app.cameras).clone();
+    let sharers = app.sharers();
     let single = listed
         .as_ref()
-        .filter(|l| l.len() == 1)
+        .filter(|l| l.len() == 1 && sharers.is_empty() && app.sharing(source).is_none())
         .and_then(|l| l.first())
         .map(|c| c.name.clone());
     // The camera, and on its right the size it's asked for.
@@ -606,7 +630,10 @@ fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
         out.push(Command::ListCameras);
         if let Some(name) = &single {
             let on = current == Some(name.as_str());
-            use_camera(out, (!on).then(|| name.clone()));
+            use_camera(
+                out,
+                (!on).then(|| seraphim_core::video::camera_source(name)),
+            );
         }
     }
     if single.is_some() {
@@ -623,7 +650,7 @@ fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
             None => {
                 let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-looking"), None, false);
             }
-            Some(list) if list.is_empty() => {
+            Some(list) if list.is_empty() && sharers.is_empty() => {
                 let _ = crate::widgets::menu_row(ui, None, &t("pw-cameras-none"), None, false);
             }
             Some(list) => {
@@ -638,10 +665,34 @@ fn camera_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, s: &Screen, out: &mut
                     )
                     .clicked()
                     {
-                        use_camera(out, Some(device.clone()));
+                        let source = seraphim_core::video::camera_source(&device);
+                        use_camera(out, Some(source));
                         ui.close();
                     }
                 }
+            }
+        }
+        for d in sharers {
+            let its = seraphim_core::video::device_source(&d.key);
+            let on = source == its;
+            // Not sharing yet: it can be picked all the same, and shows as it starts.
+            let hint = match (on, &d.share) {
+                (true, _) => Some("✓".to_owned()),
+                (false, None) => Some(t("devices-shares-not")),
+                (false, Some(_)) => None,
+            };
+            let row = crate::widgets::menu_row(
+                ui,
+                Some(Icon::Devices),
+                &d.name,
+                hint.as_deref(),
+                app.mpv,
+            );
+            if !app.mpv {
+                row.on_hover_text(t("pw-share-mpv-tip"));
+            } else if row.clicked() {
+                use_camera(out, Some(its));
+                ui.close();
             }
         }
     });
@@ -1101,7 +1152,7 @@ fn subtitles_row(ui: &mut Ui, app: &SeraphimApp, m: &Monitor, out: &mut Vec<Comm
         Subtitles::Track(n) => track(*n),
         Subtitles::File(f) => shown_name(f, SUBTITLE_CHARS),
     };
-    let camera = video.is_some_and(|v| seraphim_core::video::camera_of(v).is_some());
+    let camera = video.is_some_and(seraphim_core::video::is_live);
     let can = app.mpv && video.is_some() && !camera;
     let tip = t(if can || (app.mpv && !camera && video.is_none()) {
         "pw-subtitles-tip"

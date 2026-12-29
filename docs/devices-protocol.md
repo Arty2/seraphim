@@ -66,8 +66,9 @@ device counts as connected while it has one open.
 | `ping` | `{}`, after 5 seconds with nothing else. Take three missed ones for a lost connection |
 | `gone` | `{"blocked": true}`: disconnected on the PC, and kept out until it's let in there. `false`: forgotten, so the token no longer works |
 
-`state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch` or `control`),
-`remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
+`state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch`, `share` or `control`: the PC
+may change it at any time, and the device goes over to it), `live` (it shares, and a display has its picture), `layout` (how a page that shares its screen and its camera puts them together: `place`,
+`top-left`, `top-right`, `bottom-left`, `bottom-right` or `side`, and `swapped`), `remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
 Reveal on the PC: the device then shows which one it is, by its screen's letter and its address,
 and beeps. `show` is `remote::state::State`:
 
@@ -86,7 +87,7 @@ and beeps. `show` is `remote::state::State`:
   180 or 270) for how it stands, clockwise. At 90 and 270 its picture is upright, taller than
   wide: turn it by as much on a device wider than tall, by 90 less on one held upright. A
   display never says it.
-- A clock isn't sent every second: work it out from `clock`, `utc_offset_secs` and the PC's time.
+- A clock isn't sent every second: work it out from `clock`, `utc_offset_secs` (local time less UTC, negative west of it) and the PC's time.
 
 `GET /time` gives the PC's clock, `{"ms": 1766527200000}` since 1970, to measure how far off your
 own is. `GET /picture/<id>`, `/video/<id>` and `/live/<id>` are the stills, video files and live

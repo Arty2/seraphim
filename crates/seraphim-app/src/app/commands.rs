@@ -588,6 +588,9 @@ impl SeraphimApp {
                     if self.settings.ui.profile == from {
                         self.settings.ui.profile.clone_from(&to);
                     }
+                    if self.staged_profile.as_ref() == Some(&from) {
+                        self.staged_profile = Some(to.clone());
+                    }
                     self.staging.rename_picked(&from, &to);
                     self.sort_profiles();
                 }
@@ -612,7 +615,7 @@ impl SeraphimApp {
             Command::DropMedia(screen, path) => {
                 self.import_media(ctx, path, Some(Some(screen)), None);
             }
-            Command::ExportProfiles => self.export_profiles(),
+            Command::ExportProfiles => self.export_profiles(ctx),
             Command::SetNickname(key, name) => {
                 let name: String = name
                     .trim()
@@ -735,19 +738,19 @@ impl SeraphimApp {
                 }
             }
             Command::SyncScreens(gdi, on) => self.set_sync_screens(ctx, &gdi, on),
-            Command::UseCamera(Some(device)) => {
+            Command::UseCamera(Some(source)) => {
                 if self.mpv_found.is_none() {
                     self.look_for_mpv(ctx);
                 }
                 // Kept as the media's source (it comes back after a restart), not in the
                 // recent list.
-                self.settings.test_pattern.image = seraphim_core::video::camera_source(&device);
+                self.settings.test_pattern.image = source;
                 self.settings.test_pattern.subtitles = Default::default();
                 self.load_pattern_image(ctx);
                 self.reopen_patterns(ctx);
             }
             Command::UseCamera(None) => {
-                if seraphim_core::video::camera_of(&self.settings.test_pattern.image).is_some() {
+                if seraphim_core::video::is_live(&self.settings.test_pattern.image) {
                     self.settings.test_pattern.image.clear();
                     self.load_pattern_image(ctx);
                     self.reopen_patterns(ctx);

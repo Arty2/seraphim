@@ -9,8 +9,10 @@ use std::time::{Duration, Instant};
 
 use seraphim_core::control::{Reply, Request, Switch};
 use seraphim_core::remote::devices::{Devices, MAX_DEVICES, Role};
+use seraphim_core::remote::devices::{Layout, Place};
 use seraphim_core::remote::live::{Piece, Start};
 use seraphim_core::remote::picture::{Format, Picture};
+use seraphim_core::remote::share::Sends;
 use seraphim_core::remote::state::{
     MediaKind, MediaState, PatternChoice, ScreenState, State, Tell,
 };
@@ -230,6 +232,7 @@ fn the_page_is_open_and_the_show_is_not() {
     for path in [
         "/",
         "/app.js",
+        "/share.js",
         "/worker.js",
         "/app.css",
         "/face.js",
@@ -932,4 +935,185 @@ fn a_screen_not_for_the_audience_isnt_watched() {
     assert_eq!(a.status, 403);
     assert!(a.body.contains("isn't open to devices"), "{}", a.body);
     assert!(s.asks().is_empty());
+}
+
+fn post_bytes(server: &Server, path: &str, cookie: &str, kind: &str, body: &[u8]) -> u16 {
+    let mut s = open(server);
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: pc\r\nOrigin: https://pc\r\nCookie: {cookie}\r\n\
+         Content-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    s.write_all(head.as_bytes()).unwrap();
+    // One refused by its length is closed before it's all sent.
+    let _ = s.write_all(body);
+    let mut answer = [0u8; 12];
+    match s.read_exact(&mut answer) {
+        Ok(()) => std::str::from_utf8(&answer[9..]).unwrap().parse().unwrap(),
+        Err(_) => 413,
+    }
+}
+
+fn unit(kind: u8, at_ms: u32, bytes: &[u8]) -> Vec<u8> {
+    let length = (bytes.len() as u32).to_be_bytes();
+    [&[kind][..], &at_ms.to_be_bytes(), &length, bytes].concat()
+}
+
+const FORMAT: &str = r#"{"codec":"vp8","width":640,"height":360,"sound":true}"#;
+const UNITS: &str = "application/octet-stream";
+
+/// A device that shares, and where it sends its units.
+fn sharing(s: &Server) -> (String, String) {
+    let cookie = join(s);
+    s.set_role(s.devices()[0].id, Role::Share);
+    let send = share(s, &cookie);
+    (cookie, send)
+}
+
+fn share(s: &Server, cookie: &str) -> String {
+    let a = post(s, "/share/start", cookie, FORMAT);
+    assert_eq!(a.status, 200);
+    let run: serde_json::Value = serde_json::from_str(&a.body).unwrap();
+    format!("/share/send/{}/camera", run["run"])
+}
+
+fn has(film: &[u8], part: &[u8]) -> bool {
+    film.windows(part.len()).any(|w| w == part)
+}
+
+#[test]
+fn only_a_device_that_may_share_shares() {
+    let s = start();
+    s.publish(show("Doors"));
+    assert_eq!(post(&s, "/share/start", "", FORMAT).status, 401);
+    let cookie = join(&s);
+    let id = s.devices()[0].id;
+    for role in [Role::Watch, Role::Control] {
+        s.set_role(id, role);
+        assert_eq!(post(&s, "/share/start", &cookie, FORMAT).status, 403);
+        // Nor does it get to send a long body.
+        let long = vec![0; 100_000];
+        let sent = post_bytes(&s, "/share/send/1/camera", &cookie, UNITS, &long);
+        assert_eq!(sent, 413);
+    }
+    s.set_role(id, Role::Share);
+    // It's told nothing of the show.
+    let told = Events::open(&s, &cookie).until(r#""role":"share""#);
+    let rest = Events::open(&s, &cookie).until(r#""show""#);
+    assert!(!told.contains("Doors") && !rest.contains("Doors"));
+    let from = |origin| post_from(&s, origin, "/share/start", &cookie, FORMAT).status;
+    assert_eq!(from("https://elsewhere"), 403);
+    for bad in ["{}", r#"{"codec":"vp8","width":0,"height":9}"#, "x"] {
+        assert_eq!(post(&s, "/share/start", &cookie, bad).status, 400, "{bad}");
+    }
+    let to = share(&s, &cookie);
+    let whole = unit(1, 0, b"whole");
+    let sent = |kind, body: &[u8]| post_bytes(&s, &to, &cookie, kind, body);
+    // No form sends it so; and it's units or nothing.
+    assert_eq!(sent("text/plain", &whole), 403);
+    assert_eq!(sent(UNITS, &whole[..4]), 400);
+    assert_eq!(sent(UNITS, &vec![1; 3 * 1024 * 1024]), 413);
+    assert_eq!(sent(UNITS, &unit(1, 0, &vec![7; 1024 * 1024])), 200);
+    assert_eq!(sent(UNITS, &whole), 200);
+}
+
+#[test]
+fn a_player_starts_at_the_last_whole_picture_and_keeps_up() {
+    let s = start();
+    let (cookie, to) = sharing(&s);
+    let send = |units: &[Vec<u8>]| {
+        assert_eq!(post_bytes(&s, &to, &cookie, UNITS, &units.concat()), 200);
+    };
+    let id = s.devices()[0].id;
+    let now = Duration::ZERO;
+    let mut early = s.film(id).unwrap();
+    assert_eq!(early.read(now), Some(vec![]));
+    send(&[
+        unit(1, 0, b"first"),
+        unit(0, 33, b"second"),
+        unit(1, 66, b"third"),
+        unit(2, 70, b"sound"),
+        unit(0, 99, b"fourth"),
+    ]);
+    let film = early.read(now).unwrap();
+    assert!(has(&film, b"A_OPUS") && has(&film, b"third") && has(&film, b"fourth"));
+    assert!(!has(&film, b"first") && !has(&film, b"second"));
+    // What comes then, each once; another player starts for itself.
+    send(&[unit(0, 132, b"fifth")]);
+    let next = early.read(WAIT).unwrap();
+    assert!(has(&next, b"fifth") && !has(&next, b"fourth") && !has(&next, b"A_OPUS"));
+    assert_eq!(early.read(now), Some(vec![]));
+    let late = s.film(id).unwrap().read(now).unwrap();
+    assert!(has(&late, b"third") && has(&late, b"fifth"));
+    // One that stood still for long goes on from the last whole picture.
+    for n in 0..100u32 {
+        let kind = u8::from(n == 90);
+        send(&[unit(kind, 200 + n * 33, format!("n{n:03}").as_bytes())]);
+    }
+    let after = early.read(now).unwrap();
+    assert!(has(&after, b"n090") && has(&after, b"n099") && !has(&after, b"n089"));
+    // Gone meanwhile: over.
+    let v = s.devices().remove(0).share.unwrap();
+    assert!(v.format.sound && !v.lost && v.run == early.run());
+}
+
+#[test]
+fn what_a_device_shares_ends_with_its_role_and_its_place() {
+    let s = start();
+    let (cookie, to) = sharing(&s);
+    let id = s.devices()[0].id;
+    let key = s.devices()[0].key.clone();
+    let whole = unit(1, 0, b"whole");
+    let send = |to: &str| post_bytes(&s, to, &cookie, UNITS, &whole);
+    assert_eq!(send(&to), 200);
+    // A small picture, a real one's start only.
+    let still = to.replace("send", "still").replace("/camera", "");
+    let jpeg = |body: &[u8]| post_bytes(&s, &still, &cookie, "image/jpeg", body);
+    assert_eq!(jpeg(b"GIF89a"), 400);
+    assert_eq!(jpeg(&[0xFF, 0xD8, 0xFF, 1]), 200);
+    assert!(s.devices()[0].share.as_ref().unwrap().still.is_some());
+    // What it sends: its camera, and since, its screen with the camera over it.
+    let sends = || s.devices()[0].share.as_ref().unwrap().sends;
+    assert_eq!(sends(), Some(Sends::Camera));
+    assert_eq!(send(&to.replace("camera", "both")), 200);
+    assert_eq!(sends(), Some(Sends::Both));
+    assert_eq!(send(&to.replace("camera", "x")), 404);
+    assert_eq!(sends(), Some(Sends::Both));
+    // Told while it's on a display.
+    let mut events = Events::open(&s, &cookie);
+    events.until(r#""live":false"#);
+    s.set_live_shares([id].into());
+    events.until(r#""live":true"#);
+    // How it's to put its screen and its camera together.
+    let layout = Layout {
+        place: Place::Side,
+        swapped: true,
+    };
+    s.set_layout(id, layout);
+    events.until(r#""layout":{"place":"side","swapped":true}"#);
+    assert_eq!(s.devices()[0].layout, layout);
+    // A player that waits hears at once that it's over; the page, its new role.
+    let mut film = s.film(id).unwrap();
+    assert!(film.read(Duration::ZERO).is_some());
+    let waits = std::thread::spawn(move || film.read(WAIT * 10));
+    s.set_role(id, Role::Watch);
+    assert_eq!(waits.join().unwrap(), None);
+    events.until(r#""role":"watch""#);
+    assert!(s.devices()[0].share.is_none() && s.film(id).is_none());
+    assert_eq!(send(&to), 403);
+    // Shared again, it's another run: the old page's doesn't go in with it.
+    s.set_role(id, Role::Share);
+    assert_eq!(send(&to), 409);
+    let again = share(&s, &cookie);
+    assert_eq!((send(&to), send(&again)), (409, 200));
+    let run = again.split('/').nth(3).unwrap();
+    let old = post(&s, "/share/stop", &cookie, r#"{"run":1}"#);
+    assert!(old.status == 200 && s.film(id).is_some());
+    let stop = format!(r#"{{"run":{run}}}"#);
+    assert_eq!(post(&s, "/share/stop", &cookie, &stop).status, 200);
+    assert!(s.film(id).is_none());
+    share(&s, &cookie);
+    s.disconnect(id);
+    assert!(s.film(id).is_none());
+    assert_eq!(s.devices()[0].key, key);
 }

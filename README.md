@@ -61,13 +61,13 @@ and its displays stay awake while a screen shows something.
 
 ### Use phones, tablets and TVs
 
-Any phone, tablet, laptop or smart TV with a web browser can be a screen or a remote control.
+Any phone, tablet, laptop or smart TV with a web browser can be a screen, a camera or a remote control.
 Nothing is installed on it. It must be on the same network as the PC, and nothing goes
 through the internet.
 
 1. Click **Remote Devices** in the toolbar and switch it on.
-2. On the device, scan the QR code, or type the address and the PIN.
-3. Choose what the device does: **Mirror** or **Control**.
+2. On the device, scan the QR code, or type the address, a nickname if you like, and the PIN.
+3. Choose what the device does: **Mirror**, **Share** or **Control**. Its page follows at once.
 
 | Control, on a phone | Control, on a tablet | Mirror |
 | --- | --- | --- |
@@ -77,6 +77,13 @@ through the internet.
 desktop live. **Control** runs the timer, message, media, masks, patterns, blackout and
 soundboard from the device, with Next and Live as on the PC. Devices can only show and run
 displays marked for the audience, and virtual screens.
+
+**Share** sends the device's camera, or a computer's screen, to Seraphim: a speaker's slides
+without a cable, or a phone as a camera. Pick the device in the Show panel's Media, where the
+cameras are; nothing shows before that. A tab shared from Chrome or Edge brings its sound. It
+needs [mpv](https://mpv.io) on the PC. While a computer
+shares its screen, **Camera** puts its camera in a corner of it; which one, side
+by side, or the camera large, you choose under Remote Devices. Phones and tablets can share their camera only.
 
 A **virtual screen** has no display behind it. It can be a timer that only the speaker sees,
 or a copy of a display for another room.

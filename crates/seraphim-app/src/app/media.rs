@@ -18,6 +18,10 @@ pub enum Picked {
     Media(PathBuf, Option<String>),
     /// Subtitles for this video (its name in the recent list), if it's still the media.
     Subtitles(PathBuf, String),
+    /// Setups to import.
+    Profiles(PathBuf),
+    /// The setups were exported there, or why not.
+    Exported(PathBuf, std::io::Result<()>),
     /// The dialog closed (after what it chose, if anything).
     Closed,
 }
@@ -394,15 +398,28 @@ impl SeraphimApp {
         }
     }
 
-    /// Shows a file dialog on a worker, with no owner window, so the main window and the
-    /// Show panel stay usable while it's open (an owned dialog would block both). It's
-    /// kept above every window, a pinned Seraphim's too, and asking again brings it
-    /// forward. What's chosen arrives in [`Self::take_picked`]. One at a time.
+    /// [`Self::ask_file`] for a file that's there.
     pub(super) fn pick_file(
         &mut self,
         ctx: &Context,
         dialog: rfd::FileDialog,
         title: String,
+        then: impl FnOnce(PathBuf) -> Picked + Send + 'static,
+    ) {
+        self.ask_file(ctx, dialog, title, rfd::FileDialog::pick_file, then);
+    }
+
+    /// Shows a file dialog on a worker, with no owner window, so the main window and the
+    /// Show panel stay usable while it's open (an owned dialog would block both). It's
+    /// kept above every window, a pinned Seraphim's too, and asking again brings it
+    /// forward. What's chosen arrives in [`Self::take_picked`], by `then`, which runs on the
+    /// worker too. One at a time.
+    pub(super) fn ask_file(
+        &mut self,
+        ctx: &Context,
+        dialog: rfd::FileDialog,
+        title: String,
+        ask: fn(rfd::FileDialog) -> Option<PathBuf>,
         then: impl FnOnce(PathBuf) -> Picked + Send + 'static,
     ) {
         if let Some((open, _)) = &self.picking {
@@ -425,7 +442,7 @@ impl SeraphimApp {
         let spawned = std::thread::Builder::new()
             .name("file-dialog".into())
             .spawn(move || {
-                if let Some(path) = dialog.pick_file() {
+                if let Some(path) = ask(dialog) {
                     let _ = closed.0.send(then(path));
                 }
                 drop(closed);
@@ -464,6 +481,8 @@ impl SeraphimApp {
                         self.dispatch(ctx, super::Command::SetSubtitles(s));
                     }
                 }
+                Picked::Profiles(path) => self.read_profiles(ctx, path),
+                Picked::Exported(path, written) => self.profiles_exported(&path, &written),
                 Picked::Closed => self.picking = None,
             }
         }
@@ -811,6 +830,11 @@ impl SeraphimApp {
     ) -> Option<seraphim_win::video::VideoSpec> {
         let (_, name, look) = self.media_shown(id, screen, true);
         let name = name?;
+        // One that shares nothing now: black, until it does.
+        let feed = match seraphim_core::video::device_of(name) {
+            Some(key) => Some(self.remote.feed(key)?),
+            None => None,
+        };
         let set = self.media_set(id);
         let t = &self.settings.test_pattern;
         // Those picked for Next, or for another video there, wait with it.
@@ -820,6 +844,7 @@ impl SeraphimApp {
             .map_or(set.subtitles, |k| &k.subtitles);
         Some(seraphim_win::video::VideoSpec {
             path: self.media_path(name),
+            feed,
             fit: look.fit,
             scale: f64::from(look.scale_pct) / 100.0,
             looping: set.looping,
@@ -931,6 +956,10 @@ impl SeraphimApp {
 
     /// A recent picture's or video's size in pixels, once its preview is made.
     pub fn recent_size(&self, name: &str) -> Option<(u32, u32)> {
+        if let Some(key) = seraphim_core::video::device_of(name) {
+            let format = self.remote.share(key)?.format;
+            return Some((format.width.into(), format.height.into()));
+        }
         self.recent_thumbs.get(name)?.as_ref().map(|(_, s)| *s)
     }
 

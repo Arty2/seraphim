@@ -5,6 +5,7 @@ use egui::{Context, ViewportCommand};
 use seraphim_core::profiles;
 use seraphim_core::profiles::{Profile, ProfileDisplay};
 
+use super::media::Picked;
 use super::{Displays, SeraphimApp, apply_prefs};
 
 impl SeraphimApp {
@@ -372,11 +373,10 @@ impl SeraphimApp {
     /// "profile-delete-failed".
     pub(super) fn profile_error(&self, title: &str, name: &str, e: &std::io::Error) {
         tracing::error!(error = %e, "{title}");
-        rfd::MessageDialog::new()
-            .set_level(rfd::MessageLevel::Error)
-            .set_title(self.i18n.t_args(title, &[("name", name.to_owned().into())]))
-            .set_description(crate::messages::profile_save_error(&self.i18n, e))
-            .show();
+        seraphim_win::shell::tell(
+            self.i18n.t_args(title, &[("name", name.to_owned().into())]),
+            crate::messages::profile_save_error(&self.i18n, e),
+        );
     }
 
     /// The saved profile `name` means, as `queue` finds it: as typed, else whatever its
@@ -520,18 +520,22 @@ impl SeraphimApp {
         }
     }
 
-    /// Asks for a profiles file, then reads and checks it on a worker (a network drive
-    /// can take a while): [`Self::profiles_imported`] stores what it finds.
+    /// Asks for a profiles file; [`Self::read_profiles`] reads it.
     pub(super) fn import_profiles(&mut self, ctx: &Context) {
         if self.profile_import.is_some() {
             return;
         }
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.i18n.t("filter-profiles"), &["toml"])
-            .pick_file()
-        else {
+        let dialog = rfd::FileDialog::new().add_filter(self.i18n.t("filter-profiles"), &["toml"]);
+        let title = self.i18n.t("file-dialog-import");
+        self.pick_file(ctx, dialog, title, Picked::Profiles);
+    }
+
+    /// Reads and checks a profiles file on a worker (a network drive can take a while):
+    /// [`Self::profiles_imported`] stores what it finds.
+    pub(super) fn read_profiles(&mut self, ctx: &Context, path: std::path::PathBuf) {
+        if self.profile_import.is_some() {
             return;
-        };
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.clone();
         let from = path.clone();
@@ -550,7 +554,7 @@ impl SeraphimApp {
         }
     }
 
-    /// Profiles read by [`Self::import_profiles`]'s worker, once it's done.
+    /// Profiles read by [`Self::read_profiles`]'s worker, once it's done.
     pub(super) fn profiles_imported(&mut self) {
         let Some(rx) = &self.profile_import else {
             return;
@@ -582,29 +586,41 @@ impl SeraphimApp {
             }
             Err(e) => {
                 tracing::error!("importing {}: {e}", crate::redact::path(path));
-                rfd::MessageDialog::new()
-                    .set_level(rfd::MessageLevel::Error)
-                    .set_title(self.i18n.t("import"))
-                    .set_description(crate::messages::profile_error(&self.i18n, &e))
-                    .show();
+                seraphim_win::shell::tell(
+                    self.i18n.t("import"),
+                    crate::messages::profile_error(&self.i18n, &e),
+                );
             }
         }
     }
 
-    pub(super) fn export_profiles(&mut self) {
+    /// Asks where to, then writes every profile there, both on the file dialog's worker.
+    pub(super) fn export_profiles(&mut self, ctx: &Context) {
         if self.profiles.is_empty() {
             return;
         }
-        let Some(path) = rfd::FileDialog::new()
+        let dialog = rfd::FileDialog::new()
             .add_filter(self.i18n.t("filter-profiles"), &["toml"])
-            .set_file_name("seraphim-profiles.toml")
-            .save_file()
-        else {
-            return;
-        };
+            .set_file_name("seraphim-profiles.toml");
+        let title = self.i18n.t("file-dialog-export");
         let bundle = profiles::export_bundle(&self.profiles);
-        if let Err(e) = seraphim_core::settings::write_atomic(&path, bundle.as_bytes()) {
-            tracing::error!("exporting to {}: {e}", crate::redact::path(&path));
+        self.ask_file(
+            ctx,
+            dialog,
+            title,
+            rfd::FileDialog::save_file,
+            move |path| {
+                let written = seraphim_core::settings::write_atomic(&path, bundle.as_bytes());
+                Picked::Exported(path, written)
+            },
+        );
+    }
+
+    /// Says when the profiles couldn't be written.
+    pub(super) fn profiles_exported(&self, path: &std::path::Path, written: &std::io::Result<()>) {
+        if let Err(e) = written {
+            tracing::error!("exporting to {}: {e}", crate::redact::path(path));
+            seraphim_win::shell::tell(self.i18n.t("export-failed"), e.to_string());
         }
     }
 
