@@ -45,7 +45,7 @@ Rules:
 | [anticipated-monitors.md](anticipated-monitors.md) | Built (v0.4.17) | Medium–Large | Displays placed in a setup before they're connected, from the ruler's rectangle; matched by name, resolution or size when one connects |
 | [borderless-windows.md](borderless-windows.md) | Idea | Small–Medium | Hide another app's title bar and frame from its window menu; taken out until it works the same across apps |
 | [companion.md](companion.md) | Seraphim's part built (v0.5.7); the module built in part, in its own repository | Small | The show run from a Stream Deck through Bitfocus Companion, whose module joins as a Control device |
-| [device-camera.md](device-camera.md) | Decided, not yet drawn | Large | A device on the network sends its camera, or a laptop its screen, to a display: joined as the remote is, picked on the PC as a camera |
+| [device-camera.md](device-camera.md) | Designed, mockup to come | Large | A device on the network sends its camera, or a laptop its screen, to a display: joined as the remote is, picked on the PC as a camera |
 | [device-control.md](device-control.md) | Idea | Medium–Large | Switch on projectors and screens the profile knows (PJLink, DDC/CI power), from the empty number square of a disconnected display |
 | [remote-control.md](remote-control.md) | Built in part (v0.5.0) | Large | The Show panel and soundboard from a phone or tablet, served by Seraphim on the local network |
 | [screen-reset.md](screen-reset.md) | Built | Small | Clear All in the Show panel: every section of one screen cleared in a click, on a top row after Blackout (the panic button) and FTB; Black stays |
