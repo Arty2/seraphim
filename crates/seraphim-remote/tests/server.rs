@@ -317,6 +317,35 @@ fn a_device_may_say_its_name() {
 }
 
 #[test]
+fn a_device_names_itself_until_the_pc_does() {
+    let s = start();
+    let cookie = join(&s);
+    let id = s.devices()[0].id;
+    let name = |to: &str| post(&s, "/name", &cookie, &format!(r#"{{"name":"{to}"}}"#));
+    assert_eq!(name("Lectern").status, 200);
+    assert_eq!(s.devices()[0].name, "Lectern");
+    assert!(s.unsaved_devices().is_some());
+    assert_eq!(name(" ").status, 400);
+    assert_eq!(post(&s, "/name", "", r#"{"name":"Nobody"}"#).status, 401);
+    // Left as it was on the PC, it's still the device's to change.
+    s.rename(id, "Lectern");
+    assert_eq!(name("Wall").status, 200);
+    let mut stream = Events::open(&s, &cookie);
+    let told = stream.until("event: state");
+    assert!(told.contains(r#""name":"Wall""#) && told.contains(r#""may_rename":true"#));
+    // The PC's name is told at once, and stays.
+    s.rename(id, "Stage left");
+    let told = stream.until("event: state");
+    assert!(told.contains(r#""name":"Stage left""#) && told.contains(r#""may_rename":false"#));
+    let refused = name("Wall");
+    assert_eq!(
+        (refused.status, refused.body.as_str()),
+        (403, r#"{"named":true}"#)
+    );
+    assert_eq!(s.devices()[0].name, "Stage left");
+}
+
+#[test]
 fn three_wrong_pins_make_the_right_one_wait() {
     let s = start();
     let bad = format!(r#"{{"pin":"{}"}}"#, wrong(&s));

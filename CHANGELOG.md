@@ -2,6 +2,11 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
+## v0.6.7 · unreleased
+
+### New
+- Remote Devices: an app such as Ophanim can change its own nickname, until you name it here. Your name shows on the device at once, and it can't change it any more
+
 ## v0.6.6 · 2026-12-29
 
 ### New

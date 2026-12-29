@@ -103,6 +103,9 @@ impl std::fmt::Debug for TokenHash {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,
+    /// Named on the PC ([`Devices::rename`]): the device can't change its name any more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    named_here: bool,
     #[serde(default)]
     pub role: Role,
     /// The screen it watches, by its id in `seraphim.show.toml`; none chosen yet: see
@@ -131,6 +134,11 @@ pub struct Device {
 impl Device {
     pub fn is_blocked(&self) -> bool {
         self.blocked
+    }
+
+    /// Whether it may still change its own name ([`Devices::rename_itself`]).
+    pub fn may_rename(&self) -> bool {
+        !self.named_here
     }
 
     /// What the media that's this device goes by ([`crate::video::device_source`]): its own
@@ -194,6 +202,7 @@ impl Devices {
         }
         Some(self.push(Device {
             name: clean_name(name),
+            named_here: false,
             role: Role::default(),
             screen: None,
             layout: Layout::default(),
@@ -280,11 +289,21 @@ impl Devices {
         })
     }
 
+    /// Names a device on the PC. That name stays: the device can't change it.
     pub fn rename(&mut self, id: DeviceId, name: &str) {
         let name = clean_name(name);
-        if let Some(d) = self.get_mut(id) {
+        if let Some(d) = self.get_mut(id)
+            && d.name != name
+        {
             d.name = name;
+            d.named_here = true;
         }
+    }
+
+    /// The device names itself. `false`, and nothing changes, once the PC named it.
+    pub fn rename_itself(&mut self, id: DeviceId, name: &str) -> bool {
+        let named = self.get_mut(id).filter(|d| d.may_rename());
+        named.map(|d| d.name = clean_name(name)).is_some()
     }
 
     /// Ends its session and keeps it out, until [`Self::let_in`] or [`Self::forget`].
@@ -571,10 +590,14 @@ mod tests {
             turns: 3,
         };
         d.get_mut(a).unwrap().layout = layout;
+        assert!(d.rename_itself(b, "Notebook"));
+        d.rename(a, "Stage phone");
         let path = file("shares.toml");
         crate::settings::write_atomic(&path, d.to_toml().unwrap().as_bytes()).unwrap();
         let back = Devices::load(&path).devices;
         let again = back.get(back.find("a").unwrap()).unwrap();
+        // Which of them the PC named is kept too.
+        assert!(!again.may_rename() && back.get(back.find("b").unwrap()).unwrap().may_rename());
         assert_eq!((again.role, again.layout), (Role::Share, layout));
         // The file of a version without it.
         let old = r#"name = "a"
@@ -583,6 +606,7 @@ first_seen = 0
 last_seen = 0"#;
         let old: Device = toml::from_str(old).unwrap();
         assert_eq!(old.layout, Layout::default());
+        assert!(old.may_rename());
         assert_eq!(again.key(), d.get(a).unwrap().key());
         assert_ne!(again.key(), d.get(b).unwrap().key());
         // It doesn't get anyone in.

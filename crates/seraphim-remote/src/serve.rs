@@ -296,6 +296,7 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
                     });
                     Response::json(200, &json!({})).with("Set-Cookie", cookie("", 0))
                 }
+                "/name" => rename(shared, r, id),
                 "/do" => carry_out(shared, r, id),
                 _ => Response::status(404),
             }
@@ -414,6 +415,29 @@ fn join(shared: &Shared, r: &Request, from: IpAddr) -> Response {
     Response::json(200, &json!({})).with("Set-Cookie", cookie(&token, COOKIE_SECS))
 }
 
+#[derive(Deserialize)]
+struct Name {
+    name: String,
+}
+
+/// A device's new name for itself, unless the PC gave it one.
+fn rename(shared: &Shared, r: &Request, id: DeviceId) -> Response {
+    let asked = serde_json::from_slice::<Name>(&r.body);
+    let Some(Name { name }) = asked.ok().filter(|n| says_something(&n.name)) else {
+        return Response::status(400);
+    };
+    let is_renamed = shared.change(|i| {
+        let is_renamed = i.devices.rename_itself(id, &name);
+        i.unsaved |= is_renamed;
+        is_renamed
+    });
+    if is_renamed {
+        Response::json(200, &json!({}))
+    } else {
+        Response::json(403, &json!({ "named": true }))
+    }
+}
+
 /// A Control device's request, as `seraphim-cli` sends them, handed to the app.
 fn carry_out(shared: &Shared, r: &Request, id: DeviceId) -> Response {
     let refused = |status, why: String| Response::json(status, &json!(Reply::failed(why)));
@@ -522,6 +546,8 @@ fn view(i: &crate::Inner, id: DeviceId) -> Option<Value> {
     Some(json!({
         "me": {
             "name": d.name,
+            // Until the PC gives it a name.
+            "may_rename": d.may_rename(),
             "role": d.role,
             // Every device is; for the programs that look at it.
             "remembered": true,

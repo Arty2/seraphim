@@ -46,6 +46,17 @@ makes it **Control**.
 One whose `User-Agent` starts with `Ophanim/` only mirrors: it stays Watch, and gets a screen of its
 own when no display is marked for the audience.
 
+`POST /name` with `{ "name": "Lectern" }` changes what the device is listed as, for one of any role (since
+v0.6.7), until someone at the PC names it: that name stays, and the device can't change it any more. `me` in
+[Events](#events) says the name and whether it may still be changed, also right after it was changed on the PC.
+
+| Answer | Means |
+|---|---|
+| 200 | Changed; the next `state` has it, made tidy |
+| 400 | Not JSON of this shape, or a name with nothing to show |
+| 401 | The token isn't good (any more) |
+| 403 `{"named": true}` | The PC named it |
+
 `GET /network` tells a device that joined which network the PC has on the address the device came to:
 `name` (Windows' name for it, or null), `wifi`, and `speed` in bits a second, or null; `{}` when it's not
 known. A browser never tells a page its own network.
@@ -69,7 +80,8 @@ device counts as connected while it has one open.
 | `ping` | `{}`, after 5 seconds with nothing else. Take three missed ones for a lost connection |
 | `gone` | `{"blocked": true}`: disconnected on the PC, and kept out until it's let in there. `false`: forgotten, so the token no longer works |
 
-`state` is `{ "me": …, "show": … }`. `me` has `name`, `role` (`watch`, `share` or `control`: the PC
+`state` is `{ "me": …, "show": … }`. `me` has `name` (what Devices lists it as, which the PC may change at any time), `may_rename` (`false` once the PC
+did; older versions leave it out, and have no `/name`), `role` (`watch`, `share` or `control`: the PC
 may change it at any time, and the device goes over to it), `live` (it shares, and a display has its picture), `layout` (how a page that shares its screen and its camera puts them together: `place`,
 `top-left`, `top-right`, `bottom-left`, `bottom-right` or `side`, `swapped`, and `turns`, how many quarters clockwise the camera is turned, also when it's shared by itself: only in what the page sends), `remembered` (always true), `address` (its own, as the PC sees it), `server` (Seraphim's version) and `flash`, a count that goes up at each
 Reveal on the PC: the device then shows which one it is, by its screen's letter and its address,

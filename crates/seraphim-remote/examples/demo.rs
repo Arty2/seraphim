@@ -5,7 +5,7 @@
 //! prints the link to open; the video is the second place's, played by the devices (the
 //! demo's film in `assets/demo/` unless another is given); the raw H.264 (with access unit
 //! delimiters) stands for the desktop, live. Typed here, `watch`, `control`, `flash`, `off`
-//! (disconnected), `in` (let in again) and `forget` act on every device, `shut` closes
+//! (disconnected), `in` (let in again), `forget` and `name <name>` act on every device, `shut` closes
 //! every screen to them (and opens them again), `lectern` puts them on the virtual screen;
 //! `fit`, `fit cover`, `fit stretch`, `turn` and `mirror` (the desktop) change that one;
 //! `stop` ends it.
@@ -639,7 +639,11 @@ fn main() -> std::io::Result<()> {
                     "in" => server.let_in(d.id),
                     "forget" => server.forget(d.id),
                     "lectern" => server.set_screen(d.id, Some("V1".into())),
-                    _ => {}
+                    said => {
+                        if let Some(name) = said.strip_prefix("name ") {
+                            server.rename(d.id, name);
+                        }
+                    }
                 }
             }
             match line.trim() {
