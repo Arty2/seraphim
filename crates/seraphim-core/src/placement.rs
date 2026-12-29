@@ -1,5 +1,5 @@
-//! Where Seraphim puts its own windows: the floating Show panel, on the monitor the main
-//! window is on.
+//! Where Seraphim puts its own windows (the floating Show panel, on the monitor the main
+//! window is on), and how large it draws them.
 
 use crate::model::IRect;
 
@@ -70,9 +70,37 @@ pub fn snap_to_side(work: &IRect, panel: &IRect, width: i32) -> Option<IRect> {
     (!same).then_some(to)
 }
 
+/// The room the UI keeps however large Windows' text size is, points: Settings at its full
+/// width, tall enough to use. A larger minimum scales less on small displays.
+const ZOOM_ROOM: (f32, f32) = (820.0, 540.0);
+
+/// How much larger than usual the UI is drawn for Windows' text size (`percent`, 100 is
+/// normal), on a display of `display` points (at its scaling, before this).
+///
+/// No more than leaves [`ZOOM_ROOM`] on the display, and never less than 1.
+#[must_use]
+pub fn ui_zoom(percent: u32, display: (f32, f32)) -> f32 {
+    let fits = (display.0 / ZOOM_ROOM.0).min(display.1 / ZOOM_ROOM.1);
+    (percent as f32 / 100.0).min(fits).max(1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_size_enlarges_the_ui_only_as_far_as_it_fits() {
+        let big = (2560.0, 1440.0);
+        assert!((ui_zoom(100, big) - 1.0).abs() < f32::EPSILON);
+        assert!((ui_zoom(150, big) - 1.5).abs() < f32::EPSILON);
+        // 1920 x 1080 at 150 % scaling: less than asked, and the room is still there.
+        let small = (1280.0, 720.0);
+        let zoom = ui_zoom(225, small);
+        assert!(zoom > 1.0 && zoom < 2.25);
+        assert!(small.0 / zoom >= ZOOM_ROOM.0 - 0.1 && small.1 / zoom >= ZOOM_ROOM.1 - 0.1);
+        // Smaller than the room: as usual, never shrunk.
+        assert!((ui_zoom(200, (640.0, 360.0)) - 1.0).abs() < f32::EPSILON);
+    }
 
     const LEFT: IRect = IRect::new(0, 0, 1920, 1080);
     const RIGHT: IRect = IRect::new(1920, 0, 2560, 1440);

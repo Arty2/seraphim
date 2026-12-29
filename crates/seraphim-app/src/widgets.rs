@@ -967,7 +967,14 @@ pub fn toggle(ui: &mut Ui, on: bool, enabled: bool) -> Response {
 /// [`toggle`], saying `on_word` instead of "On" when on ("On (Scheduled)").
 pub fn toggle_worded(ui: &mut Ui, on: bool, enabled: bool, custom_on: Option<&str>) -> Response {
     let (on_word, off_word) = toggle_words(ui.ctx());
-    toggle_saying(ui, on, enabled, custom_on.unwrap_or(&on_word), &off_word)
+    toggle_saying(
+        ui,
+        on,
+        enabled,
+        custom_on.unwrap_or(&on_word),
+        &off_word,
+        None,
+    )
 }
 
 /// [`toggle`], with words of its own for on and off.
@@ -977,6 +984,7 @@ pub fn toggle_saying(
     enabled: bool,
     on_word: &str,
     off_word: &str,
+    baseline_at: Option<f32>,
 ) -> Response {
     let sense = if enabled {
         Sense::click()
@@ -996,11 +1004,13 @@ pub fn toggle_saying(
     let (whole, resp) = ui.allocate_exact_size(vec2(words_w + WORD_GAP + 34.0, 18.0), sense);
     let rect = Rect::from_min_size(pos2(whole.right() - 34.0, whole.top()), vec2(34.0, 18.0));
     let g = if on { g_on } else { g_off };
+    // On a title's line when there's one beside it, else centred on the switch.
+    let top = baseline_at.map_or_else(
+        || whole.center().y - g.size().y / 2.0,
+        |line| line - baseline(&g),
+    );
     ui.painter().galley(
-        pos2(
-            rect.left() - WORD_GAP - g.size().x,
-            whole.center().y - g.size().y / 2.0,
-        ),
+        pos2(rect.left() - WORD_GAP - g.size().x, top),
         g,
         theme::TEXT2,
     );

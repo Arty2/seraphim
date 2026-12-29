@@ -194,6 +194,32 @@ pub fn accent_rgb() -> Option<[u8; 3]> {
     })
 }
 
+/// Settings → Accessibility → Text size, percent: 100 (also when it can't be read) to 225.
+pub fn text_scale_percent() -> u32 {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::w;
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: `value` and `size` are valid for a DWORD read.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Accessibility"),
+            w!("TextScaleFactor"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(std::ptr::from_mut(&mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    // The value is missing until the text size is first changed.
+    if r.is_ok() {
+        value.clamp(100, 225)
+    } else {
+        100
+    }
+}
+
 /// PATH as saved now (the user's, then the system's), environment names expanded:
 /// unlike this process's own PATH, it includes folders added since Seraphim started (an
 /// install with winget or Scoop).

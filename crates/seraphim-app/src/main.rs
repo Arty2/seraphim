@@ -38,6 +38,8 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 
 /// ꙮ app icon for the window and tray. The exe icon comes from `seraphim.ico` (build.rs).
 pub const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon/seraphim-256.png");
+/// The window's icon on a light taskbar, as it's set at start: dark ꙮ.
+const APP_ICON_LIGHT_PNG: &[u8] = include_bytes!("../../../assets/icon/seraphim-light-256.png");
 
 /// Default window size: the mockups' frame.
 const DEFAULT_SIZE: [f32; 2] = [1176.0, 716.0];
@@ -257,7 +259,12 @@ fn run(
         .with_visible(!in_tray)
         // For the widget's see-through background (Settings → Interactive), as set at start.
         .with_transparent(startup.transparent);
-    match eframe::icon_data::from_png_bytes(APP_ICON_PNG) {
+    let icon = if seraphim_win::os::light_taskbar() {
+        APP_ICON_LIGHT_PNG
+    } else {
+        APP_ICON_PNG
+    };
+    match eframe::icon_data::from_png_bytes(icon) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => tracing::warn!("app icon: {e}"),
     }

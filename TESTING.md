@@ -497,6 +497,18 @@ Needs a phone or tablet on the PC's network; two are better.
       it. The button turns blue, and gets a dot while a device is connected. Scan the QR code: the browser warns once, then the
       phone shows a screen. Type the address on another device: it asks for a nickname and the PIN; three
       wrong PINs make it wait. Devices lists it by the nickname, or by its browser when that was left empty.
+- [ ] Devices: tips stay inside the window; Copy (over Share) copies `https://address:port`,
+      without the PIN.
+- [ ] Devices: the first device's buttons are whole; one border at the top; Pin keeps it above
+      other apps; Disable asks for a second click; with a device in, the PIN is dots until the eye.
+- [ ] A sharing device shows on the canvas by nickname as Sharing, not Disconnected. Reveal holds
+      for 3 s with its tone, without flashing.
+- [ ] Devices: On / Off sits on the title's line; the QR code is as tall as the address and PIN
+      and still scans; the warning tip is one line; Copy gives the address, then the PIN.
+- [ ] New PIN: the fingerprint changes; a connected device drops, and after a reload and the
+      warning it's back without the PIN. Its new certificate shows that fingerprint. Restart: the
+      certificate stays.
+- [ ] Devices: the certificate button left of New PIN shows and hides the fingerprint.
 - [ ] **Certificate**: the fingerprint in the browser's certificate view is the one in the
       tooltip under Devices. After Seraphim restarts, the browser doesn't warn again.
 - [ ] **Mirror**: start a countdown; the phone and the screen change digits together. Pick
@@ -1830,6 +1842,15 @@ request #3, in rough order of risk.
 - [ ] Debug shows a full report; the copy button copies it. Check it has no user or
       computer name (paths start `%USERPROFILE%` / `%APPDATA%`), no display serial (EDID
       bytes 12–15 are 00), no device paths or endpoint ids; warnings and errors listed.
+
+- [ ] Windows → Accessibility → Text size at 150% and 225%: the whole UI grows (as far as the
+      display has room), live and after a restart; test patterns and screen output don't change.
+      Back at 100% it's as before. The window keeps its size across restarts.
+- [ ] With Text size raised: Settings, Devices, the floating Show panel, the widget and
+      right-click menus open in their places, whole; About's buttons are inside Settings.
+- [ ] Display scaling 175% on a 1366×768 display: Settings fits it.
+- [ ] With Settings open, minimize Seraphim, hide it to the tray, switch to the widget: Settings
+      keeps its height.
 
 ### Problems indicator
 - [ ] On a clean start, no dot on the gear. Cause a warning (e.g. set a global

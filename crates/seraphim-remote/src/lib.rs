@@ -165,9 +165,6 @@ struct Inner {
     streams: HashMap<DeviceId, usize>,
     /// Where the connected ones are.
     reached: HashMap<DeviceId, Reached>,
-    /// Devices whose windows are on this PC's own displays, and the live pictures of those
-    /// displays: they don't get them.
-    held_back: (HashSet<DeviceId>, HashSet<String>),
     /// The devices whose picture is on a display now.
     live_shares: HashSet<DeviceId>,
     /// How often each device was asked to flash.
@@ -283,7 +280,6 @@ impl Server {
                 attempts: Attempts::default(),
                 streams: HashMap::new(),
                 reached: HashMap::new(),
-                held_back: Default::default(),
                 live_shares: HashSet::new(),
                 flashes: HashMap::new(),
                 sockets: HashMap::new(),
@@ -368,20 +364,6 @@ impl Server {
         }
     }
 
-    /// `devices` don't get the live pictures `ids`: their windows are on those displays, and
-    /// would show themselves.
-    pub fn hold_back(&self, devices: HashSet<DeviceId>, ids: HashSet<String>) {
-        let mut i = self.shared.lock();
-        let held = (devices, ids);
-        if i.held_back == held {
-            return;
-        }
-        i.held_back = held;
-        i.revision += 1;
-        drop(i);
-        self.shared.changed.notify_all();
-    }
-
     /// Where the pieces of live picture `id` go, from the thread that makes them: in place
     /// of any before.
     pub fn live(&self, id: &str) -> LiveOut {
@@ -427,6 +409,14 @@ impl Server {
         };
         self.shared.change(|i| i.pin = pin);
         Ok(())
+    }
+
+    /// Ends every connection, so each device makes a new one: after the certificate changed,
+    /// which it then has to accept again. They stay joined.
+    pub fn cut_off(&self) {
+        for (_, socket) in self.shared.lock().sockets.values() {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
     }
 
     /// Every device, connected or not, in the order they joined.

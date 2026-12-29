@@ -21,9 +21,9 @@ use crate::widgets::{Btn, Kind};
 
 /// How wide what's in the window is, points.
 const WIDTH: f32 = 328.0;
-/// The QR code's side at most, with its quiet zone, points: about 3 cm, read from a hand's
-/// distance.
-const QR: f32 = 148.0;
+/// The QR code's side, with its quiet zone, points, until the address and PIN beside it
+/// have been measured: it's as tall as they are.
+const QR: f32 = 104.0;
 /// How tall the list of devices gets before it scrolls.
 const LIST_MAX: f32 = 340.0;
 /// Between a device and the next.
@@ -32,6 +32,10 @@ const DEVICE_GAP: f32 = 10.0;
 const DIVIDER_ROOM: f32 = 6.0;
 /// How many roles a device's row has: Mirror, Share and Control.
 const ROLES: f32 = 3.0;
+/// The fingerprint's bytes on one line: a quarter of SHA-256's, as half don't fit [`WIDTH`].
+const PRINT_BYTES: usize = 8;
+/// Above the first device: how far its header's buttons reach over its square.
+const HEADROOM: f32 = theme::BUTTON_H / 2.0 - super::canvas::MARKER_DROP - theme::ICON_SMALL / 2.0;
 /// The PIN's size: read across a room.
 const PIN_SIZE: f32 = 26.0;
 /// In the PIN's place while the server is off.
@@ -53,6 +57,11 @@ pub fn closed(ctx: &egui::Context) {
     window::forget_place(ctx, WINDOW);
 }
 
+/// Whether the window is pinned above others, kept while Seraphim runs.
+fn pinned_id() -> Id {
+    Id::unique("devices window pinned")
+}
+
 /// The window: moved by its header, as Settings is, and as tall as what's in it.
 pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let ctx = ui.ctx().clone();
@@ -62,7 +71,17 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         .unwrap_or(FIRST_H);
     let title = app.i18n.t("devices");
     let size = vec2(WIDTH + 2.0 * PAD, height);
-    let builder = window::builder(&ctx, app, WINDOW, &title, size);
+    let pinned = ctx
+        .data(|d| d.get_temp::<bool>(pinned_id()))
+        .unwrap_or(false);
+    let mut builder = window::builder(&ctx, app, WINDOW, &title, size);
+    // Pinned, it stays above other windows.
+    if pinned {
+        builder = builder.with_window_level(egui::WindowLevel::AlwaysOnTop);
+    }
+    // Tips are drawn in this window and cut off at its edge: none wider than what's in it.
+    let tooltip_width = ctx.global_style().spacing.tooltip_width;
+    ctx.global_style_mut(|s| s.spacing.tooltip_width = WIDTH - PAD);
     window::show(&ctx, window_id(), builder, |ui| {
         // An open menu closes by the same Esc.
         let menu = egui::Popup::is_any_open(ui.ctx());
@@ -73,18 +92,46 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             let mut switched = false;
             let on = app.remote.is_on();
             let trouble = |ui: &mut Ui, title| trouble_mark(ui, app, title, out);
+            let mut pin = pinned;
+            // The title's baseline, for the switch's word beside it.
+            let g = ui.painter().layout_no_wrap(
+                title.clone(),
+                egui::FontId::new(window::TITLE_SIZE, theme::semibold()),
+                theme::TEXT,
+            );
+            let line = header.center().y - g.size().y / 2.0 + crate::widgets::baseline(&g);
             if window::header(ui, app, header, Icon::Devices, &title, trouble, |ui| {
-                switched = crate::widgets::toggle_saying(
-                    ui,
-                    on,
-                    true,
-                    &app.i18n.t("devices-enabled"),
-                    &app.i18n.t("devices-disabled"),
-                )
-                .on_hover_text(app.i18n.t("devices-switch-tip"))
-                .clicked();
+                let (icon, tip) = if pinned {
+                    (Icon::PinFilled, "devices-unpin-tip")
+                } else {
+                    (Icon::Pin, "devices-pin-tip")
+                };
+                let button = Btn::icon(icon).kind(Kind::Quiet).on(pinned);
+                if button.tip(&app.i18n.t(tip)).show(ui).clicked() {
+                    pin = !pinned;
+                }
+                // Off takes a second click: it drops every device.
+                let sure = Id::unique("devices off");
+                let asks = on && crate::widgets::asks(ui, sure);
+                let word = app.i18n.t(if asks {
+                    "devices-off-sure"
+                } else {
+                    "devices-enabled"
+                });
+                let off = app.i18n.t("devices-disabled");
+                let click = crate::widgets::toggle_saying(ui, on, true, &word, &off, Some(line))
+                    .on_hover_text(app.i18n.t("devices-switch-tip"));
+                switched = if on {
+                    crate::widgets::ask_first(ui, sure, &click)
+                } else {
+                    click.clicked()
+                };
             }) {
                 out.push(Command::OpenDevices(false));
+            }
+            if pin != pinned {
+                ui.data_mut(|d| d.insert_temp(pinned_id(), pin));
+                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
             }
             if switched {
                 out.push(Command::Remote(Ask::On(!on)));
@@ -121,6 +168,7 @@ pub fn show(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             out.push(Command::OpenDevices(false));
         }
     });
+    ctx.global_style_mut(|s| s.spacing.tooltip_width = tooltip_width);
 }
 
 /// The warning sign right of the title when Devices couldn't start: its tip says why, and a
@@ -167,6 +215,19 @@ fn say(ui: &mut Ui, text: &str, color: Color32) {
     ui.add(egui::Label::new(RichText::new(text).font(theme::small()).color(color)).wrap());
 }
 
+/// Small text on one line: smaller still rather than wrapped, when it's too wide.
+fn one_line(ui: &mut Ui, text: &str, color: Color32) -> egui::Response {
+    let mut font = theme::small();
+    let wide = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), color)
+        .size()
+        .x;
+    font.size *= (ui.available_width() / wide).min(1.0);
+    let text = RichText::new(text).font(font).color(color);
+    ui.add(egui::Label::new(text).extend())
+}
+
 fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     let status = app.remote.status();
@@ -179,6 +240,9 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             egui::ScrollArea::vertical()
                 .max_height(LIST_MAX)
                 .show(ui, |ui| {
+                    // A header's buttons stand higher than its square: the list's top
+                    // would cut them off.
+                    ui.add_space(HEADROOM);
                     for (i, d) in devices.iter().enumerate() {
                         if i > 0 {
                             ui.add_space(DEVICE_GAP);
@@ -188,17 +252,38 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
                 });
             divider(ui);
         }
-        let note = RichText::new(t("devices-certificate"))
-            .font(theme::small())
-            .color(theme::TEXT3);
-        let note = ui.add(egui::Label::new(note).truncate());
-        if let Some(s) = &status {
-            note.on_hover_text(app.i18n.t_args(
-                "devices-certificate-tip",
-                &[("print", s.fingerprint.into())],
-            ));
+        one_line(ui, &t("devices-certificate"), theme::TEXT3)
+            .on_hover_text(t("devices-certificate-tip"));
+        // What a browser or an app that asks shows, to compare: at the button beside the PIN.
+        if certificate_shown(ui)
+            && let Some(print) = status
+                .as_ref()
+                .map(|s| s.fingerprint)
+                .filter(|p| !p.is_empty())
+        {
+            divider(ui);
+            let print = RichText::new(fingerprint_lines(print))
+                .font(theme::mono_small())
+                .color(theme::TEXT2);
+            ui.add(egui::Label::new(print).selectable(true));
         }
     });
+}
+
+/// Whether the fingerprint is shown, kept while Seraphim runs.
+fn certificate_id() -> Id {
+    Id::unique("devices certificate shown")
+}
+
+fn certificate_shown(ui: &Ui) -> bool {
+    ui.data(|d| d.get_temp(certificate_id())).unwrap_or(false)
+}
+
+/// A certificate's fingerprint (`87:C0:…`) on lines of [`PRINT_BYTES`] bytes.
+fn fingerprint_lines(print: &str) -> String {
+    let bytes: Vec<&str> = print.split(':').collect();
+    let lines: Vec<String> = bytes.chunks(PRINT_BYTES).map(|c| c.join(":")).collect();
+    lines.join(":\n")
 }
 
 /// A line across the window between its parts, with room above and under it.
@@ -226,19 +311,15 @@ fn join(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mut V
         |s| format!("https://{address}:{port}/#{}", s.pin),
     );
     ui.horizontal_top(|ui| {
-        let side = Qr::new(&link).map_or(QR, |code| {
-            let square = qr_square(ui, &code);
-            let side = square * (code.size() + 2 * QUIET) as f32;
-            let (r, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-            paint_qr(ui, r, &code, square);
-            side
-        });
-        ui.add_space(6.0);
-        // Halfway up the code, by its height the last time.
         let height_id = Id::unique("devices address height");
         let height = ui.ctx().data(|d| d.get_temp::<f32>(height_id));
+        if let Some(code) = Qr::new(&link) {
+            let side = height.unwrap_or(QR);
+            let (r, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+            paint_qr(ui, r, &code);
+        }
+        ui.add_space(6.0);
         let column = ui.vertical(|ui| {
-            ui.add_space(height.map_or(0.0, |h| ((side - h) / 2.0).max(0.0)));
             let top = ui.cursor().top();
             small_heading(ui, &t("devices-address"));
             for a in app.remote.addresses().iter().take(3) {
@@ -246,25 +327,36 @@ fn join(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mut V
                 let text = RichText::new(format!("{a}:{port}"))
                     .font(theme::mono_small())
                     .color(if used { theme::TEXT } else { theme::TEXT3 });
-                let resp = ui.add(egui::Label::new(text).sense(Sense::click()));
-                if !used
-                    && resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(t("devices-address-tip"))
-                        .clicked()
+                if used {
+                    // Copy at the right edge, over the PIN's buttons under it.
+                    ui.horizontal(|ui| {
+                        ui.label(text);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if Btn::icon(Icon::Copy)
+                                .kind(Kind::Quiet)
+                                .tip(&t("devices-copy-address-tip"))
+                                .show(ui)
+                                .clicked()
+                            {
+                                // With the PIN on a line of its own, hidden here or not.
+                                let pin = status.map(|s| format!("\n{}", s.pin));
+                                let pin = pin.unwrap_or_default();
+                                out.push(Command::CopyText(format!("https://{a}:{port}{pin}")));
+                            }
+                        });
+                    });
+                } else if ui
+                    .add(egui::Label::new(text).sense(Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(t("devices-address-tip"))
+                    .clicked()
                 {
                     out.push(Command::Remote(Ask::Address(*a)));
                 }
             }
-            if let Some(name) = app.remote.local_name() {
-                let text = RichText::new(format!("{name}:{port}"))
-                    .font(theme::mono_small())
-                    .color(theme::TEXT3);
-                ui.add(egui::Label::new(text).truncate());
-            }
             ui.add_space(6.0);
             small_heading(ui, &t("devices-pin"));
-            pin_row(ui, app, status, &link, out);
+            pin_row(ui, app, status, out);
             ui.min_rect().bottom() - top
         });
         if height != Some(column.inner) {
@@ -286,17 +378,20 @@ fn small_heading(ui: &mut Ui, text: &str) {
         .galley(r.min - vec2(0.0, above), g, theme::TEXT3);
 }
 
-/// The PIN, and at the right, over the devices' own buttons, New PIN and Share.
-fn pin_row(
-    ui: &mut Ui,
-    app: &SeraphimApp,
-    status: Option<&Status<'_>>,
-    link: &str,
-    out: &mut Vec<Command>,
-) {
+/// The PIN, and at the right, over the devices' own buttons, the certificate, New PIN and the eye.
+fn pin_row(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     ui.horizontal(|ui| {
-        let pin = status.map_or_else(|| NO_PIN.to_owned(), |s| s.pin.to_string());
+        let real = status.map(|s| s.pin.to_string());
+        // With a device in, the PIN is shown only when asked for; a new one hides again.
+        let taken = status.is_some_and(|s| s.devices.iter().any(|d| d.connected));
+        let shown_id = Id::unique("devices pin shown");
+        let shown = ui.data(|d| d.get_temp::<String>(shown_id));
+        let hidden = taken && (shown.is_none() || shown != real);
+        let pin = real
+            .clone()
+            .filter(|_| !hidden)
+            .unwrap_or_else(|| NO_PIN.to_owned());
         let font = egui::FontId::monospace(PIN_SIZE);
         let g = ui.painter().layout_no_wrap(pin, font, theme::TEXT);
         let size = vec2(g.size().x, theme::BUTTON_H);
@@ -306,13 +401,27 @@ fn pin_row(
         let at = pos2(r.left(), r.center().y - middle);
         ui.painter().galley(at, g, theme::TEXT);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if Btn::icon(Icon::Share)
-                .kind(Kind::Quiet)
-                .tip(&t("devices-share-tip"))
-                .show(ui)
-                .clicked()
-            {
-                out.push(Command::CopyText(link.to_owned()));
+            if taken {
+                let (icon, tip) = if hidden {
+                    (Icon::View, "devices-show-pin-tip")
+                } else {
+                    (Icon::ViewOff, "devices-hide-pin-tip")
+                };
+                if Btn::icon(icon)
+                    .kind(Kind::Quiet)
+                    .tip(&t(tip))
+                    .show(ui)
+                    .clicked()
+                {
+                    // The PIN shown, not just that it is: a new one starts hidden.
+                    let show = real.clone().filter(|_| hidden);
+                    ui.data_mut(|d| {
+                        d.remove::<String>(shown_id);
+                        if let Some(pin) = show {
+                            d.insert_temp(shown_id, pin);
+                        }
+                    });
+                }
             }
             if Btn::icon(Icon::Renew)
                 .kind(Kind::Quiet)
@@ -322,21 +431,28 @@ fn pin_row(
             {
                 out.push(Command::Remote(Ask::NewPin));
             }
+            let shown = certificate_shown(ui);
+            let tip = if shown {
+                "devices-hide-certificate-tip"
+            } else {
+                "devices-show-certificate-tip"
+            };
+            let button = Btn::icon(Icon::CertificateCheck).kind(Kind::Quiet);
+            if button.on(shown).tip(&t(tip)).show(ui).clicked() {
+                ui.data_mut(|d| d.insert_temp(certificate_id(), !shown));
+                ui.ctx().request_repaint();
+            }
         });
     });
 }
 
-/// A square of the code's side, points: whole pixels, so none is thinner than the others.
-fn qr_square(ui: &Ui, code: &Qr) -> f32 {
-    let px = ui.ctx().pixels_per_point();
-    let n = code.size() + 2 * QUIET;
-    (QR * px / n as f32).floor().max(1.0) / px
-}
-
-/// The code on white, in squares of `square`.
-fn paint_qr(ui: &Ui, r: Rect, code: &Qr, square: f32) {
+/// The code on white, filling `r`: its squares are whole pixels, so none is thinner than
+/// the others, and what that leaves over is white round them.
+fn paint_qr(ui: &Ui, r: Rect, code: &Qr) {
     let px = ui.ctx().pixels_per_point();
     let side = r.width();
+    let n = code.size() + 2 * QUIET;
+    let square = (side * px / n as f32).floor().max(1.0) / px;
     let at = |v: f32| (v * px).round() / px;
     let corner = pos2(at(r.left()), at(r.top()));
     let p = ui.painter();
@@ -345,12 +461,14 @@ fn paint_qr(ui: &Ui, r: Rect, code: &Qr, square: f32) {
         0.0,
         Color32::WHITE,
     );
+    let spare = ((side - square * n as f32) / 2.0 * px).floor().max(0.0) / px;
+    let inner = corner + vec2(spare, spare);
     // One mesh: separate shapes would be smoothed at their edges, leaving hairlines.
     let mut mesh = egui::Mesh::default();
     for y in 0..code.size() {
         for x in 0..code.size() {
             if code.is_dark(x, y) {
-                let min = corner + vec2((x + QUIET) as f32, (y + QUIET) as f32) * square;
+                let min = inner + vec2((x + QUIET) as f32, (y + QUIET) as f32) * square;
                 mesh.add_colored_rect(
                     Rect::from_min_size(min, vec2(square, square)),
                     Color32::BLACK,

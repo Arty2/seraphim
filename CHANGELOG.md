@@ -2,14 +2,27 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
-## v0.6.4 · unreleased
+## v0.6.6 · 2026-12-29
 
 ### New
-- Remote Devices: a button turns a sharing device's camera, 90° clockwise at each press. A shared screen under it stays as it is, and so does the picture on the device
-- A sharing device shows less: Stop Sharing has the live color, nothing speaks of displays, and Debug comes only with a tap. In full screen, a mirroring device has no Debug button
+- A browser on this PC may show the display it's on, as pictures within pictures, instead of a note to move it
 
 ### Fixed
 - Ophanim is listed as a device that only mirrors. It gets a screen even when no display is marked for the audience, instead of showing as disconnected
+
+## v0.6.5 · 2026-12-29
+
+### New
+- A new ꙮ logo: seven holes in the shape round them, white, or dark on a light taskbar. While something is Live it turns to an outline with seven dots
+- Remote Devices: a button shows the certificate's fingerprint, to compare with what an app shows, and a button copies the address and PIN. New PIN makes a new certificate too
+- Remote Devices: pin the window; turning devices off takes a second click; the PIN hides once a device is in; Reveal holds still, with its tone, for 3 seconds. The canvas shows devices by nickname, sharing ones too
+- Remote Devices: a button turns a sharing device's camera, 90° clockwise at each press. A shared screen under it stays as it is, and so does the picture on the device
+- A sharing device shows less: Stop Sharing has the live color, nothing speaks of displays, and Debug comes only with a tap. In full screen, a mirroring device has no Debug button
+- Seraphim follows Windows → Accessibility → Text size: the whole UI grows with it, as far as the display has room. Test patterns and screen output don't change
+
+### Fixed
+- Remote Devices: the buttons of the first device are no longer cut off
+- Settings no longer runs off its right edge or shrinks when Seraphim is minimized, and fits a small display at high scaling
 - A day's log stops at 10 MB, whatever repeats in it
 - The size shown for a sharing device follows a camera that was turned
 - Sharing again right after a bad connection works at once

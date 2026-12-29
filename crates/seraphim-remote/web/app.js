@@ -19,10 +19,10 @@ const QUIET_MS = 16000;
 const RETRY_MS = 1500;
 /** How often a device that was disconnected on the PC asks whether it's let in again. */
 const BLOCKED_RETRY_MS = 5000;
-/** How long Reveal shows, and its tone: an A, short. */
-const REVEAL_MS = 2500;
+/** How long Reveal shows, and its tone, an A, sounds. */
+const REVEAL_MS = 3000;
 const TONE_HZ = 880;
-const TONE_SECS = 0.35;
+const TONE_SECS = REVEAL_MS / 1000;
 const TONE_GAIN = 0.4;
 const CLOCK_EVERY_MS = 60000;
 const CLOCK_SAMPLES = 5;
@@ -653,7 +653,7 @@ function debugSections({ where, s }) {
       ...debug.network(),
     }],
     ["sharing", me?.role === "share" && sharing.debug()],
-    ["desktop", show && me.role !== "share" && (s?.shows_itself ? { state: "none, this window is on it" } : desktops[where].debug())],
+    ["desktop", show && me.role !== "share" && desktops[where].debug()],
     ["video", show && me.role !== "share" && players[where].debug()],
     ["audio", show && players[where].debugSound(audio)],
     ["errors", Object.fromEntries(debug.errors.map((e, i) => [i + 1, e]))],
@@ -813,7 +813,6 @@ function drawScreens() {
   if (me.role === "watch") {
     const s = show.screens[0];
     $("no-screen").hidden = Boolean(s);
-    $("shows-itself").hidden = !s?.shows_itself;
     $("watch-screen").style.display = s ? "" : "none";
     rest("live");
     dressStage($("watch-stage"), $("watch"), s);
@@ -1595,7 +1594,7 @@ function toast(text) {
 }
 
 let revealing = 0;
-/** Says which device this is, across a room: its letter and address, flashing, and a tone. */
+/** Says which device this is, across a room: its letter and address, and a tone. */
 function reveal() {
   const [letter, name, address] = $("flash").children;
   // A Control device has no screen: its name is all there is.

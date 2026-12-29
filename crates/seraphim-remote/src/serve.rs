@@ -502,7 +502,7 @@ impl Drop for Stream<'_> {
 pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'_, State>> {
     use std::borrow::Cow;
     let d = i.devices.get(id).filter(|d| !d.is_blocked())?;
-    let mut state = match d.role {
+    Some(match d.role {
         Role::Control => Cow::Borrowed(&*i.state),
         Role::Watch => Cow::Owned(i.state.for_watch(d.screen.as_deref())),
         // The page's colors, and nothing of the show.
@@ -512,12 +512,7 @@ pub(crate) fn shown(i: &crate::Inner, id: DeviceId) -> Option<std::borrow::Cow<'
             colors: i.state.colors.clone(),
             ..State::default()
         }),
-    };
-    let (devices, desktops) = &i.held_back;
-    if devices.contains(&id) && !desktops.is_empty() {
-        state.to_mut().hold_back(desktops);
-    }
-    Some(state)
+    })
 }
 
 /// What one device sees now: itself, and the show.

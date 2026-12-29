@@ -8,7 +8,7 @@
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
@@ -423,7 +423,7 @@ impl Drop for Credentials {
 }
 
 /// The server's side of TLS: makes connections private.
-pub struct Acceptor(Arc<Credentials>);
+pub struct Acceptor(Mutex<Arc<Credentials>>);
 
 impl std::fmt::Debug for Acceptor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -449,21 +449,34 @@ impl Acceptor {
             .filter(|c| c.days_left() > RENEW_DAYS)
         {
             match Credentials::new(c) {
-                Ok(c) => return Ok(Self(Arc::new(c))),
+                Ok(c) => return Ok(Self(Mutex::new(Arc::new(c)))),
                 // Its key is gone (a copied profile): another one is made below.
                 Err(e) => tracing::warn!(error = %e, "remote: the certificate can't be used"),
             }
         }
-        forget(&store, subject);
-        let made = make(subject, names, addresses)?;
-        store.add(&made)?;
-        tracing::info!("remote: made a certificate");
-        Ok(Self(Arc::new(Credentials::new(made)?)))
+        let made = replace(&store, subject, names, addresses)?;
+        Ok(Self(Mutex::new(Arc::new(made))))
+    }
+
+    /// Another certificate under `subject` from now on; connections already made keep the
+    /// old one until they end. It takes a moment.
+    ///
+    /// # Errors
+    ///
+    /// When Windows can't make or keep one; the old one goes on being used.
+    pub fn renew(&self, subject: &str, names: &[String], addresses: &[Ipv4Addr]) -> io::Result<()> {
+        let made = replace(&Store::open()?, subject, names, addresses)?;
+        *self.credentials() = Arc::new(made);
+        Ok(())
+    }
+
+    fn credentials(&self) -> MutexGuard<'_, Arc<Credentials>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The certificate's SHA-256 fingerprint, as a browser's details show it.
     pub fn fingerprint(&self) -> String {
-        self.0.certificate.fingerprint()
+        self.credentials().certificate.fingerprint()
     }
 
     /// Does the handshake.
@@ -476,7 +489,7 @@ impl Acceptor {
             socket,
             context: Context {
                 handle: None,
-                credentials: Arc::clone(&self.0),
+                credentials: Arc::clone(&self.credentials()),
             },
             sizes: sspi::SecPkgContext_StreamSizes::default(),
             coded: Vec::new(),
@@ -487,6 +500,20 @@ impl Acceptor {
         s.handshake()?;
         Ok(s)
     }
+}
+
+/// A new certificate under `subject`, in the place of what's kept there.
+fn replace(
+    store: &Store,
+    subject: &str,
+    names: &[String],
+    addresses: &[Ipv4Addr],
+) -> io::Result<Credentials> {
+    forget(store, subject);
+    let made = make(subject, names, addresses)?;
+    store.add(&made)?;
+    tracing::info!("remote: made a certificate");
+    Credentials::new(made)
 }
 
 fn forget(store: &Store, subject: &str) {

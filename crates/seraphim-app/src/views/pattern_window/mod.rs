@@ -240,9 +240,7 @@ fn float_at(ctx: &egui::Context, app: &SeraphimApp) -> Option<egui::Pos2> {
     if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(float_at_id())) {
         return Some(at);
     }
-    let ppp = ctx
-        .input(|i| i.viewport().native_pixels_per_point)
-        .unwrap_or(1.0);
+    let ppp = ctx.pixels_per_point();
     let screens: Vec<_> = app
         .monitors()
         .iter()
@@ -296,9 +294,7 @@ fn snap_to_side(ui: &Ui, app: &SeraphimApp) {
     let Some(work) = seraphim_win::winlist::work_area(now) else {
         return;
     };
-    let ppp = ui
-        .input(|i| i.viewport().native_pixels_per_point)
-        .unwrap_or(1.0);
+    let ppp = ui.ctx().pixels_per_point();
     // Its own width, not what Windows' Snap may have made it.
     let width = (PANEL_W * ppp).round() as i32;
     let Some(to) = seraphim_core::placement::snap_to_side(&work, &now, width) else {
