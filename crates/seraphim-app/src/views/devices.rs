@@ -32,8 +32,8 @@ const DEVICE_GAP: f32 = 10.0;
 const DIVIDER_ROOM: f32 = 6.0;
 /// How many roles a device's row has: Mirror, Share and Control.
 const ROLES: f32 = 3.0;
-/// The fingerprint's bytes on one line: half of SHA-256's, which fit [`WIDTH`].
-const PRINT_BYTES: usize = 16;
+/// The fingerprint's bytes on one line: a quarter of SHA-256's, as half don't fit [`WIDTH`].
+const PRINT_BYTES: usize = 8;
 /// Above the first device: how far its header's buttons reach over its square.
 const HEADROOM: f32 = theme::BUTTON_H / 2.0 - super::canvas::MARKER_DROP - theme::ICON_SMALL / 2.0;
 /// The PIN's size: read across a room.
