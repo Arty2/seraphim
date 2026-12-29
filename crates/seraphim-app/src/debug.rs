@@ -23,24 +23,7 @@ pub fn report(app: &SeraphimApp, ctx: &Context) -> String {
 
 /// Strings that mustn't appear in the report, with what replaces them.
 fn secrets(app: &SeraphimApp) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for (var, label) in [
-        ("USERPROFILE", "%USERPROFILE%"),
-        ("LOCALAPPDATA", "%LOCALAPPDATA%"),
-        ("APPDATA", "%APPDATA%"),
-    ] {
-        if let Ok(v) = std::env::var(var) {
-            out.push((v, label.to_owned()));
-        }
-    }
-    for (var, label) in [("USERNAME", "<user>"), ("COMPUTERNAME", "<computer>")] {
-        if let Ok(v) = std::env::var(var) {
-            // Very short names would blank ordinary words.
-            if v.chars().count() >= 3 {
-                out.push((v, label.to_owned()));
-            }
-        }
-    }
+    let mut out = environment_secrets(|var| std::env::var(var).ok());
     for m in app.monitors() {
         let k = &m.key;
         // A very short serial ("1") would blank ordinary text; the id below still hides it.
@@ -64,9 +47,44 @@ fn secrets(app: &SeraphimApp) -> Vec<(String, String)> {
             out.push((o.id.clone(), "<endpoint id>".into()));
         }
     }
-    // Longest first, so a path is replaced before a name inside it.
-    out.retain(|(v, _)| !v.trim().is_empty());
-    out.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
+    longest_first(&mut out);
+    out
+}
+
+/// Sorts `secrets` so a path is replaced before a name inside it, and drops empty ones.
+fn longest_first(secrets: &mut Vec<(String, String)>) {
+    secrets.retain(|(v, _)| !v.trim().is_empty());
+    secrets.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
+}
+
+/// The user's folders, their names and the computer's, from the environment (`var`).
+fn environment_secrets(var: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (name, label) in [
+        ("USERPROFILE", "%USERPROFILE%"),
+        ("LOCALAPPDATA", "%LOCALAPPDATA%"),
+        ("APPDATA", "%APPDATA%"),
+    ] {
+        if let Some(v) = var(name) {
+            out.push((v, label.to_owned()));
+        }
+    }
+    let user = var("USERNAME");
+    // The user folder's own name, which needn't be the user name: an account renamed, or
+    // made from an e-mail address or in a domain.
+    let folder = var("USERPROFILE")
+        .and_then(|p| Some(p.trim_end_matches('\\').rsplit('\\').next()?.to_owned()))
+        .filter(|f| user.as_ref().is_none_or(|u| !u.eq_ignore_ascii_case(f)));
+    for (value, label) in [
+        (user, "<user>"),
+        (folder, "<user>"),
+        (var("COMPUTERNAME"), "<computer>"),
+    ] {
+        // Very short names would blank ordinary words.
+        if let Some(v) = value.filter(|v| v.chars().count() >= 3) {
+            out.push((v, label.to_owned()));
+        }
+    }
     out
 }
 
@@ -469,6 +487,36 @@ mod tests {
             scrub(text, &secrets),
             r"log at %USERPROFILE%\x; <user> said <serial>"
         );
+    }
+
+    /// `text` scrubbed for a user `user` whose folder is `profile`.
+    fn scrubbed(user: &str, profile: &str, text: &str) -> String {
+        let mut secrets = environment_secrets(|var| match var {
+            "USERNAME" => Some(user.to_owned()),
+            "USERPROFILE" => Some(profile.to_owned()),
+            _ => None,
+        });
+        longest_first(&mut secrets);
+        scrub(text, &secrets)
+    }
+
+    #[test]
+    fn a_user_folder_named_otherwise_is_scrubbed_too() {
+        let text = r"C:\Users\janed\a D:\Backup\JANED\b by Jane Doe";
+        assert_eq!(
+            scrubbed("Jane Doe", r"C:\Users\janed", text),
+            r"%USERPROFILE%\a D:\Backup\<user>\b by <user>"
+        );
+        // The user name inside the folder's: the longer goes first, whole.
+        assert_eq!(
+            scrubbed("jane", r"C:\Users\jane.CORP\", r"D:\jane.corp\x, jane"),
+            r"D:\<user>\x, <user>"
+        );
+    }
+
+    #[test]
+    fn a_user_folder_named_as_the_user_is_scrubbed_once() {
+        assert_eq!(scrubbed("User", r"C:\Users\user", "by User"), "by <user>");
     }
 
     #[test]
