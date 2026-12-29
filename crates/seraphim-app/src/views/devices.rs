@@ -254,11 +254,12 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
         }
         one_line(ui, &t("devices-certificate"), theme::TEXT3)
             .on_hover_text(t("devices-certificate-tip"));
-        // What a browser or an app that asks shows, to compare.
-        if let Some(print) = status
-            .as_ref()
-            .map(|s| s.fingerprint)
-            .filter(|p| !p.is_empty())
+        // What a browser or an app that asks shows, to compare: at the button beside the PIN.
+        if certificate_shown(ui)
+            && let Some(print) = status
+                .as_ref()
+                .map(|s| s.fingerprint)
+                .filter(|p| !p.is_empty())
         {
             divider(ui);
             let print = RichText::new(fingerprint_lines(print))
@@ -267,6 +268,15 @@ fn contents(ui: &mut Ui, app: &SeraphimApp, out: &mut Vec<Command>) {
             ui.add(egui::Label::new(print).selectable(true));
         }
     });
+}
+
+/// Whether the fingerprint is shown, kept while Seraphim runs.
+fn certificate_id() -> Id {
+    Id::unique("devices certificate shown")
+}
+
+fn certificate_shown(ui: &Ui) -> bool {
+    ui.data(|d| d.get_temp(certificate_id())).unwrap_or(false)
 }
 
 /// A certificate's fingerprint (`87:C0:…`) on lines of [`PRINT_BYTES`] bytes.
@@ -368,7 +378,7 @@ fn small_heading(ui: &mut Ui, text: &str) {
         .galley(r.min - vec2(0.0, above), g, theme::TEXT3);
 }
 
-/// The PIN, and at the right, over the devices' own buttons, New PIN and the eye.
+/// The PIN, and at the right, over the devices' own buttons, the certificate, New PIN and the eye.
 fn pin_row(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mut Vec<Command>) {
     let t = |id: &str| app.i18n.t(id);
     ui.horizontal(|ui| {
@@ -420,6 +430,17 @@ fn pin_row(ui: &mut Ui, app: &SeraphimApp, status: Option<&Status<'_>>, out: &mu
                 .clicked()
             {
                 out.push(Command::Remote(Ask::NewPin));
+            }
+            let shown = certificate_shown(ui);
+            let tip = if shown {
+                "devices-hide-certificate-tip"
+            } else {
+                "devices-show-certificate-tip"
+            };
+            let button = Btn::icon(Icon::CertificateCheck).kind(Kind::Quiet);
+            if button.on(shown).tip(&t(tip)).show(ui).clicked() {
+                ui.data_mut(|d| d.insert_temp(certificate_id(), !shown));
+                ui.ctx().request_repaint();
             }
         });
     });

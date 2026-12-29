@@ -2,11 +2,11 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
-## v0.6.4 · unreleased
+## v0.6.5 · 2026-12-29
 
 ### New
 - A new ꙮ logo: seven holes in the shape round them, white, or dark on a light taskbar. While something is Live it turns to an outline with seven dots
-- Remote Devices: the certificate's fingerprint is in the window, to compare with what an app shows, and a button copies the address and PIN. New PIN makes a new certificate too
+- Remote Devices: a button shows the certificate's fingerprint, to compare with what an app shows, and a button copies the address and PIN. New PIN makes a new certificate too
 - Remote Devices: pin the window; turning devices off takes a second click; the PIN hides once a device is in; Reveal holds still, with its tone, for 3 seconds. The canvas shows devices by nickname, sharing ones too
 - Remote Devices: a button turns a sharing device's camera, 90° clockwise at each press. A shared screen under it stays as it is, and so does the picture on the device
 - A sharing device shows less: Stop Sharing has the live color, nothing speaks of displays, and Debug comes only with a tap. In full screen, a mirroring device has no Debug button

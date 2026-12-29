@@ -5,7 +5,11 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.6.4, not released yet, for the next beta: a device's camera turns by quarters, from Devices' Shares row** (`Layout::turns`; the
+**v0.6.5, for the pre-release `v0.6.5-beta`: what was v0.6.4 (never released), a new logo, the UI following Windows' text size, and
+the Devices window reworked (pin, On / Off, New PIN with a new certificate; sharing devices named on the canvas)** (core and remote
+tests on Linux, clippy for Windows; **not run on Windows**). Next: TESTING.md, the lines on Devices.
+
+**v0.6.4, in v0.6.5-beta: a device's camera turns by quarters, from Devices' Shares row** (`Layout::turns`; the
 page shows its own as it is)**, the sharing page shows less, and a day's log has a most** (`logcap.rs`; core's and remote's tests on
 Linux, clippy for Windows, the page in Chromium and its film in mpv; **not run on Windows or a phone**). Next: TESTING.md, "The camera turned".
 
