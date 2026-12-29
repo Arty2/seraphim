@@ -5,9 +5,8 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**After v0.6.3-beta, not in a build yet: a device's camera turns by quarters, from Devices' Shares row** (`Layout::turns`; core's and remote's tests on
-Linux, clippy for Windows, the page in Chromium and its film in mpv; **not run on Windows or a phone**). Next: TESTING.md, "The camera turned"; and
-its line in `CHANGELOG.md` with the next version.
+**v0.6.4, not released yet, for the next beta: a device's camera turns by quarters, from Devices' Shares row** (`Layout::turns`; core's and remote's tests on
+Linux, clippy for Windows, the page in Chromium and its film in mpv; **not run on Windows or a phone**). Next: TESTING.md, "The camera turned".
 
 **v0.6.3, for the pre-release `v0.6.3-beta`: devices that share their camera or their screen, a nickname on the devices' PIN page,
 a security audit's two fixes, and three reviews of the whole app** ([device-camera.md](proposals/device-camera.md); core, remote and

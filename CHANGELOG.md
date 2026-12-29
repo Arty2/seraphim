@@ -2,6 +2,11 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
+## v0.6.4 · unreleased
+
+### New
+- Remote Devices: a button turns a sharing device's camera, 90° clockwise at each press. A shared screen under it stays as it is
+
 ## v0.6.3 · 2026-12-29
 
 ### New
