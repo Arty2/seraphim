@@ -1514,30 +1514,22 @@ impl Show {
             || v.follows.is_none() && self.screen(&id) == Screen::default()
     }
 
-    /// Whether virtual screen `v` is as it was added, whatever it duplicates: nothing of it
-    /// is lost when it goes.
+    /// Whether virtual screen `v` is as it was added, whatever it duplicates and however its
+    /// device turned it: nothing of it is lost when it goes.
     pub fn is_untouched(&self, v: &VirtualScreen) -> bool {
         let id = v.id();
         let added = VirtualScreen {
             number: v.number,
             follows: v.follows.clone(),
+            rotation: if v.turned_by_device {
+                v.rotation
+            } else {
+                Rotation::default()
+            },
+            turned_by_device: v.turned_by_device,
             ..Default::default()
         };
         *v == added && !self.is_audience(&id) && self.screen(&id) == Screen::default()
-    }
-
-    /// As [`Self::is_untouched`], for the screen of a device that stands `portrait`: turned
-    /// as it is ([`Self::stand`]), it's still as it was given.
-    pub fn is_as_given(&self, v: &VirtualScreen, portrait: Option<bool>) -> bool {
-        let is_turned = portrait == Some(true) && v.rotation == Rotation::Portrait;
-        self.is_untouched(&VirtualScreen {
-            rotation: if is_turned {
-                Rotation::default()
-            } else {
-                v.rotation
-            },
-            ..v.clone()
-        })
     }
 
     /// Turns virtual screen `id` as the only device that shows it stands. One that somebody
@@ -1545,10 +1537,12 @@ impl Show {
     /// was turned.
     pub fn stand(&mut self, id: &str, portrait: bool, first: bool) -> bool {
         let turns = self.virtual_screen(id).is_some_and(|v| {
-            v.rotation.is_portrait() != portrait && (!first || self.is_untouched(v))
+            let may_turn = !first || v.turned_by_device || self.is_untouched(v);
+            v.rotation.is_portrait() != portrait && may_turn
         });
         let v = self.virtual_screens.iter_mut().find(|v| v.id() == id);
         if let Some(v) = v.filter(|_| turns) {
+            v.turned_by_device = true;
             v.rotation = if portrait {
                 Rotation::Portrait
             } else {
@@ -2899,9 +2893,13 @@ mod tests {
         assert!(!show.stand(&id, false, true), "it's landscape already");
         assert!(show.stand(&id, true, true));
         assert_eq!(turn(&show), Rotation::Portrait);
-        let v = show.virtual_screens[0].clone();
-        assert!(show.is_as_given(&v, Some(true)) && !show.is_as_given(&v, None));
-        // Set up on the PC: it stays so for a device that's given it, until that's turned.
+        assert!(show.is_untouched(&show.virtual_screens[0]));
+        // Left by its device, it's turned for the next one, also with something on it.
+        show.update(&id, |s| s.message = "Wrap up".into());
+        assert!(show.stand(&id, false, true));
+        // Turned on the PC, it stays so for a device that's given it, until that's turned.
+        show.virtual_screens[0].rotation = Rotation::Portrait;
+        show.virtual_screens[0].turned_by_device = false;
         assert!(!show.stand(&id, false, true));
         assert!(show.stand(&id, false, false));
         assert_eq!(turn(&show), Rotation::Landscape);

@@ -202,7 +202,10 @@ impl SeraphimApp {
         let list = &mut self.show.virtual_screens;
         match edit {
             Edit::Name(n, name) => find(list, n, &|v| name.trim().clone_into(&mut v.name)),
-            Edit::Rotation(n, r) => find(list, n, &|v| v.rotation = r),
+            Edit::Rotation(n, r) => find(list, n, &|v| {
+                v.rotation = r;
+                v.turned_by_device = false;
+            }),
             Edit::Resolution(n, r) => find(list, n, &|v| v.resolution = Some(r)),
             Edit::Fit(n, f) => find(list, n, &|v| v.fit = f),
             Edit::Follow(n, id) => {

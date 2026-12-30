@@ -150,6 +150,14 @@ pub struct DeviceView {
     pub share: Option<ShareView>,
 }
 
+/// How a device was turned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stood {
+    pub portrait: bool,
+    /// It never said before how it stands.
+    pub first: bool,
+}
+
 struct Inner {
     state: Arc<State>,
     /// The stills the state names, by id.
@@ -171,8 +179,8 @@ struct Inner {
     live_shares: HashSet<DeviceId>,
     /// How often each device was asked to flash.
     flashes: HashMap<DeviceId, u32>,
-    /// Those that were turned, and whether they said how they stand for the first time.
-    stood: HashMap<DeviceId, bool>,
+    /// Those that were turned.
+    stood: HashMap<DeviceId, Stood>,
     /// Every open socket, to close them all when the server stops.
     sockets: HashMap<u64, (IpAddr, TcpStream)>,
     next_socket: u64,
@@ -536,9 +544,8 @@ impl Server {
         std::mem::take(&mut i.unsaved).then(|| i.devices.clone())
     }
 
-    /// The devices that said how they stand, and that changed, since the last call; and
-    /// whether each did so for the first time.
-    pub fn stood(&self) -> HashMap<DeviceId, bool> {
+    /// The devices that said how they stand, and that changed, since the last call.
+    pub fn stood(&self) -> HashMap<DeviceId, Stood> {
         std::mem::take(&mut self.shared.lock().stood)
     }
 

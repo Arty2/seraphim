@@ -30,6 +30,9 @@ pub struct VirtualScreen {
     /// How it stands, as a display's in Windows: upright, the devices that show it lying on
     /// their side turn its picture ([`Rotation::degrees`]).
     pub rotation: Rotation,
+    /// The device that shows it turned it so, nobody here: another device turns it anew.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub turned_by_device: bool,
     /// The display it's a live copy of, by its id in the show; `None` for a show of its
     /// own.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,6 +53,8 @@ struct Saved {
     #[serde(default)]
     name: String,
     rotation: Option<Rotation>,
+    #[serde(default)]
+    turned_by_device: bool,
     #[serde(default)]
     portrait: bool,
     #[serde(default)]
@@ -73,6 +78,7 @@ impl From<Saved> for VirtualScreen {
             number: s.number,
             name: s.name,
             rotation: s.rotation.unwrap_or(before),
+            turned_by_device: s.turned_by_device,
             follows: s.follows,
             resolution: s.resolution,
             fit: s.fit,
@@ -90,6 +96,7 @@ impl Default for VirtualScreen {
         Self {
             number: 0,
             name: String::new(),
+            turned_by_device: false,
             rotation: Rotation::default(),
             follows: None,
             resolution: None,

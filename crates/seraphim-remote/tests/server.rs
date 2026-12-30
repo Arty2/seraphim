@@ -18,7 +18,7 @@ use seraphim_core::remote::state::{
 };
 use seraphim_core::settings::{ImageFit, MediaFlip};
 use seraphim_core::show::{Media, Screen};
-use seraphim_remote::{Config, Connection, Secure, Server};
+use seraphim_remote::{Config, Connection, Secure, Server, Stood};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -350,16 +350,17 @@ fn a_device_says_how_it_stands() {
     let s = start();
     let cookie = join(&s);
     let id = s.devices()[0].id;
+    let stood = |portrait, first| Stood { portrait, first };
     let stand = |body: &str| post(&s, "/stand", &cookie, body).status;
     assert_eq!(s.devices()[0].portrait, None);
     assert_eq!(stand(r#"{"portrait":true}"#), 200);
     assert_eq!(s.devices()[0].portrait, Some(true));
-    assert_eq!(s.stood(), [(id, true)].into());
+    assert_eq!(s.stood(), [(id, stood(true, true))].into());
     // Said again, it's no news.
     assert_eq!(stand(r#"{"portrait":true}"#), 200);
     assert!(s.stood().is_empty());
     assert_eq!(stand(r#"{"portrait":false}"#), 200);
-    assert_eq!(s.stood(), [(id, false)].into());
+    assert_eq!(s.stood(), [(id, stood(false, false))].into());
     assert_eq!(stand(r#"{"portrait":"yes"}"#), 400);
     assert_eq!(post(&s, "/stand", "", r#"{"portrait":true}"#).status, 401);
 }

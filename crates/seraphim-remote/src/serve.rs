@@ -21,7 +21,7 @@ use crate::live::{self, LIVE};
 use crate::share::{self, SHARE};
 use crate::thumbs::{self, THUMB};
 use crate::video::{self, VIDEO};
-use crate::{Ask, Connection, REPLY_WAIT, Shared, since_epoch, unix_now};
+use crate::{Ask, Connection, REPLY_WAIT, Shared, Stood, since_epoch, unix_now};
 
 /// How long one read or write may take: past it the device is gone.
 pub(crate) const SOCKET_WAIT: Duration = Duration::from_secs(10);
@@ -453,7 +453,8 @@ fn stand(shared: &Shared, r: &Request, id: DeviceId) -> Response {
         if let Some(first) = i.devices.stand(id, portrait) {
             i.unsaved = true;
             // Turned twice before the app looks, it's still the first time.
-            i.stood.entry(id).or_insert(first);
+            let stood = i.stood.entry(id).or_insert(Stood { portrait, first });
+            stood.portrait = portrait;
         }
     });
     Response::json(200, &json!({}))
