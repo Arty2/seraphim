@@ -200,6 +200,19 @@ enum Step {
     On(Box<Running>),
 }
 
+/// How a device that's given a screen stands: in landscape, if it doesn't say.
+fn at_first(portrait: Option<bool>) -> Stood {
+    Stood {
+        portrait: portrait.unwrap_or(false),
+        first: true,
+    }
+}
+
+fn connected(devices: &[DeviceView]) -> HashSet<DeviceId> {
+    let there = devices.iter().filter(|d| d.connected);
+    there.map(|d| d.id).collect()
+}
+
 /// The remote, in the app.
 #[derive(Default)]
 pub struct Remote {
@@ -345,6 +358,14 @@ impl Remote {
     pub(super) fn displays_changed(&mut self) {
         self.lives.displays_changed();
         self.thumbs.displays_changed();
+    }
+
+    /// Virtual screen `id` was turned here: it stays so until a device that shows it is turned.
+    pub(super) fn forget_turns(&mut self, id: &str) {
+        let devices = self.status().map_or_else(Vec::new, |s| s.devices);
+        for d in devices.iter().filter(|d| d.screen.as_deref() == Some(id)) {
+            self.sharing.remove(&d.id);
+        }
     }
 
     /// Takes the virtual screens that are `gone` from the devices that had them, there or
@@ -732,6 +753,7 @@ impl SeraphimApp {
         // By device: the screens change as they're given.
         let mut has: Vec<(DeviceId, Option<String>)> =
             devices.iter().map(|d| (d.id, d.screen.clone())).collect();
+        let there = connected(&devices);
         for (i, d) in devices.iter().enumerate().filter(|(_, d)| mirrors(d)) {
             let others = has.iter().filter(|(id, _)| *id != d.id);
             let kept: Vec<String> = others.filter_map(|(_, s)| s.clone()).collect();
@@ -747,7 +769,7 @@ impl SeraphimApp {
                 self.demo_redraw = true;
                 self.remote.set_screen(d.id, screen.clone());
                 has[i].1 = screen;
-                self.stand_as(&has, d.id, d.portrait, true);
+                self.stand_as(&has, &there, d.id, at_first(d.portrait));
             }
         }
         // Those that were turned since.
@@ -762,18 +784,18 @@ impl SeraphimApp {
             news.insert(id, Stood { portrait, first });
         }
         for (id, stood) in news {
-            self.stand_as(&has, id, Some(stood.portrait), stood.first);
+            self.stand_as(&has, &there, id, stood);
         }
     }
 
-    /// Turns the virtual screen of device `id` as that stands, unless others show it too:
-    /// `has` is who has which. One that doesn't say is taken for landscape.
+    /// Turns the virtual screen of device `id` as that `stood`, unless others show it too:
+    /// `has` is who has which, and `there` who's connected.
     fn stand_as(
         &mut self,
         has: &[(DeviceId, Option<String>)],
+        there: &HashSet<DeviceId>,
         id: DeviceId,
-        portrait: Option<bool>,
-        first: bool,
+        stood: Stood,
     ) {
         let its = has.iter().find(|(i, _)| *i == id);
         self.remote.sharing.remove(&id);
@@ -782,14 +804,11 @@ impl SeraphimApp {
         };
         let shared = has
             .iter()
-            .any(|(i, s)| *i != id && s.as_ref() == Some(screen));
-        if !shared {
-            if self.show.stand(screen, portrait.unwrap_or(false), first) {
-                self.demo_redraw = true;
-            }
-        } else if let Some(portrait) = portrait {
-            let stood = Stood { portrait, first };
+            .any(|(i, s)| *i != id && s.as_ref() == Some(screen) && there.contains(i));
+        if shared {
             self.remote.sharing.insert(id, stood);
+        } else if self.show.stand(screen, stood.portrait, stood.first) {
+            self.demo_redraw = true;
         }
     }
 
@@ -810,8 +829,9 @@ impl SeraphimApp {
             self.remote.set_screen(id, screen);
             let devices = self.remote.status().map_or_else(Vec::new, |s| s.devices);
             let portrait = devices.iter().find(|d| d.id == id).and_then(|d| d.portrait);
+            let there = connected(&devices);
             let has: Vec<_> = devices.into_iter().map(|d| (d.id, d.screen)).collect();
-            self.stand_as(&has, id, portrait, true);
+            self.stand_as(&has, &there, id, at_first(portrait));
         }
     }
 
