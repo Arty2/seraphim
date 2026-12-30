@@ -658,7 +658,7 @@ impl SeraphimApp {
                         .collect();
                     self.show.preview_empty(ids.iter().map(String::as_str));
                 } else {
-                    self.show.drop_previews();
+                    self.drop_previews(ctx);
                 }
                 self.settings.ui.show_preview = on;
             }
@@ -892,6 +892,10 @@ impl SeraphimApp {
             | Command::StageMirror(..)
             | Command::Unstage(..)
             | Command::DiscardStaged
+            | Command::ForgetDisplay(..)
+            | Command::RelocateDisconnected(..)
+            | Command::PlanMonitor { .. }
+            | Command::PrepareDisplay(..)
                 if std::mem::take(&mut self.undo_into_history) > 0 =>
             {
                 self.dispatch(ctx, cmd);

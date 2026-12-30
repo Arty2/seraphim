@@ -492,27 +492,31 @@ impl Keymap {
         )
     }
 
-    /// Reads the file at `path`: `Ok(None)` when it isn't there or can't be read. A
-    /// file that isn't TOML is moved aside to `<name>.bad`: `Err`, saying so (the keys
+    /// Reads the file at `path`: `Ok(None)` when it isn't there. A file that isn't TOML is
+    /// moved aside to `<name>.bad`: [`LoadError::Aside`], saying so (the keys
     /// `seraphim.conf.toml` had, or the defaults, are used instead).
     ///
     /// # Errors
     ///
-    /// When the file isn't TOML.
-    pub fn load(path: &Path) -> Result<Option<(Self, Vec<Fix>)>, Fix> {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return Ok(None);
+    /// When the file isn't TOML, or can't be read or moved aside: then it's not to be written.
+    pub fn load(path: &Path) -> Result<Option<(Self, Vec<Fix>)>, LoadError> {
+        use std::io::ErrorKind::{InvalidData, NotFound};
+        let read = match std::fs::read_to_string(path) {
+            Ok(text) => Self::from_toml(&text).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == NotFound => return Ok(None),
+            // Not UTF-8 (saved by an ANSI editor, say): as broken as bad TOML.
+            Err(e) if e.kind() == InvalidData => Err(e.to_string()),
+            Err(e) => return Err(LoadError::Unreadable(e.to_string())),
         };
-        match Self::from_toml(&text) {
-            Ok(read) => Ok(Some(read)),
-            Err(e) => {
-                let _ = std::fs::rename(path, crate::settings::aside_path(path, "bad"));
-                Err(Fix::new(
+        read.map(Some).map_err(|e| {
+            match std::fs::rename(path, crate::settings::aside_path(path, "bad")) {
+                Ok(()) => LoadError::Aside(Fix::new(
                     FILE,
                     format!("not TOML ({e}); moved aside to .bad"),
-                ))
+                )),
+                Err(e) => LoadError::Unreadable(e.to_string()),
             }
-        }
+        })
     }
 
     /// Writes the file at `path` atomically.
@@ -523,6 +527,15 @@ impl Keymap {
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         crate::settings::write_atomic(path, self.to_toml().as_bytes())
     }
+}
+
+/// Why `seraphim.keys.toml` wasn't read.
+#[derive(Debug)]
+pub enum LoadError {
+    /// It isn't TOML, and is moved aside.
+    Aside(Fix),
+    /// It's still there, with what the user has in it.
+    Unreadable(String),
 }
 
 /// Why an action can't have a key.

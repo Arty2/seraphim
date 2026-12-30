@@ -222,7 +222,7 @@ pub fn download(
     )
     .map_err(Refusal::Attestation)?;
     let files = unzip::read(&data).map_err(Refusal::Zip)?;
-    install::stage(app, &files, &release.tag).map_err(Refusal::Install)?;
+    install::stage(app, &files, &release.tag, crate::VERSION).map_err(Refusal::Install)?;
     Ok(release.tag.clone())
 }
 

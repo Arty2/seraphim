@@ -231,7 +231,7 @@ fn run(
         dirs.portable
     );
     let settings_path = dirs.settings_file();
-    let (settings, settings_load, settings_fixes, settings_writable) =
+    let (settings, settings_load, settings_fixes, settings_writable, keys_writable) =
         load_settings(&settings_path);
     // The Sync pattern's click, moved as last set.
     seraphim_win::sync_audio::set_offset_ms(settings.test_pattern.sync_offset_ms);
@@ -243,6 +243,7 @@ fn run(
         settings_load,
         settings_fixes,
         settings_writable,
+        keys_writable,
         demo,
         instance,
         transparent: settings.window.widget_transparent,
@@ -408,7 +409,7 @@ fn data_dirs() -> Option<DataDirs> {
 
 /// Loads `seraphim.conf.toml`, logging what happened. Returns the settings, a one-line
 /// summary and the fixes (for Settings → Debug), and whether saving over the file is safe.
-fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>, bool) {
+fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>, bool, bool) {
     let loaded = Settings::load(path);
     let writable = loaded.outcome.may_overwrite();
     let summary = match &loaded.outcome {
@@ -454,7 +455,8 @@ fn load_settings(path: &std::path::Path) -> (Settings, String, Vec<String>, bool
     for fix in &fixes {
         tracing::warn!("settings: {fix}");
     }
-    (loaded.settings, summary, fixes, writable)
+    let may_write_keys = loaded.may_write_keys;
+    (loaded.settings, summary, fixes, writable, may_write_keys)
 }
 
 /// How much the newest daily log holds: today's, once the appender has opened it.

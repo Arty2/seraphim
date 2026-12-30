@@ -40,6 +40,8 @@ const MOVED_TO_TESTING: [&str; 3] = [
     "seraphim-real-test.ps1",
 ];
 const HEADER: &str = "seraphim update";
+/// An undo that was begun this long ago isn't under way any more.
+const UNDO_WAIT: std::time::Duration = std::time::Duration::from_mins(10);
 
 /// Why an update couldn't be put in place.
 #[derive(Debug, thiserror::Error)]
@@ -112,10 +114,11 @@ pub fn writable(app: &Path) -> bool {
 
 /// Unpacks a checked release's `files` into `update\next\`, replacing anything staged
 /// before; `tag` names it once every file is written.
-pub fn stage(app: &Path, files: &[File], tag: &str) -> Result<(), InstallError> {
+pub fn stage(app: &Path, files: &[File], tag: &str, now: &str) -> Result<(), InstallError> {
     if !files.iter().any(|f| f.path.eq_ignore_ascii_case(APP_EXE)) {
         return Err(InstallError::NotARelease);
     }
+    finish_undo(app, now)?;
     let next = dir(app).join(NEXT);
     remove_file(&dir(app).join(NEXT_TAG))?;
     remove_dir(&next)?;
@@ -208,6 +211,8 @@ impl Journal {
 /// What they replace is kept in `update\previous\`. Anything that fails is undone
 /// before the error returns. Returns the version swapped in.
 pub fn swap(app: &Path, from: &str) -> Result<String, InstallError> {
+    // That drops what's staged: it's to be downloaded again.
+    finish_undo(app, from)?;
     let to = staged(app).ok_or(InstallError::NothingStaged)?;
     let (next, previous) = (dir(app).join(NEXT), dir(app).join(PREVIOUS));
     // The last update's old files make way.
@@ -276,6 +281,71 @@ pub fn undo(app: &Path) -> Result<bool, InstallError> {
     Ok(true)
 }
 
+/// Finishes an undo that was cut short, if there is one: else the next update's would be taken
+/// for it. `now` is the running version: one that's neither of the undo's was put here since,
+/// and stays as it is.
+fn finish_undo(app: &Path, now: &str) -> Result<(), InstallError> {
+    let undoing = dir(app).join(UNDOING);
+    let journal = match std::fs::read(&undoing) {
+        Ok(journal) => Journal::parse(&String::from_utf8_lossy(&journal)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    if journal.is_some_and(|j| [j.from, j.to].iter().any(|v| is_same_version(v, now))) {
+        undo(app)?;
+    } else {
+        // What it had staged may be half gone.
+        remove_file(&dir(app).join(NEXT_TAG))?;
+        remove_file(&undoing)?;
+    }
+    Ok(())
+}
+
+/// `v0.4.8-beta` and `0.4.8` are: a build may only know its number.
+fn is_same_version(a: &str, b: &str) -> bool {
+    let number = |v: &str| {
+        let v = v.trim_start_matches('v');
+        v.split_once('-').map_or(v, |(number, _)| number).to_owned()
+    };
+    number(a) == number(b)
+}
+
+/// Whether an undo was left unfinished, and not by a copy that's still at it.
+fn is_undo_left(app: &Path) -> bool {
+    let written = std::fs::metadata(dir(app).join(UNDOING)).and_then(|m| m.modified());
+    let age = written.ok().and_then(|at| at.elapsed().ok());
+    age.is_some_and(|age| age > UNDO_WAIT)
+}
+
+/// Finishes a swap that was cut short, by a power cut say, so that old and new files don't
+/// stay mixed. If the app itself wasn't swapped yet, everything goes back instead.
+fn finish_swap(app: &Path) -> Result<(), InstallError> {
+    let Ok(text) = std::fs::read_to_string(dir(app).join(SWAP)) else {
+        return Ok(());
+    };
+    let Some(journal) = Journal::parse(&text) else {
+        return Ok(());
+    };
+    let (next, previous) = (dir(app).join(NEXT), dir(app).join(PREVIOUS));
+    let is_waiting = |p: &str| under(&next, p).is_file();
+    if journal
+        .files
+        .iter()
+        .any(|(_, p)| p.eq_ignore_ascii_case(APP_EXE) && is_waiting(p))
+    {
+        undo(app)?;
+        return Ok(());
+    }
+    for (replaced, p) in journal.files.iter().filter(|(_, p)| is_waiting(p)) {
+        let (here, old) = (under(app, p), under(&previous, p));
+        if *replaced && here.is_file() && !old.is_file() {
+            move_file(&here, &old)?;
+        }
+        move_file(&under(&next, p), &here)?;
+    }
+    Ok(())
+}
+
 /// Takes a waiting swap for [`undo`], so the new copy can no longer [`confirm`] it
 /// (only one of them gets the journal). `Ok(false)` if it was confirmed already. An
 /// undo cut short before is taken again.
@@ -290,8 +360,14 @@ pub fn claim(app: &Path) -> Result<bool, InstallError> {
 }
 
 /// The new copy is up: the swap stands, its old files kept for [`rollback`]. `Ok(None)`
-/// if there was no swap waiting (or it was undone); else the version swapped in.
-pub fn confirm(app: &Path) -> Result<Option<String>, InstallError> {
+/// if there was no swap waiting (or it was undone); else the version swapped in. `now` is the
+/// running version.
+pub fn confirm(app: &Path, now: &str) -> Result<Option<String>, InstallError> {
+    if is_undo_left(app) && !swap_waiting(app) {
+        finish_undo(app, now)?;
+        return Ok(None);
+    }
+    finish_swap(app)?;
     let list = dir(app).join(PREVIOUS_LIST);
     match std::fs::rename(dir(app).join(SWAP), &list) {
         Ok(()) => {}
@@ -409,7 +485,7 @@ mod tests {
     #[test]
     fn a_zip_without_the_app_is_not_staged() {
         let app = v1("not-a-release");
-        let r = stage(&app, &[file("README.txt", "hi")], "v2");
+        let r = stage(&app, &[file("README.txt", "hi")], "v2", "v1");
         assert!(matches!(r, Err(InstallError::NotARelease)));
         assert_eq!(staged(&app), None);
         assert!(matches!(swap(&app, "v1"), Err(InstallError::NothingStaged)));
@@ -419,7 +495,7 @@ mod tests {
     fn swap_then_confirm_keeps_the_old_files_for_rollback() {
         let app = v1("swap");
         assert!(writable(&app));
-        stage(&app, &v2(), "v2").unwrap();
+        stage(&app, &v2(), "v2", "v1").unwrap();
         assert_eq!(staged(&app).as_deref(), Some("v2"));
         assert_eq!(swap(&app, "v1").unwrap(), "v2");
         assert!(swap_waiting(&app));
@@ -429,7 +505,7 @@ mod tests {
             read(&app, "assets/sounds/mine.wav").as_deref(),
             Some("the user's")
         );
-        assert_eq!(confirm(&app).unwrap().as_deref(), Some("v2"));
+        assert_eq!(confirm(&app, "v2").unwrap().as_deref(), Some("v2"));
         assert!(!swap_waiting(&app));
         assert!(!undo(&app).unwrap(), "confirmed: nothing to undo");
         assert_eq!(previous_version(&app).as_deref(), Some("v1"));
@@ -454,10 +530,14 @@ mod tests {
     #[test]
     fn an_unconfirmed_swap_is_undone() {
         let app = v1("undo");
-        stage(&app, &v2(), "v2").unwrap();
+        stage(&app, &v2(), "v2", "v1").unwrap();
         swap(&app, "v1").unwrap();
         assert!(undo(&app).unwrap());
-        assert_eq!(confirm(&app).unwrap(), None, "undone: nothing to confirm");
+        assert_eq!(
+            confirm(&app, "v2").unwrap(),
+            None,
+            "undone: nothing to confirm"
+        );
         assert_eq!(read(&app, "seraphim.exe").as_deref(), Some("v1 exe"));
         assert_eq!(
             read(&app, "licenses/LICENSE.txt").as_deref(),
@@ -472,7 +552,7 @@ mod tests {
     #[test]
     fn a_swap_cut_short_is_undone_from_where_it_stopped() {
         let app = v1("cut-short");
-        stage(&app, &v2(), "v2").unwrap();
+        stage(&app, &v2(), "v2", "v1").unwrap();
         swap(&app, "v1").unwrap();
         // As if it stopped with only the licence moved.
         let (next, previous) = (dir(&app).join(NEXT), dir(&app).join(PREVIOUS));
@@ -508,10 +588,10 @@ mod tests {
             file("seraphim.exe", "v2 exe"),
             file("testing/TESTING.md", "v2 list"),
         ];
-        stage(&app, &v2, "v2").unwrap();
+        stage(&app, &v2, "v2", "v1").unwrap();
         swap(&app, "v1").unwrap();
         assert_eq!(read(&app, "TESTING.md").as_deref(), Some("v1 list"));
-        assert_eq!(confirm(&app).unwrap().as_deref(), Some("v2"));
+        assert_eq!(confirm(&app, "v2").unwrap().as_deref(), Some("v2"));
         assert_eq!(read(&app, "TESTING.md"), None);
         assert_eq!(read(&app, "testing/TESTING.md").as_deref(), Some("v2 list"));
         assert!(read(&app, "seraphim-real-test.ps1").is_some());
@@ -523,12 +603,107 @@ mod tests {
     }
 
     #[test]
-    fn a_claimed_swap_cant_be_confirmed() {
-        let app = v1("claim");
-        stage(&app, &v2(), "v2").unwrap();
+    fn a_swap_cut_short_is_finished_or_undone_at_the_next_start() {
+        for is_app_new in [false, true] {
+            let app = v1(if is_app_new { "finish" } else { "go-back" });
+            stage(&app, &v2(), "v2", "v1").unwrap();
+            swap(&app, "v1").unwrap();
+            // As if the power went before these were moved.
+            let (next, previous) = (dir(&app).join(NEXT), dir(&app).join(PREVIOUS));
+            let exe = (!is_app_new).then_some(APP_EXE);
+            for p in exe.into_iter().chain(["licenses/LICENSE.txt"]) {
+                move_file(&under(&app, p), &under(&next, p)).unwrap();
+                move_file(&under(&previous, p), &under(&app, p)).unwrap();
+            }
+            let (tag, now) = if is_app_new {
+                (Some("v2"), "v2")
+            } else {
+                (None, "v1")
+            };
+            assert_eq!(confirm(&app, "v2").unwrap().as_deref(), tag);
+            for (p, what) in [(APP_EXE, "exe"), ("licenses/LICENSE.txt", "licence")] {
+                assert_eq!(read(&app, p), Some(format!("{now} {what}")));
+            }
+            if is_app_new {
+                assert_eq!(rollback(&app).unwrap(), "v1");
+                let licence = read(&app, "licenses/LICENSE.txt");
+                assert_eq!(licence.as_deref(), Some("v1 licence"));
+            }
+            let _ = std::fs::remove_dir_all(app);
+        }
+    }
+
+    #[test]
+    fn an_undo_cut_short_doesnt_undo_the_next_update() {
+        let app = v1("undo-left");
+        stage(&app, &v2(), "v2", "v1").unwrap();
         swap(&app, "v1").unwrap();
         assert!(claim(&app).unwrap());
-        assert_eq!(confirm(&app).unwrap(), None, "the new copy came too late");
+        // Nothing was put back yet, and it's tried again.
+        stage(&app, &v2(), "v2", "v1").unwrap();
+        assert_eq!(read(&app, APP_EXE).as_deref(), Some("v1 exe"));
+        swap(&app, "v1").unwrap();
+        assert_eq!(confirm(&app, "v2").unwrap().as_deref(), Some("v2"));
+        assert!(!undo(&app).unwrap());
+        assert_eq!(read(&app, APP_EXE).as_deref(), Some("v2 exe"));
+        let _ = std::fs::remove_dir_all(app);
+    }
+
+    #[test]
+    fn a_left_undo_is_finished_at_the_next_start() {
+        let app = v1("undo-at-start");
+        stage(&app, &v2(), "v2", "v1").unwrap();
+        swap(&app, "v1").unwrap();
+        assert!(claim(&app).unwrap());
+        // The copy that claimed it may still be at it.
+        assert_eq!(confirm(&app, "v2").unwrap(), None);
+        assert_eq!(read(&app, APP_EXE).as_deref(), Some("v2 exe"));
+        let left = std::fs::File::options()
+            .write(true)
+            .open(dir(&app).join(UNDOING))
+            .unwrap();
+        let long_ago = std::time::SystemTime::now() - 2 * UNDO_WAIT;
+        left.set_modified(long_ago).unwrap();
+        drop(left);
+        assert_eq!(confirm(&app, "v2").unwrap(), None);
+        assert_eq!(read(&app, APP_EXE).as_deref(), Some("v1 exe"));
+        assert!(!dir(&app).join(UNDOING).exists());
+        let _ = std::fs::remove_dir_all(app);
+    }
+
+    #[test]
+    fn a_left_undo_of_another_version_or_unreadable_is_dropped() {
+        for is_damaged in [false, true] {
+            let app = v1(if is_damaged { "damaged" } else { "repaired" });
+            stage(&app, &v2(), "v2", "v1").unwrap();
+            swap(&app, "v1").unwrap();
+            assert!(claim(&app).unwrap());
+            if is_damaged {
+                std::fs::write(dir(&app).join(UNDOING), "").unwrap();
+            }
+            // Unzipped over it by hand.
+            std::fs::write(app.join(APP_EXE), "v3 exe").unwrap();
+            stage(&app, &v2(), "v4", "v3").unwrap();
+            assert_eq!(read(&app, APP_EXE).as_deref(), Some("v3 exe"));
+            swap(&app, "v3").unwrap();
+            assert_eq!(confirm(&app, "v4").unwrap().as_deref(), Some("v4"));
+            let _ = std::fs::remove_dir_all(app);
+        }
+        assert!(is_same_version("v0.4.8-beta", "0.4.8"));
+        assert!(!is_same_version("v0.4.8", "v0.4.9"));
+    }
+
+    #[test]
+    fn a_claimed_swap_cant_be_confirmed() {
+        let app = v1("claim");
+        stage(&app, &v2(), "v2", "v1").unwrap();
+        swap(&app, "v1").unwrap();
+        assert!(claim(&app).unwrap());
+        assert_eq!(
+            confirm(&app, "v2").unwrap(),
+            None,
+            "the new copy came too late"
+        );
         assert!(undo(&app).unwrap(), "the claimed undo carries on");
         assert_eq!(read(&app, "seraphim.exe").as_deref(), Some("v1 exe"));
         assert!(!claim(&app).unwrap(), "nothing left to claim");

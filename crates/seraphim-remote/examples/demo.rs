@@ -5,7 +5,7 @@
 //! prints the link to open; the video is the second place's, played by the devices (the
 //! demo's film in `assets/demo/` unless another is given); the raw H.264 (with access unit
 //! delimiters) stands for the desktop, live. Typed here, `watch`, `control`, `flash`, `off`
-//! (disconnected), `in` (let in again) and `forget` act on every device, `shut` closes
+//! (disconnected), `in` (let in again), `forget` and `name <name>` act on every device, `shut` closes
 //! every screen to them (and opens them again), `lectern` puts them on the virtual screen;
 //! `fit`, `fit cover`, `fit stretch`, `turn` and `mirror` (the desktop) change that one;
 //! `stop` ends it.
@@ -615,6 +615,16 @@ fn main() -> std::io::Result<()> {
         if server.watched_thumbs().contains_key(DESKTOP_ID) {
             server.thumbs().put(DESKTOP_ID, demo.stills.film.clone());
         }
+        // As the app turns a device's own screen: here they all have the same one.
+        for stood in server.stood().into_values() {
+            let (size, turned) = if stood.portrait {
+                ((1080, 1920), 90)
+            } else {
+                ((1920, 1080), 0)
+            };
+            demo.screens[VIRTUAL].1 = size;
+            demo.turned_deg = turned;
+        }
         for ask in server.asks() {
             let reply = demo.act(ask.request.clone());
             ask.answer(reply);
@@ -639,7 +649,11 @@ fn main() -> std::io::Result<()> {
                     "in" => server.let_in(d.id),
                     "forget" => server.forget(d.id),
                     "lectern" => server.set_screen(d.id, Some("V1".into())),
-                    _ => {}
+                    said => {
+                        if let Some(name) = said.strip_prefix("name ") {
+                            server.rename(d.id, name);
+                        }
+                    }
                 }
             }
             match line.trim() {

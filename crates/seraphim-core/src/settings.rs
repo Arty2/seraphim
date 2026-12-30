@@ -1715,7 +1715,14 @@ impl Settings {
                 loaded.fixes.extend(fixes);
             }
             Ok(None) => {}
-            Err(fix) => loaded.fixes.push(fix),
+            Err(keymap::LoadError::Aside(fix)) => loaded.fixes.push(fix),
+            Err(keymap::LoadError::Unreadable(why)) => {
+                loaded.fixes.push(Fix::new(
+                    keymap::FILE,
+                    format!("unreadable ({why}); changes to shortcuts are for this session only"),
+                ));
+                loaded.may_write_keys = false;
+            }
         }
         loaded
     }
@@ -1728,6 +1735,7 @@ impl Settings {
                     settings: Settings::default(),
                     fixes: Vec::new(),
                     outcome: LoadOutcome::Missing,
+                    may_write_keys: true,
                 };
             }
             // Not UTF-8 (e.g. saved by an ANSI editor): as broken as bad TOML.
@@ -1737,6 +1745,7 @@ impl Settings {
                     settings: Settings::default(),
                     fixes: Vec::new(),
                     outcome: LoadOutcome::Unreadable(e.to_string()),
+                    may_write_keys: true,
                 };
             }
         };
@@ -1756,6 +1765,7 @@ impl Settings {
                     settings,
                     fixes,
                     outcome,
+                    may_write_keys: true,
                 }
             }
             Err(e) => corrupt(path, e),
@@ -1764,10 +1774,13 @@ impl Settings {
 
     /// Writes `path` atomically: a temp file in the same folder, flushed, then renamed over
     /// the old file. Creates the folder if needed. The shortcuts go to `seraphim.keys.toml`
-    /// beside it.
-    pub fn save(&self, path: &Path) -> io::Result<()> {
+    /// beside it, if they're to be written ([`Loaded::may_write_keys`]).
+    pub fn save(&self, path: &Path, with_keys: bool) -> io::Result<()> {
         write_atomic(path, self.to_toml().as_bytes())?;
-        self.shortcuts.save(&path.with_file_name(keymap::FILE))
+        if with_keys {
+            self.shortcuts.save(&path.with_file_name(keymap::FILE))?;
+        }
+        Ok(())
     }
 }
 
@@ -1962,6 +1975,7 @@ fn corrupt(path: &Path, error: impl std::fmt::Display) -> Loaded {
             error: error.to_string(),
             backup,
         },
+        may_write_keys: true,
     }
 }
 
@@ -1991,6 +2005,8 @@ pub struct Loaded {
     /// Values that were fixed while reading; each should be logged.
     pub fixes: Vec<Fix>,
     pub outcome: LoadOutcome,
+    /// False when `seraphim.keys.toml` is there but couldn't be read: it's not to be written.
+    pub may_write_keys: bool,
 }
 
 /// How reading `seraphim.conf.toml` went.
@@ -2680,7 +2696,7 @@ mod tests {
         let mut s = loaded.settings;
         s.shortcuts
             .set(Action::Undo, vec!["Ctrl+Alt+Z".parse().unwrap()]);
-        s.save(&conf).unwrap();
+        s.save(&conf, true).unwrap();
         let back = Settings::load(&conf).settings;
         assert_eq!(back.shortcuts, s.shortcuts);
         // A broken one is set aside; the keys seraphim.conf.toml had (none now) are used.
@@ -2689,6 +2705,16 @@ mod tests {
         assert_eq!(loaded.settings.shortcuts, Keymap::default());
         assert!(loaded.fixes.iter().any(|f| f.key == keymap::FILE));
         assert!(dir.join("seraphim.keys.toml.bad").exists());
+        assert!(loaded.outcome.may_overwrite());
+        // One in other letters too, and one that can't be read isn't written over.
+        fs::write(dir.join(keymap::FILE), b"# \xE4\n[global]\n").unwrap();
+        assert!(Settings::load(&conf).outcome.may_overwrite());
+        assert!(!dir.join(keymap::FILE).exists());
+        fs::create_dir(dir.join(keymap::FILE)).unwrap();
+        let loaded = Settings::load(&conf);
+        assert!(loaded.outcome.may_overwrite() && !loaded.may_write_keys);
+        loaded.settings.save(&conf, loaded.may_write_keys).unwrap();
+        assert!(dir.join(keymap::FILE).is_dir());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2995,7 +3021,7 @@ mod tests {
         .unwrap();
         let loaded = Settings::load(&path);
         assert!(loaded.fixes.is_empty(), "{:?}", loaded.fixes);
-        loaded.settings.save(&path).unwrap();
+        loaded.settings.save(&path, true).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
         assert!(
             !saved.contains("store_")
@@ -3085,7 +3111,7 @@ mod tests {
 
         let mut s = Settings::default();
         s.ui.pinned = true;
-        s.save(&path).unwrap();
+        s.save(&path, true).unwrap();
         assert!(!path.with_extension("conf.tmp").exists());
         let loaded = Settings::load(&path);
         assert_eq!(loaded.outcome, LoadOutcome::Loaded);
@@ -3133,7 +3159,7 @@ mod tests {
         assert!(loaded.outcome.may_overwrite());
 
         // Saving now replaces the file, but the newer one survives beside it.
-        loaded.settings.save(&path).unwrap();
+        loaded.settings.save(&path, true).unwrap();
         assert_eq!(fs::read_to_string(backup).unwrap(), text);
         fs::remove_dir_all(&dir).unwrap();
     }

@@ -666,12 +666,17 @@ impl SeraphimApp {
                     timer,
                     Timer::Pause | Timer::Reset | Timer::Lap | Timer::Adjust { .. }
                 );
-                if needs_clock
-                    && !gdis.iter().any(|g| {
-                        self.screen_id(g)
-                            .is_some_and(|id| self.show.screen(&id).clock.is_some())
-                    })
-                {
+                let waits_beside = |app: &Self, g: &str| {
+                    let s = app.screen_id(g).map(|id| app.show.screen(&id));
+                    // A remote's acts on what the section holds.
+                    s.is_some_and(|s| !hold && s.staged.timer && s.on_air.clock.is_some())
+                };
+                let has_clock = |app: &Self, g: &str| {
+                    let id = app.screen_id(g);
+                    waits_beside(app, g)
+                        || id.is_some_and(|id| app.show.screen(&id).clock.is_some())
+                };
+                if needs_clock && !gdis.iter().any(|g| has_clock(self, g)) {
                     return Reply::not_found("no clock or countdown on that screen");
                 }
                 let edits: Vec<ScreenEdit> = match timer {
@@ -711,14 +716,17 @@ impl SeraphimApp {
                 // StartPause would start a countdown.
                 let gdis = gdis
                     .into_iter()
-                    .filter(|g| {
-                        !needs_clock
-                            || self
-                                .screen_id(g)
-                                .is_some_and(|id| self.show.screen(&id).clock.is_some())
-                    })
+                    .filter(|g| !needs_clock || has_clock(self, g))
                     .collect();
                 for g in self.set_apart(gdis) {
+                    // The clock on the screen, not one that waits in Next, which stays there.
+                    if needs_clock && waits_beside(self, &g) {
+                        if let Some(e) = edits.first() {
+                            let e = ScreenEdit::OnScreen(Box::new(e.clone()));
+                            self.dispatch(ctx, Command::Screen(g, e));
+                        }
+                        continue;
+                    }
                     for e in &edits {
                         self.dispatch(ctx, Command::Screen(g.clone(), e.clone()));
                     }
@@ -999,7 +1007,7 @@ impl SeraphimApp {
                 }
                 if all || part == Some(ResetPart::Preview) {
                     // Preview stays on or off; only what waits in it goes.
-                    self.show.drop_previews();
+                    self.drop_previews(ctx);
                 }
                 if all || part == Some(ResetPart::Blackouts) {
                     // The panic button first: it gives back the sound it muted.

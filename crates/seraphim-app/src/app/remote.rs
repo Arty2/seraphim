@@ -6,13 +6,14 @@ use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, TcpStream};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use egui::Context;
 use seraphim_core::control::Reply;
 use seraphim_core::model::{IRect, MonitorKey};
 use seraphim_core::remote::Refused;
 use seraphim_core::remote::devices::{Device, DeviceId, Devices, Layout, Reached, Role, TokenHash};
+use seraphim_core::remote::is_virtual;
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
 use seraphim_core::remote::share::{Codec, Format, Sends};
@@ -20,6 +21,7 @@ use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
     VERSION,
 };
+use seraphim_core::remote::turns::{AWAY_SECS, Holder, Turns};
 use seraphim_core::remote::videos::{self, Counted, Playing};
 use seraphim_core::settings::ScreenResolution;
 use seraphim_remote::{DeviceView, Server, ShareView};
@@ -69,7 +71,7 @@ const PORT_TRY_EVERY: Duration = Duration::from_millis(250);
 /// How often the PC's addresses are read again while Devices is open.
 const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
 /// How long after the devices' file couldn't be saved it's tried again.
-const SAVE_RETRY: Duration = Duration::from_secs(5);
+pub(super) const SAVE_RETRY: Duration = Duration::from_secs(5);
 
 /// Why it isn't on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +131,7 @@ impl MadeUp {
             role: d.role,
             screen: d.screen.clone(),
             mirrors_only: d.mirrors_only,
+            portrait: d.portrait,
             blocked: d.is_blocked(),
             connected: !d.is_blocked(),
             last_seen: d.last_seen,
@@ -185,6 +188,7 @@ impl MadeUp {
 
 struct Running {
     server: Server,
+    since: Instant,
     tls: Arc<Tls>,
     fingerprint: String,
     /// While a new certificate is made: its fingerprint, or none if it couldn't be.
@@ -237,6 +241,7 @@ pub struct Remote {
     /// Those given an empty screen for want of a display for the audience: it duplicates the
     /// first there is.
     waiting: HashSet<DeviceId>,
+    turns: Turns,
 }
 
 /// What Devices shows of a server that's on.
@@ -305,6 +310,7 @@ fn start(mut config: seraphim_remote::Config) -> Result<Running, Trouble> {
     match Server::start(config) {
         Ok(server) => Ok(Running {
             server,
+            since: Instant::now(),
             tls,
             fingerprint,
             renewing: None,
@@ -373,6 +379,7 @@ impl Remote {
 
     /// Gives device `id` a screen, or none.
     fn set_screen(&mut self, id: DeviceId, screen: Option<String>) {
+        self.turns.changed(id);
         if let Some(m) = &mut self.made_up {
             if let Some(d) = m.devices.get_mut(id) {
                 d.screen = screen;
@@ -599,6 +606,7 @@ impl SeraphimApp {
             return;
         }
         self.give_screens();
+        self.turn_screens(ctx);
         self.save_devices();
         if let Some(at) = self.remote.save_again {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
@@ -745,6 +753,47 @@ impl SeraphimApp {
                 self.remote.set_screen(d.id, screen.clone());
                 has[i].1 = screen;
             }
+        }
+    }
+
+    /// Turns the virtual screens to portrait or landscape as the devices that show them.
+    fn turn_screens(&mut self, ctx: &Context) {
+        const AWAY: u64 = AWAY_SECS.unsigned_abs();
+        let (news, is_new) = match &self.remote.step {
+            // Just started, every device gets the time to come back before one counts as gone.
+            Step::On(r) => (r.server.stood(), r.since.elapsed().as_secs() < AWAY),
+            _ => (HashMap::new(), false),
+        };
+        // Read after that: how each stands now.
+        let Some(devices) = self.remote.status().map(|s| s.devices) else {
+            return;
+        };
+        for (id, stood) in news {
+            self.remote.turns.changed(id);
+            let its = devices.iter().find(|d| d.id == id);
+            if let Some(screen) = its.and_then(|d| d.screen.as_deref())
+                && !stood.first
+            {
+                self.show.let_turn(screen);
+            }
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |d| d.as_secs().cast_signed());
+        let is_near = |d: &DeviceView| is_new || (0..AWAY).contains(&now.abs_diff(d.last_seen));
+        if devices.iter().any(|d| !d.connected && is_near(d)) {
+            // It may leave its screen to another one then.
+            ctx.request_repaint_after(Duration::from_secs(AWAY));
+        }
+        let holders = devices.iter().map(|d| Holder {
+            id: d.id,
+            screen: d.screen.as_deref().filter(|s| is_virtual(s)),
+            connected: d.connected && !d.blocked,
+            is_near: !d.blocked && (d.connected || is_near(d)),
+            // One that doesn't say is taken for landscape.
+            portrait: d.portrait.unwrap_or(false),
+        });
+        for turn in self.remote.turns.settle(&holders.collect::<Vec<_>>()) {
+            self.demo_redraw |= self.show.stand(&turn.screen, turn.portrait);
         }
     }
 

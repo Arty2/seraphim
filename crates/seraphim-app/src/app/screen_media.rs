@@ -289,6 +289,62 @@ impl SeraphimApp {
         }
     }
 
+    /// Preview's waiting things thrown away, and every section Live: no screen changes
+    /// ([`seraphim_core::show::Show::drop_previews`]).
+    pub(super) fn drop_previews(&mut self, ctx: &Context) {
+        self.keep_on_air_media();
+        let was = self.show.screens.clone();
+        self.show.drop_previews();
+        for (id, was) in &was {
+            self.take_media_back(ctx, id, was);
+        }
+    }
+
+    /// Screen `id`'s Media section (`was` before) is Live again with what the screen showed
+    /// all along: that's its media then, not what was picked for Next meanwhile.
+    pub(super) fn take_media_back(
+        &mut self,
+        ctx: &Context,
+        id: &str,
+        was: &seraphim_core::show::Screen,
+    ) {
+        let now = self.show.screen(id);
+        let Some(media) = now.media.filter(|_| was.staged.media && !now.staged.media) else {
+            return;
+        };
+        if was.on_air.media.as_ref() != Some(&media) {
+            return;
+        }
+        let Some(kept) = self.on_air_media.get(id).cloned() else {
+            return;
+        };
+        let mut own = self.media_copy(id);
+        own.look = kept.look;
+        own.subtitles = kept.subtitles;
+        let name = media.path;
+        let mut decode = None;
+        if !name.is_empty() && name != own.name && Self::media_name_ok(&name) {
+            let plays =
+                seraphim_core::video::is_video(&name) || seraphim_core::video::is_stream(&name);
+            own.video = plays.then(|| name.clone());
+            own.picture = kept.picture.filter(|p| p.name == name);
+            decode = (!plays && own.picture.is_none()).then(|| name.clone());
+            own.name = name;
+        }
+        // Another screen still showing the panel's fields keeps them.
+        self.keep_others_media();
+        let owner = self.media_owner(id);
+        if self.media_of.as_ref() != Some(&owner) && self.screen_media.contains_key(&owner) {
+            self.screen_media.insert(owner, own);
+        } else {
+            self.take_into_panel(own);
+        }
+        if let Some(name) = decode {
+            let path = self.media_path(&name);
+            self.media_workers.picture(ctx, name, path);
+        }
+    }
+
     /// Each joined pair's media kept for the following screen too, before the displays or
     /// the pairs change: on its own then, it goes on showing it, not what it had before.
     pub(super) fn share_pair_media(&mut self) {

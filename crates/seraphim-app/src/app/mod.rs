@@ -76,6 +76,7 @@ use keys::DIGIT_KEYS;
 pub(crate) use keys::{press_once, typing_id};
 use media::{Imported, PatternImage, RecentThumb, TurnedPicture};
 use outputs::Output;
+use remote::SAVE_RETRY;
 use restack::Overlay;
 
 /// The answers to "Save before quitting?".
@@ -468,6 +469,8 @@ pub struct Startup {
     /// False when saving would destroy a file Seraphim couldn't read or keep a copy of
     /// (`LoadOutcome::may_overwrite`): settings then last for this session only.
     pub settings_writable: bool,
+    /// The same for `seraphim.keys.toml` (`Loaded::may_write_keys`).
+    pub keys_writable: bool,
     /// `--demo`: made-up monitors, nothing read from or done to the system.
     pub demo: Option<crate::demo::DemoRun>,
     /// Marks this as the one running Seraphim (none in demo mode, or if the check failed).
@@ -531,6 +534,8 @@ pub struct SeraphimApp {
     profile_store: ProfileStore,
     /// When `seraphim.conf.toml` was last written.
     last_save: Option<std::time::Instant>,
+    /// The last save of the settings failed: tried again after [`SAVE_RETRY`].
+    save_failed: bool,
     /// Each screen's output window (pattern, or clock over media), by display name; open
     /// while the screen's layers take the screen (see `Screen::takes_input`).
     outputs: std::collections::HashMap<String, Output>,
@@ -737,6 +742,7 @@ pub struct SeraphimApp {
     show_saved: seraphim_core::show::Show,
     /// When `seraphim.show.toml` was last written.
     show_last_save: Option<std::time::Instant>,
+    show_save_failed: bool,
     /// The saved show has been put back on the screens (once, after the first reading).
     show_restored: bool,
     /// `seraphim.show.toml` may be written (false when one is there that couldn't be read).
@@ -1253,6 +1259,7 @@ impl SeraphimApp {
             profiles: loaded_profiles,
             profile_store,
             last_save: None,
+            save_failed: false,
             outputs: std::collections::HashMap::new(),
             masks: std::collections::HashMap::new(),
             pattern_tx,
@@ -1353,6 +1360,7 @@ impl SeraphimApp {
             history,
             show_saved: show.clone(),
             show_last_save: None,
+            show_save_failed: false,
             show,
             show_restored: false,
             show_writable,
@@ -1953,29 +1961,47 @@ impl SeraphimApp {
         }
     }
 
+    /// Puts the window's place in the settings, for the next start.
+    fn keep_geometry(&mut self) {
+        let window = &mut self.settings.window;
+        window.geometry = self.live_geometry.filter(|_| window.remember_geometry);
+    }
+
     /// Writes `seraphim.conf.toml` if anything changed, at most every 0.5 s (dragging a value
     /// changes it every frame). Without a context (on exit) it writes at once.
     fn persist(&mut self, ctx: Option<&Context>) {
         const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
+        let gap = if self.save_failed {
+            SAVE_RETRY
+        } else {
+            MIN_GAP
+        };
         if self.settings == self.saved || !self.startup.settings_writable {
             return;
         }
         if let Some(ctx) = ctx
-            && self.last_save.is_some_and(|t| t.elapsed() < MIN_GAP)
+            && self.last_save.is_some_and(|t| t.elapsed() < gap)
         {
-            ctx.request_repaint_after(MIN_GAP);
+            ctx.request_repaint_after(gap);
             return;
         }
         self.last_save = Some(std::time::Instant::now());
-        match self.settings.save(&self.settings_path) {
-            Ok(()) => tracing::debug!("saved {}", crate::redact::path(&self.settings_path)),
-            Err(e) => tracing::error!(
-                "couldn't save {}: {e}",
-                crate::redact::path(&self.settings_path)
-            ),
+        let with_keys = self.startup.keys_writable;
+        let saved = self.settings.save(&self.settings_path, with_keys);
+        let path = crate::redact::path(&self.settings_path);
+        match &saved {
+            Ok(()) => {
+                tracing::debug!("saved {path}");
+                self.saved = self.settings.clone();
+            }
+            // Once, however often it's tried again.
+            Err(e) if !self.save_failed => tracing::error!("couldn't save {path}: {e}"),
+            Err(_) => {}
         }
-        // Don't retry every frame on failure; the next change tries again.
-        self.saved = self.settings.clone();
+        self.save_failed = saved.is_err();
+        if let Some(ctx) = ctx.filter(|_| self.save_failed) {
+            ctx.request_repaint_after(SAVE_RETRY);
+        }
     }
 
     /// What to capture this frame (PLAN.md §1 "Previews"): nothing when previews are off
@@ -2703,11 +2729,7 @@ impl eframe::App for SeraphimApp {
     fn on_exit(&mut self) {
         self.stop_remote();
         self.settle_sound();
-        self.settings.window.geometry = if self.settings.window.remember_geometry {
-            self.live_geometry
-        } else {
-            None
-        };
+        self.keep_geometry();
         // The camera's own effects go back to how they were found; short enough not to
         // hang exit.
         seraphim_win::camera_effects::Keeper::finish(
@@ -2871,6 +2893,24 @@ mod pattern_window_tests {
         assert!(s.clock.as_ref().is_some_and(|c| !c.running()));
     }
 
+    #[test]
+    fn a_key_on_the_screen_leaves_the_clock_in_next() {
+        use seraphim_core::show::{Now, Screen, Section};
+        let now = Now {
+            unix: 1_000,
+            local_secs: 0,
+        };
+        let mut s = Screen::default();
+        ScreenEdit::StartPause.apply(&mut s, now);
+        s.to_preview(Section::Timer);
+        let next = seraphim_core::show::ClockMode::Minutes { secs: 300 };
+        ScreenEdit::Clock(Some(next)).apply(&mut s, now);
+        let waits = s.clock.clone();
+        ScreenEdit::OnScreen(Box::new(ScreenEdit::StartPause)).apply(&mut s, now);
+        assert_eq!(s.clock, waits);
+        assert!(s.on_air.clock.as_ref().is_some_and(|c| !c.running()));
+    }
+
     fn key(n: u32) -> MonitorKey {
         MonitorKey::new("DEL", 1, Some(n), None, "")
     }
@@ -2953,6 +2993,8 @@ pub enum ScreenEdit {
     /// Clear All: every section emptied and in Preview, what waits in Preview too, the
     /// whites back to black; Black stays.
     ClearAll,
+    /// A change to the clock (or message) the screen shows, while another may wait in Next.
+    OnScreen(Box<ScreenEdit>),
 }
 
 impl ScreenEdit {
@@ -3001,6 +3043,16 @@ impl ScreenEdit {
             ScreenEdit::Stage(section, false) => s.go_live(*section),
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
+            ScreenEdit::OnScreen(edit) if s.staged.timer => {
+                let swap = |s: &mut seraphim_core::show::Screen| {
+                    std::mem::swap(&mut s.clock, &mut s.on_air.clock);
+                    std::mem::swap(&mut s.message, &mut s.on_air.message);
+                };
+                swap(s);
+                edit.apply(s, now);
+                swap(s);
+            }
+            ScreenEdit::OnScreen(edit) => edit.apply(s, now),
             ScreenEdit::ClearPreview => s.clear_preview(),
             ScreenEdit::SwitchOff(section) => s.switch_off(*section),
             ScreenEdit::ClearAll => {

@@ -418,6 +418,20 @@ impl Profile {
         self
     }
 
+    /// The same profile, with the brightness, contrast and input that `previous` has for its
+    /// displays, for those that don't tell theirs now.
+    pub fn keeping_ddc(mut self, previous: &Profile, monitors: &[Monitor], by: MatchBy) -> Self {
+        for (was, now) in match_monitors(previous, monitors, by).pairs {
+            let (was, key) = (&previous.displays[was], &monitors[now].key);
+            if let Some(d) = self.displays.iter_mut().find(|d| d.key == *key) {
+                d.brightness = d.brightness.or(was.brightness);
+                d.contrast = d.contrast.or(was.contrast);
+                d.input = d.input.or(was.input);
+            }
+        }
+        self
+    }
+
     /// The displays to switch on with the profile: a connected one by its key now, one
     /// that isn't by the key the profile has.
     pub fn to_switch_on(&self, monitors: &[Monitor], by: MatchBy) -> Vec<MonitorKey> {
@@ -1061,6 +1075,47 @@ impl ProfileStore {
     /// Whether `dir` is a folder.
     pub fn exists(dir: &Path) -> bool {
         dir.is_dir()
+    }
+}
+
+/// Gives the anticipated monitors of an imported file's `profiles` free numbers.
+///
+/// Only where one of the `others` has the number for another monitor, or it's in `taken` with
+/// no profile: what's set for a number is that one's. One that several of the file's profiles have stays one.
+pub fn renumber_planned(profiles: &mut [Profile], others: &[Profile], taken: &[MonitorKey]) {
+    let displays = |all: &[Profile], key: &MonitorKey| -> Vec<_> {
+        (all.iter().flat_map(|p| &p.displays))
+            .filter(|d| d.key == *key)
+            .map(|d| (d.name.clone(), d.mode, d.size_mm))
+            .collect()
+    };
+    let mut keys: Vec<MonitorKey> = Vec::new();
+    for d in profiles.iter().flat_map(|p| &p.displays) {
+        if d.planned && !keys.contains(&d.key) {
+            keys.push(d.key.clone());
+        }
+    }
+    let highest = (profiles.iter().chain(others))
+        .flat_map(|p| &p.displays)
+        .map(|d| &d.key)
+        .chain(taken)
+        .filter_map(planned_number)
+        .max();
+    let mut free = highest.map_or(1, |n| n + 1);
+    for key in keys {
+        let here = displays(others, &key);
+        let is_other = if here.is_empty() {
+            taken.contains(&key)
+        } else {
+            // The same one, if the file is from this PC.
+            !displays(profiles, &key).iter().any(|d| here.contains(d))
+        };
+        if is_other {
+            for p in &mut *profiles {
+                p.rekey(&key, &planned_key(free));
+            }
+            free += 1;
+        }
     }
 }
 
@@ -1769,6 +1824,52 @@ mod tests {
             "settings waiting for it are kept"
         );
         assert!(!back.displays[0].apply_on_connect);
+    }
+
+    #[test]
+    fn what_a_display_doesnt_tell_stays_when_its_saved_again() {
+        let by = MatchBy::ModelAndSerial;
+        let both = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut was = Profile::from_current("Hall", &both);
+        was.displays[0].contrast = Some(70);
+        was.displays[1].brightness = Some(40);
+        let mut now = Profile::from_current("Hall", &both);
+        now.displays[0].contrast = Some(50);
+        let now = now.keeping_ddc(&was, &both, by);
+        assert_eq!(now.displays[0].contrast, Some(50));
+        assert_eq!(now.displays[1].brightness, Some(40));
+    }
+
+    #[test]
+    fn an_imported_planned_display_takes_no_other_ones_number() {
+        let planned = |n, name: &str| {
+            let at = IRect::new(0, 0, 1920, 1080);
+            ProfileDisplay::planned(planned_key(n), name, at, None)
+        };
+        let hall = |displays| Profile {
+            displays,
+            ..Profile::from_current("Hall", &[])
+        };
+        let here = [hall(vec![planned(1, "Balcony")])];
+        let taken = [planned_key(1), planned_key(4)];
+        let mut p = hall(vec![
+            planned(1, "Stage"),
+            planned(4, "Side"),
+            planned(3, "Bar"),
+        ]);
+        p.displays[2].mirror_of = Some(planned_key(1));
+        // One that another of the file's profiles has stays one.
+        let mut file = [p, hall(vec![planned(1, "Stage")])];
+        renumber_planned(&mut file, &here, &taken);
+        let [p, other] = file;
+        assert_eq!(planned_number(&other.displays[0].key), Some(5));
+        let keys: Vec<_> = p.displays.iter().map(|d| planned_number(&d.key)).collect();
+        assert_eq!(keys, [Some(5), Some(6), Some(3)]);
+        assert_eq!(p.displays[2].mirror_of, Some(planned_key(5)));
+        // One from this PC is the same display still.
+        let mut same = here.clone();
+        renumber_planned(&mut same, &here, &taken);
+        assert_eq!(same, here);
     }
 
     #[test]

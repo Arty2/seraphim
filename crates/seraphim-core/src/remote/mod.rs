@@ -13,6 +13,7 @@ pub mod pin;
 pub mod qr;
 pub mod share;
 pub mod state;
+pub mod turns;
 pub mod videos;
 
 use crate::control::{MaskChange, MediaChange, Request, Target, Timer};

@@ -360,7 +360,7 @@ pub(super) struct Name<'a> {
 }
 
 /// A header's name from `from`, its left and the middle of its capitals, and the button that
-/// changes it in place; the new one once it's typed. `right`: where the row ends.
+/// changes it in place; the new one once it's typed, if it's another. `right`: where the row ends.
 pub(super) fn typed_over(
     ui: &mut Ui,
     app: &SeraphimApp,
@@ -378,13 +378,14 @@ pub(super) fn typed_over(
     let cap = title_font.size * crate::widgets::CAP_HEIGHT;
     let mut renamed = None;
     let edit_id = name.id.with("edit");
-    let editing: Option<String> = ui.ctx().data(|d| d.get_temp(edit_id));
+    // What's typed, and what it was at first: the name may change meanwhile.
+    let editing: Option<(String, String)> = ui.ctx().data(|d| d.get_temp(edit_id));
     let probe = ui
         .painter()
         .layout_no_wrap("0".into(), title_font.clone(), theme::TEXT);
     let title_top = from.y - cap / 2.0 - (crate::widgets::baseline(&probe) - cap);
     let line_h = probe.size().y;
-    if let Some(mut buf) = editing {
+    if let Some((mut buf, was)) = editing {
         // Edited in place: the same font, at the title's place, with no box around it.
         // Enter saves (empty, a display's goes back to the model), Esc cancels.
         let r = Rect::from_min_size(
@@ -417,12 +418,12 @@ pub(super) fn typed_over(
             )
         });
         if esc {
-            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
+            ui.ctx().data_mut(|d| d.remove::<(String, String)>(edit_id));
         } else if enter || resp.lost_focus() {
-            renamed = Some(buf);
-            ui.ctx().data_mut(|d| d.remove::<String>(edit_id));
+            renamed = (buf != was).then_some(buf);
+            ui.ctx().data_mut(|d| d.remove::<(String, String)>(edit_id));
         } else {
-            ui.ctx().data_mut(|d| d.insert_temp(edit_id, buf));
+            ui.ctx().data_mut(|d| d.insert_temp(edit_id, (buf, was)));
         }
     } else {
         let tg = truncated(
@@ -462,7 +463,8 @@ pub(super) fn typed_over(
             .clicked()
         {
             let current = name.typed.to_owned();
-            ui.ctx().data_mut(|d| d.insert_temp(edit_id, current));
+            let editing = (current.clone(), current);
+            ui.ctx().data_mut(|d| d.insert_temp(edit_id, editing));
         }
     }
     renamed

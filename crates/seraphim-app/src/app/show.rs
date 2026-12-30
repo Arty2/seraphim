@@ -21,7 +21,12 @@ impl SeraphimApp {
             return;
         };
         let before = self.show.live(&id);
+        let was = self.show.screen(&id);
         self.show.update(&id, f);
+        // What waited went on the screen, unless there was none.
+        if was.media.is_none() {
+            self.take_media_back(ctx, &id, &was);
+        }
         self.keep_on_air_media();
         self.refresh_output(ctx, gdi_name);
         let after = self.show.live(&id);
@@ -82,21 +87,31 @@ impl SeraphimApp {
                 // Asked again on the frame the button comes up.
                 return;
             }
+            let gap = if self.show_save_failed {
+                super::remote::SAVE_RETRY
+            } else {
+                MIN_GAP
+            };
             if let Some(t) = self.show_last_save
-                && t.elapsed() < MIN_GAP
+                && t.elapsed() < gap
             {
-                ctx.request_repaint_after(MIN_GAP.saturating_sub(t.elapsed()));
+                ctx.request_repaint_after(gap.saturating_sub(t.elapsed()));
                 return;
             }
         }
         self.show_last_save = Some(std::time::Instant::now());
-        match self.show.save(&self.startup.dirs.show_file()) {
+        let saved = self.show.save(&self.startup.dirs.show_file());
+        match &saved {
             Ok(()) => self.show_saved = self.show.clone(),
-            Err(e) => {
+            // Once, however often it's tried again.
+            Err(e) if !self.show_save_failed => {
                 tracing::error!(error = %e, "saving seraphim.show.toml");
-                // Don't try again every frame.
-                self.show_saved = self.show.clone();
             }
+            Err(_) => {}
+        }
+        self.show_save_failed = saved.is_err();
+        if let Some(ctx) = ctx.filter(|_| self.show_save_failed) {
+            ctx.request_repaint_after(super::remote::SAVE_RETRY);
         }
     }
 

@@ -18,7 +18,7 @@ use seraphim_core::remote::state::{
 };
 use seraphim_core::settings::{ImageFit, MediaFlip};
 use seraphim_core::show::{Media, Screen};
-use seraphim_remote::{Config, Connection, Secure, Server};
+use seraphim_remote::{Config, Connection, Secure, Server, Stood};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -314,6 +314,55 @@ fn a_device_may_say_its_name() {
     let again = format!(r#"{{"pin":"{}","name":"Companion"}}"#, s.pin());
     assert_eq!(post(&s, "/join", &first, &again).status, 200);
     assert_eq!(names()[0], "Stage left");
+}
+
+#[test]
+fn a_device_names_itself_until_the_pc_does() {
+    let s = start();
+    let cookie = join(&s);
+    let id = s.devices()[0].id;
+    let name = |to: &str| post(&s, "/name", &cookie, &format!(r#"{{"name":"{to}"}}"#));
+    assert_eq!(name("Lectern").status, 200);
+    assert_eq!(s.devices()[0].name, "Lectern");
+    assert!(s.unsaved_devices().is_some());
+    assert_eq!(name(" ").status, 400);
+    assert_eq!(post(&s, "/name", "", r#"{"name":"Nobody"}"#).status, 401);
+    // Left as it was on the PC, it's still the device's to change.
+    s.rename(id, "Lectern");
+    assert_eq!(name("Wall").status, 200);
+    let mut stream = Events::open(&s, &cookie);
+    let told = stream.until("event: state");
+    assert!(told.contains(r#""name":"Wall""#) && told.contains(r#""may_rename":true"#));
+    // The PC's name is told at once, and stays.
+    s.rename(id, "Stage left");
+    let told = stream.until("event: state");
+    assert!(told.contains(r#""name":"Stage left""#) && told.contains(r#""may_rename":false"#));
+    let refused = name("Wall");
+    assert_eq!(
+        (refused.status, refused.body.as_str()),
+        (403, r#"{"named":true}"#)
+    );
+    assert_eq!(s.devices()[0].name, "Stage left");
+}
+
+#[test]
+fn a_device_says_how_it_stands() {
+    let s = start();
+    let cookie = join(&s);
+    let id = s.devices()[0].id;
+    let stood = |portrait, first| Stood { portrait, first };
+    let stand = |body: &str| post(&s, "/stand", &cookie, body).status;
+    assert_eq!(s.devices()[0].portrait, None);
+    assert_eq!(stand(r#"{"portrait":true}"#), 200);
+    assert_eq!(s.devices()[0].portrait, Some(true));
+    assert_eq!(s.stood(), [(id, stood(true, true))].into());
+    // Said again, it's no news.
+    assert_eq!(stand(r#"{"portrait":true}"#), 200);
+    assert!(s.stood().is_empty());
+    assert_eq!(stand(r#"{"portrait":false}"#), 200);
+    assert_eq!(s.stood(), [(id, stood(false, false))].into());
+    assert_eq!(stand(r#"{"portrait":"yes"}"#), 400);
+    assert_eq!(post(&s, "/stand", "", r#"{"portrait":true}"#).status, 401);
 }
 
 #[test]

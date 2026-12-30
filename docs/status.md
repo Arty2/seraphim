@@ -5,6 +5,17 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
+**v0.6.7: three reviews of the whole app** found faults in saving (settings, shortcuts, setups), in updates cut short,
+and in what waits in Next (`take_media_back`, `ScreenEdit::OnScreen`). Fixed, with tests where Linux can run them; the
+Preview switch with another picture in Next, and `timer pause` with one waiting, want a try on Windows.
+
+**v0.6.7: a device can name itself, until the PC names it** (`POST /name`, `Devices::rename_itself`, `me.may_rename`; core's and
+remote's tests on Linux, clippy for Windows, Ophanim's Monitors panel against the `demo` server on Linux; **not run on Windows**). The
+devices' own page has no field for it yet. A device also says how it stands (`POST /stand`,
+`Devices::stand`), and the virtual screen only it shows turns with it (`Show::stand`, `core/remote/turns.rs` says for which device; `turn_screens` in `app/remote.rs`, which only
+clippy checked). Next: rename Ophanim in Devices on a real PC, and turn one of its monitors. For a minute after
+devices are turned on, all with a screen count as there, so none turns a shared one just by being first back.
+
 **v0.6.5, for the pre-release `v0.6.5-beta`: what was v0.6.4 (never released), a new logo, the UI following Windows' text size, and
 the Devices window reworked (pin, On / Off, New PIN with a new certificate; sharing devices named on the canvas)** (core and remote
 tests on Linux, clippy for Windows; **not run on Windows**). Next: TESTING.md, the lines on Devices.

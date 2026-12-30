@@ -314,6 +314,21 @@ fn put_in(
         return Ok(());
     }
     std::fs::create_dir_all(dir)?;
+    let mut moved = Vec::new();
+    let put = move_aside(dir, slot, &mut moved)
+        .and_then(|()| seraphim_core::settings::write_atomic(&to, bytes));
+    if put.is_err() {
+        // The button keeps what it had.
+        for (was, kept) in moved {
+            let _ = std::fs::rename(kept, was);
+        }
+    }
+    put
+}
+
+/// Moves what the button `slot` plays from `dir` to its `replaced\`, and notes in `moved` what
+/// went where.
+fn move_aside(dir: &Path, slot: usize, moved: &mut Vec<(PathBuf, PathBuf)>) -> std::io::Result<()> {
     let aside = dir.join(REPLACED);
     for old in names(dir)
         .into_iter()
@@ -322,9 +337,11 @@ fn put_in(
         std::fs::create_dir_all(&aside)?;
         let kept = sounds::free_name(&old, |n| aside.join(n).exists())
             .ok_or_else(|| std::io::Error::other("no free name in replaced"))?;
-        std::fs::rename(dir.join(&old), aside.join(kept))?;
+        let (was, kept) = (dir.join(&old), aside.join(kept));
+        std::fs::rename(&was, &kept)?;
+        moved.push((was, kept));
     }
-    seraphim_core::settings::write_atomic(&to, bytes)
+    Ok(())
 }
 
 /// The soundboard's files: the shipped ones in `shipped`, with your own in `own` taking
