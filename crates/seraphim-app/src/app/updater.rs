@@ -370,6 +370,7 @@ impl SeraphimApp {
         if self.pending.is_some() {
             self.revert_applied();
         }
+        self.keep_geometry();
         self.persist(None);
         self.save_show(None);
     }

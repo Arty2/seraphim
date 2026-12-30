@@ -76,6 +76,7 @@ use keys::DIGIT_KEYS;
 pub(crate) use keys::{press_once, typing_id};
 use media::{Imported, PatternImage, RecentThumb, TurnedPicture};
 use outputs::Output;
+use remote::SAVE_RETRY;
 use restack::Overlay;
 
 /// The answers to "Save before quitting?".
@@ -531,6 +532,8 @@ pub struct SeraphimApp {
     profile_store: ProfileStore,
     /// When `seraphim.conf.toml` was last written.
     last_save: Option<std::time::Instant>,
+    /// The last save of the settings failed: tried again after [`SAVE_RETRY`].
+    save_failed: bool,
     /// Each screen's output window (pattern, or clock over media), by display name; open
     /// while the screen's layers take the screen (see `Screen::takes_input`).
     outputs: std::collections::HashMap<String, Output>,
@@ -737,6 +740,7 @@ pub struct SeraphimApp {
     show_saved: seraphim_core::show::Show,
     /// When `seraphim.show.toml` was last written.
     show_last_save: Option<std::time::Instant>,
+    show_save_failed: bool,
     /// The saved show has been put back on the screens (once, after the first reading).
     show_restored: bool,
     /// `seraphim.show.toml` may be written (false when one is there that couldn't be read).
@@ -1253,6 +1257,7 @@ impl SeraphimApp {
             profiles: loaded_profiles,
             profile_store,
             last_save: None,
+            save_failed: false,
             outputs: std::collections::HashMap::new(),
             masks: std::collections::HashMap::new(),
             pattern_tx,
@@ -1353,6 +1358,7 @@ impl SeraphimApp {
             history,
             show_saved: show.clone(),
             show_last_save: None,
+            show_save_failed: false,
             show,
             show_restored: false,
             show_writable,
@@ -1953,29 +1959,46 @@ impl SeraphimApp {
         }
     }
 
+    /// Puts the window's place in the settings, for the next start.
+    fn keep_geometry(&mut self) {
+        let window = &mut self.settings.window;
+        window.geometry = self.live_geometry.filter(|_| window.remember_geometry);
+    }
+
     /// Writes `seraphim.conf.toml` if anything changed, at most every 0.5 s (dragging a value
     /// changes it every frame). Without a context (on exit) it writes at once.
     fn persist(&mut self, ctx: Option<&Context>) {
         const MIN_GAP: std::time::Duration = std::time::Duration::from_millis(500);
+        let gap = if self.save_failed {
+            SAVE_RETRY
+        } else {
+            MIN_GAP
+        };
         if self.settings == self.saved || !self.startup.settings_writable {
             return;
         }
         if let Some(ctx) = ctx
-            && self.last_save.is_some_and(|t| t.elapsed() < MIN_GAP)
+            && self.last_save.is_some_and(|t| t.elapsed() < gap)
         {
-            ctx.request_repaint_after(MIN_GAP);
+            ctx.request_repaint_after(gap);
             return;
         }
         self.last_save = Some(std::time::Instant::now());
-        match self.settings.save(&self.settings_path) {
-            Ok(()) => tracing::debug!("saved {}", crate::redact::path(&self.settings_path)),
-            Err(e) => tracing::error!(
-                "couldn't save {}: {e}",
-                crate::redact::path(&self.settings_path)
-            ),
+        let saved = self.settings.save(&self.settings_path);
+        let path = crate::redact::path(&self.settings_path);
+        match &saved {
+            Ok(()) => {
+                tracing::debug!("saved {path}");
+                self.saved = self.settings.clone();
+            }
+            // Once, however often it's tried again.
+            Err(e) if !self.save_failed => tracing::error!("couldn't save {path}: {e}"),
+            Err(_) => {}
         }
-        // Don't retry every frame on failure; the next change tries again.
-        self.saved = self.settings.clone();
+        self.save_failed = saved.is_err();
+        if let Some(ctx) = ctx.filter(|_| self.save_failed) {
+            ctx.request_repaint_after(SAVE_RETRY);
+        }
     }
 
     /// What to capture this frame (PLAN.md §1 "Previews"): nothing when previews are off
@@ -2703,11 +2726,7 @@ impl eframe::App for SeraphimApp {
     fn on_exit(&mut self) {
         self.stop_remote();
         self.settle_sound();
-        self.settings.window.geometry = if self.settings.window.remember_geometry {
-            self.live_geometry
-        } else {
-            None
-        };
+        self.keep_geometry();
         // The camera's own effects go back to how they were found; short enough not to
         // hang exit.
         seraphim_win::camera_effects::Keeper::finish(

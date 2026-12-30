@@ -71,7 +71,7 @@ const PORT_TRY_EVERY: Duration = Duration::from_millis(250);
 /// How often the PC's addresses are read again while Devices is open.
 const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
 /// How long after the devices' file couldn't be saved it's tried again.
-const SAVE_RETRY: Duration = Duration::from_secs(5);
+pub(super) const SAVE_RETRY: Duration = Duration::from_secs(5);
 
 /// Why it isn't on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -418,6 +418,20 @@ impl Profile {
         self
     }
 
+    /// The same profile, with the brightness, contrast and input that `previous` has for its
+    /// displays, for those that don't tell theirs now.
+    pub fn keeping_ddc(mut self, previous: &Profile, monitors: &[Monitor], by: MatchBy) -> Self {
+        for (was, now) in match_monitors(previous, monitors, by).pairs {
+            let (was, key) = (&previous.displays[was], &monitors[now].key);
+            if let Some(d) = self.displays.iter_mut().find(|d| d.key == *key) {
+                d.brightness = d.brightness.or(was.brightness);
+                d.contrast = d.contrast.or(was.contrast);
+                d.input = d.input.or(was.input);
+            }
+        }
+        self
+    }
+
     /// The displays to switch on with the profile: a connected one by its key now, one
     /// that isn't by the key the profile has.
     pub fn to_switch_on(&self, monitors: &[Monitor], by: MatchBy) -> Vec<MonitorKey> {
@@ -608,6 +622,30 @@ impl Profile {
             } else if k == new {
                 *k = old.clone();
             }
+        }
+    }
+
+    /// Gives its anticipated monitors other numbers where one of the `others` has that number
+    /// for another monitor, or it's in `taken` with no profile: what's set for a number is
+    /// that one's.
+    pub fn renumber_planned(&mut self, others: &[Profile], taken: &[MonitorKey]) {
+        let is_other = |d: &ProfileDisplay| {
+            let mut same = (others.iter().flat_map(|p| &p.displays))
+                .filter(|o| o.key == d.key)
+                .peekable();
+            if same.peek().is_none() {
+                return taken.contains(&d.key);
+            }
+            // The same one, if this profile is from this PC.
+            !same.any(|o| (&o.name, o.mode, o.size_mm) == (&d.name, d.mode, d.size_mm))
+        };
+        let clash: Vec<_> = (self.displays.iter())
+            .filter(|d| d.planned && is_other(d))
+            .map(|d| d.key.clone())
+            .collect();
+        for key in clash {
+            let new = planned_key(self.next_planned(taken));
+            self.rekey(&key, &new);
         }
     }
 
@@ -1769,6 +1807,48 @@ mod tests {
             "settings waiting for it are kept"
         );
         assert!(!back.displays[0].apply_on_connect);
+    }
+
+    #[test]
+    fn what_a_display_doesnt_tell_stays_when_its_saved_again() {
+        let by = MatchBy::ModelAndSerial;
+        let both = vec![mon(1, 10, 0, true), mon(2, 20, 3840, false)];
+        let mut was = Profile::from_current("Hall", &both);
+        was.displays[0].contrast = Some(70);
+        was.displays[1].brightness = Some(40);
+        let mut now = Profile::from_current("Hall", &both);
+        now.displays[0].contrast = Some(50);
+        let now = now.keeping_ddc(&was, &both, by);
+        assert_eq!(now.displays[0].contrast, Some(50));
+        assert_eq!(now.displays[1].brightness, Some(40));
+    }
+
+    #[test]
+    fn an_imported_planned_display_takes_no_other_ones_number() {
+        let planned = |n, name: &str| {
+            let at = IRect::new(0, 0, 1920, 1080);
+            ProfileDisplay::planned(planned_key(n), name, at, None)
+        };
+        let hall = |displays| Profile {
+            displays,
+            ..Profile::from_current("Hall", &[])
+        };
+        let here = [hall(vec![planned(1, "Balcony")])];
+        let taken = [planned_key(1), planned_key(4)];
+        let mut p = hall(vec![
+            planned(1, "Stage"),
+            planned(4, "Side"),
+            planned(3, "Bar"),
+        ]);
+        p.displays[2].mirror_of = Some(planned_key(1));
+        p.renumber_planned(&here, &taken);
+        let keys: Vec<_> = p.displays.iter().map(|d| planned_number(&d.key)).collect();
+        assert_eq!(keys, [Some(5), Some(6), Some(3)]);
+        assert_eq!(p.displays[2].mirror_of, Some(planned_key(5)));
+        // One from this PC is the same display still.
+        let mut same = here[0].clone();
+        same.renumber_planned(&here, &taken);
+        assert_eq!(same, here[0]);
     }
 
     #[test]

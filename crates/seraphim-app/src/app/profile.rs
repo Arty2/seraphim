@@ -118,14 +118,19 @@ impl SeraphimApp {
             .as_ref()
             .or_else(|| self.profiles.iter().find(|a| a.name == name));
         if let Some(prev) = prev {
-            p = p.keeping_power_on(prev, self.monitors(), by);
+            p = p.keeping_power_on(prev, self.monitors(), by).keeping_ddc(
+                prev,
+                self.monitors(),
+                by,
+            );
         }
         // DDC/CI values the monitors answered with.
         for d in &mut p.displays {
             if let Some(s) = self.ddc_state.get(&d.key.id()).filter(|s| s.responds()) {
-                d.brightness = s.brightness.map(seraphim_core::ddc::Vcp::percent);
-                d.contrast = s.contrast.map(seraphim_core::ddc::Vcp::percent);
-                d.input = s.input;
+                let percent = seraphim_core::ddc::Vcp::percent;
+                d.brightness = s.brightness.map(percent).or(d.brightness);
+                d.contrast = s.contrast.map(percent).or(d.contrast);
+                d.input = s.input.or(d.input);
             }
         }
         let saved = self.try_store_profile(p);
@@ -309,10 +314,16 @@ impl SeraphimApp {
             // Already in the profile under its own key (saved since): the placeholder goes.
             if p.displays.iter().any(|d| &d.key == real) {
                 p.displays.retain(|d| &d.key != placeholder);
+                // Its duplicates are that one's.
+                for d in &mut p.displays {
+                    if d.mirror_of.as_ref() == Some(placeholder) {
+                        d.mirror_of = Some(real.clone()).filter(|k| *k != d.key);
+                    }
+                }
                 continue;
             }
-            if let Some(d) = p.displays.iter_mut().find(|d| &d.key == placeholder) {
-                d.key = real.clone();
+            p.rekey(placeholder, real);
+            if let Some(d) = p.displays.iter_mut().find(|d| &d.key == real) {
                 d.name = m.nickname.clone().unwrap_or_else(|| m.model());
                 // Settings set for it beforehand are applied once it's saved (it's
                 // connected); else it keeps what it has.
@@ -581,6 +592,7 @@ impl SeraphimApp {
                     let existing: Vec<&str> =
                         self.profiles.iter().map(|p| p.name.as_str()).collect();
                     p.name = profiles::unique_name(&p.name, &existing);
+                    p.renumber_planned(&self.profiles, &self.planned_keys());
                     self.store_profile(p);
                 }
             }

@@ -1715,7 +1715,11 @@ impl Settings {
                 loaded.fixes.extend(fixes);
             }
             Ok(None) => {}
-            Err(fix) => loaded.fixes.push(fix),
+            Err(keymap::LoadError::Aside(fix)) => loaded.fixes.push(fix),
+            // Both are saved together, and that one's not to be written over.
+            Err(keymap::LoadError::Unreadable(why)) => {
+                loaded.outcome = LoadOutcome::Unreadable(format!("{}: {why}", keymap::FILE));
+            }
         }
         loaded
     }
@@ -2689,6 +2693,13 @@ mod tests {
         assert_eq!(loaded.settings.shortcuts, Keymap::default());
         assert!(loaded.fixes.iter().any(|f| f.key == keymap::FILE));
         assert!(dir.join("seraphim.keys.toml.bad").exists());
+        assert!(loaded.outcome.may_overwrite());
+        // One in other letters too, and one that can't be read isn't written over.
+        fs::write(dir.join(keymap::FILE), b"# \xE4\n[global]\n").unwrap();
+        assert!(Settings::load(&conf).outcome.may_overwrite());
+        assert!(!dir.join(keymap::FILE).exists());
+        fs::create_dir(dir.join(keymap::FILE)).unwrap();
+        assert!(!Settings::load(&conf).outcome.may_overwrite());
         let _ = fs::remove_dir_all(&dir);
     }
 
