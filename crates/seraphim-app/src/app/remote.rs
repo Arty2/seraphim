@@ -22,7 +22,7 @@ use seraphim_core::remote::state::{
 };
 use seraphim_core::remote::videos::{self, Counted, Playing};
 use seraphim_core::settings::ScreenResolution;
-use seraphim_remote::{DeviceView, Server, ShareView};
+use seraphim_remote::{DeviceView, Server, ShareView, Stood};
 use seraphim_win::live::{Part, Source};
 
 use super::SeraphimApp;
@@ -238,6 +238,8 @@ pub struct Remote {
     /// Those given an empty screen for want of a display for the audience: it duplicates the
     /// first there is.
     waiting: HashSet<DeviceId>,
+    /// How those stand whose screen others show too: it's turned once they're alone with it.
+    sharing: HashMap<DeviceId, Stood>,
 }
 
 /// What Devices shows of a server that's on.
@@ -753,7 +755,13 @@ impl SeraphimApp {
             Step::On(r) => r.server.stood(),
             _ => return,
         };
-        for (id, stood) in stood {
+        let mut news = std::mem::take(&mut self.remote.sharing);
+        for (id, Stood { portrait, first }) in stood {
+            // Turned before too, it isn't the first time.
+            let first = first && news.get(&id).is_none_or(|was| was.first);
+            news.insert(id, Stood { portrait, first });
+        }
+        for (id, stood) in news {
             self.stand_as(&has, id, Some(stood.portrait), stood.first);
         }
     }
@@ -768,14 +776,20 @@ impl SeraphimApp {
         first: bool,
     ) {
         let its = has.iter().find(|(i, _)| *i == id);
+        self.remote.sharing.remove(&id);
         let Some(screen) = its.and_then(|(_, s)| s.as_ref()) else {
             return;
         };
         let shared = has
             .iter()
             .any(|(i, s)| *i != id && s.as_ref() == Some(screen));
-        if !shared && self.show.stand(screen, portrait.unwrap_or(false), first) {
-            self.demo_redraw = true;
+        if !shared {
+            if self.show.stand(screen, portrait.unwrap_or(false), first) {
+                self.demo_redraw = true;
+            }
+        } else if let Some(portrait) = portrait {
+            let stood = Stood { portrait, first };
+            self.remote.sharing.insert(id, stood);
         }
     }
 
