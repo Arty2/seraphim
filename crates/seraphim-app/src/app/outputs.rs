@@ -114,12 +114,14 @@ impl SeraphimApp {
         let Some(id) = self.screen_id(&gdi) else {
             return;
         };
-        let clock = self.show.screen(&id).clock;
+        let clock = self.show.live(&id).clock;
         let snd = &self.settings.sounds;
+        // On the clock the screen shows, not one that waits in Next.
+        let on_screen = |edit| ScreenEdit::OnScreen(Box::new(edit));
         let cmd = match k {
-            TimerKey::StartPause => Command::Screen(gdi, ScreenEdit::StartPause),
-            TimerKey::Reset => Command::Screen(gdi, ScreenEdit::Reset),
-            TimerKey::Adjust(secs) => Command::Screen(gdi, ScreenEdit::Adjust(secs)),
+            TimerKey::StartPause => Command::Screen(gdi, on_screen(ScreenEdit::StartPause)),
+            TimerKey::Reset => Command::Screen(gdi, on_screen(ScreenEdit::Reset)),
+            TimerKey::Adjust(secs) => Command::Screen(gdi, on_screen(ScreenEdit::Adjust(secs))),
             TimerKey::Mode => {
                 let last: ClockMode = ctx
                     .data(|d| {
@@ -130,7 +132,7 @@ impl SeraphimApp {
                     clock.as_ref().map(|c| c.mode),
                     last,
                 );
-                Command::Screen(gdi, ScreenEdit::Clock(Some(next)))
+                Command::Screen(gdi, on_screen(ScreenEdit::Clock(Some(next))))
             }
             TimerKey::Bells => Command::SetBellsAtZero(!snd.bells_at_zero),
             TimerKey::Chime => Command::SetChimeAtWarning(!snd.chime_at_warning),

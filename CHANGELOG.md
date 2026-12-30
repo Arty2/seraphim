@@ -2,11 +2,18 @@
 
 What each release brings for the person using Seraphim: what's new, the fixes that matter (crashes, lost work, things that didn't work at all), and changes to `seraphim-cli` that scripts depend on. Every other fix is in the project's history on GitHub. The version in Settings → About opens its release there.
 
-## v0.6.7 · unreleased
+## v0.6.7 · 2026-12-30
 
 ### New
 - Remote Devices: an app such as Ophanim can change its own nickname, until you name it here. Your name shows on the device at once, and it can't change it any more. Leaving the name's field without typing changes nothing
 - Remote Devices: a virtual screen turns to portrait or landscape with the device that shows it, for an app that says how it stands, such as a monitor in Ophanim. Turned here, it stays that way until the device is turned again
+
+### Fixed
+- Switching Preview off no longer puts the picture picked for Next on the screen
+- `seraphim-cli timer` pause, reset, lap and added time, and the keys on the screen itself, act on the timer that shows, not on one waiting in Next
+- Settings that couldn't be saved are tried again, and a shortcuts file that can't be read is never written over
+- Saving a setup again keeps the brightness, contrast and input of a display that doesn't tell them. An imported setup's planned displays no longer take the settings of others
+- An update cut short, by a power cut say, is finished or undone at the next start
 
 ## v0.6.6 · 2026-12-29
 

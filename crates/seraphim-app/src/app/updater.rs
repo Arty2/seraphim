@@ -347,7 +347,7 @@ impl SeraphimApp {
             return;
         }
         let app = self.startup.dirs.app.clone();
-        match install::confirm(&app) {
+        match install::confirm(&app, seraphim_core::VERSION) {
             Ok(Some(tag)) => {
                 tracing::info!(tag, "update: now running it");
                 self.updated_to = Some(tag);

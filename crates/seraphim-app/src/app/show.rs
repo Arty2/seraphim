@@ -21,7 +21,12 @@ impl SeraphimApp {
             return;
         };
         let before = self.show.live(&id);
+        let was = self.show.screen(&id);
         self.show.update(&id, f);
+        // What waited went on the screen, unless there was none.
+        if was.media.is_none() {
+            self.take_media_back(ctx, &id, &was);
+        }
         self.keep_on_air_media();
         self.refresh_output(ctx, gdi_name);
         let after = self.show.live(&id);

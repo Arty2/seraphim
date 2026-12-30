@@ -5,7 +5,11 @@ lives in Git and `CHANGELOG.md`.
 
 ## Now
 
-**v0.6.7, not built yet: a device can name itself, until the PC names it** (`POST /name`, `Devices::rename_itself`, `me.may_rename`; core's and
+**v0.6.7: three reviews of the whole app** found faults in saving (settings, shortcuts, setups), in updates cut short,
+and in what waits in Next (`take_media_back`, `ScreenEdit::OnScreen`). Fixed, with tests where Linux can run them; the
+Preview switch with another picture in Next, and `timer pause` with one waiting, want a try on Windows.
+
+**v0.6.7: a device can name itself, until the PC names it** (`POST /name`, `Devices::rename_itself`, `me.may_rename`; core's and
 remote's tests on Linux, clippy for Windows, Ophanim's Monitors panel against the `demo` server on Linux; **not run on Windows**). The
 devices' own page has no field for it yet. A device also says how it stands (`POST /stand`,
 `Devices::stand`), and the virtual screen only it shows turns with it (`Show::stand`, `core/remote/turns.rs` says for which device; `turn_screens` in `app/remote.rs`, which only

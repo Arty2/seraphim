@@ -625,30 +625,6 @@ impl Profile {
         }
     }
 
-    /// Gives its anticipated monitors other numbers where one of the `others` has that number
-    /// for another monitor, or it's in `taken` with no profile: what's set for a number is
-    /// that one's.
-    pub fn renumber_planned(&mut self, others: &[Profile], taken: &[MonitorKey]) {
-        let is_other = |d: &ProfileDisplay| {
-            let mut same = (others.iter().flat_map(|p| &p.displays))
-                .filter(|o| o.key == d.key)
-                .peekable();
-            if same.peek().is_none() {
-                return taken.contains(&d.key);
-            }
-            // The same one, if this profile is from this PC.
-            !same.any(|o| (&o.name, o.mode, o.size_mm) == (&d.name, d.mode, d.size_mm))
-        };
-        let clash: Vec<_> = (self.displays.iter())
-            .filter(|d| d.planned && is_other(d))
-            .map(|d| d.key.clone())
-            .collect();
-        for key in clash {
-            let new = planned_key(self.next_planned(taken));
-            self.rekey(&key, &new);
-        }
-    }
-
     /// The profile's displays with no connected monitor, each where the profile has it
     /// beside the ones still connected: its saved place, moved as far as a connected
     /// monitor of the profile has moved since (undocked, the laptop becomes the primary
@@ -1099,6 +1075,47 @@ impl ProfileStore {
     /// Whether `dir` is a folder.
     pub fn exists(dir: &Path) -> bool {
         dir.is_dir()
+    }
+}
+
+/// Gives the anticipated monitors of an imported file's `profiles` free numbers.
+///
+/// Only where one of the `others` has the number for another monitor, or it's in `taken` with
+/// no profile: what's set for a number is that one's. One that several of the file's profiles have stays one.
+pub fn renumber_planned(profiles: &mut [Profile], others: &[Profile], taken: &[MonitorKey]) {
+    let displays = |all: &[Profile], key: &MonitorKey| -> Vec<_> {
+        (all.iter().flat_map(|p| &p.displays))
+            .filter(|d| d.key == *key)
+            .map(|d| (d.name.clone(), d.mode, d.size_mm))
+            .collect()
+    };
+    let mut keys: Vec<MonitorKey> = Vec::new();
+    for d in profiles.iter().flat_map(|p| &p.displays) {
+        if d.planned && !keys.contains(&d.key) {
+            keys.push(d.key.clone());
+        }
+    }
+    let highest = (profiles.iter().chain(others))
+        .flat_map(|p| &p.displays)
+        .map(|d| &d.key)
+        .chain(taken)
+        .filter_map(planned_number)
+        .max();
+    let mut free = highest.map_or(1, |n| n + 1);
+    for key in keys {
+        let here = displays(others, &key);
+        let is_other = if here.is_empty() {
+            taken.contains(&key)
+        } else {
+            // The same one, if the file is from this PC.
+            !displays(profiles, &key).iter().any(|d| here.contains(d))
+        };
+        if is_other {
+            for p in &mut *profiles {
+                p.rekey(&key, &planned_key(free));
+            }
+            free += 1;
+        }
     }
 }
 
@@ -1841,14 +1858,18 @@ mod tests {
             planned(3, "Bar"),
         ]);
         p.displays[2].mirror_of = Some(planned_key(1));
-        p.renumber_planned(&here, &taken);
+        // One that another of the file's profiles has stays one.
+        let mut file = [p, hall(vec![planned(1, "Stage")])];
+        renumber_planned(&mut file, &here, &taken);
+        let [p, other] = file;
+        assert_eq!(planned_number(&other.displays[0].key), Some(5));
         let keys: Vec<_> = p.displays.iter().map(|d| planned_number(&d.key)).collect();
         assert_eq!(keys, [Some(5), Some(6), Some(3)]);
         assert_eq!(p.displays[2].mirror_of, Some(planned_key(5)));
         // One from this PC is the same display still.
-        let mut same = here[0].clone();
-        same.renumber_planned(&here, &taken);
-        assert_eq!(same, here[0]);
+        let mut same = here.clone();
+        renumber_planned(&mut same, &here, &taken);
+        assert_eq!(same, here);
     }
 
     #[test]

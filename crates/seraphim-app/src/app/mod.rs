@@ -469,6 +469,8 @@ pub struct Startup {
     /// False when saving would destroy a file Seraphim couldn't read or keep a copy of
     /// (`LoadOutcome::may_overwrite`): settings then last for this session only.
     pub settings_writable: bool,
+    /// The same for `seraphim.keys.toml` (`Loaded::may_write_keys`).
+    pub keys_writable: bool,
     /// `--demo`: made-up monitors, nothing read from or done to the system.
     pub demo: Option<crate::demo::DemoRun>,
     /// Marks this as the one running Seraphim (none in demo mode, or if the check failed).
@@ -1984,7 +1986,8 @@ impl SeraphimApp {
             return;
         }
         self.last_save = Some(std::time::Instant::now());
-        let saved = self.settings.save(&self.settings_path);
+        let with_keys = self.startup.keys_writable;
+        let saved = self.settings.save(&self.settings_path, with_keys);
         let path = crate::redact::path(&self.settings_path);
         match &saved {
             Ok(()) => {
@@ -2890,6 +2893,24 @@ mod pattern_window_tests {
         assert!(s.clock.as_ref().is_some_and(|c| !c.running()));
     }
 
+    #[test]
+    fn a_key_on_the_screen_leaves_the_clock_in_next() {
+        use seraphim_core::show::{Now, Screen, Section};
+        let now = Now {
+            unix: 1_000,
+            local_secs: 0,
+        };
+        let mut s = Screen::default();
+        ScreenEdit::StartPause.apply(&mut s, now);
+        s.to_preview(Section::Timer);
+        let next = seraphim_core::show::ClockMode::Minutes { secs: 300 };
+        ScreenEdit::Clock(Some(next)).apply(&mut s, now);
+        let waits = s.clock.clone();
+        ScreenEdit::OnScreen(Box::new(ScreenEdit::StartPause)).apply(&mut s, now);
+        assert_eq!(s.clock, waits);
+        assert!(s.on_air.clock.as_ref().is_some_and(|c| !c.running()));
+    }
+
     fn key(n: u32) -> MonitorKey {
         MonitorKey::new("DEL", 1, Some(n), None, "")
     }
@@ -2972,6 +2993,8 @@ pub enum ScreenEdit {
     /// Clear All: every section emptied and in Preview, what waits in Preview too, the
     /// whites back to black; Black stays.
     ClearAll,
+    /// A change to the clock (or message) the screen shows, while another may wait in Next.
+    OnScreen(Box<ScreenEdit>),
 }
 
 impl ScreenEdit {
@@ -3020,6 +3043,16 @@ impl ScreenEdit {
             ScreenEdit::Stage(section, false) => s.go_live(*section),
             ScreenEdit::StageAll(staged) => s.stage_all(*staged),
             ScreenEdit::Clear(section) => s.clear(*section),
+            ScreenEdit::OnScreen(edit) if s.staged.timer => {
+                let swap = |s: &mut seraphim_core::show::Screen| {
+                    std::mem::swap(&mut s.clock, &mut s.on_air.clock);
+                    std::mem::swap(&mut s.message, &mut s.on_air.message);
+                };
+                swap(s);
+                edit.apply(s, now);
+                swap(s);
+            }
+            ScreenEdit::OnScreen(edit) => edit.apply(s, now),
             ScreenEdit::ClearPreview => s.clear_preview(),
             ScreenEdit::SwitchOff(section) => s.switch_off(*section),
             ScreenEdit::ClearAll => {

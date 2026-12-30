@@ -587,12 +587,12 @@ impl SeraphimApp {
         read: Result<Vec<Profile>, profiles::ProfileError>,
     ) {
         match read {
-            Ok(list) => {
+            Ok(mut list) => {
+                profiles::renumber_planned(&mut list, &self.profiles, &self.planned_keys());
                 for mut p in list {
                     let existing: Vec<&str> =
                         self.profiles.iter().map(|p| p.name.as_str()).collect();
                     p.name = profiles::unique_name(&p.name, &existing);
-                    p.renumber_planned(&self.profiles, &self.planned_keys());
                     self.store_profile(p);
                 }
             }
