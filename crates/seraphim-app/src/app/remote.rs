@@ -188,6 +188,7 @@ impl MadeUp {
 
 struct Running {
     server: Server,
+    since: Instant,
     tls: Arc<Tls>,
     fingerprint: String,
     /// While a new certificate is made: its fingerprint, or none if it couldn't be.
@@ -309,6 +310,7 @@ fn start(mut config: seraphim_remote::Config) -> Result<Running, Trouble> {
     match Server::start(config) {
         Ok(server) => Ok(Running {
             server,
+            since: Instant::now(),
             tls,
             fingerprint,
             renewing: None,
@@ -348,23 +350,6 @@ impl Remote {
         self.thumbs.displays_changed();
     }
 
-    /// Virtual screen `id` was turned here: it stays so until a device that shows it is turned.
-    pub(super) fn forget_turns(&mut self, id: &str) {
-        // With the server off too.
-        let has: Vec<DeviceId> = match self.status() {
-            Some(status) => {
-                let has = status.devices.iter();
-                let has = has.filter(|d| d.screen.as_deref() == Some(id));
-                has.map(|d| d.id).collect()
-            }
-            None => (self.devices.iter())
-                .filter(|(_, d)| d.screen.as_deref() == Some(id))
-                .map(|(id, _)| id)
-                .collect(),
-        };
-        self.turns.chosen(has);
-    }
-
     /// Takes the virtual screens that are `gone` from the devices that had them, there or
     /// not: the next with the letter isn't for them.
     pub(super) fn forget_screens(&mut self, gone: impl Fn(&str) -> bool) {
@@ -394,7 +379,7 @@ impl Remote {
 
     /// Gives device `id` a screen, or none.
     fn set_screen(&mut self, id: DeviceId, screen: Option<String>) {
-        self.turns.given(id);
+        self.turns.changed(id);
         if let Some(m) = &mut self.made_up {
             if let Some(d) = m.devices.get_mut(id) {
                 d.screen = screen;
@@ -773,21 +758,31 @@ impl SeraphimApp {
 
     /// Turns the virtual screens to portrait or landscape as the devices that show them.
     fn turn_screens(&mut self, ctx: &Context) {
-        if let Step::On(r) = &self.remote.step {
-            for (id, stood) in r.server.stood() {
-                self.remote.turns.stood(id, stood.first);
-            }
-        }
+        const AWAY: u64 = AWAY_SECS.unsigned_abs();
+        let (news, is_new) = match &self.remote.step {
+            // Just started, every device gets the time to come back before one counts as gone.
+            Step::On(r) => (r.server.stood(), r.since.elapsed().as_secs() < AWAY),
+            _ => (HashMap::new(), false),
+        };
         // Read after that: how each stands now.
         let Some(devices) = self.remote.status().map(|s| s.devices) else {
             return;
         };
+        for (id, stood) in news {
+            self.remote.turns.changed(id);
+            let its = devices.iter().find(|d| d.id == id);
+            if let Some(screen) = its.and_then(|d| d.screen.as_deref())
+                && !stood.first
+            {
+                self.show.let_turn(screen);
+            }
+        }
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let now = now.map_or(0, |d| d.as_secs().cast_signed());
-        let is_near = |d: &DeviceView| (0..AWAY_SECS).contains(&(now - d.last_seen));
+        let is_near = |d: &DeviceView| is_new || (0..AWAY).contains(&now.abs_diff(d.last_seen));
         if devices.iter().any(|d| !d.connected && is_near(d)) {
             // It may leave its screen to another one then.
-            ctx.request_repaint_after(Duration::from_secs(AWAY_SECS.unsigned_abs()));
+            ctx.request_repaint_after(Duration::from_secs(AWAY));
         }
         let holders = devices.iter().map(|d| Holder {
             id: d.id,
@@ -798,7 +793,7 @@ impl SeraphimApp {
             portrait: d.portrait.unwrap_or(false),
         });
         for turn in self.remote.turns.settle(&holders.collect::<Vec<_>>()) {
-            self.demo_redraw |= self.show.stand(&turn.screen, turn.portrait, turn.first);
+            self.demo_redraw |= self.show.stand(&turn.screen, turn.portrait);
         }
     }
 

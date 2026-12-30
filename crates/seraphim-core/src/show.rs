@@ -1536,24 +1536,35 @@ impl Show {
         *v == added && !self.is_audience(&id) && self.screen(&id) == Screen::default()
     }
 
-    /// Turns virtual screen `id` as the only device that shows it stands. One that somebody
-    /// set up is only turned when the device is, not when it's `first` given it. Whether it
-    /// was turned.
-    pub fn stand(&mut self, id: &str, portrait: bool, first: bool) -> bool {
-        let turns = self.virtual_screen(id).is_some_and(|v| {
-            let may_turn = !first || v.turned_by == TurnedBy::Device || self.is_untouched(v);
-            v.rotation.is_portrait() != portrait && may_turn
-        });
-        let v = self.virtual_screens.iter_mut().find(|v| v.id() == id);
-        if let Some(v) = v.filter(|_| turns) {
+    /// The device that shows virtual screen `id` was turned: how it was chosen here to stand
+    /// no longer counts.
+    pub fn let_turn(&mut self, id: &str) {
+        if let Some(v) = self.virtual_screens.iter_mut().find(|v| v.id() == id) {
             v.turned_by = TurnedBy::Device;
+        }
+    }
+
+    /// Turns virtual screen `id` as the only device that shows it stands, but for one that
+    /// somebody set up ([`Self::let_turn`]). Whether it was turned.
+    pub fn stand(&mut self, id: &str, portrait: bool) -> bool {
+        let may_turn = self
+            .virtual_screen(id)
+            .is_some_and(|v| v.turned_by == TurnedBy::Device || self.is_untouched(v));
+        if !may_turn {
+            return false;
+        }
+        // Also when it stands so already: it's turned for the next device.
+        self.let_turn(id);
+        let v = self.virtual_screens.iter_mut().find(|v| v.id() == id);
+        let turned = v.filter(|v| v.rotation.is_portrait() != portrait);
+        turned.is_some_and(|v| {
             v.rotation = if portrait {
                 Rotation::Portrait
             } else {
                 Rotation::Landscape
             };
-        }
-        turns
+            true
+        })
     }
 
     /// The screen whose layers `id` shows: the one it follows, for a virtual screen that
@@ -2894,24 +2905,23 @@ mod tests {
         let mut show = Show::default();
         let id = show.add_virtual_of(None).unwrap();
         let turn = |show: &Show| show.virtual_screen(&id).unwrap().rotation;
-        assert!(!show.stand(&id, false, true), "it's landscape already");
-        assert!(show.stand(&id, true, true));
-        assert_eq!(turn(&show), Rotation::Portrait);
-        assert!(show.is_untouched(&show.virtual_screens[0]));
-        // Left by its device, it's turned for the next one, also with something on it.
+        assert!(!show.stand(&id, false), "it's landscape already");
+        // With something on it since, it's still turned for the next device.
         show.update(&id, |s| s.message = "Wrap up".into());
-        assert!(show.stand(&id, false, true));
-        // Turned on the PC, it stays so for a device that's given it, until that's turned.
-        show.virtual_screens[0].rotation = Rotation::Portrait;
-        show.virtual_screens[0].turned_by = TurnedBy::Person;
-        assert!(!show.stand(&id, false, true));
-        assert!(show.stand(&id, false, false));
-        assert_eq!(turn(&show), Rotation::Landscape);
-        // Also back to landscape, with nothing on it.
+        assert!(show.stand(&id, true));
+        assert_eq!(turn(&show), Rotation::Portrait);
         show.update(&id, |s| s.message.clear());
-        show.virtual_screens[0].turned_by = TurnedBy::Person;
-        assert!(!show.stand(&id, true, true) && show.stand(&id, true, false));
-        assert!(!show.stand("V9", true, false));
+        assert!(show.is_untouched(&show.virtual_screens[0]));
+        // Turned on the PC, also back to landscape, it stays so until a device is turned.
+        for rotation in [Rotation::Portrait, Rotation::Landscape] {
+            let v = &mut show.virtual_screens[0];
+            (v.rotation, v.turned_by) = (rotation, TurnedBy::Person);
+            assert!(!show.stand(&id, !rotation.is_portrait()));
+            assert!(!show.is_untouched(&show.virtual_screens[0]));
+            show.let_turn(&id);
+            assert!(show.stand(&id, !rotation.is_portrait()));
+        }
+        assert!(!show.stand("V9", true));
     }
 
     #[test]

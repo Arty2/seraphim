@@ -199,9 +199,6 @@ impl SeraphimApp {
                 f(v);
             }
         };
-        if let Edit::Rotation(n, _) = &edit {
-            self.remote.forget_turns(&virtuals::id(*n));
-        }
         let list = &mut self.show.virtual_screens;
         match edit {
             Edit::Name(n, name) => find(list, n, &|v| name.trim().clone_into(&mut v.name)),
