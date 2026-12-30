@@ -59,6 +59,7 @@ v0.6.7), until someone at the PC names it: that name stays, and the device can't
 
 `POST /stand` with `{ "portrait": true }` says that the device stands upright, taller than wide, or with
 `false` that it doesn't (since v0.6.7). The virtual screen that only it shows is turned with it, and `state` says so.
+While several devices show it, it stays as it is; one that's been gone for a minute doesn't count.
 One that was turned on the PC stays that way until the device is turned again. 200, 400 or 401, as above.
 
 `GET /network` tells a device that joined which network the PC has on the address the device came to:

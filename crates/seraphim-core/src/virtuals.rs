@@ -19,6 +19,25 @@ const MOST: u32 = 16;
 /// Longest name, in characters.
 pub const MAX_NAME_CHARS: usize = 40;
 
+/// Who chose how a virtual screen stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnedBy {
+    #[default]
+    Nobody,
+    /// The device that shows it: another one turns it anew.
+    Device,
+    /// Somebody here, also back to landscape: it stays until its device is turned.
+    Person,
+}
+
+impl TurnedBy {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde wants a reference")]
+    fn is_nobody(&self) -> bool {
+        *self == Self::Nobody
+    }
+}
+
 /// One virtual screen, as saved in `seraphim.show.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Saved")]
@@ -30,9 +49,8 @@ pub struct VirtualScreen {
     /// How it stands, as a display's in Windows: upright, the devices that show it lying on
     /// their side turn its picture ([`Rotation::degrees`]).
     pub rotation: Rotation,
-    /// The device that shows it turned it so, nobody here: another device turns it anew.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub turned_by_device: bool,
+    #[serde(skip_serializing_if = "TurnedBy::is_nobody")]
+    pub turned_by: TurnedBy,
     /// The display it's a live copy of, by its id in the show; `None` for a show of its
     /// own.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -54,7 +72,7 @@ struct Saved {
     name: String,
     rotation: Option<Rotation>,
     #[serde(default)]
-    turned_by_device: bool,
+    turned_by: TurnedBy,
     #[serde(default)]
     portrait: bool,
     #[serde(default)]
@@ -78,7 +96,7 @@ impl From<Saved> for VirtualScreen {
             number: s.number,
             name: s.name,
             rotation: s.rotation.unwrap_or(before),
-            turned_by_device: s.turned_by_device,
+            turned_by: s.turned_by,
             follows: s.follows,
             resolution: s.resolution,
             fit: s.fit,
@@ -96,7 +114,7 @@ impl Default for VirtualScreen {
         Self {
             number: 0,
             name: String::new(),
-            turned_by_device: false,
+            turned_by: TurnedBy::Nobody,
             rotation: Rotation::default(),
             follows: None,
             resolution: None,

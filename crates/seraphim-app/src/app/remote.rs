@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, TcpStream};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use egui::Context;
 use seraphim_core::control::Reply;
@@ -21,7 +21,7 @@ use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
     VERSION,
 };
-use seraphim_core::remote::turns::{Holder, Turns};
+use seraphim_core::remote::turns::{AWAY_SECS, Holder, Turns};
 use seraphim_core::remote::videos::{self, Counted, Playing};
 use seraphim_core::settings::ScreenResolution;
 use seraphim_remote::{DeviceView, Server, ShareView};
@@ -350,12 +350,19 @@ impl Remote {
 
     /// Virtual screen `id` was turned here: it stays so until a device that shows it is turned.
     pub(super) fn forget_turns(&mut self, id: &str) {
-        let devices = self.status().map_or_else(Vec::new, |s| s.devices);
-        let has = devices
-            .iter()
-            .filter(|d| d.screen.as_deref() == Some(id))
-            .map(|d| d.id);
-        self.turns.chosen(id, has);
+        // With the server off too.
+        let has: Vec<DeviceId> = match self.status() {
+            Some(status) => {
+                let has = status.devices.iter();
+                let has = has.filter(|d| d.screen.as_deref() == Some(id));
+                has.map(|d| d.id).collect()
+            }
+            None => (self.devices.iter())
+                .filter(|(_, d)| d.screen.as_deref() == Some(id))
+                .map(|(id, _)| id)
+                .collect(),
+        };
+        self.turns.chosen(has);
     }
 
     /// Takes the virtual screens that are `gone` from the devices that had them, there or
@@ -614,7 +621,7 @@ impl SeraphimApp {
             return;
         }
         self.give_screens();
-        self.turn_screens();
+        self.turn_screens(ctx);
         self.save_devices();
         if let Some(at) = self.remote.save_again {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
@@ -765,7 +772,7 @@ impl SeraphimApp {
     }
 
     /// Turns the virtual screens to portrait or landscape as the devices that show them.
-    fn turn_screens(&mut self) {
+    fn turn_screens(&mut self, ctx: &Context) {
         if let Step::On(r) = &self.remote.step {
             for (id, stood) in r.server.stood() {
                 self.remote.turns.stood(id, stood.first);
@@ -775,10 +782,18 @@ impl SeraphimApp {
         let Some(devices) = self.remote.status().map(|s| s.devices) else {
             return;
         };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |d| d.as_secs().cast_signed());
+        let is_near = |d: &DeviceView| (0..AWAY_SECS).contains(&(now - d.last_seen));
+        if devices.iter().any(|d| !d.connected && is_near(d)) {
+            // It may leave its screen to another one then.
+            ctx.request_repaint_after(Duration::from_secs(AWAY_SECS.unsigned_abs()));
+        }
         let holders = devices.iter().map(|d| Holder {
             id: d.id,
             screen: d.screen.as_deref().filter(|s| is_virtual(s)),
             connected: d.connected && !d.blocked,
+            is_near: !d.blocked && (d.connected || is_near(d)),
             // One that doesn't say is taken for landscape.
             portrait: d.portrait.unwrap_or(false),
         });

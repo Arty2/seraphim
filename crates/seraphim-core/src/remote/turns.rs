@@ -1,11 +1,15 @@
 //! For which device each virtual screen is turned to portrait or landscape.
 //!
 //! It's turned for the device that shows it alone. When several do, it stays as it is, also
-//! while one of them is away for a moment.
+//! while one of them is away for less than [`AWAY_SECS`].
 
 use std::collections::HashMap;
 
 use super::devices::DeviceId;
+
+/// A device that's gone longer no longer shows its screen: a restart or a Wi-Fi drop is
+/// shorter.
+pub const AWAY_SECS: i64 = 60;
 
 /// A device, for [`Turns::settle`].
 #[derive(Debug, Clone, Copy)]
@@ -14,6 +18,8 @@ pub struct Holder<'a> {
     /// The virtual screen it has, there or not.
     pub screen: Option<&'a str>,
     pub connected: bool,
+    /// Connected less than [`AWAY_SECS`] ago, or now.
+    pub is_near: bool,
     pub portrait: bool,
 }
 
@@ -45,10 +51,9 @@ impl Turns {
         *self.waiting.entry(id).or_insert(true) &= first;
     }
 
-    /// Somebody turned `screen` here, which `devices` have: it stays so until one of them is
-    /// turned.
-    pub fn chosen(&mut self, screen: &str, devices: impl IntoIterator<Item = DeviceId>) {
-        self.held.remove(screen);
+    /// Somebody turned the screen here that these `devices` have: it stays so until one of
+    /// them is turned.
+    pub fn chosen(&mut self, devices: impl IntoIterator<Item = DeviceId>) {
         for id in devices {
             self.waiting.remove(&id);
         }
@@ -63,22 +68,15 @@ impl Turns {
             let Some(screen) = d.screen else {
                 continue;
             };
-            let has = |o: &Holder<'_>| o.id != d.id && o.screen == Some(screen);
-            if devices.iter().any(|o| o.connected && has(o)) {
+            let shares = |o: &Holder<'_>| o.id != d.id && o.is_near && o.screen == Some(screen);
+            if devices.iter().any(shares) {
                 continue;
             }
-            let before = self.held.get(screen).copied().filter(|id| *id != d.id);
-            let is_away = |id: DeviceId| devices.iter().any(|o| o.id == id && has(o));
-            let first = match (self.waiting.get(&d.id), before) {
-                (Some(false), _) => false,
-                // The other one comes back.
-                (_, Some(before)) if is_away(before) => continue,
-                (Some(true), _) | (None, Some(_)) => true,
-                // As it was when Seraphim was closed.
-                (None, None) => {
-                    self.held.insert(screen.to_owned(), d.id);
-                    continue;
-                }
+            let is_held = self.held.get(screen) == Some(&d.id);
+            let first = match self.waiting.get(&d.id) {
+                None if is_held => continue,
+                Some(first) => *first,
+                None => true,
             };
             self.waiting.remove(&d.id);
             self.held.insert(screen.to_owned(), d.id);
@@ -98,17 +96,28 @@ mod tests {
     use super::*;
 
     /// A monitor in portrait and a phone.
-    fn two() -> [DeviceId; 2] {
+    fn two() -> (Holder<'static>, Holder<'static>) {
         let mut devices = Devices::default();
-        ["a", "b"].map(|n| devices.join(n, TokenHash::of(n), 0, |_| true).unwrap())
+        let [a, b] = ["a", "b"].map(|n| devices.join(n, TokenHash::of(n), 0, |_| true).unwrap());
+        (at(a, "V1", true), at(b, "V1", false))
     }
 
-    fn at(id: DeviceId, screen: &str, connected: bool, portrait: bool) -> Holder<'_> {
+    fn at(id: DeviceId, screen: &str, portrait: bool) -> Holder<'_> {
         Holder {
             id,
             screen: Some(screen),
-            connected,
+            connected: true,
+            is_near: true,
             portrait,
+        }
+    }
+
+    /// Not connected, and for how long.
+    fn away(holder: Holder<'_>, is_near: bool) -> Holder<'_> {
+        Holder {
+            connected: false,
+            is_near,
+            ..holder
         }
     }
 
@@ -123,51 +132,45 @@ mod tests {
 
     #[test]
     fn a_screen_is_turned_for_the_device_that_is_alone_with_it() {
-        let [a, b] = two();
+        let (a, b) = two();
         let mut turns = Turns::default();
-        turns.given(a);
-        let alone = [at(a, "V1", true, true)];
-        assert_eq!(turns.settle(&alone), turn(true, true));
-        assert_eq!(turns.settle(&alone), []);
-        turns.given(b);
-        let both = [at(a, "V1", true, true), at(b, "V1", true, false)];
-        assert_eq!(turns.settle(&both), []);
+        turns.given(a.id);
+        assert_eq!(turns.settle(&[a]), turn(true, true));
+        assert_eq!(turns.settle(&[a]), []);
+        turns.given(b.id);
+        assert_eq!(turns.settle(&[a, b]), []);
         // Gone for a moment, the first one finds it as it was.
-        let away = [at(a, "V1", false, true), at(b, "V1", true, false)];
-        assert_eq!(turns.settle(&away), []);
-        assert_eq!(turns.settle(&both), []);
-        // With another screen it's gone for good.
-        let moved = [at(a, "V2", true, true), at(b, "V1", true, false)];
-        assert_eq!(turns.settle(&moved), turn(false, true));
+        assert_eq!(turns.settle(&[away(a, true), b]), []);
+        assert_eq!(turns.settle(&[a, b]), []);
+        // Gone for good, or with another screen, it doesn't count.
+        assert_eq!(turns.settle(&[away(a, false), b]), turn(false, true));
+        assert_eq!(turns.settle(&[a, b]), []);
+        let moved = at(b.id, "V2", false);
+        assert_eq!(turns.settle(&[a, moved])[0], turn(true, true)[0]);
     }
 
     #[test]
     fn a_turn_waits_until_the_device_is_there_and_alone() {
-        let [a, b] = two();
+        let (a, b) = two();
         let mut turns = Turns::default();
-        let both = [at(a, "V1", true, true), at(b, "V1", true, false)];
-        turns.stood(a, false);
-        // Given it again meanwhile, it was turned all the same.
-        turns.stood(a, true);
-        assert_eq!(turns.settle(&both), []);
-        let neither = [at(a, "V1", false, true), at(b, "V1", false, false)];
-        assert_eq!(turns.settle(&neither), []);
-        // Another one that isn't there doesn't matter to one that was turned.
-        let other_away = [at(a, "V1", true, true), at(b, "V1", false, false)];
-        assert_eq!(turns.settle(&other_away), turn(true, false));
+        turns.stood(a.id, false);
+        // Said again meanwhile, it was turned all the same.
+        turns.stood(a.id, true);
+        assert_eq!(turns.settle(&[a, b]), []);
+        assert_eq!(turns.settle(&[a, away(b, true)]), []);
+        assert_eq!(turns.settle(&[away(a, false), away(b, false)]), []);
+        assert_eq!(turns.settle(&[a, away(b, false)]), turn(true, false));
     }
 
     #[test]
-    fn what_is_chosen_here_stays_until_a_device_is_turned() {
-        let [a, b] = two();
+    fn what_is_chosen_here_drops_a_turn_that_waits() {
+        let (a, b) = two();
         let mut turns = Turns::default();
-        let alone = [at(a, "V1", true, true)];
-        // It isn't turned anew when Seraphim starts.
-        assert_eq!(turns.settle(&alone), []);
-        turns.stood(a, false);
-        turns.chosen("V1", [a, b]);
-        assert_eq!(turns.settle(&alone), []);
-        turns.stood(a, false);
-        assert_eq!(turns.settle(&alone), turn(true, false));
+        turns.stood(a.id, false);
+        turns.chosen([a.id, b.id]);
+        // As one that's given it, which leaves what a person chose.
+        assert_eq!(turns.settle(&[a]), turn(true, true));
+        turns.stood(a.id, false);
+        assert_eq!(turns.settle(&[a]), turn(true, false));
     }
 }
