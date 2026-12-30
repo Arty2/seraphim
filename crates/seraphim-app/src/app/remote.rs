@@ -13,6 +13,7 @@ use seraphim_core::control::Reply;
 use seraphim_core::model::{IRect, MonitorKey};
 use seraphim_core::remote::Refused;
 use seraphim_core::remote::devices::{Device, DeviceId, Devices, Layout, Reached, Role, TokenHash};
+use seraphim_core::remote::is_virtual;
 use seraphim_core::remote::picture::Picture;
 use seraphim_core::remote::pin::Pin;
 use seraphim_core::remote::share::{Codec, Format, Sends};
@@ -20,9 +21,10 @@ use seraphim_core::remote::state::{
     CueState, MediaKind, MediaState, PatternChoice, Place, ScreenState, SoundButton, State, Tell,
     VERSION,
 };
+use seraphim_core::remote::turns::{Holder, Turns};
 use seraphim_core::remote::videos::{self, Counted, Playing};
 use seraphim_core::settings::ScreenResolution;
-use seraphim_remote::{DeviceView, Server, ShareView, Stood};
+use seraphim_remote::{DeviceView, Server, ShareView};
 use seraphim_win::live::{Part, Source};
 
 use super::SeraphimApp;
@@ -200,19 +202,6 @@ enum Step {
     On(Box<Running>),
 }
 
-/// How a device that's given a screen stands: in landscape, if it doesn't say.
-fn at_first(portrait: Option<bool>) -> Stood {
-    Stood {
-        portrait: portrait.unwrap_or(false),
-        first: true,
-    }
-}
-
-fn connected(devices: &[DeviceView]) -> HashSet<DeviceId> {
-    let there = devices.iter().filter(|d| d.connected);
-    there.map(|d| d.id).collect()
-}
-
 /// The remote, in the app.
 #[derive(Default)]
 pub struct Remote {
@@ -251,8 +240,7 @@ pub struct Remote {
     /// Those given an empty screen for want of a display for the audience: it duplicates the
     /// first there is.
     waiting: HashSet<DeviceId>,
-    /// How those stand whose screen others show too: it's turned once they're alone with it.
-    sharing: HashMap<DeviceId, Stood>,
+    turns: Turns,
 }
 
 /// What Devices shows of a server that's on.
@@ -363,9 +351,11 @@ impl Remote {
     /// Virtual screen `id` was turned here: it stays so until a device that shows it is turned.
     pub(super) fn forget_turns(&mut self, id: &str) {
         let devices = self.status().map_or_else(Vec::new, |s| s.devices);
-        for d in devices.iter().filter(|d| d.screen.as_deref() == Some(id)) {
-            self.sharing.remove(&d.id);
-        }
+        let has = devices
+            .iter()
+            .filter(|d| d.screen.as_deref() == Some(id))
+            .map(|d| d.id);
+        self.turns.chosen(id, has);
     }
 
     /// Takes the virtual screens that are `gone` from the devices that had them, there or
@@ -397,6 +387,7 @@ impl Remote {
 
     /// Gives device `id` a screen, or none.
     fn set_screen(&mut self, id: DeviceId, screen: Option<String>) {
+        self.turns.given(id);
         if let Some(m) = &mut self.made_up {
             if let Some(d) = m.devices.get_mut(id) {
                 d.screen = screen;
@@ -623,6 +614,7 @@ impl SeraphimApp {
             return;
         }
         self.give_screens();
+        self.turn_screens();
         self.save_devices();
         if let Some(at) = self.remote.save_again {
             ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
@@ -753,7 +745,6 @@ impl SeraphimApp {
         // By device: the screens change as they're given.
         let mut has: Vec<(DeviceId, Option<String>)> =
             devices.iter().map(|d| (d.id, d.screen.clone())).collect();
-        let there = connected(&devices);
         for (i, d) in devices.iter().enumerate().filter(|(_, d)| mirrors(d)) {
             let others = has.iter().filter(|(id, _)| *id != d.id);
             let kept: Vec<String> = others.filter_map(|(_, s)| s.clone()).collect();
@@ -769,46 +760,30 @@ impl SeraphimApp {
                 self.demo_redraw = true;
                 self.remote.set_screen(d.id, screen.clone());
                 has[i].1 = screen;
-                self.stand_as(&has, &there, d.id, at_first(d.portrait));
             }
-        }
-        // Those that were turned since.
-        let stood = match &self.remote.step {
-            Step::On(r) => r.server.stood(),
-            _ => return,
-        };
-        let mut news = std::mem::take(&mut self.remote.sharing);
-        for (id, Stood { portrait, first }) in stood {
-            // Turned before too, it isn't the first time.
-            let first = first && news.get(&id).is_none_or(|was| was.first);
-            news.insert(id, Stood { portrait, first });
-        }
-        for (id, stood) in news {
-            self.stand_as(&has, &there, id, stood);
         }
     }
 
-    /// Turns the virtual screen of device `id` as that `stood`, unless others show it too:
-    /// `has` is who has which, and `there` who's connected.
-    fn stand_as(
-        &mut self,
-        has: &[(DeviceId, Option<String>)],
-        there: &HashSet<DeviceId>,
-        id: DeviceId,
-        stood: Stood,
-    ) {
-        let its = has.iter().find(|(i, _)| *i == id);
-        self.remote.sharing.remove(&id);
-        let Some(screen) = its.and_then(|(_, s)| s.as_ref()) else {
+    /// Turns the virtual screens to portrait or landscape as the devices that show them.
+    fn turn_screens(&mut self) {
+        if let Step::On(r) = &self.remote.step {
+            for (id, stood) in r.server.stood() {
+                self.remote.turns.stood(id, stood.first);
+            }
+        }
+        // Read after that: how each stands now.
+        let Some(devices) = self.remote.status().map(|s| s.devices) else {
             return;
         };
-        let shared = has
-            .iter()
-            .any(|(i, s)| *i != id && s.as_ref() == Some(screen) && there.contains(i));
-        if shared {
-            self.remote.sharing.insert(id, stood);
-        } else if self.show.stand(screen, stood.portrait, stood.first) {
-            self.demo_redraw = true;
+        let holders = devices.iter().map(|d| Holder {
+            id: d.id,
+            screen: d.screen.as_deref().filter(|s| is_virtual(s)),
+            connected: d.connected && !d.blocked,
+            // One that doesn't say is taken for landscape.
+            portrait: d.portrait.unwrap_or(false),
+        });
+        for turn in self.remote.turns.settle(&holders.collect::<Vec<_>>()) {
+            self.demo_redraw |= self.show.stand(&turn.screen, turn.portrait, turn.first);
         }
     }
 
@@ -827,11 +802,6 @@ impl SeraphimApp {
             self.remote.waiting.remove(&id);
             self.leave_screen(id);
             self.remote.set_screen(id, screen);
-            let devices = self.remote.status().map_or_else(Vec::new, |s| s.devices);
-            let portrait = devices.iter().find(|d| d.id == id).and_then(|d| d.portrait);
-            let there = connected(&devices);
-            let has: Vec<_> = devices.into_iter().map(|d| (d.id, d.screen)).collect();
-            self.stand_as(&has, &there, id, at_first(portrait));
         }
     }
 
