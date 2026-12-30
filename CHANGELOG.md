@@ -5,7 +5,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 ## v0.6.7 · unreleased
 
 ### New
-- Remote Devices: an app such as Ophanim can change its own nickname, until you name it here. Your name shows on the device at once, and it can't change it any more
+- Remote Devices: an app such as Ophanim can change its own nickname, until you name it here. Your name shows on the device at once, and it can't change it any more. Leaving the name's field without typing changes nothing
 
 ## v0.6.6 · 2026-12-29
 
