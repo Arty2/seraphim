@@ -7,7 +7,9 @@ lives in Git and `CHANGELOG.md`.
 
 **v0.6.7, not built yet: a device can name itself, until the PC names it** (`POST /name`, `Devices::rename_itself`, `me.may_rename`; core's and
 remote's tests on Linux, clippy for Windows, Ophanim's Monitors panel against the `demo` server on Linux; **not run on Windows**). The
-devices' own page has no field for it yet. Next: rename Ophanim in Devices on a real PC.
+devices' own page has no field for it yet. A device also says how it stands (`POST /stand`,
+`Devices::stand`), and the virtual screen only it shows turns with it (`Show::stand`; `stand_as` in `app/remote.rs`, which only
+clippy checked). Next: rename Ophanim in Devices on a real PC, and turn one of its monitors.
 
 **v0.6.5, for the pre-release `v0.6.5-beta`: what was v0.6.4 (never released), a new logo, the UI following Windows' text size, and
 the Devices window reworked (pin, On / Off, New PIN with a new certificate; sharing devices named on the canvas)** (core and remote

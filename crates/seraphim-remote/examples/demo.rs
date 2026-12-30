@@ -615,6 +615,19 @@ fn main() -> std::io::Result<()> {
         if server.watched_thumbs().contains_key(DESKTOP_ID) {
             server.thumbs().put(DESKTOP_ID, demo.stills.film.clone());
         }
+        // As the app turns a device's own screen: here they all have the same one.
+        let stood = server.stood();
+        for d in server.devices() {
+            if stood.contains_key(&d.id) {
+                let is_upright = d.portrait == Some(true);
+                demo.screens[VIRTUAL].1 = if is_upright {
+                    (1080, 1920)
+                } else {
+                    (1920, 1080)
+                };
+                demo.turned_deg = if is_upright { 90 } else { 0 };
+            }
+        }
         for ask in server.asks() {
             let reply = demo.act(ask.request.clone());
             ask.answer(reply);

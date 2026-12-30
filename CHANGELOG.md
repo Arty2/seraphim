@@ -6,6 +6,7 @@ What each release brings for the person using Seraphim: what's new, the fixes th
 
 ### New
 - Remote Devices: an app such as Ophanim can change its own nickname, until you name it here. Your name shows on the device at once, and it can't change it any more. Leaving the name's field without typing changes nothing
+- Remote Devices: a virtual screen turns to portrait or landscape with the device that shows it, for an app that says how it stands, such as a monitor in Ophanim. Turned here, it stays that way until the device is turned again
 
 ## v0.6.6 · 2026-12-29
 

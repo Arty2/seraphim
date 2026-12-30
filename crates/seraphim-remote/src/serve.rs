@@ -297,6 +297,7 @@ fn answer(shared: &Shared, r: &Request, from: IpAddr) -> Response {
                     Response::json(200, &json!({})).with("Set-Cookie", cookie("", 0))
                 }
                 "/name" => rename(shared, r, id),
+                "/stand" => stand(shared, r, id),
                 "/do" => carry_out(shared, r, id),
                 _ => Response::status(404),
             }
@@ -436,6 +437,26 @@ fn rename(shared: &Shared, r: &Request, id: DeviceId) -> Response {
     } else {
         Response::json(403, &json!({ "named": true }))
     }
+}
+
+#[derive(Deserialize)]
+struct Stands {
+    portrait: bool,
+}
+
+/// How a device stands, for the app to turn its virtual screen.
+fn stand(shared: &Shared, r: &Request, id: DeviceId) -> Response {
+    let Ok(Stands { portrait }) = serde_json::from_slice(&r.body) else {
+        return Response::status(400);
+    };
+    shared.change(|i| {
+        if let Some(first) = i.devices.stand(id, portrait) {
+            i.unsaved = true;
+            // Turned twice before the app looks, it's still the first time.
+            i.stood.entry(id).or_insert(first);
+        }
+    });
+    Response::json(200, &json!({}))
 }
 
 /// A Control device's request, as `seraphim-cli` sends them, handed to the app.

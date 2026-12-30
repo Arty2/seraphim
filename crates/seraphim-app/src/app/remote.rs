@@ -129,6 +129,7 @@ impl MadeUp {
             role: d.role,
             screen: d.screen.clone(),
             mirrors_only: d.mirrors_only,
+            portrait: d.portrait,
             blocked: d.is_blocked(),
             connected: !d.is_blocked(),
             last_seen: d.last_seen,
@@ -718,9 +719,11 @@ impl SeraphimApp {
             let waiting: Vec<u32> = devices
                 .iter()
                 .filter(|d| waiting.contains(&d.id))
-                .filter_map(|d| self.show.virtual_screen(d.screen.as_deref()?))
-                .filter(|v| v.follows.is_none() && self.show.is_untouched(v))
-                .map(|v| v.number)
+                .filter_map(|d| {
+                    let v = self.show.virtual_screen(d.screen.as_deref()?)?;
+                    let is_free = v.follows.is_none() && self.show.is_as_given(v, d.portrait);
+                    is_free.then_some(v.number)
+                })
                 .collect();
             for n in waiting {
                 self.edit_virtual(super::virtuals::Edit::Follow(n, Some(display.clone())));
@@ -744,7 +747,39 @@ impl SeraphimApp {
                 self.demo_redraw = true;
                 self.remote.set_screen(d.id, screen.clone());
                 has[i].1 = screen;
+                self.stand_as(&has, d.id, d.portrait, true);
             }
+        }
+        // Those that were turned since.
+        let stood = match &self.remote.step {
+            Step::On(r) => r.server.stood(),
+            _ => return,
+        };
+        for d in &devices {
+            if let Some(first) = stood.get(&d.id) {
+                self.stand_as(&has, d.id, d.portrait, *first);
+            }
+        }
+    }
+
+    /// Turns the virtual screen of device `id` as that stands, unless others show it too:
+    /// `has` is who has which.
+    fn stand_as(
+        &mut self,
+        has: &[(DeviceId, Option<String>)],
+        id: DeviceId,
+        portrait: Option<bool>,
+        first: bool,
+    ) {
+        let its = has.iter().find(|(i, _)| *i == id);
+        let (Some(screen), Some(portrait)) = (its.and_then(|(_, s)| s.as_ref()), portrait) else {
+            return;
+        };
+        let shared = has
+            .iter()
+            .any(|(i, s)| *i != id && s.as_ref() == Some(screen));
+        if !shared && self.show.stand(screen, portrait, first) {
+            self.demo_redraw = true;
         }
     }
 
@@ -763,24 +798,26 @@ impl SeraphimApp {
             self.remote.waiting.remove(&id);
             self.leave_screen(id);
             self.remote.set_screen(id, screen);
+            let devices = self.remote.status().map_or_else(Vec::new, |s| s.devices);
+            let portrait = devices.iter().find(|d| d.id == id).and_then(|d| d.portrait);
+            let has: Vec<_> = devices.into_iter().map(|d| (d.id, d.screen)).collect();
+            self.stand_as(&has, id, portrait, true);
         }
     }
 
     /// Device `id` leaves its screen: its virtual screen goes too, unless it was set up.
     fn leave_screen(&mut self, id: DeviceId) {
         let devices = self.remote.status().map_or_else(Vec::new, |s| s.devices);
-        let Some(screen) = devices
-            .iter()
-            .find(|d| d.id == id)
-            .and_then(|d| d.screen.clone())
-        else {
+        let its = devices.iter().find(|d| d.id == id);
+        let portrait = its.and_then(|d| d.portrait);
+        let Some(screen) = its.and_then(|d| d.screen.clone()) else {
             return;
         };
         let shared = devices
             .iter()
             .any(|d| d.id != id && d.screen.as_ref() == Some(&screen));
         let untouched = (self.show.virtual_screen(&screen))
-            .filter(|v| !shared && self.show.is_untouched(v))
+            .filter(|v| !shared && self.show.is_as_given(v, portrait))
             .map(|v| v.number);
         if let Some(n) = untouched {
             self.edit_virtual(super::virtuals::Edit::Remove(n));

@@ -57,6 +57,10 @@ v0.6.7), until someone at the PC names it: that name stays, and the device can't
 | 401 | The token isn't good (any more) |
 | 403 `{"named": true}` | The PC named it |
 
+`POST /stand` with `{ "portrait": true }` says that the device stands upright, taller than wide, or with
+`false` that it doesn't (since v0.6.7). The virtual screen that only it shows is turned with it, and `state` says so.
+One that was turned on the PC stays that way until the device is turned again. 200, 400 or 401, as above.
+
 `GET /network` tells a device that joined which network the PC has on the address the device came to:
 `name` (Windows' name for it, or null), `wifi`, and `speed` in bits a second, or null; `{}` when it's not
 known. A browser never tells a page its own network.

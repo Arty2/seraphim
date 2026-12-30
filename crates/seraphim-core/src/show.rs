@@ -14,7 +14,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::IRect;
+use crate::model::{IRect, Rotation};
 use crate::patterns::Pattern;
 use crate::virtuals::VirtualScreen;
 
@@ -1526,6 +1526,38 @@ impl Show {
         *v == added && !self.is_audience(&id) && self.screen(&id) == Screen::default()
     }
 
+    /// As [`Self::is_untouched`], for the screen of a device that stands `portrait`: turned
+    /// as it is ([`Self::stand`]), it's still as it was given.
+    pub fn is_as_given(&self, v: &VirtualScreen, portrait: Option<bool>) -> bool {
+        let is_turned = portrait == Some(true) && v.rotation == Rotation::Portrait;
+        self.is_untouched(&VirtualScreen {
+            rotation: if is_turned {
+                Rotation::default()
+            } else {
+                v.rotation
+            },
+            ..v.clone()
+        })
+    }
+
+    /// Turns virtual screen `id` as the only device that shows it stands. One that somebody
+    /// set up is only turned when the device is, not when it's `first` given it. Whether it
+    /// was turned.
+    pub fn stand(&mut self, id: &str, portrait: bool, first: bool) -> bool {
+        let turns = self.virtual_screen(id).is_some_and(|v| {
+            v.rotation.is_portrait() != portrait && (!first || self.is_untouched(v))
+        });
+        let v = self.virtual_screens.iter_mut().find(|v| v.id() == id);
+        if let Some(v) = v.filter(|_| turns) {
+            v.rotation = if portrait {
+                Rotation::Portrait
+            } else {
+                Rotation::Landscape
+            };
+        }
+        turns
+    }
+
     /// The screen whose layers `id` shows: the one it follows, for a virtual screen that
     /// does; else itself.
     pub fn source<'a>(&'a self, id: &'a str) -> &'a str {
@@ -2857,6 +2889,23 @@ mod tests {
         assert_eq!(full.as_deref(), Some("HALL"));
         let full = show.screen_for_device(Some("HALL"), &all, None);
         assert_eq!(full.as_deref(), Some("HALL"));
+    }
+
+    #[test]
+    fn a_virtual_screen_stands_as_its_device() {
+        let mut show = Show::default();
+        let id = show.add_virtual_of(None).unwrap();
+        let turn = |show: &Show| show.virtual_screen(&id).unwrap().rotation;
+        assert!(!show.stand(&id, false, true), "it's landscape already");
+        assert!(show.stand(&id, true, true));
+        assert_eq!(turn(&show), Rotation::Portrait);
+        let v = show.virtual_screens[0].clone();
+        assert!(show.is_as_given(&v, Some(true)) && !show.is_as_given(&v, None));
+        // Set up on the PC: it stays so for a device that's given it, until that's turned.
+        assert!(!show.stand(&id, false, true));
+        assert!(show.stand(&id, false, false));
+        assert_eq!(turn(&show), Rotation::Landscape);
+        assert!(!show.stand("V9", true, false));
     }
 
     #[test]

@@ -133,6 +133,8 @@ pub struct DeviceView {
     pub screen: Option<String>,
     /// It can't be given Share or Control.
     pub mirrors_only: bool,
+    /// Whether it stands upright, if it said so.
+    pub portrait: Option<bool>,
     /// Disconnected on the PC: kept out until it's let in again.
     pub blocked: bool,
     pub connected: bool,
@@ -169,6 +171,8 @@ struct Inner {
     live_shares: HashSet<DeviceId>,
     /// How often each device was asked to flash.
     flashes: HashMap<DeviceId, u32>,
+    /// Those that were turned, and whether they said how they stand for the first time.
+    stood: HashMap<DeviceId, bool>,
     /// Every open socket, to close them all when the server stops.
     sockets: HashMap<u64, (IpAddr, TcpStream)>,
     next_socket: u64,
@@ -282,6 +286,7 @@ impl Server {
                 reached: HashMap::new(),
                 live_shares: HashSet::new(),
                 flashes: HashMap::new(),
+                stood: HashMap::new(),
                 sockets: HashMap::new(),
                 next_socket: 0,
             }),
@@ -431,6 +436,7 @@ impl Server {
                 role: d.role,
                 screen: d.screen.clone(),
                 mirrors_only: d.mirrors_only,
+                portrait: d.portrait,
                 blocked: d.is_blocked(),
                 connected: streams.contains_key(&id),
                 last_seen: d.last_seen,
@@ -528,6 +534,12 @@ impl Server {
     pub fn unsaved_devices(&self) -> Option<Devices> {
         let mut i = self.shared.lock();
         std::mem::take(&mut i.unsaved).then(|| i.devices.clone())
+    }
+
+    /// The devices that said how they stand, and that changed, since the last call; and
+    /// whether each did so for the first time.
+    pub fn stood(&self) -> HashMap<DeviceId, bool> {
+        std::mem::take(&mut self.shared.lock().stood)
     }
 
     fn edit(&self, id: DeviceId, f: impl FnOnce(&mut seraphim_core::remote::devices::Device)) {

@@ -118,6 +118,9 @@ pub struct Device {
     /// A program that can only mirror a screen ([`only_mirrors`]): never Share or Control.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mirrors_only: bool,
+    /// Whether it stands upright, taller than wide, if it said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portrait: Option<bool>,
     token: TokenHash,
     /// Unix seconds.
     pub first_seen: i64,
@@ -207,6 +210,7 @@ impl Devices {
             screen: None,
             layout: Layout::default(),
             mirrors_only: false,
+            portrait: None,
             token,
             first_seen: now,
             last_seen: now,
@@ -304,6 +308,13 @@ impl Devices {
     pub fn rename_itself(&mut self, id: DeviceId, name: &str) -> bool {
         let named = self.get_mut(id).filter(|d| d.may_rename());
         named.map(|d| d.name = clean_name(name)).is_some()
+    }
+
+    /// The device says whether it stands upright. `None` if that's no news, else whether it
+    /// said so for the first time.
+    pub fn stand(&mut self, id: DeviceId, portrait: bool) -> Option<bool> {
+        let was = self.get_mut(id)?.portrait.replace(portrait);
+        (was != Some(portrait)).then_some(was.is_none())
     }
 
     /// Ends its session and keeps it out, until [`Self::let_in`] or [`Self::forget`].
@@ -504,6 +515,17 @@ pub fn reached(devices: &[Reached]) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn how_a_device_stands_is_news_once() {
+        let mut devices = Devices::default();
+        let id = (devices.join("Wall", TokenHash::of("t"), 0, |_| true)).unwrap();
+        assert_eq!(devices.stand(id, true), Some(true));
+        assert_eq!(devices.stand(id, true), None);
+        assert_eq!(devices.stand(id, false), Some(false));
+        let text = devices.to_toml().unwrap();
+        assert!(text.contains("portrait = false"), "{text}");
+    }
 
     #[test]
     fn a_device_that_only_mirrors_stays_so_and_only_a_mirror_keeps_a_screen() {
